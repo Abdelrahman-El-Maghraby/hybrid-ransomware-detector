@@ -519,3 +519,26 @@ The tests jobs cover Ubuntu (Python 3.12 and 3.9), macOS arm64 and Windows x64
 (Python 3.12 and 3.9) with synthetic inputs. They do not cover B4 (VM only),
 real samples, real CAPE/VirusTotal/LLM services, a Kubernetes cluster, ARM64
 Linux or Windows, or Intel macOS. Later heads: see the pull request.
+
+## 22. CI on main after merging pull request #49 (2026-11-27)
+
+Merge commit `501feab` has the same tree as `ab7f2d8`, the last head of pull
+request #49 (11/11 passed, tests run 46072019783).
+
+| Workflow | Run | Result |
+|---|---|---|
+| tests | [46073839642](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/actions/runs/46073839642) | attempt 1: Windows 3.12 failed, the other five jobs passed; attempt 2 (failed job only, owner-approved): passed |
+| quality | [46073839638](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/actions/runs/46073839638) | passed |
+| docker | [46073839632](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/actions/runs/46073839632) | passed |
+
+- Attempt 1, Windows 3.12: 2,237 passed, 101 skipped, 44 errors. All 44 came
+  from one `kubectl kustomize deploy/kubernetes/base` call that exceeded its
+  60-second limit in the module fixture `base` of `tests/test_kubernetes.py`;
+  pytest reported that one failure for every test using the fixture. The
+  intel-overlay tests, which render `base` again, passed in the same job. The
+  runner was slow throughout: the test step took 18:07, against 15:05 on the
+  pull request run with the same runner image.
+- Attempt 2, Windows 3.12: 2,281 passed, 101 skipped, 0 errors (11:14).
+- Conclusion: a transient stall on the hosted Windows runner. No code or
+  manifest change. If it recurs, the render call has no retry, so one stall
+  errors every test that uses the fixture.
