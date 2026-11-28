@@ -361,7 +361,10 @@ class AuthResult:
 _PASSWORD_LABELS = (  # label words, not a password
     r"password|passwort|kennwort|passcode|pass|pwd|pw|code|mot de passe|"  # noqa: S105
     r"contrase(?:n|ñ)a|senha|parola|wachtwoord|has(?:l|ł)o|şifre|sifre|"
-    r"كلمة (?:المرور|السر)|الرقم السري|كود|пароль")
+    # Arabic labels as escapes (no Arabic script in the source): kalimat al-murur / kalimat al-sirr
+    # (password), al-raqm al-sirri (secret number) and kud (code).
+    r"\u0643\u0644\u0645\u0629 (?:\u0627\u0644\u0645\u0631\u0648\u0631|\u0627\u0644\u0633\u0631)|"
+    r"\u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0633\u0631\u064a|\u0643\u0648\u062f|пароль")
 _PASSWORD_RX = re.compile(
     r"(?:^|[\s(\[])(?:" + _PASSWORD_LABELS + r")(?:\s+(?:is|ist|est|es|é))?(?:\s*[:=：\-–])?\s*"
     r"[\"'“«‘]?([^\s\"'”»’<>]{3,40})", re.I | re.M)

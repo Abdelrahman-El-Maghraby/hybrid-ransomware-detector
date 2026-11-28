@@ -32,7 +32,7 @@ def test_printable_shows_line_breaks_and_bidi_controls():
     assert printable("a\nb\r\tc") == "a?b??c"
     assert printable("invoice" + RTLO + "fdp.exe") == "invoice[RTLO]fdp.exe"
     assert printable(RLI + "x" + LRM + NEL + LS) == "[U+2067]x[U+200E]?[U+2028]"
-    plain = "فاتورة_报告_é ok.pdf"                     # ordinary text is unchanged
+    plain = "\u0641\u0627\u062a\u0648\u0631\u0629_报告_é ok.pdf"  # ordinary text is unchanged
     assert printable(plain) == plain
 
 

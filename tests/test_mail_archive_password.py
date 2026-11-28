@@ -24,7 +24,7 @@ SECRET = "Qx77-Inv"        # not in the built-in delivery list
     ("Please find the invoice attached. Password: 4471.", "4471"),
     ("PW = Inv2024!", "Inv2024!"),
     ('The archive password is "Qx-77a".', "Qx-77a"),
-    ("كلمة المرور: 9182", "9182"),
+    ("\u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631: 9182", "9182"),
     ("Passwort: abc123", "abc123"),
     ("Mot de passe : zx9", "zx9"),
     ("Code: 5521", "5521"),

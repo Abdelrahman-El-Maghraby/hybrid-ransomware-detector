@@ -539,6 +539,7 @@ request #49 (11/11 passed, tests run 46072019783).
   runner was slow throughout: the test step took 18:07, against 15:05 on the
   pull request run with the same runner image.
 - Attempt 2, Windows 3.12: 2,281 passed, 101 skipped, 0 errors (11:14).
-- Conclusion: a transient stall on the hosted Windows runner. No code or
-  manifest change. If it recurs, the render call has no retry, so one stall
-  errors every test that uses the fixture.
+- Conclusion: the successful rerun on the identical tree supports a transient
+  stall on the hosted Windows runner, but the exact cause remains unconfirmed.
+  No code or manifest change. If it recurs, the render call has no retry, so
+  one stall errors every test that uses the fixture.
