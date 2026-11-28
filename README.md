@@ -855,6 +855,7 @@ hybrid-ransomware-detector/
 │   ├── protection.py            # quarantine and canary handling
 │   ├── layers.py                # the ordered detection layers; ScanContext (file read once)
 │   ├── workers.py               # isolated, parallel folder scans (timeout, memory limit)
+│   ├── helper_processes.py      # macOS: finds and stops helper programs a worker started
 │   ├── containers.py            # mail / archive / web / embedded content, re-scanned recursively
 │   ├── external.py              # LLM + VirusTotal lookups (cached)
 │   ├── text.py                  # text and string extraction
@@ -876,6 +877,7 @@ hybrid-ransomware-detector/
 │   ├── embedded_content.py      # OneNote / CHM / MSI / XLL / password-protected Office
 │   ├── elf_analysis.py, qr_scanner.py, macos_packages.py
 │   ├── emulation.py             # optional box-js JavaScript emulation
+│   ├── ole_limits.py            # never reads an OLE stream past the size of its file
 │   ├── ml_classifier.py, llm_backends.py, cfb_writer.py
 ├── core/                        # host-side services
 │   ├── quarantine.py            # AES-256-GCM vault, verify-before-delete
@@ -898,7 +900,7 @@ hybrid-ransomware-detector/
 │   └── kubernetes/              # optional Kustomize base, example overlay, manifest check, cluster verification
 ├── Dockerfile, docker-compose.yml  # the Docker edition (analysis, intel, proxy, content tool)
 ├── rules/                       # YARA rules (23 public rules and 2 private helpers in five files)
-├── tools/                       # evaluate, calibrate_weights, profile_layers, build_fuzzy_db, rulepack, mbox_to_eml
+├── tools/                       # evaluate, calibrate_weights (+ splits), profile_layers, build_fuzzy_db, rulepack, mbox_to_eml, refresh_locks
 ├── tests/                       # pytest suite (synthetic samples only), incl. fuzz + regression corpus
 ├── fuzz/                        # atheris harness for long coverage-guided fuzzing
 ├── docs/                        # ARCHITECTURE, THREAT_MODEL, DEPLOYMENT, OPERATIONS, RUNBOOKS, RULE_PACKS, DATA_POLICY, RELEASE_*, SUPPORT, DETECTION_v3/v4, screenshots
