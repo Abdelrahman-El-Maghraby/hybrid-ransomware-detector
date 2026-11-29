@@ -13,6 +13,11 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   setting), and the API now refuses to start with it (AR-2). To upgrade, remove
   either line from `.env` or the environment (defaults 300 and 900 seconds) or
   set a positive number.
+- CI: the GitHub Actions moved to their Node 24 releases, still pinned by commit:
+  checkout 7.0.1, setup-python 7.1.0, download-artifact 8.0.2,
+  action-gh-release 3.0.3 and gh-action-sigstore-python 3.5.0 (replaces
+  Dependabot PRs #23 to #27). download-artifact 8 now fails a release on an
+  artifact digest mismatch instead of warning.
 
 ### Fixed
 
