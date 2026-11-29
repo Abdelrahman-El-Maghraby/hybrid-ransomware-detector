@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 
 import atheris
+import oom_trace
 
 with atheris.instrument_imports():
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -56,6 +57,7 @@ TARGETS = [
     ("tlsh-python", "f.bin", _tlsh),
 ]
 COUNTS = [0] * len(TARGETS)
+CURRENT = ["none"]   # target of the input in progress, for oom_trace
 
 
 @atheris.instrument_func
@@ -64,6 +66,7 @@ def TestOneInput(data: bytes) -> None:
         return
     index = data[0] % len(TARGETS)
     label, name, fn = TARGETS[index]
+    CURRENT[0] = label
     path = WORK / name
     path.write_bytes(data[1:])
     fn(str(path))
@@ -75,5 +78,6 @@ def TestOneInput(data: bytes) -> None:
 
 
 if __name__ == "__main__":
+    oom_trace.start(lambda: CURRENT[0])
     atheris.Setup(sys.argv, TestOneInput)
     atheris.Fuzz()

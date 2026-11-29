@@ -18,6 +18,11 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   action-gh-release 3.0.3 and gh-action-sigstore-python 3.5.0 (replaces
   Dependabot PRs #23 to #27). download-artifact 8 now fails a release on an
   artifact digest mismatch instead of warning.
+- Fuzzing (B4 attribution): both Atheris harnesses now print the selected target
+  and every thread's Python stack when memory passes `AEGIS_FUZZ_TRACE_MB`
+  (default 3072, below the 4096 MB stop; 0 turns it off; Linux only), so an
+  out-of-memory stop names the code that allocated. `parser-fuzz` keeps finding
+  inputs (`oom-*`, `crash-*`, `timeout-*`) for 90 days instead of 14.
 
 ### Fixed
 

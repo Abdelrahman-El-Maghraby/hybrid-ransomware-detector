@@ -85,3 +85,12 @@ jobs:
           name: atheris-${{ matrix.group }}
           path: ${{ runner.temp }}/fuzz-${{ matrix.group }}
           retention-days: 14
+      # B4: the 2026-10-29 OOM inputs expired with the 14-day logs before they
+      # could be replayed. Keep finding inputs (oom-/crash-/timeout-) for 90 days.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        if: always()
+        with:
+          name: atheris-${{ matrix.group }}-findings
+          path: ${{ runner.temp }}/fuzz-${{ matrix.group }}/artifacts
+          retention-days: 90
+          if-no-files-found: ignore

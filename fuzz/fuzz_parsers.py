@@ -17,6 +17,7 @@ import sys
 import tempfile
 
 import atheris
+import oom_trace
 
 with atheris.instrument_imports():
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -60,6 +61,7 @@ TARGETS = [
 
 
 COUNTS = [0] * (len(TARGETS) + 1)
+CURRENT = ["none"]   # target of the input in progress, for oom_trace
 
 
 @atheris.instrument_func
@@ -67,6 +69,7 @@ def TestOneInput(data: bytes) -> None:
     if len(data) < 2:
         return
     if data[0] == 0xFF:
+        CURRENT[0] = "cpio"
         try:
             list(read_cpio(data[1:], max_entries=100))
         except (FormatError, BudgetExceeded):
@@ -77,6 +80,7 @@ def TestOneInput(data: bytes) -> None:
         return
     index = data[0] % len(TARGETS)
     name, fn = TARGETS[index]
+    CURRENT[0] = f"{index} {name}"
     path = os.path.join(WORK, name)
     with open(path, "wb") as fh:
         fh.write(data[1:])
@@ -89,5 +93,6 @@ def TestOneInput(data: bytes) -> None:
 
 
 if __name__ == "__main__":
+    oom_trace.start(lambda: CURRENT[0])
     atheris.Setup(sys.argv, TestOneInput)
     atheris.Fuzz()

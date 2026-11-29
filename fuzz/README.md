@@ -50,8 +50,11 @@ python fuzz/fuzz_b4.py -max_total_time=3600 -timeout=90 -rss_limit_mb=4096 -max_
 ```
 
 Use fresh corpora for this harness version: selector indexes changed when the
-archive targets were added. CI retains logs, evolved corpora and failure inputs
-for 14 days. `TARGET completed` confirms each selected entry point returned;
+archive targets were added. CI retains logs and evolved corpora for 14 days and failure inputs
+(`oom-*`, `crash-*`, `timeout-*`) for 90 days. When memory passes
+`AEGIS_FUZZ_TRACE_MB` (default 3072; 0 turns it off; Linux only), `oom_trace.py`
+prints `OOM-TRACE ... target=<entry point>` and the Python stack of every thread
+to stderr, so an out-of-memory stop names the code that allocated (B4). `TARGET completed` confirms each selected entry point returned;
 periodic counters show distribution, not branch coverage. A timeout, resource
 limit or exception fails the job and must be investigated; do not call it a pass.
 The 90-second per-input / 4 GiB process / 1 MiB input limits bound this validation,
