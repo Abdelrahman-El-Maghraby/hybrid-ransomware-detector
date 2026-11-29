@@ -109,7 +109,7 @@ The harness files (`fuzz/fuzz_b4.py`, `fuzz/fuzz_parsers.py`,
 ```sh
 sudo apt-get update && sudo apt-get install -y 7zip unar libzbar0 git python3.12 python3.12-venv time
 git clone https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector.git ~/aegis
-cd ~/aegis && git fetch origin review/remaining-issues-2026-11-27
+cd ~/aegis
 git worktree add ~/b4-base 673acdc
 git worktree add ~/b4-b4only 673acdc
 (cd ~/b4-b4only && git -c user.name=vm -c user.email=vm@localhost cherry-pick 63658a3 2a6f76c 29f2206)
@@ -123,6 +123,8 @@ done
 for d in ~/b4-base ~/b4-b4only ~/b4-head; do (cd "$d" && git rev-parse HEAD && .venv/bin/python -m pip freeze | sha256sum); done
 mkdir -p ~/b4-evidence /tmp/b4-inputs
 ```
+
+All revisions used below are in `main`; no other branch needs to be fetched.
 
 Disconnect the network and take a snapshot.
 
