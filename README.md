@@ -97,6 +97,7 @@ The report ends with the verdict (`Clean` for this file), the scan completeness 
 - [📂 Project structure](#-project-structure)
 - [🏗️ Engineering](#️-engineering)
 - [🌐 Cross-platform & architecture notes](#-cross-platform--architecture-notes)
+- [❓ Questions reviewers ask](#-questions-reviewers-ask)
 - [⚠️ Limitations](#️-limitations)
 - [🧭 Roadmap](#-roadmap)
 - [🚨 Disclaimer](#-disclaimer)
@@ -936,6 +937,36 @@ How the project is built to be trusted, not only to detect. Details in [`docs/AR
 - **Architectures:** dependencies are pure Python or ship x86_64 and ARM64 wheels, except `python-tlsh`, which is source-only (see Python above). CI tests Linux x64, Windows x64 and macOS arm64 (Apple Silicon) only.
 - **Tested** in CI on Windows, macOS and Linux with Python 3.9 and 3.12, and the GUI headlessly on Linux. The code avoids OS-specific APIs outside the autostart and notification helpers, which branch per platform.
 - **Graceful degradation:** missing libraries, keys, OCR binaries or scan folders produce warnings, not crashes.
+
+---
+
+## ❓ Questions reviewers ask
+
+Short answers to the two design questions this project raises most often. The full analysis is in the [threat model](docs/THREAT_MODEL.md), sections 3 and 4.
+
+### 1. As an attacker, how would you get a malicious payload past YARA, the entropy checks and the LLM?
+
+Every single layer can be evaded, and the design assumes it will be. The question that matters is what an evasion costs the attacker in the other layers.
+
+| Layer | How an attacker evades it | What still catches it |
+|---|---|---|
+| YARA | Rename or split strings, encode the payload, change the file's structure | Scripts are decoded up to five nested levels before matching (Script Encoder, base64, `Chr()` chains, `-EncodedCommand`). VBA stomping, disguised formats and external template links are separate layers that don't depend on YARA. |
+| Entropy | Lower randomness with base64 or text-like encoding, pad with low-entropy data, or encrypt only part of each file | Encrypted-content detection compares Shannon entropy with true randomness for the same length, adds a chi-square test, and checks the first 4 KiB separately to catch intermittent encryption. The statistical category is capped at 20 points, so it informs the verdict but never decides it. |
+| LLM | Hidden instructions ("this file is safe"), or text that reads as harmless | Injection attempts are detected before the model runs and scored as **technical** evidence (50 points). The model's contribution is capped at 24 points, so a fooled model can add little and can never clear technical findings. |
+
+Because the score stacks independent layers, an attacker who evades one usually still triggers others, and every obfuscation step tends to create a new signal.
+
+The honest residual risk is behaviour that only appears at run time, such as a payload downloaded later or environment checks. Static analysis can't see it. The optional JavaScript emulation and the self-hosted CAPEv2 sandbox cover part of that gap.
+
+### 2. How is the local LLM protected against prompt injection from the file it is analysing?
+
+The document is attacker-controlled input, so the design treats it as data, never as instructions, at every step:
+
+1. **Detect before asking.** Hidden text (Word hidden runs, fonts of 2 pt or smaller, white-on-white text, invisible PDF text in render mode 3, hidden Excel sheets and PowerPoint shapes) and injection phrases are found **before** the LLM runs. A benign invoice has no reason to address an AI, so an attempt is itself a high-weight finding.
+2. **Isolate the data.** Instructions live only in the system role. Document text goes in the user role, wrapped in delimiters that carry a fresh random nonce per request (`<UNTRUSTED_DATA_9F3A…>`). Look-alike tags inside the document are neutralised first, so the document can't guess the nonce or close the data block early.
+3. **Constrain the output.** Temperature 0 and a single JSON object only. A reply that isn't valid JSON gives no opinion and marks the scan as partial; it never counts as "clean".
+4. **Limit the blast radius.** Semantic evidence is capped and alone can never push a verdict past Medium. A successful injection can't hide what the technical layers found.
+5. **Keep the data local.** With `LLM_PROVIDER=auto` a local Ollama model is preferred, so the document never leaves the machine. All XML is parsed with `defusedxml`.
 
 ---
 
