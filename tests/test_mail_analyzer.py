@@ -75,9 +75,9 @@ def test_analyze_does_not_leak_sandbox_paths(tmp_path):
 
 
 def test_encoded_subject_is_decoded(tmp_path):
-    p = make_eml(tmp_path / "m.eml", subject="فاتورة مستحقة - invoice overdue")
+    p = make_eml(tmp_path / "m.eml", subject="\u0641\u0627\u062a\u0648\u0631\u0629 \u0645\u0633\u062a\u062d\u0642\u0629 - invoice overdue")
     res = analyze(p)
-    assert res.subject == "فاتورة مستحقة - invoice overdue"
+    assert res.subject == "\u0641\u0627\u062a\u0648\u0631\u0629 \u0645\u0633\u062a\u062d\u0642\u0629 - invoice overdue"
     assert "invoice/payment" in res.lure_subject
 
 

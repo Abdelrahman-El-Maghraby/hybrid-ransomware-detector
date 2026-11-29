@@ -115,8 +115,8 @@ def test_punycode_body_is_read_as_utf8():
     part.set_payload(b"Password: Inv2024")
     assert M._decode_text(part) == "Password: Inv2024"
     part.replace_header("Content-Type", "text/plain; charset=windows-1256")
-    part.set_payload("كلمة".encode("cp1256"))
-    assert M._decode_text(part) == "كلمة"           # real charsets are unchanged
+    part.set_payload("\u0643\u0644\u0645\u0629".encode("cp1256"))
+    assert M._decode_text(part) == "\u0643\u0644\u0645\u0629"  # real charsets are unchanged
 
 
 def _timed(fn, *args, limit=5.0):

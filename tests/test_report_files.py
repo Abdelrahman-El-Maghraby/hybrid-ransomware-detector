@@ -20,7 +20,7 @@ from engine.logs import printable
 from tests.helpers import make_pdf
 from tests.test_scanner_integration import _config
 
-NAME = "فاتورة_报告_\u202eexe.pdf"          # Arabic, CJK and a right-to-left override
+NAME = "\u0641\u0627\u062a\u0648\u0631\u0629_报告_\u202eexe.pdf"  # Arabic, CJK and a right-to-left override
 
 
 @pytest.fixture

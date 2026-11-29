@@ -519,3 +519,62 @@ The tests jobs cover Ubuntu (Python 3.12 and 3.9), macOS arm64 and Windows x64
 (Python 3.12 and 3.9) with synthetic inputs. They do not cover B4 (VM only),
 real samples, real CAPE/VirusTotal/LLM services, a Kubernetes cluster, ARM64
 Linux or Windows, or Intel macOS. Later heads: see the pull request.
+
+## 22. CI on main after merging pull request #49 (2026-11-27)
+
+Merge commit `501feab` has the same tree as `ab7f2d8`, the last head of pull
+request #49 (11/11 passed, tests run 46072019783).
+
+| Workflow | Run | Result |
+|---|---|---|
+| tests | [46073839642](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/actions/runs/46073839642) | attempt 1: Windows 3.12 failed, the other five jobs passed; attempt 2 (failed job only, owner-approved): passed |
+| quality | [46073839638](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/actions/runs/46073839638) | passed |
+| docker | [46073839632](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/actions/runs/46073839632) | passed |
+
+- Attempt 1, Windows 3.12: 2,237 passed, 101 skipped, 44 errors. All 44 came
+  from one `kubectl kustomize deploy/kubernetes/base` call that exceeded its
+  60-second limit in the module fixture `base` of `tests/test_kubernetes.py`;
+  pytest reported that one failure for every test using the fixture. The
+  intel-overlay tests, which render `base` again, passed in the same job. The
+  runner was slow throughout: the test step took 18:07, against 15:05 on the
+  pull request run with the same runner image.
+- Attempt 2, Windows 3.12: 2,281 passed, 101 skipped, 0 errors (11:14).
+- Conclusion: the successful rerun on the identical tree supports a transient
+  stall on the hosted Windows runner, but the exact cause remains unconfirmed.
+  No code or manifest change. If it recurs, the render call has no retry, so
+  one stall errors every test that uses the fixture.
+
+## 23. Repository readiness review before publishing (2026-11-28, local runs)
+
+Branch `codex/repo-readiness-2026-11-28`, created from
+`docs/main-ci-rerun-2026-11-28` at `8b5c12d` (base `main` at `501feab`).
+Code last changed in `8b5c12d`: the Arabic password labels in
+`detectors/mail_analyzer.py` and the Arabic test strings in five test files are
+now written as Unicode escapes. The compiled regex and the test values are the
+same strings as before. Host: macOS arm64, Python 3.14.2, project `.venv`,
+`PYTHONDONTWRITEBYTECODE=1`, `DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib`.
+
+| Check | Result |
+|---|---|
+| Safe suite with coverage at `8b5c12d`: `python -B -m pytest -q -rfEs --tb=short -p no:cacheprovider --cov --cov-report=term` | **2,374 passed, 0 failed, 8 skipped**, 668 s, exit 0; coverage 92.73 % (floor 85 %); the usual 8 platform and optional-tool skips; one third-party Starlette deprecation warning |
+| `python -B test_smoke.py` | all smoke tests passed |
+| `ruff check --no-cache .` (ruff 0.17.3) | clean |
+| `mypy` (mypy 2.4.0) | no issues in 70 source files |
+| `bandit -q -r engine detectors core api aegis_gui tools RansomwareScanner.py deploy -ll` (bandit 1.9.4) | no medium or high findings |
+| Arabic-script scan of every file in the pushed tree, read from Git blobs (419 paths: 405 text, 14 binary), plus PDF text extraction, the two RAR fixtures and the commit messages of the branch | no Arabic-script character in names, text, PDF text or commit messages; the same scan finds the 8 former literals in `501feab`. The 11 PNG screenshots are not text-scanned and are unchanged by this branch |
+| Raw bidi and format characters (Unicode category Cf) in tracked text files | none |
+| Relative links and anchors in the 58 tracked Markdown files | 0 broken (checker verified against planted bad links) |
+| External links (26 URLs) | 25 answer 200; LinkedIn answers 999, its usual reply to automated clients |
+| Diagrams: `build_diagrams.py` run on a copy of `docs/architecture/` at `8b5c12d` | layout checks pass; the 11 SVGs and the HTML page are byte-identical to the committed ones |
+| Diagrams against the code | every file path, class and callback the definitions and `docs/architecture/README.md` name exists; `default_pipeline()` gives the documented order, 22 layer objects from 19 subclasses, 5 heavy layers; `Signals` has 19 typed signals. Code changes after `648a80b` (the last recheck) are the escapes only, so no drawing changed |
+
+README: the project tree now names `engine/helper_processes.py`,
+`detectors/ole_limits.py`, `tools/splits.py` and `tools/refresh_locks.py`.
+Detection weights, thresholds, inspection coverage and the result schema are
+unchanged.
+
+Not covered: Arabic text inside images, untracked local files (`.venv/`, build
+outputs, caches) and earlier Git history, which still holds the former
+literals and is not rewritten. Not run, by rule: B4 validation (isolated VM
+only), fuzz campaigns and real samples. CI for this branch: see the pull
+request.
