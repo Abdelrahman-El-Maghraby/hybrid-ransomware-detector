@@ -578,3 +578,21 @@ outputs, caches) and earlier Git history, which still holds the former
 literals and is not rewritten. Not run, by rule: B4 validation (isolated VM
 only), fuzz campaigns and real samples. CI for this branch: see the pull
 request.
+
+## 24. Fuzz out-of-memory attribution (2026-11-30, local runs)
+
+`fuzz/oom_trace.py` samples the harness's resident memory every 0.1 s and, on
+each rise past `AEGIS_FUZZ_TRACE_MB` (default 3072), prints the selected target
+and every thread's Python stack. `parser-fuzz` uploads finding inputs as a
+separate artifact kept for 90 days.
+
+| Check | Result |
+|---|---|
+| Suite with coverage (macOS, Python 3.12): `python -B -m pytest -q -p no:cacheprovider --cov` | **2,382 passed, 0 failed, 8 skipped**, 621 s, exit 0; coverage 92.73 % (floor 85 %) |
+| `tests/test_fuzz_oom_trace.py` after the review follow-up (real sampling thread) | 9 passed; fake memory readings only, no real allocation |
+| `ruff check --no-cache .`, `mypy`, `bandit ... -ll` | clean; no issues in 70 source files; no medium or high findings |
+| Harness syntax (`fuzz_b4.py`, `fuzz_parsers.py`) and `fuzz.yml` YAML | parse |
+
+Not run, by rule: Atheris campaigns (isolated VM or manual CI dispatch only), so
+the trace output in a real out-of-memory stop is not yet observed. Detection
+weights, thresholds, inspection coverage and the result schema are unchanged.
