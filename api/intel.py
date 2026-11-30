@@ -144,6 +144,8 @@ class IntelService:
             session = build_session(allowed_origins=self.destinations["virustotal"])
             self._vt = _VirusTotal(config, session, upload=False, cache=self.cache)
             self._vt_upload = _VirusTotal(config, session, upload=True, cache=self.cache)
+            # one key, one quota: lookups and uploads share the pacing
+            self._vt_upload.vt_limiter = self._vt.vt_limiter
         self.destinations["llm"] = llm_destinations(config)
         self.llm = build_llm_backend(config, session=build_session(
             total_retries=0, allowed_origins=self.destinations["llm"]))

@@ -145,7 +145,11 @@ def client_ip(scope: Mapping[str, Any], trust_proxy: bool) -> str:
     request pick a fresh address and escape the rate limit and the lockout."""
     ip = (scope.get("client") or ("unknown", 0))[0]
     if trust_proxy:
-        forwarded = _header(scope, b"x-forwarded-for").split(",")[-1].strip()
+        # a proxy may add its own header line instead of extending the client's:
+        # join every line, then take the last entry overall
+        lines = [v.decode("latin-1") for k, v in scope.get("headers") or []
+                 if k.lower() == b"x-forwarded-for"]
+        forwarded = ",".join(lines).split(",")[-1].strip()
         ip = forwarded or ip
     return str(ip)
 
