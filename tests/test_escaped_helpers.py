@@ -44,6 +44,17 @@ def test_ownership_survives_reparenting_but_not_pid_reuse():
     assert tree.signals == [30] and not track.known
 
 
+def test_live_pids_are_known_helpers_that_are_still_the_same_process():
+    tree = Tree()
+    track = Descendants(10, tree)
+    track.collect(force=True)
+    assert sorted(track.live_pids()) == [20, 30]
+    tree.data[20] = (201, 1, 1, 20)  # PID reused by a bystander: not counted
+    del tree.data[30]                # exited
+    assert track.live_pids() == []
+    assert track.known == {20: 200, 30: 300}   # read-only: collect() prunes, not this
+
+
 def test_ancestry_and_discovery_are_bounded():
     tree = Tree()
     tree.data.update({p: (p * 100, 100, 10, p) for p in range(100, 500)})

@@ -36,6 +36,16 @@ class MisbehavingScanner(RansomwareScanner):
         if name.startswith("deadline"):          # M26: what the worker knows of its limit
             with open(file_path + ".left", "w") as fh:
                 fh.write(repr(self.time_left()))
+        if name.startswith("helperhog"):
+            # PR-M1: an inert helper that only allocates touched memory, 64 MB every 0.1 s up to 2 GB
+            import subprocess
+            import sys
+            grow = ("import time\nhoard = []\nfor _ in range(32):\n"
+                    "    hoard.append(b'\\x01' * (64 * 1024 * 1024)); time.sleep(0.1)\ntime.sleep(600)\n")
+            child = subprocess.Popen([sys.executable, "-c", grow])
+            with open(file_path + ".helper", "w") as fh:
+                fh.write(str(child.pid))
+            time.sleep(600)
         if name.startswith("helper"):            # L-E5: an inert helper program of the scan
             import subprocess
             import sys

@@ -26,6 +26,11 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Worker memory limit and helper programs (PR-M1): on Windows the Job Object
+  now also sets a total job limit, so the worker and the helpers it starts
+  share one limit; on macOS the watchdog adds the memory of the worker's
+  tracked helpers. Linux is unchanged (each helper keeps its own RLIMIT_AS;
+  containers add their memory limit).
 - Bounded memory for hostile OLE streams and per-page PDF decoding (B4-O1,
   B4-P1); the original B4 fuzz out-of-memory is still unconfirmed.
 - CAPE reports are read within 128 MiB; a larger one is a sandbox error

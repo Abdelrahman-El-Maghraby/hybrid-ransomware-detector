@@ -1,8 +1,10 @@
 """Isolated, parallel folder scans: a file that hangs, kills or exhausts its worker
 is reported (scan_failed) and the scan carries on."""
 
+import os
 import sys
 import threading
+import time
 
 import pytest
 
@@ -77,6 +79,22 @@ def test_memory_limit_stops_runaway_allocation(tmp_path):
     res = {r["file_name"]: r for r in s.scan_all_directories()}
     assert "MemoryError" in res["hog.pdf"]["scan_results"]["scan_failed"]["reason"]
     assert res["ok.pdf"]["verdict"] == "Clean"
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or not os.environ.get("CI"),
+                    reason="real macOS watchdog; CI runners only, not the development Mac")
+def test_macos_watchdog_counts_a_helper_that_allocates(tmp_path):
+    """PR-M1: the worker stays under 1 GB, its helper grows to 2 GB. The scan ends
+    as a memory failure (not the 60 s timeout) and the helper is stopped."""
+    from tests.test_helper_cleanup import _gone
+    s = _setup(tmp_path, ["helperhog.pdf"], worker_memory_mb=1024, scan_workers=1,
+               scan_timeout_seconds=60)
+    t = time.monotonic()
+    res = {r["file_name"]: r for r in s.scan_all_directories()}
+    assert time.monotonic() - t < 45
+    assert "MemoryError" in res["helperhog.pdf"]["scan_results"]["scan_failed"]["reason"]
+    helper = int((tmp_path / "scan" / "helperhog.pdf.helper").read_text())
+    assert _gone(helper)
 
 
 def test_cancel_stops_handing_out_files(tmp_path):

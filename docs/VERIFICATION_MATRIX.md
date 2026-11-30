@@ -596,3 +596,24 @@ separate artifact kept for 90 days.
 Not run, by rule: Atheris campaigns (isolated VM or manual CI dispatch only), so
 the trace output in a real out-of-memory stop is not yet observed. Detection
 weights, thresholds, inspection coverage and the result schema are unchanged.
+
+## 25. PR-M1: helper programs and the worker memory limit (2026-11-30, local runs)
+
+Options A and B. Windows: the worker's Job Object also sets
+`JOB_OBJECT_LIMIT_JOB_MEMORY` with the same size, so the worker and the helpers
+that join its job share one total. macOS: the watchdog adds the memory of the
+tracked helpers that are still the same process (`Descendants.live_pids`).
+Linux is unchanged (option C, documented in the threat model).
+
+| Check | Result |
+|---|---|
+| Suite with coverage (macOS arm64, Python 3.12) | **2,387 passed, 0 failed, 10 skipped**, 632 s, exit 0; coverage 92.73 %. The two new skips are the real checks below |
+| New unit tests (fakes, no real allocation): job flags and `JobMemoryLimit`; worker 1.5 GB + helper 1 GB over a 2 GB limit, worker alone not; a vanished helper counts 0; no tracker = worker only; `live_pids` leaves out a reused pid | pass |
+| `test_job_object_caps_the_worker_and_its_helpers_together` (real Job Object: 250 MB held, a child asking 250 MB under a 400 MB job) | Windows CI only; see the pull request |
+| `test_macos_watchdog_counts_a_helper_that_allocates` (inert helper growing to 2 GB, worker limit 1024 MB) | macOS CI runner only (`CI` set); skipped on the development Mac by rule |
+| `ruff check --no-cache .`, `mypy`, `bandit ... -ll` | clean; no issues in 70 source files; no medium or high findings |
+
+Behaviour change to note: a file whose helpers legitimately use a lot of memory
+(a large 7-Zip extraction, OCR) can now reach the limit that the worker alone did
+not, and end as `scan_failed` with a memory reason. Detection weights, thresholds,
+inspection coverage and the result schema are unchanged.
