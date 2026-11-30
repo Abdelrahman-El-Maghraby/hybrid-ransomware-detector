@@ -428,7 +428,12 @@ def _allow_file(path: str, note: str, allowlist_path: str) -> None:
         return
     os.makedirs(os.path.dirname(allowlist_path) or ".", exist_ok=True)
     clean_note = " ".join((note or os.path.basename(path)).split())
-    with open(allowlist_path, "a", encoding="utf-8") as fh:
+    with open(allowlist_path, "a+", encoding="utf-8") as fh:
+        fh.seek(0, os.SEEK_END)
+        if fh.tell():                       # a last line without a newline would swallow
+            fh.seek(fh.tell() - 1)          # the new entry (and break the old one)
+            if fh.read(1) != "\n":
+                fh.write("\n")
         fh.write(f"{digest}  # {clean_note}\n")
     print(f"Added to {allowlist_path}: {digest}  # {clean_note}")
 

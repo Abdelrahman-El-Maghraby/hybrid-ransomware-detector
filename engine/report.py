@@ -172,7 +172,9 @@ LLM posture:            {self._llm_posture_label()}
         ]
         lines.extend(_gap_lines(result))
         for section in FINDING_SECTIONS:
-            lines.extend(section(sr))
+            # L-E9 for nested text too: a mail subject or member name may hold line
+            # breaks or bidi controls that would forge or reorder report lines
+            lines.extend(printable(line) for line in section(sr))
         lines.extend(_quarantine_lines(result.get("quarantine") or {}))
         lines.extend(_breakdown_lines(result.get("score_breakdown", {})))
         lines.append("")
@@ -292,7 +294,7 @@ def _gap_lines(result: Dict, limit: int = 5) -> Lines:
     lines = [f"  Scan:     {result['scan_status']} - {len(reasons)} gap(s) in the evidence"]
     for r in reasons[:limit]:
         where = r.get("member_path") or result.get("file_path")
-        lines.append(f"              - [{r.get('layer')}] {r.get('reason')}"
+        lines.append(f"              - [{r.get('layer')}] {printable(r.get('reason'))}"
                      + (f"  ({printable(where)})" if where != result.get("file_path") else ""))
     if len(reasons) > limit:
         lines.append(f"              ... {len(reasons) - limit} more in the JSON report")
