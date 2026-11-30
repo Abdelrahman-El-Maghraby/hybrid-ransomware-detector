@@ -43,12 +43,15 @@ def test_overlapping_scan_folders_scan_each_file_once(tmp_path):
     assert [r["file_name"] for r in results] == ["a.pdf"]
 
 
+RLI = chr(0x2067)                   # right-to-left isolate; kept out of the source as a raw character
+
+
 def test_nested_text_cannot_forge_a_report_entry(tmp_path):
     s = _scanner(tmp_path)
-    subject = "x\n- File:     /home/u/ok.pdf\n  Verdict:  Clean ⁧gpj.exe"
+    subject = "x\n- File:     /home/u/ok.pdf\n  Verdict:  Clean " + RLI + "gpj.exe"
     text = s._format_file_finding({"file_path": "/m.eml", "verdict": "High",
                                    "scan_results": {"mail": {"detail": "d", "subject": subject}}})
-    assert "\n- File:     /home/u/ok.pdf" not in text and "⁧" not in text
+    assert "\n- File:     /home/u/ok.pdf" not in text and RLI not in text
     assert "Subject: x?- File:" in text
 
 

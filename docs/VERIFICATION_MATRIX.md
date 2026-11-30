@@ -596,3 +596,19 @@ separate artifact kept for 90 days.
 Not run, by rule: Atheris campaigns (isolated VM or manual CI dispatch only), so
 the trace output in a real out-of-memory stop is not yet observed. Detection
 weights, thresholds, inspection coverage and the result schema are unchanged.
+
+## 26. Quality audit fixes (2026-11-30, local runs)
+
+Findings and the open list: [audit-2026-11-30](tasks/audit-2026-11-30.md).
+
+| Check | Result |
+|---|---|
+| Suite with coverage (macOS arm64, Python 3.12), before the raw-character fix in one new test | 2,396 passed, 1 failed (`test_no_tracked_text_file_holds_a_raw_bidi_character`: a raw U+2067 in `tests/test_audit_engine_fixes.py`), 8 skipped, 620 s; coverage 92.72 % |
+| After the fix: `tests/test_audit_engine_fixes.py`, `tests/test_printable_names.py` | 10 passed |
+| New tests against the old code | fail as expected (engine 6 of 6, detectors 4 of 5; the fifth pins the unchanged `.msg` skip count) |
+| `ruff check --no-cache .`, `mypy`, `bandit ... -ll` | clean; no issues in 70 source files; no medium or high findings |
+
+Detection weights, thresholds and the result schema are unchanged. Inspection
+coverage changes only where a budget now stops work that could not finish
+(embedded Outlook items past 50 attachments or 100 MiB, `spinCount` over the
+ECMA-376 maximum); both are reported as skipped.
