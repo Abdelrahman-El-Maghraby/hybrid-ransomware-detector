@@ -104,6 +104,16 @@ The harness files (`fuzz/fuzz_b4.py`, `fuzz/fuzz_parsers.py`,
      disk falls under 2 GB (`df -h /tmp`): restore the snapshot; add VM memory
      or disk, not looser bounds.
 
+### Alternative: a GitHub-hosted runner
+
+The Apple Silicon development Mac cannot host the Ubuntu x86_64 VM this guide
+needs (the pinned Atheris wheel is x86_64 only). The manual workflow
+`.github/workflows/b4-validation.yml` runs the same steps 6.1 to 6.6 on a
+disposable Ubuntu 24.04 x86_64 runner (4 vCPU, 16 GB, no secrets), with the
+`head` revision set to the dispatched commit. Only text evidence is uploaded
+(90 days); generated and finding inputs never leave the runner. Dispatch it only
+with the owner's approval.
+
 ### Setup (network on)
 
 ```sh
