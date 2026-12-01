@@ -57,13 +57,13 @@ class Tracer:
         if self._above or self.dumps >= self.max_dumps:
             return False
         self._above = True
-        self.dumps += 1
         out = self.out or sys.stderr
         out.write(f"OOM-TRACE rss_mb={rss:.0f} threshold_mb={self.threshold_mb:.0f} "
                   f"target={self.label()}\n")
         out.flush()
         faulthandler.dump_traceback(out, all_threads=True)
         out.flush()
+        self.dumps += 1                    # after the write: a reader of dumps sees the text
         return True
 
     def _run(self, interval: float) -> None:
