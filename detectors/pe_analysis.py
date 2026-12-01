@@ -43,7 +43,7 @@ import re
 import struct
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Set, Tuple, Union
+from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
 
 from .entropy import shannon_entropy
 
@@ -257,12 +257,15 @@ class PeAnalyzer:
                     data = fh.read(self.max_read)
         except OSError as e:
             return PeResult(detail=f"Could not read file: {e}")
-        return self.analyze_bytes(data[: self.max_read], size)
+        return self.analyze_bytes(data[: self.max_read], size, cert_reader=lambda off: _read_at(path, off, 9))
 
-    def analyze_bytes(self, data: bytes, file_size: Optional[int] = None) -> PeResult:
+    def analyze_bytes(self, data: bytes, file_size: Optional[int] = None,
+                      cert_reader: Optional[Callable[[int], bytes]] = None) -> PeResult:
         """`file_size` is the real size when `data` is only the first part of
         the file: sections beyond what was read are then not "malformed", and
-        the overlay is not judged."""
+        the overlay is not judged. `cert_reader(offset)` returns the 9 bytes of
+        the file at `offset`, so the signature of a file larger than the read
+        can still be seen (audit D8)."""
         res = PeResult(truncated=bool(file_size and file_size > len(data)))
         pe = pe_header_offset(data)
         if pe is None:
@@ -274,7 +277,7 @@ class PeAnalyzer:
             if table is not None:
                 self._sections(data, table, count, res)
                 self._imports(data, dirs, res)
-                self._overlay(data, dirs, res)
+                self._overlay(data, dirs, res, file_size, cert_reader)
         except struct.error:
             res.malformed.append("truncated header")
         self._strings(data, res)
@@ -400,10 +403,18 @@ class PeAnalyzer:
 
     # ------------------------------------------------------------------ overlay
     @staticmethod
-    def _overlay(data: bytes, dirs: Sequence[Tuple[int, int]], res: PeResult) -> None:
+    def _overlay(data: bytes, dirs: Sequence[Tuple[int, int]], res: PeResult,
+                 file_size: Optional[int] = None,
+                 cert_reader: Optional[Callable[[int], bytes]] = None) -> None:
         sig_off, sig_size = dirs[DIR_SECURITY] if len(dirs) > DIR_SECURITY else (0, 0)
         end = max((s.raw_pointer + s.raw_size for s in res.sections if s.raw_size), default=0)
-        res.signature_present = _plausible_certificate(data, sig_off, sig_size, end)
+        if res.truncated and file_size and cert_reader is not None:
+            # the certificate ends the file, past what was read: check its header on disk
+            header = cert_reader(sig_off) if sig_off and sig_off + 9 <= file_size else b""
+            res.signature_present = _plausible_certificate_header(header, sig_off, sig_size,
+                                                                  end, file_size)
+        else:
+            res.signature_present = _plausible_certificate(data, sig_off, sig_size, end)
         if not end or end >= len(data) or res.truncated:
             return
         overlay = data[end:]
@@ -505,12 +516,28 @@ def _plausible_certificate(data: bytes, offset: int, size: int, sections_end: in
     """M23: the security directory counts as an Authenticode signature only when it
     sits after the sections, ends the file (padded to 8 bytes) and starts with a
     plausible WIN_CERTIFICATE header. The signature itself is not verified."""
+    return _plausible_certificate_header(data[offset:offset + 9] if offset else b"", offset,
+                                         size, sections_end, len(data))
+
+
+def _plausible_certificate_header(header: bytes, offset: int, size: int, sections_end: int,
+                                  file_size: int) -> bool:
+    """The M23 test on the 9 bytes at `offset` of a file of `file_size` bytes."""
     if not (offset and size >= 9 and offset >= sections_end
-            and offset + size == len(data)):
+            and offset + size == file_size and len(header) == 9):
         return False
-    length, revision, kind = struct.unpack_from("<IHH", data, offset)
+    length, revision, kind = struct.unpack_from("<IHH", header, 0)
     return (8 < length <= size and revision in _CERT_REVISIONS and kind in _CERT_TYPES
-            and data[offset + 8] == 0x30)
+            and header[8] == 0x30)
+
+
+def _read_at(path: PathLike, offset: int, count: int) -> bytes:
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(offset)
+            return fh.read(count)
+    except OSError:
+        return b""
 
 
 def _embedded_pe(overlay: bytes, window: int = 1024 * 1024, limit: int = 64) -> bool:
