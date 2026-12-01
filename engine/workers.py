@@ -995,12 +995,6 @@ def stopped_result(provisional: Dict, state: Optional[Dict], external: Dict[str,
     return result
 
 
-def sandbox_stopped_result(provisional: Dict, state: Optional[Dict], timeout: float,
-                           elapsed: float) -> Dict:
-    """The M26 form of stopped_result (the sandbox only)."""
-    return stopped_result(provisional, state, {}, timeout, elapsed)
-
-
 def _stopped_text(what: str, timeout: float) -> str:
     return (f"{what} did not answer before the scan time limit ({int(timeout)}s); the worker "
             f"was stopped and the other layers' findings are kept")

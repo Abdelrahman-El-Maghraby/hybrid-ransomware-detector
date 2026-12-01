@@ -828,7 +828,7 @@ def test_a_provisional_result_over_the_size_limit_is_not_sent(monkeypatch):
 def test_the_stopped_result_completes_the_sandbox_entry(state, task, transmission, listed):
     prov = _provisional()
     progress = None if state is None else {"submission": state, "task_id": task}
-    r = W.sandbox_stopped_result(prov, progress, 4, 4.2)
+    r = W.stopped_result(prov, progress, {}, 4, 4.2)
     box = r["scan_results"]["sandbox"]
     assert box["submission"] == (state or "not_attempted")
     assert box["transmission"] == transmission and box["task_id"] == task
