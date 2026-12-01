@@ -115,3 +115,22 @@ def test_a_large_script_is_refused_before_it_is_read(tmp_path, monkeypatch):
         raise AssertionError("the whole file was read")
     monkeypatch.setattr(EM.Path, "read_bytes", no_read)
     assert emu.emulate(str(big)).detail == "script too large to emulate"
+
+
+def test_a_plain_jse_is_emulated_as_written(tmp_path, monkeypatch):
+    """Audit D9: without a #@~^ block the decode is empty; box-js got an empty file."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    seen = tmp_path / "seen.js"
+    tool = bin_dir / "box-js"
+    tool.write_text(f"""#!{sys.executable}
+import shutil, sys
+shutil.copy(next(a for a in sys.argv[1:] if a.endswith("sample.js")), {str(seen)!r})
+""")
+    tool.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
+    sc = RS.RansomwareScanner(_config(tmp_path, cache_enabled=False, emulation_enabled=True))
+    jse = tmp_path / "scan" / "plain.jse"
+    jse.write_text("WScript.Echo('plain');")
+    sc.scan_file(str(jse))
+    assert seen.read_text() == "WScript.Echo('plain');"

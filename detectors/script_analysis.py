@@ -393,11 +393,15 @@ class ScriptResult:
         return "download" in self.categories and "execute" in self.categories
 
     def as_dict(self) -> Dict:
-        return {"language": self.language, "encoded": self.encoded,
-                "decoded_layers": self.decoded_layers,
-                "decoded_fragments": self.decoded_fragments, "behaviour": self.categories,
-                "dropper": self.dropper, "obfuscation": self.obfuscation,
-                "urls": self.urls[:10], "truncated": self.truncated, "detail": self.detail}
+        out = {"language": self.language, "encoded": self.encoded,
+               "decoded_layers": self.decoded_layers,
+               "decoded_fragments": self.decoded_fragments, "behaviour": self.categories,
+               "dropper": self.dropper, "obfuscation": self.obfuscation,
+               "urls": self.urls[:10], "truncated": self.truncated, "detail": self.detail}
+        if self.truncated:      # audit D7: the scan must not read as complete
+            out["not_checked"] = (f"script text after the first {MAX_READ // (1024 * 1024)} MiB "
+                                  "not analysed")
+        return out
 
 
 def _suffix(path: PathLike) -> str:
