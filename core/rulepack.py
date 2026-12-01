@@ -114,11 +114,19 @@ def trusted_fingerprints(encoded: Iterable[str]) -> List[str]:
 
 
 def _public_keys(encoded: Iterable[str]) -> List[Ed25519PublicKey]:
+    """The valid keys. A malformed entry (not base64, not 32 bytes) is skipped with a
+    warning: it trusts nothing, and one typo no longer stops every entry point at
+    start-up (audit A5). With no valid key a signed pack is still refused."""
     keys = []
     for k in encoded:
         k = k.strip()
-        if k:
+        if not k:
+            continue
+        try:
             keys.append(Ed25519PublicKey.from_public_bytes(base64.b64decode(k)))
+        except ValueError:
+            logger.warning("Ignoring a RULEPACK_PUBLIC_KEYS entry that is not a base64 "
+                           "Ed25519 public key", extra={"event": "rulepack_bad_key"})
     return keys
 
 
