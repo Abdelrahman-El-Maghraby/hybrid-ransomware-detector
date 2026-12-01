@@ -580,7 +580,13 @@ class MailAnalyzer:
                 html_body = raw_html.decode("utf-8", errors="replace")
             self._judge_body(prop(_P_BODY) or "", html_body, res)
 
-            for storage in _attachment_storages(ole, ""):
+            storages = _attachment_storages(ole, "")
+            for i, storage in enumerate(storages):
+                if len(res.attachments) >= self.max_attachments:
+                    # each remaining storage would be skipped one by one, with ~7
+                    # linear olefile lookups each (O(n^2) on 40k storages)
+                    res.attachments_skipped += len(storages) - i
+                    break
                 data = _msg_binary(ole, _P_ATTACH_DATA, storage)
                 name = (prop(_P_ATTACH_LONG_NAME, storage) or prop(_P_ATTACH_NAME, storage)
                         or "attachment.bin")
@@ -603,7 +609,10 @@ class MailAnalyzer:
                     else:
                         # An Outlook item attached to an Outlook item: rebuilt as
                         # .eml so it is scanned like any attached e-mail.
-                        eml = _embedded_msg_to_eml(ole, embedded, 1)
+                        budget = {"left": self.max_attachments, "bytes": self.max_total_bytes,
+                                  "skipped": 0}
+                        eml = _embedded_msg_to_eml(ole, embedded, 1, budget)
+                        res.attachments_skipped += budget["skipped"]
                         title = (prop(_P_DISPLAY_NAME, storage)
                                  or _msg_string(ole, _P_SUBJECT, embedded) or "attached-message")
                         self._add_attachment(eml, _eml_name(title), "message/rfc822", sandbox, res)
@@ -973,9 +982,14 @@ def _eml_name(title: str) -> str:
     return title[:100] + ("" if title.lower().endswith(".eml") else ".eml")
 
 
-def _embedded_msg_to_eml(ole, base: str, depth: int) -> bytes:
+def _embedded_msg_to_eml(ole, base: str, depth: int, budget: Dict[str, int]) -> bytes:
     """Rebuild an embedded Outlook item as RFC 822 bytes (headers, bodies,
-    attachments; deeper embedded items recursively, up to a fixed depth)."""
+    attachments; deeper embedded items recursively, up to a fixed depth).
+
+    `budget` ("left" attachments, "bytes", "skipped"), shared by the nested
+    items, bounds what is held: streams may overlap inside one FAT chain, so
+    K attachments of a 2.5 MB file could read about K^2/2 sectors (audit
+    2026-11-30). Past the budget an attachment is counted in "skipped"."""
     from email.mime.application import MIMEApplication
     from email.mime.message import MIMEMessage
     from email.mime.multipart import MIMEMultipart
@@ -1009,6 +1023,10 @@ def _embedded_msg_to_eml(ole, base: str, depth: int) -> bytes:
         body.attach(MIMEText(raw_html.decode("utf-8", errors="replace"), "html", "utf-8"))
     out.attach(body)
     for storage in _attachment_storages(ole, base):
+        if budget["left"] <= 0:
+            budget["skipped"] += 1
+            continue
+        budget["left"] -= 1
         data = _msg_binary(ole, _P_ATTACH_DATA, storage)
         nested = f"{storage}/{_EMBEDDED_MSG}"
         name = (prop(_P_ATTACH_LONG_NAME, storage) or prop(_P_ATTACH_NAME, storage)
@@ -1018,7 +1036,7 @@ def _embedded_msg_to_eml(ole, base: str, depth: int) -> bytes:
             if payload is not None:
                 name, data = payload
         elif data is None and depth < _MAX_EMBEDDED_DEPTH and ole.exists(nested):
-            inner = email.message_from_bytes(_embedded_msg_to_eml(ole, nested, depth + 1),
+            inner = email.message_from_bytes(_embedded_msg_to_eml(ole, nested, depth + 1, budget),
                                              policy=email.policy.compat32)
             part = MIMEMessage(inner)
             title = prop(_P_DISPLAY_NAME, storage) or inner.get("Subject") or "attached-message"
@@ -1027,6 +1045,10 @@ def _embedded_msg_to_eml(ole, base: str, depth: int) -> bytes:
             continue
         if data is None:
             continue
+        if len(data) > budget["bytes"]:
+            budget["skipped"] += 1
+            continue
+        budget["bytes"] -= len(data)
         att = MIMEApplication(data, Name=name)
         att.add_header("Content-Disposition", "attachment", filename=name)
         out.attach(att)

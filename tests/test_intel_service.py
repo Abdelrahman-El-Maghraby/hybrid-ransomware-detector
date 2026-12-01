@@ -251,6 +251,15 @@ def test_llm_session_is_allowlisted_too(tmp_path):
     assert "Authorization" not in service.llm.http.headers          # the CAPE token stays put
 
 
+def test_lookups_and_uploads_share_one_virustotal_pace(tmp_path):
+    """Audit 2026-11-30: one key has one quota; two limiters let the service send
+    twice the configured requests per minute."""
+    pytest.importorskip("fastapi")
+    from api.intel import IntelService
+    service = IntelService(_intel_config(tmp_path, virustotal_upload_unknown=True))
+    assert service._vt_upload.vt_limiter is service._vt.vt_limiter
+
+
 # ------------------------------------------------------------- analysis -> intel
 pytestmark_unix = pytest.mark.skipif(not hasattr(socket, "AF_UNIX") or sys.platform == "win32",
                                      reason="Unix domain sockets")

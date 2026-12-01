@@ -43,6 +43,13 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   record with no engine results (RV-V1).
 - Alert outbox: non-UTF-8 entries removed, a deleted `sent/` folder recreated
   (RV-O1, RV-O2). Canary checks run on their own thread (RV-C1).
+- Audit 2026-11-30 ([findings](docs/tasks/audit-2026-11-30.md)): e-mail alerts
+  for a file name cut on a space; one VirusTotal pace for lookups and uploads in
+  the intel service; every X-Forwarded-For line read; unreadable folders logged;
+  nested report text made printable; overlapping scan folders scan a file once;
+  `--allow` on a file without a final newline; canary alert files never
+  overwritten; embedded Outlook items within the attachment budget; faster
+  `.msg` cap and hidden-column checks; absurd Office key-derivation costs skipped.
 
 ## [4.8.0] — 2026-11-25
 

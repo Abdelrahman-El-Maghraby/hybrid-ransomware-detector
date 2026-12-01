@@ -7,10 +7,10 @@
 - Pending owner approval for an active task: none.
 
 The 2026-11-30 work is recorded in [VERIFICATION_MATRIX.md](VERIFICATION_MATRIX.md)
-sections 24 to 26 and its pull requests: #53 and #54 (merged), #55 (PR-M1), #56
-(draft, B4 validation on a GitHub-hosted runner, not dispatched without owner
-approval) and #57 (quality audit; open findings in
-`docs/tasks/audit-2026-11-30.md` once merged).
+sections 24 to 26 and its pull requests: #53, #54, #57 and #58 (merged), #55
+(PR-M1) and #56 (draft, B4 validation on a GitHub-hosted runner, not dispatched
+without owner approval). Open audit findings for owner decision:
+[tasks/audit-2026-11-30.md](tasks/audit-2026-11-30.md).
 
 Start a new authorised task on its task branch, then replace this idle state
 with its sanitised technical checkpoint. Follow [AI_WORKFLOW.md](AI_WORKFLOW.md)

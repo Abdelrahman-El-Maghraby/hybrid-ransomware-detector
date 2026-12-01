@@ -129,9 +129,19 @@ class ProtectionMixin:
                   "Recommended: disconnect this machine from the network, do not reboot, "
                   "and investigate running processes."]
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        alert = Path(self.report_dir) / f"canary_alert_{stamp}.txt"
         try:
-            alert.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            # exclusive creation: two trips in the same second (watcher and
+            # scheduled check) keep both files and their containment records
+            n = 1
+            while True:
+                alert = Path(self.report_dir) / (f"canary_alert_{stamp}.txt" if n == 1
+                                                  else f"canary_alert_{stamp}_{n}.txt")
+                try:
+                    with open(alert, "x", encoding="utf-8") as fh:
+                        fh.write("\n".join(lines) + "\n")
+                    break
+                except FileExistsError:
+                    n += 1
         except OSError as e:
             logger.error("Could not write canary alert file: %s", e)
         if notify:
