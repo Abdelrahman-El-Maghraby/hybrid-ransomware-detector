@@ -1,0 +1,101 @@
+name: b4-validation
+
+# B4 validation (docs/tasks/b4-vm-validation-guide.md, steps 6.1 to 6.6) on a
+# disposable GitHub-hosted runner instead of a local VM: Ubuntu 24.04 x86_64,
+# 4 vCPU, 16 GB RAM, deleted after each job, no secrets (contents: read).
+# Inputs are generated inert fixtures and fuzzer mutations only; no sample is
+# downloaded. Only text evidence is uploaded: never the generated or finding
+# input files. Manual dispatch only, with the owner's approval.
+on:
+  workflow_dispatch:
+    inputs:
+      campaigns:
+        description: Run the four one-hour campaigns (step 6.5)
+        type: boolean
+        default: true
+      baseline:
+        description: Also run the baseline campaigns and replay an OOM input (step 6.6, question B)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  BASE: 673acdc
+  B4_COMMITS: 63658a3 2a6f76c 29f2206
+  LLM_PROVIDER: none
+
+jobs:
+  probes:                       # steps 6.1 to 6.4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Setup (three revisions side by side)
+        run: |
+          sudo apt-get update && sudo apt-get install -y 7zip unar libzbar0 time
+          bash .github/b4/setup.sh "$GITHUB_SHA"
+      - name: Steps 6.1 to 6.4
+        run: bash .github/b4/probes.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        if: always()
+        with:
+          name: b4-evidence-probes
+          path: ${{ runner.temp }}/b4-evidence
+          retention-days: 90
+
+  campaign:                     # step 6.5 (and 6.6 for base)
+    needs: probes
+    if: inputs.campaigns || inputs.baseline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [b4, parsers]
+        rev: [b4only, head, base]
+    steps:
+      - name: Skip revisions not requested
+        id: want
+        env:
+          REV: ${{ matrix.rev }}
+          CAMPAIGNS: ${{ inputs.campaigns }}
+          BASELINE: ${{ inputs.baseline }}
+        run: |
+          if [ "$REV" = base ]; then want=$BASELINE; else want=$CAMPAIGNS; fi
+          echo "run=$want" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        if: steps.want.outputs.run == 'true'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        if: steps.want.outputs.run == 'true'
+        with:
+          python-version: '3.12'
+      - name: Setup
+        if: steps.want.outputs.run == 'true'
+        run: |
+          sudo apt-get update && sudo apt-get install -y 7zip unar libzbar0 time
+          bash .github/b4/setup.sh "$GITHUB_SHA" "$REV"
+        env:
+          REV: ${{ matrix.rev }}
+      - name: One-hour campaign
+        if: steps.want.outputs.run == 'true'
+        env:
+          G: ${{ matrix.group }}
+          REV: ${{ matrix.rev }}
+        run: bash .github/b4/campaign.sh "$G" "$REV"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        if: always() && steps.want.outputs.run == 'true'
+        with:
+          name: b4-evidence-${{ matrix.group }}-${{ matrix.rev }}
+          path: ${{ runner.temp }}/b4-evidence
+          retention-days: 90
