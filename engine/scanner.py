@@ -364,7 +364,10 @@ class RansomwareScanner(StagedPipelineMixin, ProtectionMixin, ReportMixin, Exter
         exts = tuple(ext.lower() for ext in self.file_extensions)
         canary_paths = self.canaries.paths()
         try:
-            for root, _, files in os.walk(directory):
+            # an unreadable folder is otherwise skipped without a word
+            for root, _, files in os.walk(directory, onerror=lambda e: logger.warning(
+                    "Cannot read %s: %s", e.filename, e.strerror,
+                    extra={"event": "walk_error", "path": e.filename})):
                 for filename in files:
                     full_path = os.path.join(root, filename)
                     if impact is not None:
@@ -497,7 +500,16 @@ class RansomwareScanner(StagedPipelineMixin, ProtectionMixin, ReportMixin, Exter
                 logger.warning("Directory does not exist: %s", directory)
 
         self.last_impact = impact
-        return self._scan_targets(targets, progress_callback, cancel_event)
+        # overlapping folders (~/Downloads and ~/Downloads/work) list a file twice:
+        # scan it once, under the first spelling
+        seen: set = set()
+        unique = []
+        for t in targets:
+            key = os.path.realpath(t)
+            if key not in seen:
+                seen.add(key)
+                unique.append(t)
+        return self._scan_targets(unique, progress_callback, cancel_event)
 
     # ------------------------------------------------------------------ run
     def scan_mailbox(self):

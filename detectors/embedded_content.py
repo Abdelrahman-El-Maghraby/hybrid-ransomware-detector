@@ -72,6 +72,7 @@ MAX_CHM_READS = 1000
 CHM_READ_LIMIT_MARK = "help pages not read (read limit"
 CHM_MEMBER_LIMIT_MARK = "member limit reached (help file)"
 MAX_MEMBER_BYTES = 30 * 1024 * 1024
+MAX_SPIN_COUNT = 10_000_000                # the ECMA-376 maximum for spinCount
 
 ONENOTE_MAGIC = bytes.fromhex("E4525C7B8CD8A74DAEB15378D02996D3")
 _ONENOTE_FILEDATA = bytes.fromhex("E716E3BD65261145A4C48D4D0B7A9EAC")
@@ -396,6 +397,17 @@ class EmbeddedContentAnalyzer:
         from_message = [p for p in self.password_source() if p]
         candidates = list(dict.fromkeys([*from_message, *DEFAULT_OFFICE_PASSWORDS,
                                          path.stem, path.stem.lower()]))
+        try:
+            with open(path, "rb") as fh:
+                office = msoffcrypto.OfficeFile(fh)
+                spin = int(getattr(office, "info", {}).get("spinValue", 0) or 0)
+        except Exception:
+            spin = 0
+        if spin > MAX_SPIN_COUNT:
+            # the key derivation loops spinCount times in Python per password: a
+            # file-chosen 2^31 would hold the worker to its time limit (audit)
+            res.skip("password-protected document; key derivation cost out of range")
+            return
         for pwd in candidates:
             try:
                 with open(path, "rb") as fh:

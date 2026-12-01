@@ -21,7 +21,6 @@ from typing import Dict, Iterable, List, Optional, Union
 
 logger = logging.getLogger("RansomwareScanner")
 
-RANK = {"Clean": 0, "Low": 1, "Medium": 2, "High": 3, "Critical": 4}
 
 
 def write_jsonl(results: Iterable[Dict], path: Union[str, Path]) -> int:

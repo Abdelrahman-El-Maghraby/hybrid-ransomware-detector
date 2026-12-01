@@ -74,6 +74,14 @@ def test_spoofed_forwarded_for_cannot_escape_the_lockout():
                      True) == "198.51.100.7"                      # Unix socket peer: no address
 
 
+def test_a_second_forwarded_for_line_from_the_proxy_wins():
+    """Audit 2026-11-30: a proxy that adds its own header line (HAProxy) must not
+    leave the client's line in charge."""
+    scope = {"client": ("172.18.0.2", 1),
+             "headers": [(b"x-forwarded-for", b"203.0.113.9"), (b"X-Forwarded-For", b"198.51.100.7")]}
+    assert client_ip(scope, True) == "198.51.100.7"
+
+
 @pytest.fixture
 def make_api(tmp_path, monkeypatch):
     pytest.importorskip("fastapi")

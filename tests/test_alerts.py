@@ -320,6 +320,14 @@ def test_a_hostile_file_name_cannot_inject_headers_or_reorder_text():
     assert clean_text("a\r\nb\tc\u200fd", 50) == "a b cd"
 
 
+def test_a_name_cut_on_a_space_is_still_a_valid_alert_field():
+    """Audit 2026-11-30: a 120-character cut that ended on a space failed the
+    file_name check, so the e-mail alert was retried for 24 h, then dropped."""
+    from core.mailer import validate_fields
+    fields = OB.verdict_alert(_result(name="a" * 119 + " b.docx"))["email"]
+    assert fields["file_name"] == "a" * 119 and validate_fields(fields)["file_name"] == "a" * 119
+
+
 @pytest.mark.parametrize("change", [
     {"to": "attacker@evil.example"}, {"body": "free text"}, {"attachments": []},
     {"verdict": "Catastrophic"}, {"kind": "other"}, {"alert_id": "x"}, {"sha256": "zz"},

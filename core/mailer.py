@@ -70,11 +70,12 @@ class RateLimited(MailError):
 
 def clean_text(value: Any, limit: int) -> str:
     """Printable text only: control and format characters (CR, LF, RTLO ...)
-    removed, whitespace collapsed, truncated."""
+    removed, whitespace collapsed, truncated. Idempotent: a cut that ends on a
+    space drops it, so checking a cleaned value again accepts it."""
     text = "".join(" " if ch.isspace() else ch for ch in str(value)
                    if ch.isspace()
                    or unicodedata.category(ch) not in ("Cc", "Cf", "Cs", "Co", "Cn"))
-    return " ".join(text.split())[:limit]
+    return " ".join(text.split())[:limit].rstrip()
 
 
 def validate_fields(payload: Any) -> Dict[str, Any]:

@@ -642,13 +642,20 @@ def _col_index(letters: str) -> int:
     return n
 
 
+_MAX_COLUMN = 16384                  # XFD, the last column a sheet can have
+
+
 def _hidden_columns(sheet_root) -> set:
-    cols: set = set()
+    """Column numbers (1..16384) marked hidden. One mark per column, so 700k
+    full-width <col> elements cost one pass, not 700k set updates (audit)."""
+    marks = bytearray(_MAX_COLUMN + 1)
     for col in sheet_root.iter(f"{_S}col"):
         if col.get("hidden") in ("1", "true"):
             try:
                 lo, hi = int(col.get("min", 0)), int(col.get("max", 0))
             except ValueError:
                 continue
-            cols.update(range(lo, min(hi, lo + 16384) + 1))
-    return cols
+            lo, hi = max(lo, 1), min(hi, lo + 16384, _MAX_COLUMN)
+            if lo <= hi:
+                marks[lo:hi + 1] = b"\x01" * (hi - lo + 1)
+    return {i for i, v in enumerate(marks) if v}
