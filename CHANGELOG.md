@@ -27,7 +27,9 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - Bounded memory for hostile OLE streams and per-page PDF decoding (B4-O1,
-  B4-P1); the original B4 fuzz out-of-memory is still unconfirmed.
+  B4-P1). Validated 2026-12-02 on GitHub-hosted runners: they remove the
+  reproduced fuzzing out-of-memory stops, and 27.5 / B4 is closed (the original
+  2026-10-29 inputs expired, so their exact cause is not confirmed).
 - CAPE reports are read within 128 MiB; a larger one is a sandbox error
   (PR-S2). Quarantine restore never overwrites a file that appears meanwhile
   (PR-Q1); a restarted folder monitor never revives its stopped loop (PR-F1).
