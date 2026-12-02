@@ -17,6 +17,10 @@ on:
         description: Also run the baseline campaigns and replay an OOM input (step 6.6, question B)
         type: boolean
         default: false
+      worker_memory_mb:
+        description: WORKER_MEMORY_MB for step 6.4 (512 fails on Linux; see probes.sh)
+        type: string
+        default: '1024'
 
 permissions:
   contents: read
@@ -43,6 +47,8 @@ jobs:
           sudo apt-get update && sudo apt-get install -y 7zip unar libzbar0 time
           bash .github/b4/setup.sh "$GITHUB_SHA"
       - name: Steps 6.1 to 6.4
+        env:
+          WORKER_MB: ${{ inputs.worker_memory_mb }}
         run: bash .github/b4/probes.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         if: always()

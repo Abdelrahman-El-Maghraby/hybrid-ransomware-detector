@@ -27,7 +27,9 @@ sudo dmesg | grep -i "out of memory" > "$E/6.5-$G-$N-kernel-oom.txt" || true
 FINDINGS=$(find "$W/artifacts" -type f \( -name 'oom-*' -o -name 'crash-*' -o -name 'timeout-*' \) | head -1)
 if [ "$N" = base ] && [ -n "$FINDINGS" ]; then          # step 6.6
   prlimit --as=$((512*1024*1024)) -- timeout 30 python3 -c "import sys,hashlib; d=open(sys.argv[1],'rb').read(); print('file=', sys.argv[1].rsplit('/',1)[-1], 'size=',len(d),'sha256=',hashlib.sha256(d).hexdigest(),'first_byte=',d[0])" "$FINDINGS" | tee "$E/6.6-$G-classify.txt"
-  bash "$(dirname "$0")/setup.sh" "$GITHUB_SHA" b4only head > "$E/6.6-setup.log" 2>&1
+  # setup.sh adds worktrees, so it runs from the checkout (the base worktree has no .github/b4)
+  (cd "$GITHUB_WORKSPACE" && bash .github/b4/setup.sh "$GITHUB_SHA" b4only head) > "$E/6.6-setup.log" 2>&1 \
+    || { echo "6.6 setup failed: replay not run" | tee "$E/6.6-$G-summary.txt"; exit 1; }
   for M in base b4only head; do
     (cd "$T/b4-$M" && prlimit --as=$((6*1024*1024*1024)) --cpu=300 -- timeout 300 /usr/bin/time -v .venv/bin/python "fuzz/fuzz_$G.py" \
        -runs=1 -rss_limit_mb=512 "$FINDINGS" > "$E/6.6-$G-replay-$M.log" 2>&1; echo "exit=$?" >> "$E/6.6-$G-replay-$M.log")
