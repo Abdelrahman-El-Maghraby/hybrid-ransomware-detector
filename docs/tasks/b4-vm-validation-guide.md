@@ -299,3 +299,8 @@ of these wordings:
 
 Campaigns alone never close B4. Send the contents of `~/b4-evidence/` (logs and
 numbers only) so the register and `docs/VERIFICATION_MATRIX.md` can be updated.
+
+**Outcome (2026-12-02):** run on GitHub-hosted runners (the `b4-validation`
+workflow); the second wording applies. Results: verification matrix section 28.
+Step 6.4 needed `WORKER_MEMORY_MB=1024` on every revision (calibration rule above):
+at 512 no worker could start.

@@ -37,11 +37,15 @@ done
 grep -H "Maximum resident\|^exit=" "$E"/6.3-*.log | tee "$E/6.3-summary.txt"
 for f in "$E"/6.3-*-1m.doc.log "$E"/6.3-*-2x1m.pdf.log; do grep -q "^exit=0$" "$f" || { echo "control failed: $f"; FAILED=1; }; done
 
-# 6.4 product path (isolated worker, 512 MB)
+# 6.4 product path (isolated worker). Guide: "if a control fails at 512, use 1024
+# for every revision and record it". On the 2026-12-01 run every control failed at
+# 512 (RLIMIT_AS: OpenBLAS could not start its threads), so the default is 1024.
+WORKER_MB=${WORKER_MB:-1024}
+echo "worker_memory_mb=$WORKER_MB" | tee "$E/6.4-calibration.txt"
 for N in base b4only head; do
   R=$T/b4-$N; mkdir -p "$T/b4-scan-$N"; cd "$T/b4-scan-$N" || exit 1
   for f in ole-loop-1m.doc ole-loop-512m.doc pdf-2x1m.pdf pdf-12x64m.pdf; do
-    ISOLATE_SCANS=true WORKER_MEMORY_MB=512 run "$E/6.4-$N-$f.log" prlimit --as=$((4*1024*1024*1024)) --cpu=600 -- timeout 600 \
+    ISOLATE_SCANS=true WORKER_MEMORY_MB=$WORKER_MB run "$E/6.4-$N-$f.log" prlimit --as=$((4*1024*1024*1024)) --cpu=600 -- timeout 600 \
       /usr/bin/time -v "$R/.venv/bin/python" "$R/RansomwareScanner.py" --scan-file "$I/$f"
   done
 done

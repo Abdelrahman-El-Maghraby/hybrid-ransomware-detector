@@ -649,3 +649,33 @@ Detection weights, thresholds and the result schema are unchanged (`script_analy
 gains an optional `not_checked` key). Scans of large installers, notebooks and
 scripts, and of archives with an encrypted member after the 200th, can now read
 partial or locked where they read complete.
+
+## 28. B4 validation on GitHub-hosted runners (2026-12-02)
+
+The [VM guide](tasks/b4-vm-validation-guide.md) steps 6.1 to 6.6, run by the
+`b4-validation` workflow on Ubuntu 24.04 x86_64 runners (4 vCPU, 16 GB, deleted
+after each job). Revisions: `base` = `673acdc`; `b4only` = `673acdc` +
+`63658a3`, `2a6f76c`, `29f2206`; `head` = `main` at dispatch. Runs
+[46767387658](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/actions/runs/46767387658)
+(probes and all campaigns; one job re-run after a PyPI download hash mismatch) and
+[46778951882](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/actions/runs/46778951882)
+(fixed 6.6 replay, 6.4 at 1024 MB). Only text evidence was kept.
+
+| Step | Result |
+|---|---|
+| 6.1 repair tests | passed on `b4only` and `head`; `b4only` dependency diff empty |
+| 6.3 OLE `ole-loop-512m.doc` (peak RSS) | `base` 1,373,708 KB; `b4only` 188,684 KB; `head` 188,352 KB; control 188,688 to 190,156 KB; all exit 0 |
+| 6.3 PDF `pdf-12x64m.pdf` | `base` 1,044,664 KB; `b4only` 389,328 KB; `head` 389,580 KB; control 194,744 to 195,188 KB. Above the guide's estimate (250 MB): one 64 MB page decoded plus its text, not all twelve |
+| 6.4 product path at 512 MB | every control failed on every revision: no worker started (OpenBLAS threads under `RLIMIT_AS`); failed closed. Recorded as WM-1 |
+| 6.4 at 1024 MB (calibrated) | controls pass. `base` OLE: `scan_failed` ("can't start new thread"), Medium, parent healthy (exit 0). `b4only` and `head`: normal results. The PDF fits within 1024 MB on every revision |
+| 6.5 campaigns, one hour each | `b4`/`b4only` 1,605,963 runs, peak 287 MB; `b4`/`head` 2,091,230 runs, 295 MB; `parsers`/`b4only` 1,489,825 runs, 290 MB; `parsers`/`head` 1,502,440 runs, 280 MB. All exit 0, no finding files |
+| 6.5 on `base` (6.6) | out-of-memory stops in both groups: run 1 at 4,421 and 4,412 MB; run 2 `b4` at 4,157 MB, `parsers` a timeout input (peak 1,829 MB) |
+| 6.6 replay at 512 MB | `oom-dddf...` (3,253 bytes, target 3 macro-doc): `base` OOM 621 MB, `b4only` 248 MB exit 0, `head` 249 MB exit 0. `timeout-4a96...` (3,196 bytes, target 5 `.msg`): `base` OOM 630 MB, `b4only` 239 MB exit 0, `head` 240 MB exit 0 |
+
+Conclusion (guide section 8, second wording): candidate repairs validated; a
+reproduced OOM is removed by them; historical inputs not available; historical
+cause not confirmed. The corpus hashes differ between revisions (the seed
+generator changed after `673acdc`), so the campaigns are not compared with each
+other; the attribution rests on the replay. The first run's `base` inputs (targets
+4 macro-xls and 5 `.msg`) were replayed only on `base` because of a script fault,
+fixed in pull request #60. Not covered: macOS and Windows, real samples.
