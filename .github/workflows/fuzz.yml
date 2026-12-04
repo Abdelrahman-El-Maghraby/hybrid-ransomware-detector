@@ -79,7 +79,7 @@ jobs:
             -max_len=1048576 -seed=20261030 -print_final_stats=1 \
             -artifact_prefix="$RUNNER_TEMP/fuzz-$GROUP/artifacts/" \
             "$RUNNER_TEMP/fuzz-$GROUP/corpus" 2>&1 | tee "$RUNNER_TEMP/fuzz-$GROUP/run.log"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:
           name: atheris-${{ matrix.group }}
@@ -87,7 +87,7 @@ jobs:
           retention-days: 14
       # B4: the 2026-10-29 OOM inputs expired with the 14-day logs before they
       # could be replayed. Keep finding inputs (oom-/crash-/timeout-) for 90 days.
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:
           name: atheris-${{ matrix.group }}-findings
