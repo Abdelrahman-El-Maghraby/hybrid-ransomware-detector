@@ -42,7 +42,6 @@ import hashlib
 import hmac
 import json
 import logging
-import math
 import os
 import re
 import shutil
@@ -55,7 +54,9 @@ from typing import Any, Callable, Dict, List, Optional
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
+from api.limits import SAFE_EXT as _SAFE_EXT
 from api.limits import BodyLimit, TokenBuckets
+from api.limits import env_number as _env_number
 from core.http import RateLimiter, build_session, origin
 from engine.external import ExternalLookupsMixin
 
@@ -65,24 +66,9 @@ MAX_LLM_CHARS = 8000                       # the analysis side sends about 5,100
 MAX_TASKS = 10_000                         # remembered sandbox task ids
 VIRUSTOTAL_ORIGIN = "https://www.virustotal.com"
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
-_SAFE_EXT = re.compile(r"^\.[A-Za-z0-9]{1,8}$")
 OPERATIONS = ("capabilities", "vt_lookup", "vt_upload", "llm_analyze", "sandbox_submit",
               "sandbox_poll", "alert_email")
 MAX_SENT_IDS = 10_000                      # remembered e-mail alert ids (de-duplication)
-
-
-def _env_number(name: str, default: float, positive: bool = False) -> float:
-    """A numeric setting. nan, inf and negative values are refused (L-E2 for the API):
-    they pass or fail every comparison and switched rate limits and the lockout off."""
-    raw = os.getenv(name, "")
-    try:
-        number = float(raw or default)
-    except ValueError:
-        raise RuntimeError(f"{name} must be a number") from None
-    if not math.isfinite(number) or number < 0 or (positive and number <= 0):
-        raise RuntimeError(f"{name}={raw!r} must be a finite number "
-                           f"{'above 0' if positive else 'of at least 0'}")
-    return number
 
 
 def _origins(*urls: str) -> List[str]:

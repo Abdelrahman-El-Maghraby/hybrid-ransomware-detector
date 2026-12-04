@@ -71,7 +71,8 @@ def test_job_object_is_configured_and_kept(monkeypatch):
     assert W._windows_job_limit(300, kernel32=k)
     flags = k.limits.BasicLimitInformation.LimitFlags
     assert flags & W.JOB_OBJECT_LIMIT_PROCESS_MEMORY and flags & W.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-    assert k.limits.ProcessMemoryLimit == 300 << 20
+    assert flags & W.JOB_OBJECT_LIMIT_JOB_MEMORY                  # PR-M1: worker + helpers in total
+    assert k.limits.ProcessMemoryLimit == k.limits.JobMemoryLimit == 300 << 20
     assert k.calls[1] == ("set", 0x44, 9, ctypes.sizeof(W.JobLimits))
     assert k.calls[2] == ("assign", 0x44, -1) and W._JOB_HANDLE == 0x44
 
@@ -98,6 +99,21 @@ def test_job_object_really_caps_memory():
             "try:\n    bytearray(2 * 1024 ** 3)\nexcept MemoryError:\n    print('capped')\n")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
     assert out.stdout.strip() == "capped", out.stderr
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="real Job Object")
+def test_job_object_caps_the_worker_and_its_helpers_together():
+    """PR-M1: a helper joins the job, and its memory counts toward the worker's
+    limit. Each process alone stays under 400 MB; together they would not."""
+    child = "try:\n    bytearray(250 * 1024 ** 2)\n    print('allowed')\nexcept MemoryError:\n    print('capped')\n"
+    code = (f"import subprocess, sys; sys.path.insert(0, {ROOT!r})\n"
+            "from engine.workers import _windows_job_limit\n"
+            "assert _windows_job_limit(400)\n"
+            "held = bytearray(250 * 1024 ** 2)\n"
+            f"print(subprocess.run([sys.executable, '-c', {child!r}], capture_output=True,"
+            " text=True, timeout=60).stdout.strip())\n")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert out.stdout.strip() == "capped", (out.stdout, out.stderr)
 
 
 # -------------------------------------------------------------- macOS watchdog
@@ -185,6 +201,39 @@ def test_over_memory_is_throttled():
     scan.rss = None
     assert scan._over_memory(SimpleNamespace(path="x", proc=SimpleNamespace(pid=7),
                                              watched=0.0)) == 0
+
+
+class FakeHelpers:
+    def __init__(self, pids):
+        self.pids = pids
+
+    def live_pids(self):
+        return list(self.pids)
+
+
+def _watched(memory, helpers=None):
+    scan = object.__new__(W._IsolatedScan)
+    scan.rss, scan.memory_mb = (lambda pid: memory.get(pid)), 2048
+    w = SimpleNamespace(path="x", proc=SimpleNamespace(pid=7), watched=0.0, descendants=helpers)
+    return scan, w
+
+
+def test_over_memory_counts_tracked_helpers():
+    """PR-M1 (macOS): worker 1.5 GB + helper 1 GB is over a 2 GB limit; either alone is not."""
+    scan, w = _watched({7: 1536 << 20, 8: 1024 << 20}, FakeHelpers([8]))
+    assert scan._over_memory(w) == 2560 << 20
+    scan, w = _watched({7: 1536 << 20}, FakeHelpers([]))
+    assert scan._over_memory(w) == 0
+
+
+def test_a_vanished_helper_counts_zero():
+    scan, w = _watched({7: 1536 << 20}, FakeHelpers([8]))       # pid 8 has exited: reader gives None
+    assert scan._over_memory(w) == 0
+
+
+def test_without_a_tracker_only_the_worker_counts():
+    scan, w = _watched({7: 3 << 30, 8: 1 << 30}, None)
+    assert scan._over_memory(w) == 3 << 30
 
 
 # ------------------------------------------------------------- the worker loop

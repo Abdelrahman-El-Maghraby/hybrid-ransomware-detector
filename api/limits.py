@@ -27,12 +27,33 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+import os
+import re
 import threading
 import time
 from collections import OrderedDict
 from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple
 
 from engine.metrics import METRICS
+
+# Shared by api/server.py and api/intel.py (audit A7: they held two copies).
+SAFE_EXT = re.compile(r"^\.[A-Za-z0-9]{1,8}$")
+
+
+def env_number(name: str, default: float, positive: bool = False) -> float:
+    """A numeric setting. nan, inf and negative values are refused (L-E2 for the API):
+    they pass or fail every comparison and switched rate limits and the lockout off."""
+    raw = os.getenv(name, "")
+    try:
+        number = float(raw or default)
+    except ValueError:
+        raise RuntimeError(f"{name} must be a number") from None
+    if not math.isfinite(number) or number < 0 or (positive and number <= 0):
+        raise RuntimeError(f"{name}={raw!r} must be a finite number "
+                           f"{'above 0' if positive else 'of at least 0'}; "
+                           f"remove it to use the default ({default:g})")
+    return number
 
 Scope = Dict[str, Any]
 Message = Dict[str, Any]

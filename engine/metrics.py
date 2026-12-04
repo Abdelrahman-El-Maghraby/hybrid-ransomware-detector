@@ -69,10 +69,6 @@ class Metrics:
                         "memory" if "MemoryError" in failed else "error")
                 self.failures[kind] += 1
 
-    def record_results(self, results: Iterable[Dict]) -> None:
-        for r in results:
-            self.record_result(r)
-
     def alert(self, channel: str, outcome: str) -> None:
         """An outbox delivery attempt: sent, failed (retried later), expired, or not_queued
         (the alert could not be saved, so it was not delivered)."""

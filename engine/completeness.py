@@ -59,7 +59,8 @@ _EXTERNAL_RESULTS = (("llm", "chatgpt_analysis"), ("virustotal", "virustotal"),
 _CONTAINER_RESULTS = ("archive", "mail", "web", "embedded")
 # core layers that report "could not analyse" as data (an `error` field)
 _ANALYSIS_RESULTS = (("yara", "yara"), ("macro", "macro_analysis"),
-                     ("relationships", "relationships"), ("qr", "qr_codes"))
+                     ("relationships", "relationships"), ("qr", "qr_codes"),
+                     ("script", "script_analysis"))
 
 Reason = Dict[str, str]
 
@@ -147,6 +148,12 @@ def _archive_gaps(sr: Dict, ctx: ScanContext, out: List[Reason]) -> None:
                               "(password unknown)"))
         elif m.get("skipped_reason"):
             out.append(reason(PARTIAL, name, "archive", f"not unpacked: {m['skipped_reason']}"))
+    listed_locked = any(m.get("encrypted") and not m.get("extracted")
+                        for m in arc.get("members") or [])
+    if arc.get("encrypted_unreadable") and not listed_locked:
+        # audit D10: the member list stops at 200; a locked member after it still locks
+        out.append(reason(LOCKED, ctx.display, "archive", "encrypted member not opened "
+                          "(password unknown; past the listed members)"))
     if arc.get("skipped_members"):
         out.append(reason(PARTIAL, ctx.display, "archive",
                           f"{arc['skipped_members']} member(s) over the member limit: names "

@@ -302,6 +302,8 @@ class EmbeddedContentAnalyzer:
     def _onenote(self, path: Path, res: EmbeddedResult, sandbox: Path, extract: bool) -> None:
         with open(path, "rb") as fh:
             data = fh.read(MAX_READ)
+        if path.stat().st_size > MAX_READ:
+            res.skip(f"notebook content after the first {MAX_READ // (1024 * 1024)} MiB not read")
         pos = 0
         while True:
             pos = data.find(_ONENOTE_FILEDATA, pos)
@@ -367,13 +369,19 @@ class EmbeddedContentAnalyzer:
         with olefile.OleFileIO(str(path)) as ole:
             for entry in ole.listdir(streams=True, storages=False):
                 if len(res.members) >= MAX_MEMBERS:
+                    res.skip(f"installer streams after the first {MAX_MEMBERS} members not inspected")
                     break
                 try:
                     size = ole.get_size(entry)
-                    if size < 16 or size > MAX_MEMBER_BYTES:
+                    if size < 16:
+                        continue                    # too small to hold a program
+                    if size > MAX_MEMBER_BYTES:
+                        res.skip(f"installer stream {'/'.join(entry)} over "
+                                 f"{MAX_MEMBER_BYTES // (1024 * 1024)} MiB not inspected")
                         continue
                     data = ole.openstream(entry).read()
                 except Exception:
+                    res.skip(f"installer stream {'/'.join(entry)} could not be read")
                     continue
                 fmt = detect_format(data[:4096])
                 if fmt in ("pe", "lnk") or data[:4] == b"MSCF":

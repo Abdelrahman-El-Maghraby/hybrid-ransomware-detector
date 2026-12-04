@@ -42,6 +42,7 @@ import hashlib
 import logging
 import os
 import stat
+import tempfile
 import threading
 import time
 from collections import OrderedDict
@@ -78,6 +79,17 @@ def split_dirs(raw: Any) -> List[str]:
 
 def _real(path: str) -> str:
     return os.path.normcase(os.path.realpath(path))
+
+
+def _in_own_temp_folder(real: str) -> bool:
+    """A folder the scanner made with tempfile.mkdtemp (no dir=): a prefixed folder
+    name inside the system temp folder. The file name itself never counts, so
+    ~/Downloads/hrd_invoice.docm is still scanned (audit A4)."""
+    temp = _real(tempfile.gettempdir())
+    if not _inside(real, temp):
+        return False
+    folders = os.path.relpath(os.path.dirname(real), temp).split(os.sep)
+    return any(f.startswith(TEMP_PREFIXES) for f in folders)
 
 
 def _inside(path: str, root: str) -> bool:
@@ -247,8 +259,7 @@ class FolderMonitor:
         if any(_inside(real, own) for own in self.exclude) or real in self.exclude_files:
             return None                          # the scanner's own output
         name = os.path.basename(real)
-        parts = real.split(os.sep)
-        if name.startswith("~$") or any(p.startswith(TEMP_PREFIXES) for p in parts):
+        if name.startswith("~$") or _in_own_temp_folder(real):
             return None
         if self.exts and not name.lower().endswith(self.exts):
             return None

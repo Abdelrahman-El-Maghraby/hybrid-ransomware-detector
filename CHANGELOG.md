@@ -26,6 +26,11 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Worker memory limit and helper programs (PR-M1): on Windows the Job Object
+  now also sets a total job limit, so the worker and the helpers it starts
+  share one limit; on macOS the watchdog adds the memory of the worker's
+  tracked helpers. Linux is unchanged (each helper keeps its own RLIMIT_AS;
+  containers add their memory limit).
 - Bounded memory for hostile OLE streams and per-page PDF decoding (B4-O1,
   B4-P1). Validated 2026-12-02 on GitHub-hosted runners: they remove the
   reproduced fuzzing out-of-memory stops, and 27.5 / B4 is closed (the original
@@ -47,6 +52,11 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   `--allow` on a file without a final newline; canary alert files never
   overwritten; embedded Outlook items within the attachment budget; faster
   `.msg` cap and hidden-column checks; absurd Office key-derivation costs skipped.
+- Audit follow-up 2026-12-02: the folder monitor scans files whose names start
+  with `hrd_` or `aegis_`; a malformed rule-pack key is skipped, not fatal; large
+  signed programs keep their signature; installer, notebook, script and archive
+  content that is not inspected is reported, so such scans read partial or
+  locked; a plain `.jse` is emulated as written.
 
 ## [4.8.0] — 2026-11-25
 

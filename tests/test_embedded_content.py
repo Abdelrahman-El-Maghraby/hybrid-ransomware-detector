@@ -176,3 +176,20 @@ def test_embedded_member_named_dots_is_written_inside_the_sandbox(tmp_path, name
     assert [m.name for m in res.members] == ["member", "next.exe"]
     assert all(os.path.isfile(m.path) for m in res.members)
     assert all(os.path.dirname(os.path.dirname(m.path)) == str(tmp_path) for m in res.members)
+
+
+def test_uninspected_installer_streams_are_reported(tmp_path, monkeypatch):
+    """Audit D5: a stream over the member limit was dropped without a word."""
+    monkeypatch.setattr(ec, "MAX_MEMBER_BYTES", 1000)
+    r = EmbeddedContentAnalyzer().analyze(msi(tmp_path / "big.msi", {"Binary.cab": b"M" * 2000,
+                                                                       "Property": b"N\x00X" * 10}))
+    assert any("Binary.cab" in s and "not inspected" in s for s in r.skipped)
+
+
+def test_notebook_content_past_the_read_limit_is_reported(tmp_path, monkeypatch):
+    """Audit D6: content after MAX_READ was not read and not reported."""
+    monkeypatch.setattr(ec, "MAX_READ", 4096)
+    p = onenote(tmp_path / "big.one", [BATCH])
+    with open(p, "ab") as fh:
+        fh.write(b"\0" * 8192)
+    assert any("not read" in s for s in EmbeddedContentAnalyzer().analyze(p).skipped)

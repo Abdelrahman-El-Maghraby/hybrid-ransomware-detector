@@ -423,3 +423,16 @@ def test_delay_loaded_imports_are_read():
     assert not old.injection and old.delay_loaded == [] and not old.malformed
     plain = analyze(make_pe(imports={K32: ["ExitProcess"]}))
     assert plain.delay_loaded == [] and "delay-loaded" not in plain.detail
+
+
+def test_a_signed_program_larger_than_the_read_is_still_signed(tmp_path):
+    """Audit D8: the certificate ends the file, past the read limit; a large signed
+    installer read as unsigned and could get the unsigned-only ransomware_apis."""
+    exe = tmp_path / "setup.exe"
+    exe.write_bytes(make_pe(imports=RANSOM, overlay=b"\x00" * 8192, cert=win_certificate(b"c" * 64)))
+    small = PeAnalyzer(max_read=4096).analyze_file(exe)
+    assert small.truncated and small.signature_present and not small.ransomware_apis
+    unsigned = tmp_path / "plain.exe"
+    unsigned.write_bytes(make_pe(imports=RANSOM, overlay=b"\x00" * 8192))
+    r = PeAnalyzer(max_read=4096).analyze_file(unsigned)
+    assert r.truncated and not r.signature_present

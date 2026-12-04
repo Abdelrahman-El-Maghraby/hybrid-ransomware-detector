@@ -66,7 +66,7 @@ The report ends with the verdict (`Clean` for this file), the scan completeness 
 - **Detection effectiveness is not measured.** No detection rate on real malware exists yet. The last false-alarm figure (benign files) predates the 4.8 rule changes. Real-sample evaluation belongs in an isolated VM ([procedure](docs/DATASET_PLAN.md#part-3-reproducible-evaluation-procedure)).
 - **Open items** are tracked in the [findings register](docs/FINDINGS_REGISTER.md). Two examples:
   - Out-of-memory failures in long parser-fuzzing campaigns (27.5 / B4) are closed: the repairs remove the reproduced failures and four one-hour campaigns ran clean ([verification matrix section 28](docs/VERIFICATION_MATRIX.md#28-b4-validation-on-github-hosted-runners-2026-12-02)). The original 2026-10-29 inputs expired, so their exact cause stays unconfirmed.
-  - How helper programs count against the worker memory limit (PR-M1).
+  - Helper programs and the worker memory limit (PR-M1): Windows and macOS now count them together with the worker; on Linux each helper keeps its own limit, and Docker or Kubernetes add the container limit.
 - **Not exercised:** real VirusTotal, LLM and CAPE services, and a Kubernetes cluster. Desktop binaries are unsigned.
 - Static analysis by default, worker isolation is not a security sandbox, and canaries limit damage rather than prevent it. See the full [limitations](#️-limitations) and the [threat model](docs/THREAT_MODEL.md).
 

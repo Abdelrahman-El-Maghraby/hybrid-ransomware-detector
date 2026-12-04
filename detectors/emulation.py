@@ -87,7 +87,11 @@ class ScriptEmulator:
             return EmulationResult(detail="script too large to emulate", status="error")
         source = raw
         if Path(path).suffix.lower() == ".jse":
-            source = decode_script_encoder(raw.decode("latin-1")).encode("latin-1", "replace")
+            # a .jse without a #@~^ block is plain script (the engine runs it as is):
+            # emulate the source, not the empty decode (audit D9)
+            decoded = decode_script_encoder(raw.decode("latin-1"))
+            if decoded:
+                source = decoded.encode("latin-1", "replace")
         work = Path(tempfile.mkdtemp(prefix="hrd_emu_"))
         try:
             sample = work / "sample.js"
