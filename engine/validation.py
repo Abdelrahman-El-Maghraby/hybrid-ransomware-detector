@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 import math
 import os
+import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -332,6 +333,22 @@ def _conflicts(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -
                         "stop_writers")
 
 
+# WM-1 (verification matrix section 28): on Linux the limit is RLIMIT_AS (virtual
+# memory). Below about 1 GB, OpenBLAS cannot start its threads while scipy loads,
+# so no worker starts and every file fails closed unscanned.
+MIN_LINUX_WORKER_MEMORY_MB = 1024
+
+
+def _worker_memory(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> None:
+    mb = cfg.get("worker_memory_mb")
+    if (sys.platform.startswith("linux") and cfg.get("isolate_scans") is not False
+            and isinstance(mb, int) and not isinstance(mb, bool)
+            and 0 < mb < MIN_LINUX_WORKER_MEMORY_MB):
+        errors.append(f"WORKER_MEMORY_MB={mb} is too low on Linux: scan workers cannot start "
+                      f"below {MIN_LINUX_WORKER_MEMORY_MB} (use 0 for no limit, or "
+                      f"{MIN_LINUX_WORKER_MEMORY_MB} or more; the default is 2048)")
+
+
 # Settings that switch off a layer the production profile requires (docs/RELEASE_SCOPE.md).
 PRODUCTION_SWITCHES = (("qr_scan_enabled", "QR_SCAN_ENABLED", "qr"),
                        ("ml_enabled", "ML_ENABLED", "ml"))
@@ -415,4 +432,4 @@ def _intel(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> No
 Check = Callable[[Mapping[str, Any], List[str], List[str]], None]
 CHECKS: Tuple[Check, ...] = (_numbers, _choices, _urls, _canary, _imap, _email, _watch, _cloud,
                              _sandbox_wait,
-                             _paths, _conflicts, _profile, _intel)
+                             _paths, _conflicts, _worker_memory, _profile, _intel)
