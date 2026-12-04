@@ -101,6 +101,7 @@ def _limit_memory(megabytes: int, platform: str = sys.platform) -> str:
 
 # ------------------------------------------------------------- Windows: Job Object
 JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x00000100
+JOB_OBJECT_LIMIT_JOB_MEMORY = 0x00000200
 JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION = 0x00000400
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
 JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS = 9
@@ -155,6 +156,8 @@ def _kernel32() -> Any:
 
 def _windows_job_limit(megabytes: int, kernel32: Any = None) -> bool:
     """Put the current process in a Job Object that caps its committed memory.
+    Helper programs the worker starts join the job, and the job limit caps the
+    worker and its helpers together (PR-M1), not only each one on its own.
     An allocation beyond the cap fails (Python raises MemoryError); a native
     crash ends the worker, which the parent reports as scan_failed either way."""
     global _JOB_HANDLE
@@ -165,9 +168,10 @@ def _windows_job_limit(megabytes: int, kernel32: Any = None) -> bool:
             return False
         info = JobLimits()
         info.BasicLimitInformation.LimitFlags = (JOB_OBJECT_LIMIT_PROCESS_MEMORY
+                                                 | JOB_OBJECT_LIMIT_JOB_MEMORY
                                                  | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION
                                                  | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)
-        info.ProcessMemoryLimit = megabytes * 1024 * 1024
+        info.ProcessMemoryLimit = info.JobMemoryLimit = megabytes * 1024 * 1024
         if not k32.SetInformationJobObject(job, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
                                            ctypes.byref(info), ctypes.sizeof(info)):
             return False
@@ -1347,7 +1351,10 @@ class _IsolatedScan:
             w.sandbox_state = payload
 
     def _over_memory(self, w: _Worker) -> int:
-        """Resident bytes when a busy worker is over the limit, else 0 (watchdog)."""
+        """Bytes in use when a busy worker is over the limit, else 0 (watchdog).
+        On macOS the worker's tracked helper programs count too (PR-M1); a helper
+        that already exited counts 0. Not counted: a helper reparented before the
+        tracker saw it (L-E5), and growth between two samples."""
         if self.rss is None or self.memory_mb <= 0 or w.path is None or w.proc.pid is None:
             return 0                             # 0 MB = no limit
         now = time.monotonic()
@@ -1355,6 +1362,9 @@ class _IsolatedScan:
             return 0
         w.watched = now
         used = self.rss(w.proc.pid) or 0
+        descendants = getattr(w, "descendants", None)
+        if descendants is not None:
+            used += sum(self.rss(pid) or 0 for pid in descendants.live_pids())
         return used if used > self.memory_mb * 1024 * 1024 else 0
 
     # ---------------------------------------------------------------- helpers

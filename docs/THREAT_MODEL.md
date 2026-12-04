@@ -71,16 +71,20 @@ library cannot handle; an archive nests 50 levels deep.*
   took 140 s).
 - `pip-audit` in CI against the pinned lock file.
 
-Each worker's memory is capped on every OS: RLIMIT_AS on Linux, a Job Object
-(JOB_OBJECT_LIMIT_PROCESS_MEMORY) on Windows, and on macOS, where RLIMIT_AS is not
-enforced, the parent reads each busy worker's resident size four times a second
-and stops it over the limit.
+Each worker's memory is capped on every OS: RLIMIT_AS on Linux, a Job Object on
+Windows, and on macOS, where RLIMIT_AS is not enforced, the parent reads each busy
+worker's memory four times a second and stops it over the limit. Since PR-M1 the
+Windows Job Object sets both JOB_OBJECT_LIMIT_PROCESS_MEMORY and
+JOB_OBJECT_LIMIT_JOB_MEMORY, so the worker and the helper programs it starts
+(7-Zip, unar, pdftoppm, Tesseract, box-js; they join the job) share one total
+limit, and the macOS watchdog adds the memory of the worker's tracked helpers.
 
-*Residual:* the limit is per process. On macOS the watchdog reads only the
-worker itself, so helper programs it starts (7-Zip, unar, pdftoppm, Tesseract,
-box-js) are not counted; on Linux and Windows each helper inherits its own copy of
-the limit (PR-M1). On macOS a burst of allocation between two watchdog reads can
-go above the limit for up to 0.25 s. A determined attacker can still make one file slow up
+*Residual:* on Linux the limit is still per process: each helper inherits its own
+copy of RLIMIT_AS (a per-worker cgroup would need host delegation; the Docker and
+Kubernetes deployments add the container memory limit, `AEGIS_ANALYSIS_MEMORY`).
+On macOS a helper reparented before the tracker saw it (L-E5) is not counted, and
+a burst of allocation between two watchdog reads can go above the limit for up to
+0.25 s. A determined attacker can still make one file slow up
 to the time limit.
 
 ### 2. Escape the extraction sandbox (path traversal, links)

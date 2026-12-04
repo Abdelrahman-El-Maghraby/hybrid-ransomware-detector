@@ -117,6 +117,17 @@ class Descendants:
                     self.known[child] = info[0]
                     pending.append((child, info[0]))
 
+    def live_pids(self) -> List[int]:
+        """Tracked helpers that are still the same process (PR-M1 memory watchdog).
+        Checks only the pids already known: no new discovery, and a reused pid
+        is left out."""
+        live = []
+        for pid, unique in list(self.known.items()):
+            current = self.backend.read(pid)
+            if current is not None and current[0] == unique:
+                live.append(pid)
+        return live
+
     def ready(self) -> None:
         current = self.backend.read(self.pid)
         if current is not None and current[0] == self.root:
