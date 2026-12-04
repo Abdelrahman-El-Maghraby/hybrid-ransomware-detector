@@ -372,3 +372,11 @@ def test_with_no_key_a_pack_from_before_the_signer_was_recorded_stays(tmp_path, 
     legacy = {k: v for k, v in json.loads(active.read_text()).items() if k != "signer"}
     active.write_text(json.dumps(legacy))
     assert active_pack(tmp_path / "data", [])["version"] == info["version"]
+
+
+def test_a_malformed_key_is_skipped_not_fatal(tmp_path, keys):
+    """Audit A5: one typo in RULEPACK_PUBLIC_KEYS stopped every entry point."""
+    info = install_pack(make_pack(tmp_path, keys), tmp_path / "data", [keys[1]], "4.4.0")
+    assert trusted_fingerprints(["not-base64!", "QUJD", keys[1]]) == trusted_fingerprints([keys[1]])
+    assert active_pack(tmp_path / "data", ["QUJD", keys[1]])["version"] == info["version"]
+    assert active_pack(tmp_path / "data", ["QUJD"]) is None        # no valid key: still refused

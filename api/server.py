@@ -46,7 +46,6 @@ import asyncio
 import atexit
 import hmac
 import logging
-import math
 import os
 import queue
 import re
@@ -62,33 +61,18 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile as FormFile
 
 from api import SCHEMA_VERSION, load_schema
+from api.limits import SAFE_EXT as _SAFE_EXT
 from api.limits import AuthGuard, BodyLimit, RateLimit, ScanSlots, TokenBuckets, client_ip, client_key
+from api.limits import env_number as _env_number
 from engine.metrics import METRICS
 from engine.readiness import readiness
 from engine.workers import ISOLATION_UNAVAILABLE, IsolationUnavailable
-
-
-def _env_number(name: str, default: float, positive: bool = False) -> float:
-    """A numeric setting. nan, inf and negative values are refused (L-E2 for the API):
-    they pass or fail every comparison and switched rate limits and the lockout off."""
-    raw = os.getenv(name, "")
-    try:
-        number = float(raw or default)
-    except ValueError:
-        raise RuntimeError(f"{name} must be a number") from None
-    if not math.isfinite(number) or number < 0 or (positive and number <= 0):
-        raise RuntimeError(f"{name}={raw!r} must be a finite number "
-                           f"{'above 0' if positive else 'of at least 0'}; "
-                           f"remove it to use the default ({default:g})")
-    return number
-
 
 MAX_UPLOAD_MB = _env_number("AEGIS_API_MAX_UPLOAD_MB", 50, positive=True)
 # RV-S4: the scan slot is taken before the body is read (M4), so the body must
 # arrive within this time; a stalled upload otherwise held its slot for good
 UPLOAD_SECONDS = _env_number("AEGIS_API_UPLOAD_SECONDS", 600, positive=True)
 MULTIPART_OVERHEAD = 64 * 1024              # form boundaries and headers around the file
-_SAFE_EXT = re.compile(r"^\.[A-Za-z0-9]{1,8}$")
 logger = logging.getLogger("RansomwareScanner")
 
 

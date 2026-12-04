@@ -633,3 +633,19 @@ Detection weights, thresholds and the result schema are unchanged. Inspection
 coverage changes only where a budget now stops work that could not finish
 (embedded Outlook items past 50 attachments or 100 MiB, `spinCount` over the
 ECMA-376 maximum); both are reported as skipped.
+
+## 27. Open audit findings fixed (2026-12-02, local runs)
+
+A4, A5, A7, E7 and D5 to D10 of [audit-2026-11-30](tasks/audit-2026-11-30.md);
+E4 and D11 stay open.
+
+| Check | Result |
+|---|---|
+| Suite with coverage (macOS arm64, Python 3.12) | **2,405 passed, 0 failed, 8 skipped**, 627 s, exit 0; coverage 92.73 % |
+| New tests against the old code (A4, A5, D5 to D10) | fail as expected where checked (D8, D9 by stash); A7 and E7 are refactors covered by the existing API, metrics and sandbox tests |
+| `ruff check --no-cache .`, `mypy`, `bandit ... -ll` | clean; no issues in 70 source files; no medium or high findings |
+
+Detection weights, thresholds and the result schema are unchanged (`script_analysis`
+gains an optional `not_checked` key). Scans of large installers, notebooks and
+scripts, and of archives with an encrypted member after the 200th, can now read
+partial or locked where they read complete.

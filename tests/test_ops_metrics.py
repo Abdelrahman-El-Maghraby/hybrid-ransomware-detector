@@ -34,9 +34,10 @@ def test_metrics_counts_results_failures_and_rejections():
                      "scan_results": {"layer_errors": {"yara": "boom"}}})
     m.record_result({"verdict": "Medium", "file_size": 5,
                      "scan_results": {"scan_failed": {"reason": "timed out after 300s"}}}, 0.5)
-    m.record_results([{"verdict": "Clean", "scan_results": {"scan_failed": {
-        "reason": "the worker process died (exit code 3)"}}},
-        {"verdict": "Clean", "scan_results": {"scan_failed": {"reason": "MemoryError: x"}}}])
+    for r in ({"verdict": "Clean", "scan_results": {"scan_failed": {
+            "reason": "the worker process died (exit code 3)"}}},
+              {"verdict": "Clean", "scan_results": {"scan_failed": {"reason": "MemoryError: x"}}}):
+        m.record_result(r)
     m.reject("rate_limited")
     c.t += 10
     s = m.snapshot()

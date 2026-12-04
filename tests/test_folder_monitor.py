@@ -53,6 +53,19 @@ def _pdf(path, text="hello"):
 
 
 # ------------------------------------------------------------------ what is watched
+def test_a_prefix_in_the_file_name_is_still_scanned(tmp_path, monkeypatch):
+    """Audit A4: the temp-folder prefixes name the scanner's own folders inside the
+    system temp folder; a downloaded hrd_invoice.pdf is an ordinary file."""
+    w = _watch(tmp_path)
+    m = _monitor(tmp_path, _scanner(tmp_path))
+    named = _pdf(w / "hrd_invoice.pdf")
+    assert m.wanted(str(named)) == FW._real(str(named))
+    monkeypatch.setattr(FW.tempfile, "gettempdir", lambda: str(tmp_path / "systemp"))
+    (tmp_path / "systemp").mkdir()
+    assert FW._in_own_temp_folder(FW._real(str(tmp_path / "systemp" / "hrd_x" / "a.pdf")))
+    assert not FW._in_own_temp_folder(FW._real(str(w / "aegis_worker_1" / "a.pdf")))
+
+
 def test_own_folders_links_and_other_files_are_never_scanned(tmp_path):
     w = _watch(tmp_path)
     s = _scanner(tmp_path, report_directory=str(w / "reports"),

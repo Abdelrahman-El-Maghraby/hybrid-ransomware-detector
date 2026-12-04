@@ -61,3 +61,32 @@ def test_an_absurd_key_derivation_cost_is_skipped(tmp_path, monkeypatch):
     res = EC.EmbeddedResult()
     EC.EmbeddedContentAnalyzer(sevenzip=lambda: None)._office(Path(doc), res, tmp_path, False)
     assert any("key derivation cost" in s for s in map(str, res.skipped))
+
+
+def test_a_cut_script_is_reported_as_not_checked(tmp_path):
+    """Audit D7: `truncated` was set but nothing read it, so the scan read complete."""
+    from detectors.script_analysis import ScriptAnalyzer
+    from engine import completeness
+    p = tmp_path / "big.ps1"
+    p.write_text("Write-Host hi\n" * 100)
+    out = ScriptAnalyzer(max_read=200).analyze_file(str(p)).as_dict()
+    assert out["truncated"] and "not analysed" in out["not_checked"]
+    assert ("script", "script_analysis") in completeness._ANALYSIS_RESULTS
+    assert "not_checked" not in ScriptAnalyzer().analyze_file(str(p)).as_dict()
+
+
+def test_an_encrypted_member_past_the_listed_ones_still_locks():
+    """Audit D10: as_dict lists 200 members; a locked 201st read partial, not locked."""
+    from types import SimpleNamespace
+
+    from engine import completeness as C
+    ctx = SimpleNamespace(display="a.zip")
+    plain = [{"name": f"f{i}.txt", "extracted": True} for i in range(200)]
+    out = []
+    C._archive_gaps({"archive": {"members": plain, "encrypted_unreadable": True}}, ctx, out)
+    assert [r["status"] for r in out] == [C.LOCKED]
+    out = []
+    listed = plain[:199] + [{"name": "p.exe", "encrypted": True}]
+    C._archive_gaps({"archive": {"members": listed, "encrypted_unreadable": True,
+                                 "unreadable_members": 1}}, ctx, out)
+    assert [r["status"] for r in out].count(C.LOCKED) == 1           # not reported twice

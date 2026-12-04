@@ -50,6 +50,11 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   `--allow` on a file without a final newline; canary alert files never
   overwritten; embedded Outlook items within the attachment budget; faster
   `.msg` cap and hidden-column checks; absurd Office key-derivation costs skipped.
+- Audit follow-up 2026-12-02: the folder monitor scans files whose names start
+  with `hrd_` or `aegis_`; a malformed rule-pack key is skipped, not fatal; large
+  signed programs keep their signature; installer, notebook, script and archive
+  content that is not inspected is reported, so such scans read partial or
+  locked; a plain `.jse` is emulated as written.
 
 ## [4.8.0] — 2026-11-25
 
