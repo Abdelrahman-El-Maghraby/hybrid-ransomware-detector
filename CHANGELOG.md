@@ -8,6 +8,10 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- On Linux, `WORKER_MEMORY_MB` from 1 to 1023 is now refused at startup (WM-1):
+  under that limit no scan worker could start, so every file failed closed
+  unscanned. To upgrade, use 0 (no limit) or 1024 or more; the default stays
+  2048. macOS and Windows are unchanged.
 - `AEGIS_API_AUTH_WINDOW_SECONDS` and `AEGIS_API_AUTH_LOCKOUT_SECONDS` must be
   above 0: 0 silently switched the failed-token lockout off (never a documented
   setting), and the API now refuses to start with it (AR-2). To upgrade, remove
