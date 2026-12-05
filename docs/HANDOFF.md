@@ -6,10 +6,10 @@
 - Pending steps: none.
 - Pending owner approval for an active task: none.
 
-The 2026-11-30 work is recorded in [VERIFICATION_MATRIX.md](VERIFICATION_MATRIX.md)
-sections 24 to 26 and its pull requests: #53, #54, #57 and #58 (merged), #55
-(PR-M1) and #56 (draft, B4 validation on a GitHub-hosted runner, not dispatched
-without owner approval). Open audit findings for owner decision:
+The 2026-11-30 to 2026-12-02 work is recorded in
+[VERIFICATION_MATRIX.md](VERIFICATION_MATRIX.md) sections 24 to 28; pull requests
+#53 to #60 are merged. 27.5 / B4 is closed (section 28). Open for owner decision:
+WM-1 in [FINDINGS_REGISTER.md](FINDINGS_REGISTER.md), and E4 and D11 in
 [tasks/audit-2026-11-30.md](tasks/audit-2026-11-30.md).
 
 Start a new authorised task on its task branch, then replace this idle state
