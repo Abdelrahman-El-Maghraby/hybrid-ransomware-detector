@@ -23,12 +23,12 @@ crashing the scanner.
 from .cache import ResultCache
 from .canary import CanaryManager, CanaryReport
 from .canary_watch import WATCHDOG_AVAILABLE, CanaryWatcher
-from .http import RateLimiter, build_session
+from .http import RateLimiter, SharedRateLimiter, build_session
 from .quarantine import QUARANTINE_AVAILABLE, QuarantineError, QuarantineVault
 
 __all__ = [
     "ResultCache",
     "CanaryManager", "CanaryReport", "CanaryWatcher", "WATCHDOG_AVAILABLE",
-    "RateLimiter", "build_session",
+    "RateLimiter", "SharedRateLimiter", "build_session",
     "QUARANTINE_AVAILABLE", "QuarantineError", "QuarantineVault",
 ]
