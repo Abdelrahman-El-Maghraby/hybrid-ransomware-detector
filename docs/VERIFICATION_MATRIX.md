@@ -725,3 +725,45 @@ on a real hostile package.
 | `ruff check --no-cache`, `mypy` | clean |
 
 Not covered: Windows locking (`msvcrt.locking`) is run only by the Windows CI job.
+
+## 32. Kubernetes: first `verify-cluster.sh` run (2026-12-05, local kind cluster)
+
+Revision `4eda92f` (main), images built from it with `docker build --target
+server` and `--target proxy`, loaded with `kind load docker-image`.
+
+| Item | Value |
+|---|---|
+| Cluster | kind 0.33.0 on Docker Desktop (macOS arm64), one node, Kubernetes 1.37.0, containerd 2.3.4, kindnet (NetworkPolicy enforced), `local-path` storage (`ReadWriteOncePod` claims bound), kubelet `podPidsLimit: 512` |
+| Deployment | base plus `components/intel`, namespace `aegis-verify` (`restricted` enforced), test CA, test tokens, empty intel credentials (no external service contacted) |
+| Deviation from the base | the node has about 3.8 GiB: analysis memory 2 GiB (base 6 GiB), `AEGIS_API_MAX_CONCURRENT_SCANS=1`, `AEGIS_API_SPARE_WORKERS=1`, `WORKER_MEMORY_MB=1024`; set in the test overlay only |
+| Command | `verify-cluster.sh --control-namespace aegis-verify-control --drift-test --restart-test` with `--image-digest` and `--proxy-digest` |
+| Result | **every check passed, exit 0** |
+
+| Area | Observed |
+|---|---|
+| Images | every analysis and intel container, init containers included, ran the build under test, before and after both restarts |
+| Isolation gate (inside analysis) | uid 10001, no capabilities, no-new-privileges, seccomp, read-only root, no service-account token, content read-only; intel 9443 reachable (positive control); the internet, IPv6, the metadata address, external and cluster DNS and the Kubernetes API blocked |
+| Secrets | analysis sees its token only; the proxy its certificate only; intel its credentials and token, not the TLS key; the intel proxy its certificate only |
+| API over TLS | `/health` 200, `/version` 401 without or with a wrong token, `/ready` 200, inert text file Clean (external services off), one byte over 50 MiB: the API's JSON 413 |
+| Intel | 200 with analysis's token, 401 with a wrong one, unreachable with another certificate name |
+| Controlled network | control Pod reaches its listener and cluster DNS (positive controls); analysis does not reach the listener; a control Pod cannot reach intel; intel cannot reach analysis 8443 while a control Pod can |
+| Drift | a DNS-egress policy took analysis out of service in 20 s; Ready again 41 s after its removal |
+| Intel restart | analysis's call failed (unreachable) instead of hanging; analysis stayed Ready and scanned; intel state marker survived; same address answered 200; shutdown 16 s |
+| Analysis restart | state marker survived, `/tmp` new, rule-pack version unchanged; shutdown 2 s |
+
+Findings from the run:
+
+- **Image ID of a kind-loaded image.** The first run stopped at the image check,
+  as designed: with Docker's containerd image store, `docker image inspect .Id`
+  (the image index digest) is not what the kubelet reports (an import name's
+  digest or the config digest). The node's `crictl inspecti` gave both IDs that
+  the script then accepted. [KUBERNETES](KUBERNETES.md) step 1 now shows that
+  command; the script is unchanged.
+- **`local-path` ignores `fsGroup`.** Claim roots are root-owned with mode 0777;
+  `prepare-state` passes because of that, not because of `fsGroup`. Recorded under
+  Storage in [KUBERNETES](KUBERNETES.md).
+
+Not run: the content update with a test-signed pack (step 5), shutdown during a
+scan, two concurrent scans, certificate rotation, the base memory of 6 GiB, other
+network plugins and CSI drivers, more than one node. The cluster, images and test
+secrets were deleted after the run.

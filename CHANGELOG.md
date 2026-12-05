@@ -8,6 +8,11 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Kubernetes: `deploy/kubernetes/verify-cluster.sh` ran for the first time, on a
+  local kind cluster with intel and every changing test, and every check passed
+  (verification matrix section 32). The docs now show how to read the image ID
+  of a `kind load`ed image from the node, and note that `local-path` storage
+  ignores `fsGroup`.
 - macOS installer packages (D11): each decompressed Scripts or Payload stream
   now counts against the archive byte budget once, readable or not, so a
   package whose entries share one compressed range cannot decompress past the
