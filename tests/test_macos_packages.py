@@ -312,3 +312,45 @@ def test_a_cut_package_entry_keeps_its_bytes_and_is_partial(monkeypatch, tmp_pat
         notes = [m for m in res.members if m.name.endswith("!/notes.txt")]
         assert notes and notes[0].extracted
         assert any("cut short" in (m.skipped_reason or "") for m in res.members)
+
+
+# ---------------------------------------------------- D11: the byte budget
+def _shared_range_pkg(path, blob, count):
+    """`count` components whose Payload entries all point at one heap range."""
+    import zlib
+    data = (f'<data><offset>0</offset><length>{len(blob)}</length><size>{len(blob)}</size>'
+            '<encoding style="application/octet-stream"/></data>')
+    comps = "".join(f'<file id="{100 + i}"><name>c{i}.pkg</name><type>directory</type>'
+                    f'<file id="{200 + i}"><name>Payload</name><type>file</type>{data}</file>'
+                    "</file>" for i in range(count))
+    toc = f'<?xml version="1.0" encoding="UTF-8"?><xar><toc>{comps}</toc></xar>'.encode()
+    ztoc = zlib.compress(toc)
+    path.write_bytes(b"xar!" + struct.pack(">HHQQI", 28, 1, len(ztoc), len(toc), 0)
+                     + ztoc + blob)
+    return path
+
+
+def test_payloads_sharing_one_range_stay_within_the_budget(tmp_path, monkeypatch):
+    limit = 1024 * 1024
+    blob = mp.gzip_bytes(b"\0" * (900 * 1024))          # expands near the limit; not cpio
+    p = _shared_range_pkg(tmp_path / "shared.pkg", blob, 20)
+    budgets = []
+    real = ce.stream_decompress
+
+    def counting(data, budget):
+        budgets.append(budget)
+        return real(data, budget)
+    monkeypatch.setattr(ce, "stream_decompress", counting)
+    with ContainerExtractor(max_total_bytes=limit).open(p) as res:
+        assert res.total_uncompressed <= limit
+        assert res.unreadable_members >= 20                 # every stream is reported
+    assert sum(budgets) <= 2 * limit                        # before: 20 x the limit
+
+
+def test_a_normal_package_counts_its_payload_once(tmp_path):
+    p = build_pkg(tmp_path / "app.pkg", scripts=[SCRIPT], payload=[APP_FILE])
+    with X.open(p) as res:
+        streams = len(cpio_odc([SCRIPT])) + len(cpio_odc([APP_FILE]))
+        others = len(b'<?xml version="1.0"?><installer-gui-script minSpecVersion="1"/>'
+                     b'<pkg-info identifier="com.example.app" version="1"/>')
+        assert res.total_uncompressed == streams + others   # each stream once

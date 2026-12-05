@@ -944,6 +944,7 @@ class ContainerExtractor:
             try:
                 data = xar_read_entry(archive, heap, entry, budget)
             except BudgetExceeded:
+                res.total_uncompressed = self.max_total_bytes    # D11: that work was done
                 self._too_large(shown, entry.size, res)
                 continue
             except Truncated as e:                   # L-D2: keep what it held
@@ -955,6 +956,8 @@ class ContainerExtractor:
                 continue
             leaf = PurePosixPath(entry.name).name
             if leaf in ("Scripts", "Payload"):
+                if len(data) > entry.length:             # D11: the XAR layer expanded it
+                    res.total_uncompressed += len(data)
                 self._pkg_stream(data, entry.name, display, sandbox, depth, res,
                                  scripts=(leaf == "Scripts"))
                 continue
@@ -967,7 +970,10 @@ class ContainerExtractor:
 
     def _pkg_stream(self, data: bytes, stream: str, display: str, sandbox: Path, depth: int,
                     res: ContainerResult, scripts: bool) -> None:
-        """A component's Scripts or Payload: a compressed cpio archive."""
+        """A component's Scripts or Payload: a compressed cpio archive. D11: the
+        decompressed stream counts against the byte budget once, whether or not
+        its cpio can be read, so a package whose entries share one compressed range
+        (or hold many unreadable streams) cannot decompress past the budget."""
         budget = self.max_total_bytes - res.total_uncompressed
         shown_stream = f"{display}!/{visible_name(stream)}"
         cut = False
@@ -977,6 +983,7 @@ class ContainerExtractor:
                 raw = stream_decompress(data, budget)
             except Truncated as e:                   # L-D2: a cut stream; keep what it held
                 raw, cut = e.partial, True
+            res.total_uncompressed += len(raw)       # members below are part of it
             for c in read_cpio(raw, self.max_members):
                 if c.is_file:
                     items.append(c)
@@ -984,6 +991,7 @@ class ContainerExtractor:
             self._too_many(shown_stream, self.max_members + 1, res)
             return
         except BudgetExceeded:
+            res.total_uncompressed = self.max_total_bytes        # D11: that work was done
             self._too_large(shown_stream, len(data), res)
             return
         except Exception as e:
@@ -1010,7 +1018,6 @@ class ContainerExtractor:
                 res.executable_members.append(shown)
             target = self._target(name, sandbox, res)
             target.write_bytes(item.data)
-            res.total_uncompressed += len(item.data)
             member.extracted, member.path = True, str(target)
             self._finish(member, target, sandbox, depth, res)
 
