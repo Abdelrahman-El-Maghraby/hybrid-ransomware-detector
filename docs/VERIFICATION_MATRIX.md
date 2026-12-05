@@ -694,3 +694,18 @@ isolation is on; the floor (1024) is the smallest limit section 28 measured to w
 
 Not covered: a measurement of the exact floor on Linux between 512 and 1024, and
 the floor on other BLAS builds.
+
+## 31. E4: one VirusTotal pace per install (2026-12-05, local runs)
+
+`core/http.py` `SharedRateLimiter`: the next allowed time is kept in
+`virustotal.pace` next to the result cache, under a file lock.
+
+| Check | Result |
+|---|---|
+| Two limiters on one file (fake clock), 4 a minute | second waits 15 s (before: 0); five waiters queue at 0, 15, 30, 45 and 60 s |
+| Two real Python processes, 20 a minute | first waits 0 s, second waits between 0 and 3 s |
+| Damaged file, value 10 h ahead, missing folder | not trusted; the process paces itself |
+| `tests/test_shared_vt_pace.py` and every test file that mentions VirusTotal (macOS arm64, Python 3.12) | 6 passed; 622 passed, 1 skipped |
+| `ruff check --no-cache`, `mypy` | clean |
+
+Not covered: Windows locking (`msvcrt.locking`) is run only by the Windows CI job.
