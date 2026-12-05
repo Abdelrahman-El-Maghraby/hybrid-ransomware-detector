@@ -679,3 +679,18 @@ generator changed after `673acdc`), so the campaigns are not compared with each
 other; the attribution rests on the replay. The first run's `base` inputs (targets
 4 macro-xls and 5 `.msg`) were replayed only on `base` because of a script fault,
 fixed in pull request #60. Not covered: macOS and Windows, real samples.
+
+## 29. WM-1: worker memory minimum on Linux (2026-12-05, local runs)
+
+`engine/validation.py` refuses `WORKER_MEMORY_MB` from 1 to 1023 on Linux when
+isolation is on; the floor (1024) is the smallest limit section 28 measured to work.
+
+| Check | Result |
+|---|---|
+| `tests/test_worker_memory_minimum.py` (platform set per test) | 1, 512, 1023 refused on Linux; 0, 1024, 2048 pass; 512 passes on macOS and Windows and with `ISOLATE_SCANS=0` |
+| New tests against the old code | fail (no check) |
+| Configuration, worker and isolation tests (macOS arm64, Python 3.12) | 337 passed, 5 skipped |
+| `ruff check --no-cache`, `mypy` | clean |
+
+Not covered: a measurement of the exact floor on Linux between 512 and 1024, and
+the floor on other BLAS builds.
