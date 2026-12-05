@@ -24,6 +24,7 @@ from core import (
     QuarantineVault,
     RateLimiter,
     ResultCache,
+    SharedRateLimiter,
     build_session,
 )
 from core.allowlist import load_allowlist
@@ -265,7 +266,12 @@ class RansomwareScanner(StagedPipelineMixin, ProtectionMixin, ReportMixin, Exter
         a SHA-256-keyed cache so re-scans don't burn the API quota."""
         self.http = build_session()
         self.http_timeout = int(config.get("http_timeout", 30))
-        self.vt_limiter = RateLimiter(float(config.get("virustotal_requests_per_minute", 4)))
+        per_minute = float(config.get("virustotal_requests_per_minute", 4))
+        cache_path = str(config.get("cache_db_path") or "")
+        # E4: the workers of one install share the pace (a file next to the cache)
+        self.vt_limiter = (SharedRateLimiter(per_minute, os.path.join(
+            os.path.dirname(os.path.abspath(cache_path)), "virustotal.pace"))
+            if cache_path else RateLimiter(per_minute))
         self.cache: Optional[ResultCache] = None
         # With the intel service the answers are cached there, written only from the
         # real reply: a cache here would be writable by the scan workers, which open

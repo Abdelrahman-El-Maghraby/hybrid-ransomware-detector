@@ -7,10 +7,11 @@
 - Pending owner approval for an active task: none.
 
 The 2026-11-30 to 2026-12-05 work is recorded in
-[VERIFICATION_MATRIX.md](VERIFICATION_MATRIX.md) sections 24 to 29; pull requests
-#53 to #60 and #64 are merged. 27.5 / B4 (section 28) and WM-1 (section 29) are
-closed. Open for owner decision: E4 and D11 in
-[tasks/audit-2026-11-30.md](tasks/audit-2026-11-30.md).
+[VERIFICATION_MATRIX.md](VERIFICATION_MATRIX.md) sections 24 to 31; pull requests
+#53 to #68 are merged. 27.5 / B4 (section 28), WM-1 (section 29) and every
+finding of [tasks/audit-2026-11-30.md](tasks/audit-2026-11-30.md) are closed
+(D11 section 30, E4 section 31). Not run yet: `deploy/kubernetes/verify-cluster.sh`
+on a test cluster.
 
 Start a new authorised task on its task branch, then replace this idle state
 with its sanitised technical checkpoint. Follow [AI_WORKFLOW.md](AI_WORKFLOW.md)

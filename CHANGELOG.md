@@ -13,6 +13,9 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   package whose entries share one compressed range cannot decompress past the
   budget. A large package can reach the budget slightly earlier (cpio headers
   now count) and then reads partial.
+- VirusTotal pacing (E4) is shared by the scan workers of one install through a
+  small `virustotal.pace` file next to the result cache, so a new worker no
+  longer starts with a fresh quota and a free key stays at 4 requests a minute.
 - On Linux, `WORKER_MEMORY_MB` from 1 to 1023 is now refused at startup (WM-1):
   under that limit no scan worker could start, so every file failed closed
   unscanned. To upgrade, use 0 (no limit) or 1024 or more; the default stays

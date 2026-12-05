@@ -19,6 +19,8 @@ any request - redirects included - to an origin not named in the configuration.
 
 from __future__ import annotations
 
+import os
+import sys
 import threading
 import time
 from typing import Any, Dict, Iterable, Optional
@@ -131,6 +133,90 @@ class RateLimiter:
         if delay > 0:
             self._sleep(delay)
         return delay
+
+
+class SharedRateLimiter(RateLimiter):
+    """E4: one pace for every process that uses `path` (the scan workers of one
+    install), so a new worker does not start with a fresh quota. The file holds
+    the next allowed wall-clock time, read and written under a file lock. A value
+    more than an hour ahead (a clock change or a damaged file) is not trusted. If
+    the file cannot be used, this process is paced on its own, as before."""
+
+    MAX_AHEAD = 3600.0
+
+    def __init__(self, per_minute: float, path: str, clock=time.time, sleep=time.sleep):
+        super().__init__(per_minute, clock, sleep)
+        self.path = path
+
+    def _shared(self, reserve: bool) -> Optional[float]:
+        """Seconds a call now would wait; with `reserve` the slot is taken.
+        None when the file cannot be used."""
+        try:
+            fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
+        except OSError:
+            return None
+        with os.fdopen(fd, "r+b") as fh:
+            try:
+                _lock_file(fh)
+            except OSError:
+                return None
+            try:
+                try:
+                    stored = float(fh.read(64) or 0)
+                except ValueError:
+                    stored = 0.0
+                now = self._clock()
+                start = max(now, stored) if stored <= now + self.MAX_AHEAD else now
+                if reserve:
+                    fh.seek(0)
+                    fh.truncate()
+                    fh.write(repr(start + self.interval).encode())
+                    fh.flush()
+                return start - now
+            finally:
+                _unlock_file(fh)
+
+    def delay(self) -> float:
+        if self.interval <= 0:
+            return 0.0
+        with self._lock:
+            shared = self._shared(False)
+        return super().delay() if shared is None else shared
+
+    def wait(self) -> float:
+        if self.interval <= 0:
+            return 0.0
+        with self._lock:
+            shared = self._shared(True)
+        if shared is None:
+            return super().wait()
+        if shared > 0:
+            self._sleep(shared)
+        return shared
+
+
+def _lock_file(fh) -> None:
+    """Block until this process holds the file's lock (held for microseconds)."""
+    fh.seek(0)
+    if sys.platform == "win32":
+        import msvcrt
+        msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+
+
+def _unlock_file(fh) -> None:
+    fh.seek(0)
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+    except OSError:
+        pass
 
 
 def safe_json(response: Optional[requests.Response]) -> dict:
