@@ -695,6 +695,22 @@ isolation is on; the floor (1024) is the smallest limit section 28 measured to w
 Not covered: a measurement of the exact floor on Linux between 512 and 1024, and
 the floor on other BLAS builds.
 
+## 30. D11: package streams and the byte budget (2026-12-05, local runs)
+
+`detectors/container_extractor.py` counts each decompressed `.pkg` stream once,
+whether or not its cpio can be read; an entry or stream over the budget uses it up.
+
+| Check | Result |
+|---|---|
+| 20 Payload entries over one 900 KiB gzip range, budget 1 MiB | decompression requested: 20 MiB before, about 1.1 MiB after; every stream reported unreadable |
+| Normal package total | the two streams plus the other entries, each once |
+| New budget test against the old code | fails (20,971,520 bytes requested) |
+| Container, archive, limit, regression-corpus and package tests (macOS arm64, Python 3.12) | 146 passed |
+| `ruff check --no-cache`, `mypy` | clean |
+
+Detection weights and the result schema are unchanged. Not measured: the time saved
+on a real hostile package.
+
 ## 31. E4: one VirusTotal pace per install (2026-12-05, local runs)
 
 `core/http.py` `SharedRateLimiter`: the next allowed time is kept in

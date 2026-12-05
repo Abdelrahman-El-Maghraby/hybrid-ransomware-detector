@@ -8,6 +8,11 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- macOS installer packages (D11): each decompressed Scripts or Payload stream
+  now counts against the archive byte budget once, readable or not, so a
+  package whose entries share one compressed range cannot decompress past the
+  budget. A large package can reach the budget slightly earlier (cpio headers
+  now count) and then reads partial.
 - VirusTotal pacing (E4) is shared by the scan workers of one install through a
   small `virustotal.pace` file next to the result cache, so a new worker no
   longer starts with a fresh quota and a free key stays at 4 requests a minute.
