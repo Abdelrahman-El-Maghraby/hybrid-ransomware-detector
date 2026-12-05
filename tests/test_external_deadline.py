@@ -34,7 +34,9 @@ def test_a_worker_knows_its_remaining_time(tmp_path):
     r = scanner.scan_one(str(p))
     assert r["scan_status"] != "failed"
     left = float((tmp_path / "scan" / "deadline.pdf.left").read_text())
-    assert 4.0 < left <= 8.0                                 # measured inside the worker
+    # measured inside the worker; on Windows the clock can read the same tick as the
+    # start, and (start + 8) - start rounds to 8.000000000000057 (CI, 2026-12-05)
+    assert 4.0 < left <= 8.0 + 1e-6
 
 
 # ------------------------------------------------------------- the clients
