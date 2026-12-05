@@ -451,9 +451,10 @@ network path from this Pod (owner decision K8S-1 in
 [FINDINGS_REGISTER](FINDINGS_REGISTER.md), option E) and the cluster properties
 it relies on: Service address translation before policy, enforcement of both
 ingress and egress, and Pod, Service and node ranges inside intel's excluded
-ranges ([KUBERNETES](KUBERNETES.md#intel-external-services), assumptions). Runtime
-behaviour on a cluster is unverified until `deploy/kubernetes/verify-cluster.sh`
-has run.
+ranges ([KUBERNETES](KUBERNETES.md#intel-external-services), assumptions).
+`deploy/kubernetes/verify-cluster.sh` passed on one local kind cluster
+(VERIFICATION_MATRIX section 32); behaviour on other clusters is unverified until
+it runs there.
 
 ## Changes in 4.8: TMA-1 to TMA-7
 

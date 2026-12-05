@@ -7,10 +7,14 @@ reference deployment. Kubernetes does not change what the scanner detects, and
 nothing about detection quality depends on it.
 
 **Status.** The manifests render and pass the static checks in this repository.
-They have **not yet been run on a cluster**: admission, the network plugin, the
-storage driver, the probes and shutdown are unverified until an operator runs
-`deploy/kubernetes/verify-cluster.sh` on a test cluster (see "Verify"). Do not
-describe this deployment as production ready before that.
+`deploy/kubernetes/verify-cluster.sh` passed every check, with intel and all three
+changing tests, on one local test cluster (kind, Kubernetes 1.37, kindnet,
+local-path storage, 2026-12-05;
+[VERIFICATION_MATRIX](VERIFICATION_MATRIX.md) section 32). That is one
+single-node cluster with less memory than the base requests: other network
+plugins, CSI drivers, multi-node scheduling and the manual checks under "Verify"
+are still unverified. Run the script on your own test cluster before you rely on
+this deployment.
 
 Contents: [Architecture](#architecture) ·
 [Cluster requirements](#cluster-requirements) · [Images](#images) ·
@@ -236,8 +240,9 @@ Two kinds of evidence, kept apart:
   container's hardening without any network, and the test suite fails any test
   that reaches beyond this machine.
 - **Runtime** (an approved, dedicated test cluster): `verify-cluster.sh`.
-  **Nobody has run it yet**; every runtime property below is unverified until
-  someone does.
+  First run on 2026-12-05 on a local kind cluster: every check passed
+  ([VERIFICATION_MATRIX](VERIFICATION_MATRIX.md) section 32). A run describes
+  only the cluster it ran on; repeat it on yours.
 
 ### Runtime procedure (operator-run, disposable namespaces, inert files only)
 
@@ -250,6 +255,16 @@ Two kinds of evidence, kept apart:
    (`docker image inspect -f '{{.Id}}' IMAGE`). The script refuses to start without
    it and stops if any analysis or intel container runs another image, so an older
    build cannot pass as this revision.
+
+   For an image loaded with `kind load docker-image`, the kubelet may report an
+   ID that differs from Docker's (with Docker's containerd image store, `.Id` is
+   the image index digest, while the node reports an import name's digest or the
+   image's config digest). Take the ID from the node instead:
+
+   ```bash
+   docker exec NODE crictl inspecti -o json docker.io/library/IMAGE:TAG | python3 -c \
+     'import json,sys; s=json.load(sys.stdin)["status"]; print((s["repoDigests"] or [s["id"]])[0].split("@")[-1])'
+   ```
 2. Create two empty namespaces and mark them disposable. The script refuses
    `default` and `kube-*`, and runs no changing check without this label:
 
@@ -332,8 +347,10 @@ NetworkPolicy at all, so no probe of the node proves anything about it.
 
 ### Expected results on the test cluster
 
-What a correct deployment shows. Nobody has observed these yet; they are the
-pass criteria for the first run, not results.
+What a correct deployment shows: the pass criteria for a run. The first run
+(kind, 2026-12-05, [VERIFICATION_MATRIX](VERIFICATION_MATRIX.md) section 32) met
+every row the script covers; certificate rotation and the manual checks were not
+run.
 
 | Area | How | Expected |
 |---|---|---|
@@ -408,6 +425,14 @@ they are. A claim whose `RansomwareScanner` folder already belongs to root (one
 started without this step) stops `prepare-state` with the same message; give that
 folder to uid 10001 with the storage provider's tools, or start from a new claim
 and reinstall the rule pack.
+
+Seen on kind's `local-path` class (2026-12-05): the driver ignores `fsGroup` and
+creates every claim root as root with mode 0777. `prepare-state` passes there
+because the root is world-writable, not because of `fsGroup`; the folders it
+creates belong to uid 10001 with mode 0755. Intel's state root stays 0777
+root-owned. Each claim is mounted by one Pod only (`ReadWriteOncePod`), so the
+exposure is the node itself; on a shared or production cluster, use a CSI driver
+that applies `fsGroup`.
 
 ## Backup and restore
 
@@ -576,8 +601,8 @@ settings), so nothing is queued without a receiver. Webhooks are not configured
 in these manifests. The external services' own settings never go into the
 analysis container: `check_manifests.py` and the isolation gate fail when they do.
 
-**Optional: `components/intel`** (option E below; implemented, **not yet run on a
-cluster**). It adds the intel Deployment (intel plus its TLS proxy), the Service
+**Optional: `components/intel`** (option E below; implemented, and passed
+`verify-cluster.sh` on one local kind cluster, VERIFICATION_MATRIX section 32). It adds the intel Deployment (intel plus its TLS proxy), the Service
 `aegis-intel` with a fixed ClusterIP, a cache claim, three NetworkPolicies and
 the analysis settings `AEGIS_INTEL_URL`, `AEGIS_INTEL_SERVER_NAME`,
 `AEGIS_INTEL_CA_FILE` and `AEGIS_INTEL_TOKEN_FILE`. `overlays/example-intel`
