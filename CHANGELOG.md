@@ -8,6 +8,11 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- macOS installer packages (D11): each decompressed Scripts or Payload stream
+  now counts against the archive byte budget once, readable or not, so a
+  package whose entries share one compressed range cannot decompress past the
+  budget. A large package can reach the budget slightly earlier (cpio headers
+  now count) and then reads partial.
 - On Linux, `WORKER_MEMORY_MB` from 1 to 1023 is now refused at startup (WM-1):
   under that limit no scan worker could start, so every file failed closed
   unscanned. To upgrade, use 0 (no limit) or 1024 or more; the default stays
