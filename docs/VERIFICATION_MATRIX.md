@@ -767,3 +767,48 @@ Not run: the content update with a test-signed pack (step 5), shutdown during a
 scan, two concurrent scans, certificate rotation, the base memory of 6 GiB, other
 network plugins and CSI drivers, more than one node. The cluster, images and test
 secrets were deleted after the run.
+
+## 33. Kubernetes: two nodes, content update, rotation, shutdown during a scan (2026-12-07, local kind cluster)
+
+Revision `9881209` (main) plus the `verify-cluster.sh` changes below, images
+built from it and loaded with `kind load docker-image`; image IDs read from the
+nodes with `crictl inspecti` (KUBERNETES step 1).
+
+| Item | Value |
+|---|---|
+| Cluster | kind 0.33.0, one control-plane node and one worker (Pods ran on the worker, cluster DNS on the control plane), Kubernetes 1.37.0, kindnet, `local-path`, `podPidsLimit: 512` |
+| Deployment | base plus `components/intel`, test CAs and tokens, `RULEPACK_PUBLIC_KEYS` set to a test key |
+| Deviation from the base | analysis memory 2.5 GiB (base 6 GiB), `AEGIS_API_MAX_CONCURRENT_SCANS=2`, `AEGIS_API_SPARE_WORKERS=1`, `WORKER_MEMORY_MB=1024`; test overlay only |
+
+| Check | Result |
+|---|---|
+| Full `verify-cluster.sh` (control namespace, drift, restart), final run after every change below | every check passed, exit 0 (86 PASS) |
+| Content update, step 5: pack 2026.12.07 signed by the trusted test key | installed; after the restart test the API reports `rule pack 2026.12.07`, and it survives the Pod's replacement |
+| Content update: newer pack 2026.12.08 signed by another key | refused ("signature does not match any trusted key"), the old content stays active, analysis scaled back to one |
+| Shutdown during a scan: 45 MB inert text upload, analysis Pod deleted 2.5 s after the start | the reply came at 5.5 s (200, Clean), the Pod ended at 6.8 s: the scan finished before shutdown |
+| Two concurrent scans (45 MB of text and 45 MB of random bytes) | both 200; analysis `memory.peak` 665 MiB (idle 258 MiB), limit 2.5 GiB. Both `partial`, as expected above 20 MiB (fuzzy layer size limit) |
+| Rotation (1): new intel leaf from the same CA, intel restarted | 200; analysis not restarted |
+| Rotation (2): old and new CA in `aegis-intel-ca`, then a leaf from the new CA | the kubelet updated the mounted bundle after 57 s; during intel's restart 56 calls returned 200 and one timed out (the `Recreate` gap); no certificate error |
+| Rotation (3): leaf from an untrusted CA | `unreachable`; 200 again once the working leaf was restored |
+| API certificate (`aegis-tls`) from the new CA, analysis restarted | `/health` 200 with the new CA; curl refuses the old CA (exit 60) |
+
+Script changes found by these runs (`deploy/kubernetes/verify-cluster.sh`,
+`tests/test_kubernetes.py`):
+
+- **Positive control of the listener**: failed in 2 of 5 runs on the two-node
+  cluster although a manual check right after reached the listener, and passed
+  12 of 12 in a copy with extra logging: a first connection to a new listener or
+  Service can be missed. It is now retried up to five times, and a miss is
+  `INCONCLUSIVE` (exit 3) as documented, no longer `FAIL`. Fixed script: 5 of 5
+  passes.
+- **Intel restart**: deleting the intel Pod let the ReplicaSet start a
+  replacement at once; on two nodes it was Ready about 7 s after the deletion,
+  inside the client's 15 s time-out, so "intel is away" was never observed
+  (`INCONCLUSIVE` in 3 of 3 runs) and the printed "shutdown" time (95 to 103 s)
+  was the polling loop. The test now scales intel to zero, checks the outage, and
+  scales it back (the exit clean-up also does, if the run stops); the shutdown
+  time is measured on its own (1 to 2 s). Fixed script: passed in 4 runs.
+
+Not run: the base memory of 6 GiB (Docker Desktop has about 3.8 GiB), other
+network plugins (Calico, Cilium) and CSI drivers. The cluster, images, test keys
+and secrets were deleted after the run, and `kind` was uninstalled.

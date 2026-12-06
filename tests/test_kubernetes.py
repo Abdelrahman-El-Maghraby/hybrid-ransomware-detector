@@ -606,12 +606,14 @@ def test_restart_test_needs_the_label_on_the_test_deployment_itself(tmp_path):
 
 
 def test_each_pod_deletion_is_checked_against_its_test_deployment():
-    """Every Pod the script deletes is first traced to a labelled Deployment
-    (Pod -> ReplicaSet -> Deployment), just before the delete."""
+    """Every Pod the script stops (analysis deleted, intel scaled to zero) is first
+    traced to a labelled Deployment (Pod -> ReplicaSet -> Deployment)."""
     text = (K8S / "verify-cluster.sh").read_text(encoding="utf-8")
-    for var, deployment in (("old", "aegis-analysis"), ("old_ipod", "aegis-intel")):
+    for var, deployment, change in (
+            ("old", "aegis-analysis", 'delete pod "$old"'),
+            ("old_ipod", "aegis-intel", "scale deployment aegis-intel --replicas=0")):
         guard = text.index(f'pod_of_test_deployment "${var}" {deployment}')
-        delete = text.index(f'delete pod "${var}"')
+        delete = text.index(change)
         assert guard < delete and "refuse" in text[guard:delete]
     fn = text[text.index("pod_of_test_deployment() {"):]
     fn = fn[:fn.index("\n}") + 2]
@@ -633,7 +635,7 @@ def test_verify_deletes_only_what_it_created():
     import re
     deletes = [line.strip() for line in text.splitlines()
                if re.search(r"(^|\s)kc? delete ", line) and not line.lstrip().startswith("#")]
-    allowed = ('delete "${item#* }"', 'delete pod "$old"', 'delete pod "$old_ipod"',
+    allowed = ('delete "${item#* }"', 'delete pod "$old"',
                'delete networkpolicy "$marker-drift"')
     assert deletes and all(any(a in d for a in allowed) for d in deletes), deletes
     assert "delete -l" not in text and not re.search(r"--all(\s|$)", text)
@@ -690,10 +692,23 @@ def test_verify_stops_when_a_container_runs_another_image(tmp_path):
 def test_verify_checks_the_image_of_every_pod_it_inspects():
     text = (K8S / "verify-cluster.sh").read_text(encoding="utf-8")
     assert text.count('check_images "$pod"') >= 2 and text.count('check_images "$ipod"') >= 2
-    # the intel Pod is deleted only by the opt-in restart test
+    # intel is scaled to zero only by the opt-in restart test
     gate, delete = text.index('if [ -n "$restart" ] && [ -n "$intel_ip" ]'), text.index(
-        'delete pod "$old_ipod"')
+        "scale deployment aegis-intel --replicas=0")
     assert gate < delete < text.index('echo "== controlled restart"')
+
+
+def test_verify_gives_intel_back_its_pod():
+    """The restart test holds intel at zero replicas only while it checks the
+    outage: it scales back to one, and the exit clean-up does so if the run stops
+    in between. The scale permission is checked before anything changes."""
+    text = (K8S / "verify-cluster.sh").read_text(encoding="utf-8")
+    down = text.index("scale deployment aegis-intel --replicas=0")
+    up = text.index('scale deployment aegis-intel --replicas=1 >/dev/null && intel_scaled=""')
+    assert text.index("intel_scaled=1") < down < up
+    cleanup = text[text.index("cleanup() {"):text.index("trap cleanup EXIT")]
+    assert '[ -n "$intel_scaled" ] && k scale deployment aegis-intel --replicas=1' in cleanup
+    assert text.index("can patch deployments/scale") < text.index('pass "permissions for')
 
 
 def test_verify_counts_a_negative_only_after_its_positive_control():
@@ -705,6 +720,11 @@ def test_verify_counts_a_negative_only_after_its_positive_control():
     assert ok < wrong
     positive = text.index('pass "positive control: a Pod in $cns reaches analysis')
     assert positive < text.index('expect "intel cannot reach analysis')
+    # the listener's positive control is retried, and a miss is INCONCLUSIVE
+    listener = text[text.index('reach="import socket'):text.index('if [ -n "$intel_ip" ]; then\n    try_reach')]
+    assert "for _ in 1 2 3 4 5; do" in listener
+    assert 'inconclusive "the positive control could not reach the listener' in listener
+    assert 'fail "inconclusive' not in text
 
 
 def test_scripts_never_switch_the_current_context():
