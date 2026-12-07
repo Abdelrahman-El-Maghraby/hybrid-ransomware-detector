@@ -244,7 +244,65 @@ def test_real_windows_holder_is_found_and_terminated(tmp_path):
         writer.stdout.close()
 
 
+WRITE = ("import sys, time\nf = open(sys.argv[1], 'a')\nprint('ready', flush=True)\n"
+         "while True:\n    f.write('x')\n    f.flush()\n    time.sleep(0.05)\n")
+
+
+@pytest.mark.skipif(not (POSIX or sys.platform == "win32"), reason="no holder lookup")
+def test_a_suspended_writer_really_stops_writing_and_resumes(tmp_path):
+    """The real effect, not only the pid list: while suspended the file stops
+    growing; after resume it grows again (SIGSTOP / NtSuspendProcess)."""
+    docs = tmp_path / "Documents"
+    docs.mkdir()
+    target = docs / "x.docx"
+    writer = subprocess.Popen([sys.executable, "-c", WRITE, str(target)],
+                              stdout=subprocess.PIPE, text=True)
+
+    def grows(seconds):
+        before = target.stat().st_size
+        time.sleep(seconds)
+        return target.stat().st_size > before
+
+    try:
+        assert writer.stdout.readline().strip() == "ready"
+        assert grows(0.5)
+        res = contain([str(docs)])
+        assert writer.pid in res.pids, res
+        time.sleep(0.3)                       # a write already under way may land
+        assert not grows(1.5)
+        assert C.resume(writer.pid) == ""
+        assert grows(1.0)
+    finally:
+        writer.kill()
+        writer.wait()
+        writer.stdout.close()
+
+
 # ------------------------------------------------------------- folder lock
+@pytest.mark.skipif(sys.platform != "win32", reason="icacls")
+def test_real_windows_lock_denies_writes_until_unlocked(tmp_path):
+    docs = tmp_path / "Docs"
+    docs.mkdir()
+    existing = docs / "a.txt"
+    existing.write_text("x")
+    state = tmp_path / "state.json"
+    try:
+        locked, problems = C.lock_folders([str(docs)], state)
+        assert locked == [str(docs)] and not problems, problems
+        with pytest.raises(PermissionError):
+            (docs / "new.txt").write_text("y")
+        with pytest.raises(PermissionError):
+            with open(existing, "a") as f:
+                f.write("y")
+    finally:
+        restored, problems = C.unlock_folders(state)
+    assert restored == 1 and not problems, problems
+    (docs / "new.txt").write_text("y")
+    with open(existing, "a") as f:
+        f.write("y")
+    assert existing.read_text() == "xy" and not state.exists()
+
+
 @pytest.mark.skipif(not POSIX, reason="POSIX modes")
 def test_lock_and_unlock_posix(tmp_path):
     docs = tmp_path / "Docs"

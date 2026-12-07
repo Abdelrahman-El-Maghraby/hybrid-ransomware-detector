@@ -1,10 +1,25 @@
 # Current task handoff
 
-- Status: idle.
-- Active task: none.
-- Active agent: none.
-- Pending steps: none.
-- Pending owner approval for an active task: none.
+- Status: active.
+- Active task: desktop platform checks (D2/D3 areas, VERIFICATION_MATRIX section 2
+  rows marked pending): the GUI on a real display on Linux, Windows and macOS,
+  the packaged Windows GUI, and the real-process containment, folder lock,
+  Controlled Folder Access, worker limits and helper cleanup on disposable
+  GitHub-hosted runners; the GUI on this Mac's display as well. Owner-authorised
+  on 2026-12-07.
+- Active agent: Claude (previous agent stopped).
+- Branch: `ci/desktop-platform-checks-2026-12-07` from main `93c6295`; no PR yet.
+- Changed: `.github/workflows/desktop-platforms.yml`, `.github/desktop/gui_tour.py`,
+  `.github/desktop/windows_cfa.py`; two real-process tests in
+  `tests/test_containment.py` (a suspended writer stops writing and resumes, all
+  platforms; icacls lock denies writes until unlocked, Windows).
+- Decision: `network_off` is not run for real on a runner (it would cut the
+  runner off); its commands stay covered by unit tests.
+- Checks run locally: `tests/test_containment.py` 30 passed, 2 skipped (Windows
+  only); ruff; workflow YAML; `tests/test_ci_workflows.py`.
+- Next: push, read the seven jobs, run the GUI tour on this Mac, record the
+  results (VERIFICATION_MATRIX section 2 and a new section), open the PR, reset
+  this file to idle.
 
 The 2026-11-30 to 2026-12-07 work is recorded in
 [VERIFICATION_MATRIX.md](VERIFICATION_MATRIX.md) sections 24 to 36; pull requests
