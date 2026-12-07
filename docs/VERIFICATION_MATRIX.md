@@ -1439,3 +1439,25 @@ part 2.1 and isolated workers (the default). The Ollama stand-in of part 2.8 wai
 That the parent parses nothing is covered by `tests/test_isolation_policy.py` (part 1.2);
 it was not observed separately here. Runaway memory stays with CI and the VM, as the
 plan says.
+
+### Part 2.11: F6 quarantine and keys (Python 3.14.2)
+
+CLI from a detached worktree of `16468b5`, with the isolation of part 2.1. Three
+temporary homes (A, B, C) stood for three machines. Inputs were corpus `notes.txt`
+and `invoice.pdf`, and the passphrases were test values.
+
+| Run | Result |
+|---|---|
+| `--quarantine` (A) | original removed. `.quar` starts `HRDQV1`, and neither the note text nor `MZ` appears in it. Metadata keeps path, SHA-256, size and mode. Key file and vault files 0600 (folders 0755: CR-14). Exit 0 |
+| `--list-quarantine` | id, time, original path and reason per item |
+| `--restore ID` | back at the original path, same SHA-256 |
+| `--restore ID` when a new file is at the original path | new file kept; item restored beside it as `note1.txt.restored-<id>`, same SHA-256 |
+| `--restore ID --restore-to PATH` | same SHA-256; an existing destination is kept and the item goes beside it (`.restored-<id>`) |
+| restore of a vault file with one bit flipped | "Vault authentication failed ...", no output file, exit 1 |
+| unknown id; `--quarantine` of a missing file | error, exit 1 |
+| `--export-key` (`HRD_KEY_PASSPHRASE`) | file 0600, header `HRDQK1`, raw key not inside it; fingerprint shown. A 5-character passphrase is refused, exit 1, no file |
+| `--import-key` with a wrong passphrase (B) | "Wrong passphrase, or the key backup was modified", exit 1 |
+| `--import-key` on B (no key), then restore of an item copied from A | key installed, same fingerprint; restored with the same SHA-256 |
+| C with its own key: restore of A's item | "Vault authentication failed" (different key) |
+| C: `--import-key` without `--replace-key` | refused: "A different quarantine key is already installed ...", exit 1 |
+| C: with `--replace-key` | replaced; old key kept as `quarantine.key.bak-<time>` (0600); A's item restored with the same SHA-256 |
