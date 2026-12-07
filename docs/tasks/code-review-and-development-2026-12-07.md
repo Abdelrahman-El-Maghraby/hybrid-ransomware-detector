@@ -314,8 +314,8 @@ push, report, then wait for the owner's word to start the next one.
 | 1.5 | Layer timings | | done: 130 files/s in-process, no hotspot (VERIFICATION_MATRIX 39) |
 | 2.1 | F1 CLI basics | | done: all as documented (VERIFICATION_MATRIX 39) |
 | 2.2 | F2 folder scan and outputs | | done |
-| 2.3 | F3 layers: hashes, allowlist, fuzzy, local database | | next, on the owner's word |
-| 2.4 | F3 layers: macro, YARA, integrity | | |
+| 2.3 | F3 layers: hashes, allowlist, fuzzy, local database | | done |
+| 2.4 | F3 layers: macro, YARA, integrity | | next, on the owner's word |
 | 2.5 | F3 layers: ELF, PE, script | | |
 | 2.6 | F3 layers: mail, prompt guard, relationships, QR | | |
 | 2.7 | F3 layers: archive, web, embedded | | |
@@ -394,6 +394,11 @@ Notes that are not findings:
   read is only a log warning. The report, the JSON Lines and the exit status
   (0) do not say a folder was skipped. A candidate for Stage 3 or 4, not fixed
   here.
+- Part 2.3: hashes, allowlist, fuzzy hashing and the local database work as
+  documented. TLSH reads two texts built from the same small vocabulary and line
+  shape as the same structure (distance 16, full confidence); a first benign
+  control was too close to the sample. Expected TLSH behaviour and the reason
+  signatures come only from confirmed samples; not a finding.
 
 ## 13. Assisting skills (Claude Code, optional)
 

@@ -1221,3 +1221,27 @@ name. stdin was closed.
 The unreadable folder is the one gap. A scheduled scan that skips a folder says so
 only in the log; the report and exit status read as a full scan. A candidate for
 Stage 3 or 4, not fixed in this part.
+
+### Part 2.3: F3 layers: hashes, allowlist, fuzzy, local database (Python 3.14.2)
+
+`python RansomwareScanner.py --scan-file FILE --jsonl FILE` from a detached worktree
+of `7fc2610`, with the same isolation as part 2.1. Inputs were inert: generated text,
+and copies of corpus PDFs and `notes.txt` with a byte or two added.
+
+| Layer | Trigger | Benign of the same type | Result |
+|---|---|---|---|
+| Hashes | every input | | `md5_hash` and `sha256_hash` equal Python's `hashlib` for all 9 files |
+| Local database | `--import-database` of a CSV listing `known_bad.pdf` with `Benign=0` and `known_good.pdf` with `Benign=1` | `known_good.pdf`, `unlisted.pdf` | `known_bad.pdf`: `local_database.is_malicious` true, `Critical` 100. The other two: not found, `Clean` 0. `--capabilities`: `local-db` "1 hashes" |
+| Local database, bad input | a CSV without the required columns; a missing path | | "Not imported: missing required columns ... The current database was kept" (file hash unchanged), exit 1; "Cannot find database file", exit 1 |
+| Fuzzy | `FUZZY_SIGNATURE_DB` with the `--fuzzy-hash` digests of `sample.txt`; scanned `sample.txt` and `variant.txt` (two lines changed) | `other_text.txt` (TLSH distance 253) | sample and variant: `fuzzy_hash.matched`, family `Test.Inert`, confidence 1.0 (TLSH distances 0 and 2), `High` 72. Control: no match, `Clean` |
+| Fuzzy, ssdeep | | | without a signature that has an ssdeep digest, scans skip ssdeep (`ssdeep: null`), as `hash_bytes` documents; with one, every result carries it |
+| Allowlist | `--allow allowed_note.txt --note "review 2.3"` | `other_note.txt` (one byte more) | allowed file: `Clean` 0, YARA match kept in `scan_results`, breakdown "SHA-256 is on the allowlist (review 2.3); 1 finding(s) kept for reference, not scored". Control: `Medium` 40 |
+
+All 9 scans: exit 0, `scan_status` complete, no layer errors, every JSON Lines record
+valid against `api/scan_result.schema.json`.
+
+A first benign control for fuzzy hashing was generated from the same 17 words and line
+shape as the sample. TLSH read it as the same structure (distance 16, under the
+strong-match distance of 50) and it matched. That is how TLSH works, not a defect:
+signatures come only from confirmed samples. The control was replaced by a different
+text.
