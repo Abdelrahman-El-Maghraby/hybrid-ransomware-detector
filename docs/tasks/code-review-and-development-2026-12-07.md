@@ -360,6 +360,14 @@ Notes that are not findings:
 
 ## 13. Assisting skills (Claude Code, optional)
 
+MCP servers on this Mac that help: `semgrep` (Semgrep CLI 1.188.0 run as
+`semgrep mcp`, metrics off, local scope; static analysis for 3.x) and
+`context7` (current library docs). A trial scan of `engine/config.py` with
+`p/python` flags the `"Secrets -> %s"` log line at
+[engine/config.py:113](../../engine/config.py); it looks like a false positive
+(it logs the names and sources of secrets, not their values) and is checked in
+part 3.x, not here.
+
 The plan does not depend on them: Codex follows the same steps by hand. Skills
 Claude starts itself, and the parts they serve:
 
