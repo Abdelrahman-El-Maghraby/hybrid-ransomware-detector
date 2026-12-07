@@ -371,9 +371,9 @@ Claude starts itself, and the parts they serve:
 | 4.x | `ponytail`, `python-testing`, `simplify` | the smallest complete fix; the failing test first; a clean-up pass before review |
 | 5.x | `ponytail`, `python-patterns`, `python-testing` | the same, for development items |
 
-Skills installed on this Mac that only the owner can start (the local settings
-make them user-invocable only). The owner types them at these parts, or allows
-Claude to start them:
+On 2026-12-07 the owner allowed Claude to start these too (the local
+`skillOverrides` entries for them were removed). Claude starts them at these
+parts; the owner may still type the commands:
 
 | Parts | Command | Use |
 |---|---|---|
