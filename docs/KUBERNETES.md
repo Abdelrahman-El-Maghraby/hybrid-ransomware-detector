@@ -8,13 +8,13 @@ nothing about detection quality depends on it.
 
 **Status.** The manifests render and pass the static checks in this repository.
 `deploy/kubernetes/verify-cluster.sh` passed every check, with intel and all three
-changing tests, on one local test cluster (kind, Kubernetes 1.37, kindnet,
-local-path storage, 2026-12-05;
-[VERIFICATION_MATRIX](VERIFICATION_MATRIX.md) section 32). That is one
-single-node cluster with less memory than the base requests: other network
-plugins, CSI drivers, multi-node scheduling and the manual checks under "Verify"
-are still unverified. Run the script on your own test cluster before you rely on
-this deployment.
+changing tests, on local kind clusters (Kubernetes 1.37, kindnet, local-path
+storage): one node on 2026-12-05 and two nodes on 2026-12-07, where the content
+update, shutdown during a scan, two concurrent scans and certificate rotation
+were also checked ([VERIFICATION_MATRIX](VERIFICATION_MATRIX.md) sections 32 and
+33). Both runs had less memory than the base requests; other network plugins and
+CSI drivers are still unverified. Run the script on your own test cluster before
+you rely on this deployment.
 
 Contents: [Architecture](#architecture) ·
 [Cluster requirements](#cluster-requirements) · [Images](#images) ·
@@ -240,9 +240,9 @@ Two kinds of evidence, kept apart:
   container's hardening without any network, and the test suite fails any test
   that reaches beyond this machine.
 - **Runtime** (an approved, dedicated test cluster): `verify-cluster.sh`.
-  First run on 2026-12-05 on a local kind cluster: every check passed
-  ([VERIFICATION_MATRIX](VERIFICATION_MATRIX.md) section 32). A run describes
-  only the cluster it ran on; repeat it on yours.
+  Run on local kind clusters on 2026-12-05 and 2026-12-07: every check passed
+  ([VERIFICATION_MATRIX](VERIFICATION_MATRIX.md) sections 32 and 33). A run
+  describes only the cluster it ran on; repeat it on yours.
 
 ### Runtime procedure (operator-run, disposable namespaces, inert files only)
 
@@ -325,11 +325,11 @@ for), and that the operator may do what the selected checks need
 | Isolation | `isolation_gate.py verify` inside analysis: not root, no capabilities, no-new-privileges, seccomp, read-only root, no service-account token, no external setting, content read-only and not writable, and the internet, DNS, the API server, the metadata address and every `--probe` do not answer | read |
 | Secrets | analysis sees its token and not the TLS key; the proxy sees its certificate (positive control) and not the token | read |
 | API over TLS | `/health` 200; `/version` 401 without and with a wrong token; `/ready` 200; an inert text file scanned Clean; one byte over `AEGIS_API_MAX_UPLOAD_MB` gets the **API's** JSON 413 (so the proxy's cap is above it) | read |
-| Controlled network (`--control-namespace`) | a listener and a client Pod in the control namespace: the client reaches the listener and resolves cluster DNS (**positive controls**), and only then does "analysis cannot reach the listener" count; if the positive control fails the result is *inconclusive*, not a pass | creates 2 Pods, 1 Service |
+| Controlled network (`--control-namespace`) | a listener and a client Pod in the control namespace: the client reaches the listener and resolves cluster DNS (**positive controls**), and only then does "analysis cannot reach the listener" count; the positive control is tried up to five times (a new listener can miss the first connection), and if it still fails the result is *inconclusive*, not a pass | creates 2 Pods, 1 Service |
 | After start-up (`--drift-test`) | a NetworkPolicy that allows DNS egress is added: readiness must take the Pod out of service (within 180 s), and it must return when the policy is removed | creates 1 NetworkPolicy |
 | Restart (`--restart-test`) | refused unless the Deployments and their Pod templates carry `aegis-sentinel.io/verification=disposable`; just before the deletion, the Pod is traced through its ReplicaSet to that Deployment. Then the Pod is deleted once: shutdown time printed (grace 330 s), a marker in the state claim survives, `/tmp` is new, the rule-pack version is unchanged (**existing-volume** restart) | deletes 1 Pod |
 | Intel (when `aegis-intel` exists) | rollout and images; analysis's own client reaches intel with its token (200, the **positive control**), then a wrong token gets 401 and a wrong certificate name gets no connection; secrets per container (analysis: intel token and CA, not intel's credentials; intel: credentials, not the TLS key; intel proxy: its certificate only); with `--control-namespace`: a control Pod cannot reach intel, and intel cannot reach analysis 8443 once a control Pod is shown to reach it | read |
-| Intel restart (`--restart-test` with intel) | the same label and ownership checks for `aegis-intel`; the intel Pod is deleted once: analysis's call fails instead of hanging, analysis stays Ready and scans an inert file; intel's replacement has the marker in its state claim and answers through the same address; shutdown time printed (grace 630 s) | deletes 1 Pod |
+| Intel restart (`--restart-test` with intel) | the same label and ownership checks for `aegis-intel` (and permission to scale it); intel is scaled to zero, so its Pod ends (shutdown time printed, grace 630 s) and stays away: analysis's call fails instead of hanging, analysis stays Ready and scans an inert file; then it is scaled back to one (also by the exit clean-up if the run stops in between), and the new Pod has the marker in its state claim and answers through the same address. A deleted Pod would be replaced at once, and the gap can be shorter than the client's time-out | scales 1 Deployment to 0 and back |
 
 Results: `PASS`, `FAIL`, `INFO` (printed, not judged) and `INCONCLUSIVE` (a
 negative check whose positive control did not succeed, so a blocked attempt
@@ -338,19 +338,21 @@ script refused to start; 3 when nothing failed but something was inconclusive.
 A run without `--control-namespace` with intel deployed ends with 3, because
 "intel cannot reach analysis" then has no positive control.
 
-Not covered by the script, and still to be checked by hand on that cluster:
-shutdown while a scan is in progress (start a large inert upload, delete the
-Pod, expect the reply before the grace period ends); resource use under two
-concurrent scans; behaviour when the storage class ignores `fsGroup` (expect the
-`prepare-state` error). Traffic to the Pod's own node cannot be blocked by
+Not covered by the script, and to be checked by hand on that cluster (done on
+kind, section 33): shutdown while a scan is in progress (start a large inert
+upload, delete the Pod, expect the reply before the grace period ends); resource
+use under two concurrent scans (the container's `memory.peak` in
+`/sys/fs/cgroup`); behaviour when the storage class ignores `fsGroup` (expect the
+`prepare-state` error, unless the driver makes the claim root world-writable, as
+local-path does). Traffic to the Pod's own node cannot be blocked by
 NetworkPolicy at all, so no probe of the node proves anything about it.
 
 ### Expected results on the test cluster
 
-What a correct deployment shows: the pass criteria for a run. The first run
-(kind, 2026-12-05, [VERIFICATION_MATRIX](VERIFICATION_MATRIX.md) section 32) met
-every row the script covers; certificate rotation and the manual checks were not
-run.
+What a correct deployment shows: the pass criteria for a run. The kind runs
+([VERIFICATION_MATRIX](VERIFICATION_MATRIX.md) sections 32 and 33) met every row,
+certificate rotation and the manual checks included, except that local-path
+ignores `fsGroup` (see Storage).
 
 | Area | How | Expected |
 |---|---|---|
@@ -361,7 +363,7 @@ run.
 | Intel restart, unavailability | `--restart-test` with intel | while no intel Pod runs: analysis's call returns `unreachable` within its time-out, analysis stays Ready, the inert scan still returns 200 (external layers report the outage). Afterwards the same address answers 200 again. A client whose capabilities request failed waits 30 s before asking again (`RETRY_CAPABILITIES_SECONDS`), so a scan worker started during the outage may report external layers off for up to that long after intel returns |
 | State and clean-up | `--restart-test` | markers in both state claims survive their Pod's replacement; `/tmp` is new; the rule-pack version is unchanged; on exit the script removes its markers and the objects it created, and nothing else |
 | Graceful shutdown | `--restart-test` | the printed shutdown times are below 330 s (analysis) and 630 s (intel); an idle Pod should stop within seconds. Shutdown during a scan is the manual check above |
-| Certificate rotation | by hand, after the script passed | (1) a new intel leaf from the same CA: replace `aegis-intel-tls`, `rollout restart deployment/aegis-intel`; analysis needs no restart, and the intel check of the script still gives 200. (2) A CA change: put old and new CA in `aegis-intel-ca`, wait for the kubelet to update the mounted file (up to about a minute), then replace the leaf and restart intel; 200 throughout. (3) Negative: a leaf from a CA that is not in `aegis-intel-ca` must give `unreachable`, never 200. Restore the working certificate afterwards. The API's own certificate (`aegis-tls`): replace and restart analysis, then `/health` through the port-forward with the new CA |
+| Certificate rotation | by hand, after the script passed | (1) a new intel leaf from the same CA: replace `aegis-intel-tls`, `rollout restart deployment/aegis-intel`; analysis needs no restart, and the intel check of the script still gives 200. (2) A CA change: put old and new CA in `aegis-intel-ca`, wait for the kubelet to update the mounted file (up to about a minute), then replace the leaf and restart intel; no certificate error at any point (a call made while intel restarts can time out, since intel is `Recreate`). (3) Negative: a leaf from a CA that is not in `aegis-intel-ca` must give `unreachable`, never 200. Restore the working certificate afterwards. The API's own certificate (`aegis-tls`): replace and restart analysis, then `/health` through the port-forward with the new CA |
 
 ## Rule packs
 
@@ -602,7 +604,7 @@ in these manifests. The external services' own settings never go into the
 analysis container: `check_manifests.py` and the isolation gate fail when they do.
 
 **Optional: `components/intel`** (option E below; implemented, and passed
-`verify-cluster.sh` on one local kind cluster, VERIFICATION_MATRIX section 32). It adds the intel Deployment (intel plus its TLS proxy), the Service
+`verify-cluster.sh` on local kind clusters, VERIFICATION_MATRIX sections 32 and 33). It adds the intel Deployment (intel plus its TLS proxy), the Service
 `aegis-intel` with a fixed ClusterIP, a cache claim, three NetworkPolicies and
 the analysis settings `AEGIS_INTEL_URL`, `AEGIS_INTEL_SERVER_NAME`,
 `AEGIS_INTEL_CA_FILE` and `AEGIS_INTEL_TOKEN_FILE`. `overlays/example-intel`
@@ -764,7 +766,7 @@ to one internal port; it does not have Docker's `network_mode: none` isolation.*
 | Retries | No hidden retries: lookups, uploads, sandbox submissions and e-mail are each attempted once per call; the outbox retries e-mail with the same alert id, and intel de-duplicates by it (in memory) |
 | NetworkPolicy and the Service | Policies match Pods, so the analysis egress rule names the intel Pods (`podSelector`) and the target port 9443, not the Service. Calico, Cilium and Antrea evaluate ClusterIP traffic after it is translated to the Pod address; this must be shown on the chosen plugin (cluster test 4 below), because a plugin that evaluates the pre-translation address would block the path (safe failure) or need a different rule |
 | Intel Pod topology | Intel's TLS proxy and intel share the intel Pod's network; intel's ingress rule admits only the analysis Pods on 9443, and its egress rule applies to both containers. The proxy holds only intel's TLS key |
-| Start-up and restarts | Analysis readiness does not depend on intel. While intel starts or restarts, calls fail fast with `IntelError`: layers report "unreachable" and the scan is partial, the outbox keeps e-mail queued. A call in flight when intel restarts fails and is not retried |
+| Start-up and restarts | Analysis readiness does not depend on intel. While intel starts or restarts, calls fail with `IntelError` within the client's time-out (a connection made in the gap can wait for the new Pod and succeed): layers report "unreachable" and the scan is partial, the outbox keeps e-mail queued. A call in flight when intel restarts fails and is not retried |
 | Certificate rotation | The CA file is read for every connection (`TlsEndpoint.context()`), so a new intel leaf certificate from the same CA needs no analysis restart, and a renewed `aegis-intel-ca` applies once the kubelet has updated the mounted file. A CA change needs both CAs in the file for the overlap. Intel's proxy (Caddy, admin API off) reads its certificate at start: replace `aegis-intel-tls`, then restart intel |
 | Docker | Unchanged: `AEGIS_INTEL_SOCKET` stays the default and the only transport there |
 

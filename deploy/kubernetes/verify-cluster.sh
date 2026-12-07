@@ -31,9 +31,9 @@
 #                   waits for the Pod to be ready again
 #   --restart-test  deletes the analysis Pod once (the Deployment replaces it) and
 #                   checks what survives: state, rule-pack version, a fresh /tmp;
-#                   with intel deployed, first deletes the intel Pod once: analysis
-#                   must stay Ready and scan while intel is away, and intel's
-#                   state claim must survive
+#                   with intel deployed, first scales intel to zero and back to
+#                   one: analysis must stay Ready and scan while no intel Pod
+#                   runs, and intel's state claim must survive
 #
 # The changing options run only in namespaces labelled
 # aegis-sentinel.io/verification=disposable by the operator, never in default or
@@ -110,9 +110,11 @@ k() { kubectl --context "$ctx" --namespace "$ns" "$@"; }
 kc() { kubectl --context "$ctx" --namespace "$cns" "$@"; }
 work="$(umask 077 && mktemp -d)"
 marker="aegis-verify-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
-pf_pid="" fails=0 unsure=0 pod="" ipod="" intel_marker="" created=()  # created: "namespace kind/name"
+pf_pid="" fails=0 unsure=0 pod="" ipod="" intel_marker="" intel_scaled="" created=()  # created: "namespace kind/name"
 cleanup() {
   [ -n "$pf_pid" ] && kill "$pf_pid" 2>/dev/null
+  # an interrupted intel restart: give the Deployment its Pod back
+  [ -n "$intel_scaled" ] && k scale deployment aegis-intel --replicas=1 >/dev/null 2>&1
   local item
   for item in ${created[@]+"${created[@]}"}; do
     if [ "${item%% *}" = "$ns" ]; then
@@ -178,6 +180,7 @@ if [ -n "$restart" ]; then
   if k get deployment aegis-intel >/dev/null 2>&1; then
     deployment_is_disposable aegis-intel \
       || refuse "--restart-test: Deployment aegis-intel (and its Pod template) lacks the label aegis-sentinel.io/verification=disposable"
+    can patch deployments/scale
   fi
 fi
 [ -n "$drift" ] && { can create networkpolicies; can delete networkpolicies; }
@@ -423,7 +426,14 @@ EOF
   svc_ip="$(kc get service "$marker" -o jsonpath='{.spec.clusterIP}')"
   pod_ip="$(kc get pod "$marker-echo" -o jsonpath='{.status.podIP}')"
   reach="import socket,sys; s=socket.create_connection((sys.argv[1], 8080), timeout=5); print(s.recv(32).decode().strip())"
-  positive="$(kc exec "$marker-client" -- python -c "$reach" "$svc_ip" 2>/dev/null)"
+  # A new listener or Service can miss the very first connection on some clusters:
+  # retry the positive control (never the negative) before calling it inconclusive
+  positive=""
+  for _ in 1 2 3 4 5; do
+    positive="$(kc exec "$marker-client" -- python -c "$reach" "$svc_ip" 2>"$work/positive.err")"
+    [ "$positive" = "aegis-verify" ] && break
+    sleep 3
+  done
   if [ "$positive" = "aegis-verify" ]; then
     pass "positive control: an unrestricted Pod reaches $svc_ip:8080 and $(kc exec "$marker-client" -- python -c "$reach" "$pod_ip" 2>/dev/null | sed "s/aegis-verify/$pod_ip:8080/")"
     if k exec "$pod" -c analysis -- python /opt/aegis-k8s/isolation_gate.py verify "$svc_ip:8080" "$pod_ip:8080" >"$work/negative.log" 2>&1; then
@@ -432,7 +442,7 @@ EOF
       fail "negative: the analysis Pod reached the listener or a check failed: $(grep FAIL "$work/negative.log" | head -3)"
     fi
   else
-    fail "inconclusive: the positive control could not reach the listener, so a blocked result from analysis would prove nothing"
+    inconclusive "the positive control could not reach the listener after 5 attempts ($(tail -n 1 "$work/positive.err" | head -c 200)), so a blocked result from analysis would prove nothing"
   fi
   if [ -n "$intel_ip" ]; then
     try_reach="import socket,sys
@@ -493,28 +503,30 @@ if [ -n "$restart" ] && [ -n "$intel_ip" ] && [ -n "$ipod" ]; then
   intel_marker=1
   k exec "$ipod" -c intel -- python -c "import sys; open('/var/lib/aegis-intel/'+sys.argv[1],'w').write('x')" "$marker" \
     && pass "marker written to intel's state claim (writable by uid 10002)" || fail "intel state claim not writable"
+  # Scaled to zero rather than deleting the Pod: a deleted Pod is replaced at once,
+  # and the gap can be shorter than the client's time-out, so "intel is away"
+  # would be a race instead of a state
   old_ipod="$ipod" start="$(date +%s)"
   pod_of_test_deployment "$old_ipod" aegis-intel \
-    || refuse "$old_ipod is not a Pod of the labelled test Deployment aegis-intel; nothing deleted"
-  k delete pod "$old_ipod" --wait=false >/dev/null || fail "intel Pod deletion"
-  away=""
-  for _ in $(seq 1 30); do                   # Recreate: no intel Pod for a while
+    || refuse "$old_ipod is not a Pod of the labelled test Deployment aegis-intel; nothing changed"
+  intel_scaled=1
+  k scale deployment aegis-intel --replicas=0 >/dev/null || fail "intel scaled to zero"
+  if k wait --for=delete "pod/$old_ipod" --timeout=700s >/dev/null 2>&1; then
+    echo "INFO  shutdown of $old_ipod took $(( $(date +%s) - start )) s (grace period 630 s)"
     away="$(in_analysis "$call" ok 2>/dev/null)"
-    [ "$away" != 200 ] && break
-    sleep 2
-  done
-  if [ "$away" != 200 ]; then
-    pass "while intel is away, analysis's call fails instead of hanging (${away:-no output})"
+    case "$away" in
+      200) fail "analysis still reached intel with no intel Pod running" ;;
+      *) pass "with no intel Pod, analysis's call fails instead of hanging (${away:-no output})" ;;
+    esac
     expect "analysis stays Ready while intel is away" True "$(ready_state "$pod")"
     scan="$(curl -s -o "$work/scan-away.json" -w '%{http_code}' --cacert "$ca" --resolve "$name:$port:127.0.0.1" \
       -H "@$work/auth" -F "file=@$work/note.txt" "https://$name:$port/scan")"
     expect "POST /scan of an inert file while intel is away" 200 "$scan"
     echo "INFO  scan while intel is away: $(python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print(r["verdict"], r["scan_status"], r["provenance"]["external_services"])' "$work/scan-away.json" 2>/dev/null)"
   else
-    inconclusive "intel answered throughout its restart; the unavailable state was not observed"
+    fail "old intel Pod still there after 700 s"
   fi
-  k wait --for=delete "pod/$old_ipod" --timeout=700s >/dev/null 2>&1 || fail "old intel Pod still there after 700 s"
-  echo "INFO  shutdown of $old_ipod took $(( $(date +%s) - start )) s (grace period 630 s)"
+  k scale deployment aegis-intel --replicas=1 >/dev/null && intel_scaled="" || fail "intel scaled back to one"
   k rollout status deployment/aegis-intel --timeout=600s >/dev/null && pass "intel replacement ready" || fail "intel replacement ready"
   ipod="$(current_intel_pod)"
   [ -n "$ipod" ] && [ "$ipod" != "$old_ipod" ] && pass "new intel Pod $ipod" || fail "no new intel Pod"

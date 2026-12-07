@@ -8,6 +8,14 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Kubernetes `verify-cluster.sh`: the restart test now scales intel to zero and
+  back instead of deleting its Pod (a deleted Pod was replaced inside the
+  client's time-out, so the outage could go unseen), and restores it on exit if
+  the run stops; it needs permission to scale the Deployment. The listener's
+  positive control is retried up to five times and a miss is INCONCLUSIVE, no
+  longer FAIL. Second kind run on two nodes, with the content update, shutdown
+  during a scan, two concurrent scans and certificate rotation: every check
+  passed (verification matrix section 33).
 - Kubernetes: `deploy/kubernetes/verify-cluster.sh` ran for the first time, on a
   local kind cluster with intel and every changing test, and every check passed
   (verification matrix section 32). The docs now show how to read the image ID
