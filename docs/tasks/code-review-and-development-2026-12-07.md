@@ -323,8 +323,8 @@ push, report, then wait for the owner's word to start the next one.
 | 2.7 | F3 layers: archive, web, embedded | | done; RAR pending on Windows (owner, 2026-12-08) |
 | 2.8 | F3 layers: emulation, ML, LLM, VirusTotal, sandbox (stand-ins) | decision 3 for OCR | done; OCR run after decision 3 |
 | 2.9 | F4 scoring and scan status | | done |
-| 2.10 | F5 isolation and limits | | next, on the owner's word |
-| 2.11 | F6 quarantine and keys | | |
+| 2.10 | F5 isolation and limits | | done |
+| 2.11 | F6 quarantine and keys | | next, on the owner's word |
 | 2.12 | F7 canaries and containment | | |
 | 2.13 | F8 alerts and delivery | | |
 | 2.14 | F9 monitoring and the service | | |
@@ -363,7 +363,7 @@ before and after.
 
 | ID | Part | Finding | Goes to |
 |---|---|---|---|
-| CR-1 | 2.2 | A folder in `SCAN_DIRECTORIES` that cannot be read is only a log warning: the report, the JSON Lines and the exit status (0) read as a full scan | Stage 3 review, Stage 4 fix on approval |
+| CR-1 | 2.2 | A folder in `SCAN_DIRECTORIES` that cannot be read is only a log warning: the report, the JSON Lines and the exit status (0) read as a full scan. Same class (part 2.10): `--scan-now` exits 0 when a file's scan `failed` because its worker died; the report shows it | Stage 3 review, Stage 4 fix on approval |
 | CR-2 | 1.2 | The API tests use Starlette's `TestClient` on `httpx`, which warns it is deprecated in favour of `httpx2` | Stage 4 on approval (decision 5); check Python 3.9 support first |
 | CR-3 | 1.4 | Least-covered modules: `engine/config.py` 81%, `core/containment.py` 82%, `detectors/fuzzy_hash.py` 83%, `core/tools.py` and `engine/logs.py` 84% | part 3.12, tests in Stage 4 on approval |
 | CR-4 | 2.1 | `.tar` and `.gz` are not unpacked; a wrapper hides its members from archive checks (documented scope) | Stage 5 candidate |
@@ -375,6 +375,7 @@ before and after.
 | CR-10 | 2.7 | An executable inside an ISO scores the same as one inside a ZIP (`archive_executable` 35, `Medium` 45 with no double extension). A disc image skips the Mark of the Web, and an ISO attached to an e-mail with a program in it is a known loader route. Installer ISOs also hold `setup.exe`, so any raise should use context, such as a mail attachment or a lure name. Suspicion | Stage 3 review; approved fix class (2026-12-08), with the false-positive examples |
 | CR-11 | 2.8 | The setting `virustotal_api_url` in `engine/config.py` is not used: `engine/external.py` writes the VirusTotal addresses out in full. Anyone who sets it, as this review did, expects requests to go elsewhere, and they still go to virustotal.com. Defect (misleading setting) | Stage 4: use the setting everywhere or remove it, with a test that the lookup goes to the configured address |
 | CR-12 | 2.8 | A scanned PDF (page images, no text layer) is read by OCR only when an LLM is on (`allow_ocr=llm_on`, `engine/layers.py`). Without an LLM, a scanned ransom note reads `Clean` 0 and `complete`, with no note that no text was read. With an LLM, the OCR text goes only to the LLM: YARA and the prompt guard never see it (`Low` 22 from the LLM alone, where the same text in a `.txt` file matches `Ransom_Note_Language`). `--capabilities` has no OCR line, so a user cannot see whether OCR is available. Defect | Approved fix class (2026-12-08). Stage 4: OCR when Tesseract is present, whatever the LLM setting; OCR text through the text layers; an incomplete reason when an image-only PDF cannot be read; an OCR line in `--capabilities`. Bounded by the existing OCR limits |
+| CR-13 | 2.10 | Two incomplete reasons name the wrong cause. An LLM request cut by the scan time limit (read timeout) reads "Local LLM (Ollama) unreachable". A ZIP nested deeper than `archive_max_depth` reads "unpacking stopped at the size limits (zip bomb)", while `zip_bomb_reason` says "nested deeper than 3 levels". Minor defect | Stage 4: say timeout and depth limit, with tests |
 
 Notes that are not findings:
 
@@ -445,6 +446,10 @@ Notes that are not findings:
   neither an OLE nor a ZIP container ("not an Office container") instead of
   failing, as Office cannot open it either. A damaged ZIP-based `.docx`
   (`cut.docx`) still reads `partial`, which is right.
+- Part 2.10: a slow layer under a lowered limit, a 30-level ZIP and a killed
+  worker all end in a `partial` or `failed` result with its reason, never a
+  hang; the dead worker is replaced and no worker outlives the scan. Notes:
+  CR-13 (reason wording), CR-1 (exit status).
 
 ## 13. Assisting skills (Claude Code, optional)
 

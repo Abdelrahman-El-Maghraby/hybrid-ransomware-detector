@@ -1422,3 +1422,20 @@ The corpus scores were checked in part 2.1.
 All 38 records valid against the schema; exit 0. LNK files and the two `.exe` examples
 read `unsupported` (no type-specific parser; YARA still runs on them), which is what
 they are.
+
+### Part 2.10: F5 isolation and limits (Python 3.14.2)
+
+`--scan-now --jsonl` from a detached worktree of `cfa0edd`, with the same isolation as
+part 2.1 and isolated workers (the default). The Ollama stand-in of part 2.8 waited
+60 s before it answered any text with `SLOW-MARKER`.
+
+| Run | Result |
+|---|---|
+| Slow layer: `SCAN_TIMEOUT_SECONDS=8`, `slow.txt` and `fast.txt` | the LLM request got the time left (read timeout 7.0 s). `slow.txt` read `Clean (partial scan)` with reason "llm failed: Local LLM (Ollama) unreachable ..." (the cause was a timeout: CR-13). `fast.txt` was `complete`. The run took 11 s, exit 0 |
+| 30 nested ZIPs, a batch file at the bottom | unpacking stopped at depth 3 (`zip_bomb_reason` "nested deeper than 3 levels"), `archive_zip_bomb` 60, `partial`, `Critical` 100, 4 s. Reason text "unpacking stopped at the size limits (zip bomb)" (CR-13). Two levels: `complete`, member scanned, `Critical` 100 |
+| Worker killed: 6 files, `SIGKILL` to the worker that held the stand-in connection for `f2.txt` | `f2.txt` `Medium (failed scan)`, `failed`, reason "the worker process died (exit code -9)". The other 5 were `complete`. Exit 0 (CR-1); no worker process afterwards |
+| Worker killed early: 41 files | the worker set changed from 4 PIDs to a new PID; 40 `complete`, 1 `failed`. Exit 0; no worker process afterwards |
+
+That the parent parses nothing is covered by `tests/test_isolation_policy.py` (part 1.2);
+it was not observed separately here. Runaway memory stays with CI and the VM, as the
+plan says.
