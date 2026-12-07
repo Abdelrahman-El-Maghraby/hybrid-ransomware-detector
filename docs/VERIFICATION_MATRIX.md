@@ -1198,3 +1198,26 @@ analysis for gzip (macho) content; only the generic layers ran". The README list
 ZIP, 7z, RAR and ISO/IMG as the archive formats, so this is the documented scope,
 reported honestly; a gzip or tar wrapper hides its members from the archive
 checks. A note for Stage 5, not a defect.
+
+### Part 2.2: F2 folder scan and outputs (Python 3.14.2)
+
+`python RansomwareScanner.py --scan-now --jsonl FILE` from a detached worktree of
+`43bedd6`, with the same isolation as part 2.1. `FILE_EXTENSIONS` was the default list plus
+`.txt`. Input was a temporary tree built from the corpus files. It held three
+overlapping `SCAN_DIRECTORIES` (`root`, `root/a` and `root/a/b`), a folder five levels
+deep, and a folder with mode 000. It also held a link to a file and a link to a folder,
+an Arabic name, a Hebrew name, a name with a right-to-left override and a 244-character
+name. stdin was closed.
+
+| Run | Result |
+|---|---|
+| `AUTO_QUARANTINE` unset | 11 files scanned, 11 JSON Lines records, no path twice. The file link is scanned once, under its first spelling. The folder link is not followed. The text and JSON reports are written to `scan_reports`. Exit 0 |
+| JSON Lines against `api/scan_result.schema.json` (jsonschema) | 0 errors in all three runs |
+| Names | Arabic, Hebrew and long names scan normally. The right-to-left override shows as `[RTLO]` in the report and scores `file_rtlo_spoof` 60 |
+| Folder with mode 000 | `WARNING Cannot read .../locked: Permission denied` in the log. Not mentioned in the report or the JSON Lines; exit 0 |
+| `AUTO_QUARANTINE=off`, fresh copy of the tree | no vault folder created, no file moved |
+| `AUTO_QUARANTINE=high`, same copy | the 6 `High` and `Critical` files moved to the vault (`original_removed: true`, `quarantine` set in their records). `Medium`, `Low` and `Clean` files kept. The vault metadata `sha256` equals the source file's hash |
+
+The unreadable folder is the one gap. A scheduled scan that skips a folder says so
+only in the log; the report and exit status read as a full scan. A candidate for
+Stage 3 or 4, not fixed in this part.

@@ -313,8 +313,8 @@ push, report, then wait for the owner's word to start the next one.
 | 1.4 | Coverage including worker processes | | done: 93%, workers add 49 lines (VERIFICATION_MATRIX 39) |
 | 1.5 | Layer timings | | done: 130 files/s in-process, no hotspot (VERIFICATION_MATRIX 39) |
 | 2.1 | F1 CLI basics | | done: all as documented (VERIFICATION_MATRIX 39) |
-| 2.2 | F2 folder scan and outputs | | next, on the owner's word |
-| 2.3 | F3 layers: hashes, allowlist, fuzzy, local database | | |
+| 2.2 | F2 folder scan and outputs | | done |
+| 2.3 | F3 layers: hashes, allowlist, fuzzy, local database | | next, on the owner's word |
 | 2.4 | F3 layers: macro, YARA, integrity | | |
 | 2.5 | F3 layers: ELF, PE, script | | |
 | 2.6 | F3 layers: mail, prompt guard, relationships, QR | | |
@@ -379,6 +379,12 @@ Notes that are not findings:
   because OCR only runs with an LLM (the F1 expectation above was wrong).
   `.tar`, `.gz` and Mach-O get only the generic layers and say so
   (`unsupported`); gzip and tar unpacking is a Stage 5 candidate.
+- Part 2.2: folder scans meet F2. Overlapping `SCAN_DIRECTORIES` and a file
+  link scan each file once; every JSON Lines record validates; auto-quarantine
+  moves only files at or above its verdict. One gap: a folder that cannot be
+  read is only a log warning. The report, the JSON Lines and the exit status
+  (0) do not say a folder was skipped. A candidate for Stage 3 or 4, not fixed
+  here.
 
 ## 13. Assisting skills (Claude Code, optional)
 
