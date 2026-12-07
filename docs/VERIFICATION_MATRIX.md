@@ -1172,3 +1172,29 @@ cache off, as the tool sets them.
 The tool rounds to 0.01 s, so on a corpus this small most layers read 0.00 s and
 the shares are coarse. No layer stands out; heavier timings need a larger
 synthetic set (Stage 2, F13).
+
+### Part 2.1: F1 CLI basics (Python 3.14.2)
+
+`python RansomwareScanner.py` from a detached worktree of `77c2b80` (no `.env`),
+HOME and USERPROFILE in a temporary folder, the null keyring, `LLM_PROVIDER=none`,
+isolated workers (the default).
+
+| Run | Result |
+|---|---|
+| `--version` | `hybrid-ransomware-detector 4.9.0`, exit 0 |
+| `--capabilities` | engine 4.9.0, profile standard, 22 layers: 18 up; `emulation` (`EMULATION_ENABLED=0`), `llm` (`LLM_PROVIDER=none`), `virustotal` (no key) and `sandbox` (no URL) disabled with their reason; no production problems |
+| `--scan-file` on each of the 13 corpus files, `--jsonl` | every verdict, risk score and indicator set equal to `EXPECTED` in `tests/test_regression_corpus.py`; exit 0 each |
+| Corpus files that read `partial` | `budget.xlsx` (macro layer cannot open random bytes; integrity: unknown content), `lure.eml` and `parcel.zip` (a zip-slip member not unpacked), each with its reason in `incomplete_reasons` |
+| `--scan-file` on 16 generated benign files: HTML, SVG, PowerShell, batch, JavaScript, VBScript, Python, shell, JSON, CSV, RTF, ZIP, a QR-code PNG, `.tar.gz`, `.txt.gz` and a copy of `/bin/ls` | no `layer_errors`; 15 `Clean`, the QR PNG `Low` 8 (`qr_code_url`); exit 0 each |
+| `--scan-file` on a missing path | `Error: file not found: ...`, exit 1 |
+| CLI with workers that cannot start (a scratch driver set the internal `_scanner_factory` to a missing factory, as `tests/test_isolation_policy.py` does, then called `main()`) | `Clean (failed scan)`, the isolation gap named, "Isolated scan workers could not start" on stderr, exit 3 |
+
+`--capabilities` lists no OCR entry. That matches the README: OCR is a fallback
+of the LLM layer for scanned PDFs and is used only when an LLM is active; the
+plan's expectation of an OCR line was wrong.
+
+`.tar.gz`, `.gz` and Mach-O files scan as `unsupported` with "no type-specific
+analysis for gzip (macho) content; only the generic layers ran". The README lists
+ZIP, 7z, RAR and ISO/IMG as the archive formats, so this is the documented scope,
+reported honestly; a gzip or tar wrapper hides its members from the archive
+checks. A note for Stage 5, not a defect.
