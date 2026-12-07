@@ -1317,3 +1317,30 @@ Extra checks on hidden prompt injection in HTML (CR-9):
 | `.html` file with the same `display:none` span | `suspicious`, 15, `Low` |
 
 Office and PDF hidden text with the same kind of phrase is `confirmed` (50).
+
+### Part 2.7: F3 layers: archive, web, embedded (Python 3.14.2)
+
+`--scan-file FILE --jsonl FILE` from a detached worktree of `3349117`, with the same
+isolation as part 2.1. The program inside every container is `_pe_bytes(4096)` from
+`tests/test_file_integrity.py`: a PE header with no code. ZIP, 7z (py7zr) and ISO
+(pycdlib) files were written by a scratch script. OneNote, MSI, XLL and encrypted
+`.docx` came from the builders in `tests/test_embedded_content.py`.
+
+| Layer | Trigger | Result | Benign of the same type | Result |
+|---|---|---|---|---|
+| Archive, ZIP | `Invoice.pdf.exe` member | double extension 60, executable 35, `Critical` 100 | two text members | `Clean` 0 |
+| Archive, ZIP | corpus `parcel.zip` (`../evil.txt`) | `archive_zip_slip` 80, `Critical` 100, `partial` (member not unpacked) | | |
+| Archive, ZIP with ZipCrypto | password `infected` | opened with the candidate password `infected`, executable 35, `Medium` 45 | | |
+| Archive, 7z | `Invoice.pdf.exe` member | `Critical` 100 | one text member | `Clean` 0 |
+| Archive, ISO | `INVOICE.EXE` and a text file | executable 35, `Medium` 45 (CR-10) | one text file | `Clean` 0 |
+| Web, HTML smuggling | base64 PE, `atob`, `Blob`, `createObjectURL`, `download` | `html_smuggling` 70, embedded payload 60, `Critical` 100 | a page with a title script | `Clean` 0 |
+| Web, credential form | password field posting to `http://192.0.2.50/` | `web_credential_capture` 35, `Medium` | | |
+| Web, SVG | `<script>` setting `window.location` | active content 40, redirect 20, `High` 60 | a plain `<rect>` | `Clean` 0 |
+| Embedded, OneNote | an embedded batch file | `onenote_embedded_file` 45, `Medium` | a notebook with no files | `Clean` 0 |
+| Embedded, MSI | VBScript custom action and a PE stream | `msi_script_custom_action` 40, script member 20, `High` 60 | an MSI with a `Property` stream only | `Clean` 0 |
+| Embedded, XLL | PE exporting `xlAutoOpen` | `xll_addin` 40, YARA 65, `Critical` 100 | | |
+| Embedded, encrypted `.docx` | password `VelvetSweatshop`, injection phrase inside | decrypted and scanned; `prompt_injection_phrasing` from the member, `Medium` 26 | unknown password | `office_encrypted_unopened` 10, `scan_status` locked, reason named |
+
+All 20 scans: exit 0 and records valid against the schema; no `layer_errors`. The two
+encrypted `.docx` files carry `text_extraction: BadZipFile` from the encrypted wrapper
+(CR-7). RAR was not tested: no tool on this Mac writes RAR files.
