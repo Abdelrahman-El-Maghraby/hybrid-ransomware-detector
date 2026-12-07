@@ -362,7 +362,7 @@ Notes that are not findings:
 
 MCP servers on this Mac that help: `context7` (current library docs). A
 `semgrep` MCP server was added and then removed by the owner on 2026-12-07;
-the Semgrep CLI 1.188.0 stays installed (`uv tool`) and can still run by hand. A trial scan of `engine/config.py` with
+the Semgrep CLI was uninstalled the same day. A trial scan of `engine/config.py` with
 `p/python` flags the `"Secrets -> %s"` log line at
 [engine/config.py:113](../../engine/config.py); it looks like a false positive
 (it logs the names and sources of secrets, not their values) and is checked in
