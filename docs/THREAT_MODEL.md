@@ -453,7 +453,7 @@ it relies on: Service address translation before policy, enforcement of both
 ingress and egress, and Pod, Service and node ranges inside intel's excluded
 ranges ([KUBERNETES](KUBERNETES.md#intel-external-services), assumptions).
 `deploy/kubernetes/verify-cluster.sh` passed on local kind clusters
-(VERIFICATION_MATRIX sections 32 to 35: kindnet, Calico and Cilium; the base
+(VERIFICATION_MATRIX sections 32 to 36: kindnet, Calico and Cilium; the base
 resources; local-path and a CSI driver); behaviour on other clusters is unverified until
 it runs there.
 

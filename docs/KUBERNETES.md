@@ -15,7 +15,8 @@ rotation were also checked, and with Calico 3.33 on two nodes (2026-12-07)
 ([VERIFICATION_MATRIX](VERIFICATION_MATRIX.md) sections 32 to 34). With the base
 resources unchanged (analysis 6 GiB) it passed on two-node kind clusters on
 GitHub-hosted runners with Calico 3.33 and Cilium 1.20, each with local-path and
-with the `csi-driver-host-path` CSI driver (2026-12-07, section 35). Managed
+with the `csi-driver-host-path` CSI driver (2026-12-07, section 35), the content
+update, shutdown during a scan and certificate rotation included (section 36). Managed
 clusters, other plugins and other CSI drivers are unverified. Run the script on
 your own test cluster before you rely on this deployment.
 
@@ -256,7 +257,7 @@ Two kinds of evidence, kept apart:
   Calico, and on GitHub-hosted runners with the base resources, Calico and
   Cilium, local-path and a CSI driver (`.github/workflows/k8s-verify.yml`):
   every check passed ([VERIFICATION_MATRIX](VERIFICATION_MATRIX.md)
-  sections 32 to 35). A run
+  sections 32 to 36). A run
   describes only the cluster it ran on; repeat it on yours.
 
 ### Runtime procedure (operator-run, disposable namespaces, inert files only)
@@ -354,7 +355,7 @@ A run without `--control-namespace` with intel deployed ends with 3, because
 "intel cannot reach analysis" then has no positive control.
 
 Not covered by the script, and to be checked by hand on that cluster (done on
-kind, section 33): shutdown while a scan is in progress (start a large inert
+kind, section 33, and at the base resources on runners, section 36): shutdown while a scan is in progress (start a large inert
 upload, delete the Pod, expect the reply before the grace period ends); resource
 use under two concurrent scans (the container's `memory.peak` in
 `/sys/fs/cgroup`); behaviour when the storage class ignores `fsGroup` (expect the
@@ -367,7 +368,10 @@ NetworkPolicy at all, so no probe of the node proves anything about it.
 What a correct deployment shows: the pass criteria for a run. The kind runs
 ([VERIFICATION_MATRIX](VERIFICATION_MATRIX.md) sections 32 and 33) met every row,
 certificate rotation and the manual checks included, except that local-path
-ignores `fsGroup` (see Storage).
+ignores `fsGroup` (see Storage). At the base resources, on GitHub-hosted runners
+with Calico and Cilium, local-path and a CSI driver that applies `fsGroup`, every
+row was met as well, the content update, shutdown during a scan and rotation
+included (sections 35 and 36; `.github/workflows/k8s-verify.yml` runs them).
 
 | Area | How | Expected |
 |---|---|---|

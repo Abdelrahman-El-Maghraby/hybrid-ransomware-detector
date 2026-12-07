@@ -8,6 +8,12 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Kubernetes: the `k8s-verify` workflow also runs the manual checks at the base
+  resources: shutdown during a scan, the content update with a test-signed pack
+  (a pack signed by an unlisted key is refused) and certificate rotation (intel
+  leaf, intel CA, an untrusted CA, the API certificate), then
+  `verify-cluster.sh` again. Every check passed with Calico and Cilium,
+  local-path and a CSI driver (verification matrix section 36).
 - Kubernetes: `verify-cluster.sh` passed every check with the base resources
   (analysis 6 GiB) on two-node kind clusters on GitHub-hosted runners, with
   Calico 3.33 and Cilium 1.20, each with local-path and with the
