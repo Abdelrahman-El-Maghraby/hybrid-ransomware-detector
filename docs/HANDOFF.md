@@ -1,6 +1,6 @@
 # Current task handoff
 
-- Status: active, Stage 0 (plan written, awaiting the owner's approval).
+- Status: active, Stage 1. Part 1.1 done; part 1.2 waits for the owner's word.
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).
 - Active agent: Claude. No other agent is working on this branch.
@@ -8,39 +8,39 @@
   main. Pull request: none yet.
 - Code baseline: `7f9a850` (4.9.0 released, CI on main green). No application
   code has changed on this branch.
-- Approval boundary: nothing past Stage 0 is authorised. Stage 1 (baseline)
-  starts only after the owner approves the plan and the decisions in section 10
-  of the brief (a Python 3.12 venv made with `uv`; optional Tesseract, poppler and
-  Docker Desktop; the on-screen GUI pass). Each later stage needs its own
-  approval.
+- Approval boundary: the owner accepted the plan on 2026-12-07 on one condition:
+  one part at a time (brief section 11). After each part: record, commit, push,
+  report, then wait for the owner's word before the next part. Part 1.3 also
+  needs decision 2 (a Python 3.12 venv made with `uv`), parts 2.8 and 2.20
+  decision 3 (Tesseract, poppler, Docker Desktop), part 2.17 decision 4 (the
+  on-screen GUI pass). Fixes and development items need their own approval.
 
 ## Completed
 
-- Read the repository instructions, the register, RELEASE_READINESS, the
-  architecture overview, the CI workflows and the earlier review briefs.
-- Wrote the plan: stages 0 to 6, rules, host safety for running the entry
-  points on this Mac, the 15 parts to run (F1 to F15), the review order (R1 to
-  R5), the fix rules and the development tracks (A to D).
+- Part 0: the plan (`e9d855e`), then split into parts at the owner's request.
+- Part 1.1: ruff, mypy, bandit and pip-audit (four lock files) on the project
+  venv, Python 3.14.2: all clean. Evidence: VERIFICATION_MATRIX section 39.
 
 ## Checks run
 
-Documentation only: application tests were not run for this checkpoint.
-Read-only facts gathered for the plan on macOS arm64: `pytest --collect-only`
-collected 2,452 tests (Python 3.14.2); the 2026-12-02 coverage data file was read
-as it is (90 % total, not regenerated); `gh` showed no open pull request and
-green runs on main at `7f9a850`.
+Part 1.1 on macOS 27.2.1 arm64, Python 3.14.2: `ruff check .` passed;
+`mypy` no issues in 70 files (4 notes, `detectors/prompt_guard.py`); `bandit -ll`
+no medium or high finding; `pip-audit --disable-pip --require-hashes` no known
+vulnerabilities in 77, 59, 6 and 32 packages. The test suite was not run yet
+(part 1.2).
 
 ## Uncertainties
 
 - The coverage figures in section 1 of the brief predate later tests and do not
-  count code that runs inside worker processes; Stage 1 replaces them.
+  count code that runs inside worker processes; parts 1.2 and 1.4 replace them.
 
 ## Next steps
 
-1. The owner reviews the brief and answers the decisions in its section 10.
-2. On approval: Stage 1 (baseline), recorded as VERIFICATION_MATRIX section 39.
+1. Part 1.2: the safe test selection with coverage on the project venv, then
+   `test_smoke.py` and the regression corpus (about 10 minutes).
+2. Part 1.3 after decision 2.
 
-Exact next action: wait for the owner's approval of the plan.
+Exact next action: wait for the owner's word, then start part 1.2.
 
 Technical task state only. Update this file on the task branch, never directly
 on main. Reset it to idle as the last commit before the owner merges the task's

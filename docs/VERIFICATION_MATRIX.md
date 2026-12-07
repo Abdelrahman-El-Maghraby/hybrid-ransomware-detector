@@ -1026,3 +1026,24 @@ the refusal is shown by the on/off control, not by the event log.
 Local: GUI smoke tests 4 passed here; the tour at 100, 125 and 150 % on this
 Mac with 0 cut-off labels.
 
+
+## 39. Code review baseline (2026-12-07, local runs)
+
+Branch `review/code-review-2026-12-07`; application code of main `7f9a850` (the
+branch adds documentation only); macOS 27.2.1 arm64. The plan and its parts are in
+the [brief](tasks/code-review-and-development-2026-12-07.md); each part adds a
+table here.
+
+### Part 1.1: static checks, project venv (Python 3.14.2)
+
+| Check | Result |
+|---|---|
+| `ruff check .` (ruff 0.17.3) | all checks passed, under 1 s |
+| `mypy` (mypy 2.4.0, the `pyproject.toml` settings) | no issues in 70 source files; 4 notes: the body of the unannotated `_Findings.__init__` in `detectors/prompt_guard.py` (lines 429 to 432) is not type-checked |
+| `bandit -q -r engine detectors core api aegis_gui tools RansomwareScanner.py deploy -ll` (bandit 1.9.4) | no medium or high finding, exit 0 |
+| `pip-audit --disable-pip --require-hashes -r <lock>` (pip-audit 2.10.1) | no known vulnerabilities: `requirements.lock` 77 packages, `requirements-server.lock` 59, `requirements-build.lock` 6, `requirements-sbom.lock` 32 |
+
+Differences from CI: CI installs the latest ruff, mypy and bandit on Python 3.12
+and lets pip resolve the locks for pip-audit; here the venv's own tools ran on
+Python 3.14.2 and pip-audit read the pinned versions without installing them.
+Not run in this part: the test suite (part 1.2) and Python 3.12 (part 1.3).

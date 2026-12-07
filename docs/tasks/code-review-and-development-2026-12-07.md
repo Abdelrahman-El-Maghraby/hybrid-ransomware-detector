@@ -6,8 +6,11 @@ wrong, then improve and extend the code. This file is the plan and the tracker;
 evidence goes to the registers named below. Shared rules: [AGENTS.md](../../AGENTS.md)
 and [AI_WORKFLOW.md](../AI_WORKFLOW.md).
 
-**Status: Stage 0. The plan is written and waits for the owner's approval. No
-later stage has started and no application code has changed.**
+**Status: Stage 1. Part 1.1 is done: ruff, mypy, bandit and pip-audit are clean
+(VERIFICATION_MATRIX section 39). Part 1.2 waits for the owner's word. The owner
+accepted the plan on 2026-12-07 on one condition: the work is done one part at a
+time, never all at once (section 11 lists the parts). No application code has
+changed.**
 
 ## 1. Starting point (main `7f9a850`, 2026-12-07)
 
@@ -41,7 +44,8 @@ later stage has started and no application code has changed.**
   figures are lower bounds.
 - This Mac: the project venv runs Python 3.14.2, which CI does not test (CI runs
   3.9 and 3.12; releases build on 3.12). Local results are therefore a 3.14
-  signal, not CI parity. `uv` is installed and can create a 3.12 venv. Present:
+  signal, not CI parity. `uv` already holds CPython 3.12.16 and 3.13.18, so a
+  3.12 venv needs only the locked packages. Present:
   7-Zip (`7zz`), `unar`, zbar. Absent: Tesseract, poppler, kind, actionlint,
   atheris. Docker is installed but its daemon is not running.
 - Already tracked, not to be duplicated: the remaining blockers in
@@ -52,6 +56,11 @@ later stage has started and no application code has changed.**
 
 ## 2. Rules for every stage
 
+- One part at a time (the owner's condition, 2026-12-07). A part is small enough
+  for one session. It is done, checked, recorded in this brief and in
+  VERIFICATION_MATRIX, committed, pushed and reported to the owner; the next part
+  starts only when the owner says so. A part that grows is split, not stretched.
+  Stages are groups of parts; section 11 lists them in order.
 - A stage starts only on the owner's explicit approval. Approving one stage does
   not approve the next: findings do not authorise fixes, and fixes do not
   authorise new features.
@@ -109,15 +118,15 @@ touching the owner's settings or data:
 
 ## 4. Stages and gates
 
-| Stage | Content | Output | Gate to start | Size |
+| Stage | Content | Output | Parts | Gate to start |
 |---|---|---|---|---|
-| 0 | This plan | this file, the handoff | the owner's request | done |
-| 1 | Baseline: gates, suite, coverage including workers, layer timings, on Python 3.12 and 3.14 | VERIFICATION_MATRIX section 39 | the owner approves the plan | one session |
-| 2 | Run every part (section 6) | evidence per part, findings | Stage 1 done | two or three sessions |
-| 3 | Code review (section 7) | `CR-n` findings in the register, a fix list for approval | may overlap Stage 2 | two or three sessions |
-| 4 | Fixes in approved batches (section 8) | one pull request per batch | the owner approves the fix list | depends on the findings |
-| 5 | Development (section 9) | one brief and pull request per item | the owner picks the items | per item |
-| 6 | Release ([RELEASING](../RELEASING.md)) | a release pull request; the owner tags | the owner asks | one session |
+| 0 | This plan | this file, the handoff | none | done |
+| 1 | Baseline: gates, suite, coverage including workers, layer timings, on Python 3.14 and 3.12 | VERIFICATION_MATRIX section 39 | 1.1 to 1.5 | the owner accepted the plan (2026-12-07) |
+| 2 | Run every part (section 6) | evidence per part, findings | 2.1 to 2.20 | Stage 1 done |
+| 3 | Code review (section 7) | `CR-n` findings in the register, a fix list for approval | 3.1 to 3.13 | Stage 2 done, or earlier if the owner prefers |
+| 4 | Fixes in approved batches (section 8) | one pull request per batch | one per approved batch | the owner approves the fix list |
+| 5 | Development (section 9) | one brief and pull request per item | one per item | the owner picks the items |
+| 6 | Release ([RELEASING](../RELEASING.md)) | a release pull request; the owner tags | one | the owner asks |
 
 Stages 1 to 3 commit documentation only (this brief, the registers,
 VERIFICATION_MATRIX, the handoff). Scratch scripts, generated inputs and raw
@@ -125,41 +134,46 @@ output stay outside the repository.
 
 ## 5. Stage 1: baseline
 
-1. Branch `review/code-review-2026-12-07` from main `7f9a850` (created with this
-   plan).
-2. A Python 3.12 venv outside the repository, installed the way CI's coverage
-   job installs it:
+Branch `review/code-review-2026-12-07`, from main `7f9a850`, created with this
+plan. Every result goes to VERIFICATION_MATRIX section 39.
 
-   ```sh
-   uv venv --seed --python 3.12 ~/.venvs/hrd-py312
-   ~/.venvs/hrd-py312/bin/python -m pip install --require-hashes -r requirements.lock
-   ~/.venvs/hrd-py312/bin/python -m pip install -e ".[dev]" --no-deps
-   ~/.venvs/hrd-py312/bin/python -m pip install pytest pytest-cov hypothesis qrcode httpx jsonschema setuptools
-   ```
+- **1.1 Static checks, current venv (Python 3.14).** `ruff check .`, `mypy`,
+  `bandit -q -r engine detectors core api aegis_gui tools RansomwareScanner.py deploy -ll`,
+  and `pip-audit --disable-pip --require-hashes -r <lock>` for the four lock
+  files (the pinned versions are checked against the advisory database without
+  installing anything; CI resolves them with pip instead). Tool versions are
+  recorded: CI installs the latest ruff, mypy and bandit on Python 3.12.
+- **1.2 Test suite, current venv.** The safe selection (the command of
+  VERIFICATION_MATRIX section 19) with `--cov --cov-report=term` added, then
+  `test_smoke.py` and the regression corpus. The three intel socket tests make a
+  private folder in `/tmp` for a short socket path; they run unless `/tmp` is
+  unavailable.
 
-3. Static gates in both venvs: `ruff check .`, `mypy`,
-   `bandit -q -r engine detectors core api aegis_gui tools RansomwareScanner.py deploy -ll`,
-   and `pip-audit --require-hashes -r <lock>` for the four lock files.
-4. The safe selection (the command of VERIFICATION_MATRIX section 19) in both
-   venvs, with `--cov --cov-report=term` added, then `test_smoke.py` and the
-   regression corpus. The three intel socket tests make a private folder in
-   `/tmp` for a short socket path; they run unless `/tmp` is unavailable.
+  ```sh
+  DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib .venv/bin/python -m pytest -p no:cacheprovider \
+    -q -rfE -rs --tb=short -o faulthandler_timeout=300 \
+    --ignore=tests/test_fuzz_parsers.py \
+    --deselect tests/test_workers.py::test_memory_limit_stops_runaway_allocation tests
+  ```
 
-   ```sh
-   DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib .venv/bin/python -m pytest -p no:cacheprovider \
-     -q -rfE -rs --tb=short -o faulthandler_timeout=300 \
-     --ignore=tests/test_fuzz_parsers.py \
-     --deselect tests/test_workers.py::test_memory_limit_stops_runaway_allocation tests
-   ```
+- **1.3 Python 3.12 (needs decision 2).** A venv outside the repository,
+  installed the way CI's coverage job installs it, then parts 1.1 and 1.2 again
+  in it:
 
-5. One exploratory coverage run that also measures worker processes
-   (coverage.py's `concurrency = ["multiprocessing"]`, `sigterm = true` and
-   `parallel = true` in a temporary config passed with `--cov-config`, then
-   `coverage combine`), to replace the lower bounds in section 1. A worker
-   stopped by a time limit writes no data; the record says how many were. The
-   temporary config is not committed in this stage.
-6. Layer timings with `tools/profile_layers.py` on the synthetic corpus.
-7. Record section 39 in VERIFICATION_MATRIX, update the handoff, commit, push.
+  ```sh
+  uv venv --seed --python 3.12 ~/.venvs/hrd-py312
+  ~/.venvs/hrd-py312/bin/python -m pip install --require-hashes -r requirements.lock
+  ~/.venvs/hrd-py312/bin/python -m pip install -e ".[dev]" --no-deps
+  ~/.venvs/hrd-py312/bin/python -m pip install pytest pytest-cov hypothesis qrcode httpx jsonschema setuptools
+  ```
+
+- **1.4 Coverage including worker processes.** One exploratory run with
+  coverage.py's `concurrency = ["multiprocessing"]`, `sigterm = true` and
+  `parallel = true` in a temporary config passed with `--cov-config`, then
+  `coverage combine`, to replace the lower bounds in section 1. A worker stopped
+  by a time limit writes no data; the record says how many were. The temporary
+  config is not committed.
+- **1.5 Layer timings.** `tools/profile_layers.py` on the synthetic corpus.
 
 Exit: one table per Python version with each gate's result, the test counts
 (passed, failed, skipped with reasons, deselected), durations, coverage per
@@ -268,9 +282,10 @@ AGENTS.md asks for; track C adds capability.
 
 Before Stage 1:
 
-1. Approve this plan, or change its order or scope.
-2. Allow the Python 3.12 venv made with `uv` outside the repository (it downloads
-   Python 3.12 and the locked packages).
+1. Approve this plan, or change its order or scope. Accepted on 2026-12-07, on
+   the condition that it is done one part at a time.
+2. Allow the Python 3.12 venv made with `uv` outside the repository (part 1.3).
+   `uv` already has CPython 3.12.16; only the locked packages are downloaded.
 
 Before Stage 2:
 
@@ -284,13 +299,61 @@ After Stage 3:
 5. Which findings to fix, and in which batches.
 6. Which development items to take, and in which order.
 
-## 11. Progress
+## 11. Parts and progress
 
-| Step | State | Evidence |
-|---|---|---|
-| Stage 0: plan | done; awaiting the owner's approval | this file |
-| Stage 1: baseline | not started | |
-| Stage 2: F1 to F15 | not started | |
-| Stage 3: R1 to R5 | not started | |
-| Stage 4: fixes | not started | |
-| Stage 5: development | not started | |
+Done in this order unless the owner changes it. After each part: record, commit,
+push, report, then wait for the owner's word to start the next one.
+
+| Part | Scope | Needs | State |
+|---|---|---|---|
+| 0 | The plan | | done (`e9d855e`) |
+| 1.1 | Static checks, current venv (Python 3.14) | | done: all clean (VERIFICATION_MATRIX 39) |
+| 1.2 | Test suite with coverage, current venv | | next, on the owner's word |
+| 1.3 | Python 3.12 venv: static checks and suite | decision 2 | |
+| 1.4 | Coverage including worker processes | | |
+| 1.5 | Layer timings | | |
+| 2.1 | F1 CLI basics | | |
+| 2.2 | F2 folder scan and outputs | | |
+| 2.3 | F3 layers: hashes, allowlist, fuzzy, local database | | |
+| 2.4 | F3 layers: macro, YARA, integrity | | |
+| 2.5 | F3 layers: ELF, PE, script | | |
+| 2.6 | F3 layers: mail, prompt guard, relationships, QR | | |
+| 2.7 | F3 layers: archive, web, embedded | | |
+| 2.8 | F3 layers: emulation, ML, LLM, VirusTotal, sandbox (stand-ins) | decision 3 for OCR | |
+| 2.9 | F4 scoring and scan status | | |
+| 2.10 | F5 isolation and limits | | |
+| 2.11 | F6 quarantine and keys | | |
+| 2.12 | F7 canaries and containment | | |
+| 2.13 | F8 alerts and delivery | | |
+| 2.14 | F9 monitoring and the service | | |
+| 2.15 | F10 REST API and intel | | |
+| 2.16 | F11 rule packs | | |
+| 2.17 | F12 GUI | decision 4 | |
+| 2.18 | F13 tools | | |
+| 2.19 | F14 packaging | | |
+| 2.20 | F15 Docker deployment | decision 3 | |
+| 3.1 | R1 `scoring.py`, `signals.py`, `indicators.yaml` | | |
+| 3.2 | R1 `ml_classifier.py`, `llm_backends.py` | | |
+| 3.3 | R2 `gui.py` and the `aegis_gui` modules outside `pages/` | | |
+| 3.4 | R2 `aegis_gui/pages/` | | |
+| 3.5 | R3 `tools/` | | |
+| 3.6 | R3 `deploy/` scripts | | |
+| 3.7 | R4 files changed after the audit | | |
+| 3.8 | R5 `engine/workers.py` | | |
+| 3.9 | R5 `detectors/container_extractor.py` | | |
+| 3.10 | R5 `RansomwareScanner.py` | | |
+| 3.11 | R5 `detectors/mail_analyzer.py` | | |
+| 3.12 | R5 the least-covered modules after part 1.4 | | |
+| 3.13 | Findings into the register; the fix list for approval | decision 5 | |
+| 4.x | One part per approved fix batch | decision 5 | |
+| 5.x | One part per chosen development item | decision 6 | |
+
+## 12. Findings so far
+
+None yet. Findings from Stages 1 and 2 are listed here as they are found and
+move to the register in part 3.13.
+
+Notes that are not findings:
+
+- Part 1.1: mypy does not check the body of `_Findings.__init__` in
+  `detectors/prompt_guard.py` (no return annotation). Input for A2.
