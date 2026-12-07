@@ -1394,3 +1394,31 @@ were in process with the stand-ins, as above.
 
 `--capabilities` lists no OCR entry with Tesseract installed. CR-12: OCR depends on the LLM
 setting, its text reaches only the LLM, and an unread image-only PDF reads complete.
+
+### Part 2.9: F4 scoring and scan status (Python 3.14.2)
+
+`--scan-now --jsonl` on one folder, from a detached worktree of `f56bfd0`, with the same
+isolation as part 2.1 (`FILE_EXTENSIONS` was the default list plus `.txt`, `.md` and `.lnk`).
+The folder held:
+
+- every example in `tests/fp_examples.py` and `tests/sy_examples.py`, written to disk;
+- a ZIP whose member uses a password not on the candidate list;
+- a `.docx` cut in half, and a ZIP missing its last 200 bytes;
+- a PDF with 247,500 characters of text.
+
+The corpus scores were checked in part 2.1.
+
+| Check | Result |
+|---|---|
+| `fp_examples` (14 files) | every harmful file `High` or `Critical` with its expected rule; no harmless file `High` or `Critical` (the advisory reads `Medium` 40, as allowed) |
+| `sy_examples` (20 files) | every harmful file at its expected verdict (S-Y1 `Medium`, the rest `High` or `Critical`). Harmless: none `High` or `Critical`, except the 3 files the tests list as ambiguous (`rotate_logs.ps1` `Medium`, `backup_prefreeze.bat` and `backup_agent.exe` `High`) |
+| PDF over 200,000 characters | `partial`: "PDF text after the first 200,000 characters not read" |
+| Truncated ZIP | `partial`: "zip content was not opened (damaged, truncated ...)" |
+| Truncated `.docx` | `partial`: macro and document text not read, each with its reason |
+| ZIP with an unknown password | `locked`: "encrypted member not opened (password unknown)", `High` 55 |
+| `failed` | part 2.1: workers that cannot start give `Clean (failed scan)` and exit 3 |
+| Verdict and band | all 129 records of parts 2.2 to 2.9: `verdict` equals the band of `risk_score` (`detectors/scoring.py` `BANDS`), and `verdict_label` starts with `verdict` |
+
+All 38 records valid against the schema; exit 0. LNK files and the two `.exe` examples
+read `unsupported` (no type-specific parser; YARA still runs on them), which is what
+they are.

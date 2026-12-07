@@ -322,8 +322,8 @@ push, report, then wait for the owner's word to start the next one.
 | 2.6 | F3 layers: mail, prompt guard, relationships, QR | | done |
 | 2.7 | F3 layers: archive, web, embedded | | done; RAR pending on Windows (owner, 2026-12-08) |
 | 2.8 | F3 layers: emulation, ML, LLM, VirusTotal, sandbox (stand-ins) | decision 3 for OCR | done; OCR run after decision 3 |
-| 2.9 | F4 scoring and scan status | | next, on the owner's word |
-| 2.10 | F5 isolation and limits | | |
+| 2.9 | F4 scoring and scan status | | done |
+| 2.10 | F5 isolation and limits | | next, on the owner's word |
 | 2.11 | F6 quarantine and keys | | |
 | 2.12 | F7 canaries and containment | | |
 | 2.13 | F8 alerts and delivery | | |
@@ -437,6 +437,14 @@ Notes that are not findings:
   files to the real VirusTotal with a fake key (refused, 401) because of
   CR-11; no file content left this Mac.
   After decision 3, OCR was run: see CR-12.
+- Part 2.9: the false-positive and admin-command example sets give the verdicts
+  their tests expect, through a real folder scan. Damaged, over-limit and
+  password-protected inputs read `partial` or `locked` with their reason. All
+  129 records of parts 2.2 to 2.9 have the verdict of their score band.
+  Proposed shape of the CR-7 fix: the macro layer skips a file that is
+  neither an OLE nor a ZIP container ("not an Office container") instead of
+  failing, as Office cannot open it either. A damaged ZIP-based `.docx`
+  (`cut.docx`) still reads `partial`, which is right.
 
 ## 13. Assisting skills (Claude Code, optional)
 
