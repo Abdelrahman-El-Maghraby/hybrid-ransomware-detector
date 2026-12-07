@@ -41,8 +41,8 @@ def _run(tmp_path, script, env_text):
     ("AEGIS_VERSION=4.7.0 # pinned\n", "aegis-sentinel:4.7.0"),
     ('AEGIS_VERSION="4.7.1"\n', "aegis-sentinel:4.7.1"),
     ("AEGIS_VERSION='4.7.2'   \n", "aegis-sentinel:4.7.2"),
-    ("LOG_FORMAT=json\n", "aegis-sentinel:4.8.0"),
-    (None, "aegis-sentinel:4.8.0"),
+    ("LOG_FORMAT=json\n", "aegis-sentinel:4.9.0"),
+    (None, "aegis-sentinel:4.9.0"),
 ])
 def test_the_version_compose_reads_is_the_one_checked(tmp_path, script, env_text, image):
     (tmp_path / "b").mkdir()

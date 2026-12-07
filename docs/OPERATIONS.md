@@ -19,15 +19,15 @@ mkdir /opt/aegis && cd /opt/aegis
 # and 6 use: check-deployment.sh, isolation_check.py, backup.sh, restore.sh), and the
 # release archive
 sha256sum -c SHA256SUMS --ignore-missing          # verify first (docs/RELEASING.md)
-docker load -i aegis-sentinel-server-4.8.0-linux-amd64.tar.gz
-echo "AEGIS_VERSION=4.8.0" > .env
+docker load -i aegis-sentinel-server-4.9.0-linux-amd64.tar.gz
+echo "AEGIS_VERSION=4.9.0" > .env
 ```
 
 From source (builds the images on this host, needs internet):
 
 ```bash
 git clone https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector /opt/aegis
-cd /opt/aegis && git checkout v4.8.0
+cd /opt/aegis && git checkout v4.9.0
 ```
 
 Then, either way, secrets and the TLS certificate:
@@ -100,6 +100,14 @@ separate throw-away deployment on port 18443 and removes it afterwards).
 
 ## 4. Upgrade
 
+**4.8.x → 4.9.0:** no new secrets, volumes or Compose services; schema 1.4,
+weights and thresholds are unchanged. Two settings now stop the start instead
+of being accepted: on Linux with scan isolation on, `WORKER_MEMORY_MB` from 1 to
+1023 (use 0 or 1024 or more), and `AEGIS_API_AUTH_WINDOW_SECONDS` or
+`AEGIS_API_AUTH_LOCKOUT_SECONDS` set to 0 (remove the line or set a positive
+number). Content that is not inspected is now reported, so some scans read
+partial or locked where 4.8.0 said complete. Back up before upgrading.
+
 **4.7.x → 4.8.0:** before starting the new Compose file, create
 `deploy/secrets/smtp_password` (empty when mail is off) and make it readable
 inside intel, as in section 1. Schema 1.4 adds `provenance.isolation`;
@@ -123,7 +131,7 @@ docker compose up -d --wait
 **From 4.6.0.** 4.6.0 had no Docker deployment; it ran as the desktop app, the CLI or
 `aegis-api` under systemd.
 
-* *Desktop / CLI:* install the 4.8.0 build over it. The per-user folder
+* *Desktop / CLI:* install the 4.9.0 build over it. The per-user folder
   (`~/RansomwareScanner`: reports, quarantine vault, keystore, rule packs) is kept.
   On first start, API keys in `.env` move to the OS keyring - after each one reads
   back identical, otherwise `.env` is left as it was. Export the quarantine key

@@ -1,7 +1,7 @@
 # 🛡️ Aegis Sentinel: hybrid ransomware detector
 
 ![Python](https://img.shields.io/badge/Python-3.9%2B-blue)
-![Version](https://img.shields.io/badge/version-4.8.0-brightgreen)
+![Version](https://img.shields.io/badge/version-4.9.0-brightgreen)
 [![tests](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/actions/workflows/tests.yml/badge.svg)](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/actions/workflows/tests.yml)
 ![License](https://img.shields.io/badge/License-MIT-green)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-blue)
@@ -61,7 +61,7 @@ The report ends with the verdict (`Clean` for this file), the scan completeness 
 
 ## Status and limitations
 
-- **Current release: [v4.8.0](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/releases/tag/v4.8.0)** (2026-11-25). Fixes made after it are listed under `[Unreleased]` in the [changelog](CHANGELOG.md). They reach `main` only when their pull request is merged.
+- **Current release: [v4.9.0](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/releases/tag/v4.9.0)** (2026-12-07). Fixes made after it are listed under `[Unreleased]` in the [changelog](CHANGELOG.md). They reach `main` only when their pull request is merged.
 - **Verification is on synthetic inputs.** CI runs the suite on Linux x64, Windows x64 and macOS arm64, with Python 3.9 and 3.12. ARM64 Linux and Windows, and Intel macOS, are not tested. The [verification matrix](docs/VERIFICATION_MATRIX.md) records each run and what it did not cover.
 - **Detection effectiveness is not measured.** No detection rate on real malware exists yet. The last false-alarm figure (benign files) predates the 4.8 rule changes. Real-sample evaluation belongs in an isolated VM ([procedure](docs/DATASET_PLAN.md#part-3-reproducible-evaluation-procedure)).
 - **Open items** are tracked in the [findings register](docs/FINDINGS_REGISTER.md). Two examples:
@@ -81,7 +81,7 @@ The report ends with the verdict (`Clean` for this file), the scan completeness 
 ## 📖 Table of Contents
 
 - [At a glance](#at-a-glance) · [Quick start](#quick-start) · [Documentation map](#documentation-map) · [Status and limitations](#status-and-limitations) · [Contributing and reporting security issues](#contributing-and-reporting-security-issues)
-- [🆕 What's new in 4.8](#-whats-new-in-48)
+- [🆕 What's new in 4.9](#-whats-new-in-49)
 - [🗂️ Earlier releases](#️-earlier-releases)
 - [🧩 Why "hybrid"?](#-why-hybrid)
 - [🔬 Detection layers](#-detection-layers)
@@ -105,7 +105,34 @@ The report ends with the verdict (`Clean` for this file), the scan completeness 
 
 ---
 
-## 🆕 What's new in 4.8
+## 🆕 What's new in 4.9
+
+A hardening and verification release. Detection weights, thresholds, YARA rules
+and the result schema (1.4) are unchanged.
+
+- **Fixes from the 2026-11-30 audit:** alert delivery, VirusTotal pacing shared
+  by every scan worker, bounded memory for hostile OLE streams and PDF pages, and
+  partial answers from VirusTotal or the LLM never taken as clean.
+- **More honest scan status:** installer, notebook, script and archive content
+  that is not inspected is reported, so such scans read partial or locked.
+- **Desktop GUI:** text wraps at 125 and 150 % display scaling, and the macro
+  layer works in the packaged Windows GUI.
+- **Checked on real platforms:** the Kubernetes deployment passed every check on
+  kind clusters with Calico and Cilium; the GUI, containment, folder lock and
+  Controlled Folder Access passed on Linux, Windows and macOS runners.
+- **Upgrade:** on Linux, `WORKER_MEMORY_MB` must be 0 or at least 1024; the two
+  API lockout timers must be above 0. See the [upgrade notes](CHANGELOG.md).
+
+---
+
+## 🗂️ Earlier releases
+
+The full history is in the [changelog](CHANGELOG.md).
+
+<details>
+<summary>4.8, 4.7, 4.6, 4.5, 4.4, 4.3, 4.2, 4.1 and 4.0</summary>
+
+### 4.8
 
 - **Desktop folder monitoring:** new, modified and renamed files are scanned
   after settling, in isolated workers, with bounded queues and own-output exclusions.
@@ -125,15 +152,6 @@ See [operations](docs/OPERATIONS.md), [data policy](docs/DATA_POLICY.md) and
 not start and files were not scanned. API callers receive 503 in this case.
 Exit code **1** means a missing input: `--scan-file` was given a path that does not
 exist, or `--import-database` did not import (the current database is kept).
-
----
-
-## 🗂️ Earlier releases
-
-The full history is in the [changelog](CHANGELOG.md).
-
-<details>
-<summary>4.7, 4.6, 4.5, 4.4, 4.3, 4.2, 4.1 and 4.0</summary>
 
 ### 4.7
 

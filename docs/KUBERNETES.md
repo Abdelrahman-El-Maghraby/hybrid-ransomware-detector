@@ -107,7 +107,7 @@ cluster that silently ignores a field is worse than one that refuses it.
 The manifests use the two images the Dockerfile already builds; nothing new:
 
 ```bash
-VERSION=4.8.0                      # the version you are deploying
+VERSION=4.9.0                      # the version you are deploying
 REGISTRY=registry.example.internal # your registry; the repository names none
 docker build --target server -t "$REGISTRY/aegis-sentinel:$VERSION" .
 docker build --target proxy  -t "$REGISTRY/aegis-sentinel-proxy:$VERSION" .

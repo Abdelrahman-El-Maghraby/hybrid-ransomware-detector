@@ -6,6 +6,14 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [4.9.0] — 2026-12-07
+
+Fixes from the 2026-11-30 audit and its follow-up, the B4 fuzzing validation,
+the Kubernetes deployment run on clusters, and desktop checks on Linux, Windows
+and macOS runners. Detection weights, thresholds, YARA rules and the result
+schema (1.4) are unchanged. Evidence: `docs/VERIFICATION_MATRIX.md` sections
+24 to 38; finding IDs: `docs/FINDINGS_REGISTER.md`.
+
 ### Changed
 
 - New workflow `desktop-platforms`: the GUI smoke test and a tour of every page
@@ -83,7 +91,6 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   because oletools flushes the console streams at import on Windows and a
   windowed program has none. The import now gets stand-in streams; the console
   build was not affected (verification matrix section 37).
-
 - Worker memory limit and helper programs (PR-M1): on Windows the Job Object
   now also sets a total job limit, so the worker and the helpers it starts
   share one limit; on macOS the watchdog adds the memory of the worker's
@@ -115,6 +122,28 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   signed programs keep their signature; installer, notebook, script and archive
   content that is not inspected is reported, so such scans read partial or
   locked; a plain `.jse` is emulated as written.
+
+### Upgrade notes
+
+- Linux: `WORKER_MEMORY_MB` from 1 to 1023 is refused at startup when scan
+  isolation is on. Use 0 (no limit) or 1024 or more; the default stays 2048.
+- API: `AEGIS_API_AUTH_WINDOW_SECONDS` and `AEGIS_API_AUTH_LOCKOUT_SECONDS`
+  must be above 0, or the API refuses to start. Remove the line (defaults 300
+  and 900 seconds) or set a positive number.
+- Installer, notebook, script and archive content that is not inspected is now
+  reported, so some scans that read complete in 4.8.0 read partial or locked.
+- VirusTotal pacing writes a small `virustotal.pace` file next to the result
+  cache. Schema 1.4 is unchanged.
+
+### Known limitations
+
+- Legal review of `docs/THIRD_PARTY.md` is still open (`docs/RELEASE_READINESS.md`).
+- Kubernetes ran on kind clusters only (locally and on GitHub-hosted runners),
+  not on a managed cluster.
+- No real-sample or real-service validation: the detection rate on real
+  malware is not measured, and the 4.6.0 false-alarm figure was not re-measured.
+- Desktop binaries are unsigned (Authenticode / notarisation need certificates, X2).
+- The canary `network_off` action was not run for real on the desktop runners.
 
 ## [4.8.0] — 2026-11-25
 
