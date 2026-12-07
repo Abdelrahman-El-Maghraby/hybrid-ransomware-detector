@@ -1122,3 +1122,31 @@ editable without dependencies, then the test and check tools. Branch tip
 
 The 11 skips and the warning are the same as in part 1.2 (this venv has no
 OpenCV, like CI). Python 3.12 and 3.14 give the same results.
+
+### Part 1.4: coverage including worker processes (Python 3.14.2)
+
+The part 1.2 selection with a temporary coverage config, outside the repository
+and not committed: the `pyproject.toml` source and omit settings plus
+`concurrency = ["multiprocessing", "thread"]`, `sigterm = true` and
+`parallel = true`; pytest-cov combined the data files. OpenCV was installed by
+then, so the QR numbers include its fallback.
+
+| Run | Result |
+|---|---|
+| Safe selection | 2,424 passed, 10 skipped, 1 deselected, 0 failed, 1 warning; 652.36 s |
+| Line coverage, main process and workers | 93% (15,020 statements, 1,056 missed; 1,105 without workers) |
+
+Modules whose numbers changed against part 1.2:
+
+| Module | Missed lines, part 1.2 to 1.4 | Coverage |
+|---|---|---|
+| `engine/workers.py` | 98 to 68 | 90% to 93% |
+| `detectors/scoring.py` | 29 to 20 | 92% to 95% |
+| `detectors/qr_scanner.py` | 37 to 32 (OpenCV installed in between) | 85% to 87% |
+| `core/sandbox.py` | 9 to 6 | 97% to 98% |
+| `detectors/prompt_guard.py` | 26 to 25 | 94% |
+| `engine/layers.py` | 5 to 4 | 98% to 99% |
+
+The ten least-covered modules are the same as in part 1.2; none of them runs in
+a worker. A worker stopped by a time limit or killed writes no coverage data;
+how many did so in this run was not counted.

@@ -310,8 +310,8 @@ push, report, then wait for the owner's word to start the next one.
 | 1.1 | Static checks, current venv (Python 3.14) | | done: all clean (VERIFICATION_MATRIX 39) |
 | 1.2 | Test suite with coverage, current venv | | done: 2,423 passed, 11 skipped, 0 failed; 93% (VERIFICATION_MATRIX 39) |
 | 1.3 | Python 3.12 venv: static checks and suite | decision 2 | done: all clean; 2,423 passed, 11 skipped, 0 failed; 93% (VERIFICATION_MATRIX 39) |
-| 1.4 | Coverage including worker processes | | next, on the owner's word |
-| 1.5 | Layer timings | | |
+| 1.4 | Coverage including worker processes | | done: 93%, workers add 49 lines (VERIFICATION_MATRIX 39) |
+| 1.5 | Layer timings | | next, on the owner's word |
 | 2.1 | F1 CLI basics | | |
 | 2.2 | F2 folder scan and outputs | | |
 | 2.3 | F3 layers: hashes, allowlist, fuzzy, local database | | |
@@ -368,6 +368,10 @@ Notes that are not findings:
   deprecation has a test-only fix (`httpx2` in the dev extras, after checking
   Python 3.9 support): a candidate for Stage 4.
 - Part 1.3: Python 3.12 matches Python 3.14 on every check.
+- Part 1.4: counting worker processes adds 49 covered lines, mostly in
+  `engine/workers.py` and `detectors/scoring.py`; the total stays 93%. The
+  least-covered modules (`engine/config.py` 81%, `core/containment.py` 82%,
+  `detectors/fuzzy_hash.py` 83%) do not run in workers: input for part 3.12.
 
 ## 13. Assisting skills (Claude Code, optional)
 
