@@ -10,7 +10,9 @@ branch.
    workflow enforces this for the tagged commit itself: its `gate` job stops the
    release unless each of the three workflows has a successful run for exactly
    that commit (the push to `main` after the merge runs all three). Tag a
-   commit only after those runs have finished.
+   commit only after those runs have finished. A run that failed only because
+   GitHub started no runner for a job is re-run by `rerun-unstarted`; wait for
+   that attempt too.
 2. `ENGINE_VERSION` in `engine/config.py`, `version` in `pyproject.toml` and the
    `CHANGELOG.md` heading say the same version. The release workflow compares the tag with
    the first two only (M16); keep the changelog heading in step by hand.

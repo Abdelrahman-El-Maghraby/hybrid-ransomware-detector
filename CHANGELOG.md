@@ -6,6 +6,16 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- CI: GitHub sometimes finds no macOS arm64 runner for a queued job and cancels
+  it after about 15 minutes, before any step ran ("The job was not acquired by
+  Runner", on 2026-11-23, 2026-12-01 and twice on 2026-12-07). The new workflow
+  `rerun-unstarted` re-runs the failed jobs of a `tests`, `quality`, `docker` or
+  `desktop-platforms` run when every failed job is of that kind, until the
+  run's third attempt; a failure that ran on a runner is left for a person, and
+  the release is never re-run from it.
+
 ## [4.9.0] — 2026-12-07
 
 Fixes from the 2026-11-30 audit and its follow-up, the B4 fuzzing validation,

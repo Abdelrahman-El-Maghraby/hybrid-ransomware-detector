@@ -10,6 +10,9 @@ Release 4.9.0 is published (tag `v4.9.0` on `530bb74`, PR #75, release workflow
 passed on 2026-12-07). `SHA256SUMS` passed `sigstore verify github` for the tag's
 release workflow, and its digests match the digests GitHub records for every
 asset; the binaries themselves were not downloaded or run after publishing.
+The workflow `rerun-unstarted` re-runs CI runs whose failed jobs no hosted
+runner picked up (GitHub's "not acquired" cancellation of macOS jobs); it runs
+from the default branch only, so it acts after this pull request is merged.
 
 The 2026-11-30 to 2026-12-07 work is recorded in
 [VERIFICATION_MATRIX.md](VERIFICATION_MATRIX.md) sections 24 to 38; pull requests
