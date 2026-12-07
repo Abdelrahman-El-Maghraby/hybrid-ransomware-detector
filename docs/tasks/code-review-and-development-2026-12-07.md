@@ -355,8 +355,9 @@ move to the register in part 3.13.
 
 Notes that are not findings:
 
-- Part 1.1: mypy does not check the body of `_Findings.__init__` in
-  `detectors/prompt_guard.py` (no return annotation). Input for A2.
+- Part 1.1: mypy did not check the body of `_Findings.__init__` in
+  `detectors/prompt_guard.py` (no return annotation). Fixed on the owner's
+  request on 2026-12-07 by adding `-> None`; mypy now reports no notes.
 
 ## 13. Assisting skills (Claude Code, optional)
 

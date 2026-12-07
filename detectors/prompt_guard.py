@@ -425,7 +425,7 @@ class PromptGuard:
 class _Findings:
     """Collects hidden-content reasons and text snippets (bounded)."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.reasons: List[str] = []
         self.snippets: List[str] = []
         self.skipped: List[str] = []          # XML parts over _MAX_XML_BYTES, not read
