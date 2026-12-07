@@ -1345,3 +1345,39 @@ All 20 scans: exit 0 and records valid against the schema; no `layer_errors`. Th
 encrypted `.docx` files carry `text_extraction: BadZipFile` from the encrypted wrapper
 (CR-7). RAR was not tested: no tool on this Mac writes RAR files. The owner moved
 the RAR check to Windows (2026-12-08); it is pending.
+
+### Part 2.8: F3 layers: emulation, ML, LLM, VirusTotal, sandbox (Python 3.14.2)
+
+Detached worktree of `2cad055`, same isolation as part 2.1 apart from the services below.
+One local HTTP stand-in on 127.0.0.1 played Ollama (`/api/tags`, `/api/chat`),
+VirusTotal v3 (`/api/v3/files/{sha256}`) and CAPE apiv2 (create, view, report). It
+logged every request. A fake `box-js` (`EMULATION_TOOL`, an absolute path) wrote
+box-js result files without running the script. Trigger inputs carried a marker
+string that the stand-ins answered as malicious. `LLM_PROVIDER=ollama`,
+`SANDBOX_SUBMIT=all`, `SANDBOX_WAIT_SECONDS=60`, `EMULATION_ENABLED=1`. The API key was
+a dummy value.
+
+`--capabilities`: emulation, ml (rule engine), llm (ollama, local), virustotal (hash
+look-up) and sandbox (submit=all) all `up`.
+
+| Layer | Trigger | Result | Benign | Result |
+|---|---|---|---|---|
+| Emulation | `dropper.js` (stand-in reports a URL, a written `.exe` and a command) | `emulated_dropper` 65 | `plain.js` | ran, "no network, file or process activity", no points |
+| ML | 40,000 random bytes | `ml_classifier` 12 | `notes.txt` | no points |
+| LLM | `marker.txt` (stand-in answers `is_suspicious`, 0.9) | `llm_semantic` 21.6; provenance `llm`, `text`, `local` | `notes.txt` | analysed, not malicious |
+| Sandbox | marker files | task created, `reported`, malscore 9.0, ransomware signature: `sandbox_ransomware_behaviour` 80; provenance `sandbox`, `file` | `notes.txt`, `plain.js` | malscore 0, no points |
+| VirusTotal | `vt_bad.pdf` (stand-in: 40 malicious, 2 suspicious of 70) | `virustotal` 48, `x-apikey` sent | `vt_unknown.pdf`, `notes.txt` | `not_found`, not uploaded ("Upload is disabled for privacy"), scan `complete` |
+| OCR | | not run: decision 3 (Tesseract and poppler) is open; `--capabilities` lists no OCR layer | | |
+
+All 11 scans: exit 0, records valid against the schema.
+
+VirusTotal needed a second run. The driver of the first run set
+`CONFIG["virustotal_api_url"]` to the stand-in. That setting is not read anywhere
+(`engine/external.py` writes the VirusTotal URLs in full: CR-11), so the isolated
+workers looked up the SHA-256 of the 8 synthetic inputs at virustotal.com with the dummy
+key. VirusTotal refused them (`API Error: 401`). Each scan then read `partial` with the
+reason `virustotal failed: API Error: 401`, which is the documented behaviour for a
+failed lookup. Only hashes were sent; no file content left this Mac. The second run
+used `ISOLATE_SCANS=0` and a driver that rewrote `https://www.virustotal.com` to the
+stand-in and refused every other non-local address; the stand-in log shows the three
+look-ups.
