@@ -20,6 +20,8 @@
 - Part 0: the plan (`e9d855e`), then split into parts at the owner's request.
 - Part 1.1: ruff, mypy, bandit and pip-audit (four lock files) on the project
   venv, Python 3.14.2: all clean. Evidence: VERIFICATION_MATRIX section 39.
+- At the owner's request, the installed skills that help each part are listed in
+  section 13 of the brief (optional; Codex does the same steps by hand).
 
 ## Checks run
 

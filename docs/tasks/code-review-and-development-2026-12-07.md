@@ -357,3 +357,27 @@ Notes that are not findings:
 
 - Part 1.1: mypy does not check the body of `_Findings.__init__` in
   `detectors/prompt_guard.py` (no return annotation). Input for A2.
+
+## 13. Assisting skills (Claude Code, optional)
+
+The plan does not depend on them: Codex follows the same steps by hand. Skills
+Claude starts itself, and the parts they serve:
+
+| Parts | Skill | Use |
+|---|---|---|
+| 1.2 to 1.5, and before every pull request | `verification-loop` | type check, lint, tests with coverage, a security grep and a diff review, with a PASS or FAIL report |
+| 2.1 to 2.20 | `run` | start and drive the CLI, the API and the GUI |
+| 3.1 to 3.12 | `ponytail-review`, `security-review`, `python-patterns` | the six questions of section 7; the security checklist for the API, intel, parsers, rule packs and secrets; idioms and typing |
+| 4.x | `ponytail`, `python-testing`, `simplify` | the smallest complete fix; the failing test first; a clean-up pass before review |
+| 5.x | `ponytail`, `python-patterns`, `python-testing` | the same, for development items |
+
+Skills installed on this Mac that only the owner can start (the local settings
+make them user-invocable only). The owner types them at these parts, or allows
+Claude to start them:
+
+| Parts | Command | Use |
+|---|---|---|
+| 1.2 | `/gstack-health` | a code-quality dashboard to compare with the baseline |
+| 2.x | `/gstack-careful`, `/using-git-worktrees`, `/gstack-qa-only` | a warning before destructive commands; the separate worktree of section 3; a QA report without fixes |
+| 3.x | `/ponytail-audit`, `/gstack-cso`, `/gstack-test-audit` | the method of the 2026-11-30 audit; a security audit; low-value tests |
+| 4.x | `/systematic-debugging`, `/test-driven-development`, `/verification-before-completion`, `/gstack-review` | the root cause first; the failing test first; evidence before "done"; a pre-landing review |
