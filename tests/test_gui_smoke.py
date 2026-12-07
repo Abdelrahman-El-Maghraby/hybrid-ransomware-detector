@@ -222,3 +222,26 @@ def test_monitoring_alerts_cloud_and_key_backup(app, tmp_path, monkeypatch):
     assert backup.exists() and prot.key_label.cget("text").startswith("Key backup written")
     prot._import_key()
     assert prot.key_label.cget("text").startswith("This key is already installed")
+
+
+def _clipped(root):
+    import tkinter
+    found, todo = [], [root]
+    while todo:
+        w = todo.pop()
+        todo.extend(w.winfo_children())
+        if isinstance(w, tkinter.Label) and w.winfo_ismapped() and str(w.cget("text")).strip():
+            if w.winfo_width() + 2 < w.winfo_reqwidth():
+                found.append(str(w.cget("text"))[:50])
+    return found
+
+
+def test_wrapped_text_fits_a_narrow_window(app):
+    """Label fit (2026-12-07): wrapped descriptions follow the width they get, so
+    the narrowest window the app allows (or 125-150 % scaling) cuts no line off."""
+    app.geometry("1024x700")
+    _pump(app, 0.5)
+    for key, _label in app.NAV:
+        app.show_page(key)
+        _pump(app, 0.4)
+        assert _clipped(app.pages[key]) == [], key

@@ -1,12 +1,18 @@
 """Open the real desktop window, scan three generated inert files, visit every
 page and save a screenshot of each (.github/workflows/desktop-platforms.yml).
 
-    python .github/desktop/gui_tour.py OUT_DIR
+    python .github/desktop/gui_tour.py OUT_DIR [SCALE]
 
 Run from the repository root with a display (xvfb-run on Linux). Everything the
 app writes goes to a temporary folder; the screenshots and a summary of the
-scan results go to OUT_DIR. Exit 0 only when the scan finished with the
-expected verdicts and every page could be shown.
+scan results go to OUT_DIR. SCALE (default 1) is customtkinter's widget and
+window scaling, as a display set to 125 % or 150 % gives. The window is fitted
+to the screen when the screen is smaller than its default size.
+
+On every page, each shown text label is compared with the width it asks for;
+a label narrower than its text is listed as clipped. Exit 0 only when the scan
+finished with the expected verdicts, every page could be shown and no label is
+clipped.
 """
 
 import json
@@ -14,11 +20,13 @@ import platform
 import sys
 import tempfile
 import time
+import tkinter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+import customtkinter as ctk  # noqa: E402
 from PIL import ImageGrab  # noqa: E402
 
 import gui  # noqa: E402
@@ -47,7 +55,34 @@ def shot(app, path):
         return False
 
 
-def main(out):
+def clipped_labels(root):
+    """Shown tk labels (customtkinter draws its text in them) narrower than their text."""
+    found, todo = [], [root]
+    while todo:
+        w = todo.pop()
+        todo.extend(w.winfo_children())
+        if not isinstance(w, tkinter.Label) or not w.winfo_ismapped():
+            continue
+        text = str(w.cget("text")).strip()
+        if text and w.winfo_width() + 2 < w.winfo_reqwidth():
+            found.append(f"{text[:60]!r}: {w.winfo_width()} of {w.winfo_reqwidth()} px")
+    return sorted(set(found))
+
+
+def fit_to_screen(app):
+    app.update()
+    sw, sh = app.winfo_screenwidth(), app.winfo_screenheight()
+    w, h = app.winfo_width(), app.winfo_height()
+    if w <= sw and h + 80 <= sh:
+        return None
+    w, h = min(w, sw), min(h, sh - 80)
+    app.minsize(min(w, 800), min(h, 500))
+    app.geometry(f"{w}x{h}+0+0")
+    app.update()
+    return f"window fitted to the {sw} x {sh} screen"
+
+
+def main(out, scale=1.0):
     out.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="aegis_gui_tour_"))
     downloads = tmp / "Downloads"
@@ -64,12 +99,19 @@ def main(out):
     gui.messagebox.showinfo = lambda *a, **k: None
     gui.messagebox.showwarning = lambda *a, **k: None
 
-    problems, verdicts, shots = [], {}, []
+    if scale != 1.0:
+        ctk.set_widget_scaling(scale)
+        ctk.set_window_scaling(scale)
+    problems, verdicts, shots, clipped, notes = [], {}, [], {}, []
     app = gui.App()
     try:
         app.deiconify()
         app.lift()
         pump(app, 1.0)
+        note = fit_to_screen(app)
+        if note:
+            notes.append(note)
+            pump(app, 0.5)
         app.start_scan(mode="all")
         deadline = time.time() + 120
         while app.controller.running and time.time() < deadline:
@@ -90,6 +132,10 @@ def main(out):
             except Exception as e:
                 problems.append(f"page {label}: {e!r}")
                 continue
+            cut = clipped_labels(app.pages[key])   # the page, not the one-line log bar
+            if cut:
+                clipped[key] = cut
+                problems.append(f"page {label}: {len(cut)} clipped label(s)")
             name = f"{i:02d}-{key}.png"
             if shot(app, out / name):
                 shots.append(name)
@@ -97,6 +143,10 @@ def main(out):
         if detail is not None:
             pump(app, 0.6)
             detail.update()
+            cut = clipped_labels(detail)
+            if cut:
+                clipped["detail"] = cut
+                problems.append(f"detail window: {len(cut)} clipped label(s)")
             x, y = detail.winfo_rootx(), detail.winfo_rooty()
             try:
                 ImageGrab.grab(bbox=(x, y, x + detail.winfo_width(), y + detail.winfo_height())).save(
@@ -109,11 +159,12 @@ def main(out):
         app.destroy()
 
     summary = {"platform": platform.platform(), "python": platform.python_version(),
-               "verdicts": verdicts, "screenshots": shots, "problems": problems}
+               "scale": scale, "notes": notes, "verdicts": verdicts, "screenshots": shots,
+               "clipped_labels": clipped, "problems": problems}
     (out / "summary.json").write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary, indent=2))
     return 1 if problems else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(Path(sys.argv[1])))
+    sys.exit(main(Path(sys.argv[1]), float(sys.argv[2]) if len(sys.argv) > 2 else 1.0))

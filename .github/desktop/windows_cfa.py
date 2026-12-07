@@ -5,16 +5,21 @@
 
 Records Defender's Controlled Folder Access setting, runs the scanner's own
 controlled_folder_access response action (core/response.py) for a temporary
-folder, reads the setting back, tries a write into the folder from this
-(unknown, unsigned) program, and restores the original setting and folder
-list. Exit 0 when the action did what it says; a Defender that is not running
-on the runner is reported as such, not as a pass.
+folder and reads the setting back. Then it turns on Defender's real-time
+protection (off on the runner image) and has a program built here, unsigned
+and never seen before, write into the protected folder and into an unprotected
+one: Controlled Folder Access must refuse the first and allow the second. The
+original Controlled Folder Access setting, folder list and real-time setting
+are restored. Exit 0 when the action did what it says; a Defender that is not
+running, or real-time protection that cannot be turned on, is reported as
+such, not as a pass.
 """
 
 import json
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,6 +40,82 @@ def prefs():
     if rc != 0 or not out:
         return None, err
     return json.loads(out), ""
+
+
+WRITER = r"""
+using System; using System.IO;
+public static class Writer {
+    public static int Main(string[] a) {
+        try { File.WriteAllText(a[0], "x"); Console.WriteLine("written"); return 0; }
+        catch (Exception e) { Console.WriteLine(e.GetType().Name + ": " + e.Message); return 5; }
+    }
+}
+"""
+
+
+def build_writer(folder):
+    """A tiny console program compiled here: unsigned, with no reputation."""
+    src, exe = folder / "writer.cs", folder / "aegis-cfa-writer.exe"
+    src.write_text(WRITER)
+    rc, out, err = ps(f"Add-Type -TypeDefinition (Get-Content -Raw '{src}') "
+                      f"-OutputAssembly '{exe}' -OutputType ConsoleApplication")
+    return exe if exe.is_file() else None, (out + " " + err).strip()
+
+
+def run_writer(exe, target):
+    r = subprocess.run([str(exe), str(target)], capture_output=True, text=True, timeout=60)
+    return r.returncode, (r.stdout or r.stderr).strip()
+
+
+def check_block(folder, say):
+    """Real-time protection on, then an unknown program writes. Returns failures."""
+    tools = Path(tempfile.mkdtemp(prefix="aegis_cfa_tools_"))   # not protected
+    exe, note = build_writer(tools)
+    if exe is None:
+        say(f"INFO  the test writer could not be built: {note[:300]}")
+        say("RESULT  blocking not checked")
+        return 0
+    _, rtp, _ = ps("(Get-MpComputerStatus).RealTimeProtectionEnabled")
+    was_on = rtp.lower() == "true"
+    if not was_on:
+        ps("Set-MpPreference -DisableRealtimeMonitoring $false")
+    try:
+        on = False
+        for _ in range(30):
+            _, rtp, _ = ps("(Get-MpComputerStatus).RealTimeProtectionEnabled")
+            if rtp.lower() == "true":
+                on = True
+                break
+            time.sleep(2)
+        say(f"INFO  real-time protection: {'on' if on else 'could not be turned on'}"
+            f" (was {'on' if was_on else 'off'})")
+        if not on:
+            say("RESULT  real-time protection is off: blocking not checked")
+            return 0
+        rc_free, out_free = run_writer(exe, tools / "free.txt")
+        say(f"{'PASS' if rc_free == 0 else 'FAIL'}  the unknown program writes outside the "
+            f"protected folder: {out_free}")
+        blocked, out_prot = False, ""
+        for _ in range(15):                        # the setting can take a moment to apply
+            rc, out_prot = run_writer(exe, folder / "written-by-an-unknown-program.txt")
+            if rc != 0:
+                blocked = True
+                break
+            (folder / "written-by-an-unknown-program.txt").unlink(missing_ok=True)
+            time.sleep(2)
+        say(f"{'PASS' if blocked else 'FAIL'}  Controlled Folder Access refuses its write "
+            f"into the protected folder: {out_prot}")
+        _, events, _ = ps("Get-WinEvent -LogName 'Microsoft-Windows-Windows Defender/Operational'"
+                          " -MaxEvents 50 | Where-Object Id -eq 1123 | Select-Object -First 1"
+                          " | ForEach-Object { $_.TimeCreated.ToString('s') + ' ' +"
+                          " ($_.Message -split [Environment]::NewLine)[0] }")
+        say(f"INFO  Defender event 1123 (blocked by Controlled Folder Access): {events or 'none'}")
+        return (0 if rc_free == 0 else 1) + (0 if blocked else 1)
+    finally:
+        if not was_on:
+            ps("Set-MpPreference -DisableRealtimeMonitoring $true")
+            _, rtp, _ = ps("(Get-MpComputerStatus).RealTimeProtectionEnabled")
+            say(f"INFO  real-time protection restored to off: now {rtp}")
 
 
 def main(out_file):
@@ -70,12 +151,7 @@ def main(out_file):
                          ("the folder is protected", listed)):
             say(f"{'PASS' if ok else 'FAIL'}  {what}")
             bad += 0 if ok else 1
-        try:
-            (folder / "written-by-an-unknown-program.txt").write_text("x")
-            say("INFO  a write from python.exe into the folder was allowed "
-                "(Defender's real-time protection decides; see the status above)")
-        except OSError as e:
-            say(f"INFO  a write from python.exe into the folder was blocked: {e}")
+        bad += check_block(folder, say)
     finally:
         mode = (before or {}).get("EnableControlledFolderAccess", 0)
         mode = {0: "Disabled", 1: "Enabled", 2: "AuditMode"}.get(mode, mode)

@@ -155,8 +155,8 @@ class SettingsPage(BasePage):
             ctk.CTkLabel(row, text=label, width=160, anchor="w", font=app.font_ui,
                          text_color=TEXT).pack(side="left")
             ctk.CTkLabel(row, text=str(target), font=app.font_mono_small,
-                         text_color=MUTED, anchor="w").pack(side="left", fill="x",
-                                                            expand=True)
+                         text_color=MUTED, anchor="w", justify="left",
+                         wraplength=640).pack(side="left", fill="x", expand=True)
             ctk.CTkButton(row, text="Open", width=60, height=26, font=app.font_small,
                           fg_color="transparent", hover_color=PANEL_2, border_width=1,
                           border_color=BORDER_2, text_color=BLUE,

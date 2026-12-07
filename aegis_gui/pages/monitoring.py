@@ -17,7 +17,7 @@ from aegis_gui.common import (
     filedialog,
 )
 from aegis_gui.pages.base import BasePage
-from aegis_gui.widgets import Section
+from aegis_gui.widgets import Section, fit_wrapped_labels
 
 
 class MonitoringPage(BasePage):
@@ -81,11 +81,13 @@ class MonitoringPage(BasePage):
             row = ctk.CTkFrame(self.folder_rows, fg_color=BG, corner_radius=8)
             row.pack(fill="x", pady=2)
             ctk.CTkLabel(row, text=folder, font=self.app.font_mono_small, text_color=TEXT,
-                         anchor="w").pack(side="left", fill="x", expand=True, padx=10, pady=6)
+                         anchor="w", justify="left", wraplength=640   # long paths wrap
+                         ).pack(side="left", fill="x", expand=True, padx=10, pady=6)
             ctk.CTkButton(row, text="Remove", width=80, height=26, font=self.app.font_small,
                           fg_color="transparent", hover_color=PANEL_2, border_width=1,
                           border_color=BORDER_2, text_color=MUTED,
                           command=lambda f=folder: self._remove(f)).pack(side="right", padx=8)
+        fit_wrapped_labels(self.folder_rows)
 
     def refresh_status(self):
         monitor = self.app.monitor

@@ -1,6 +1,39 @@
 """Small reusable widgets."""
 
+import tkinter
+
 from aegis_gui.common import AMBER_SOFT, BORDER, MUTED, OK, PANEL, RED, TEXT, ctk
+
+# --- Wrapped text that fits -------------------------------------------------------
+
+
+def fit_wrapped_labels(root) -> None:
+    """Wrap every wrapped label under `root` at the width it really has.
+
+    A label's wraplength is a fixed width that customtkinter multiplies by the
+    display scaling, so at 125 % or 150 %, or in a narrow window, a line could be
+    wider than its panel and was cut off. Each wrapped label now keeps its
+    wraplength as an upper bound and lowers it to the width it is given. Safe to
+    call again: labels already handled are skipped.
+    """
+    todo = [root]
+    while todo:
+        widget = todo.pop()
+        todo.extend(widget.winfo_children())
+        if (isinstance(widget, ctk.CTkLabel) and widget.cget("wraplength")
+                and not hasattr(widget, "_wrap_cap")):
+            widget._wrap_cap = widget.cget("wraplength")
+            # The frame's own <Configure>, added beside customtkinter's handler.
+            tkinter.Frame.bind(widget, "<Configure>",
+                               lambda e, label=widget: _refit(label, e.width), "+")
+
+
+def _refit(label, width: int) -> None:
+    scaling = label._get_widget_scaling()
+    wanted = max(120, min(label._wrap_cap, int(width / scaling) - 8))
+    if wanted != label.cget("wraplength"):
+        label.configure(wraplength=wanted)
+
 
 # --- Reusable widgets -----------------------------------------------------------
 
@@ -21,9 +54,11 @@ class StatCard(ctk.CTkFrame):
         self.dot = ctk.CTkLabel(row, text="●", width=14, anchor="w",
                                 text_color=MUTED, font=master.app.font_small)
         self.dot.pack(side="left")
+        # Wrapped, so a long status (the heuristic layer names) is not cut off.
         self.status_label = ctk.CTkLabel(row, text="", text_color=MUTED,
-                                         font=master.app.font_small, anchor="w")
-        self.status_label.pack(side="left")
+                                         font=master.app.font_small, anchor="w",
+                                         justify="left", wraplength=400)
+        self.status_label.pack(side="left", fill="x", expand=True)
 
     def update_card(self, value: str, status: str, ok: bool, alert: bool = False):
         self.value_label.configure(text=value)

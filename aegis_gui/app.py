@@ -38,6 +38,7 @@ from aegis_gui.pages.reports import ReportsPage
 from aegis_gui.pages.scan import ScanPage
 from aegis_gui.pages.settings import SettingsPage
 from aegis_gui.state import QueueLogHandler, ScanController, SettingsStore
+from aegis_gui.widgets import fit_wrapped_labels
 
 # --- Application ---------------------------------------------------------------------
 
@@ -220,6 +221,7 @@ class App(ctk.CTk):
         page = self.pages[key]
         page.pack(fill="both", expand=True)
         page.on_show()
+        fit_wrapped_labels(page)
         for nav_key, button in self.nav_buttons.items():
             active = nav_key == key
             button.configure(fg_color=ACCENT_DIM if active else "transparent",
