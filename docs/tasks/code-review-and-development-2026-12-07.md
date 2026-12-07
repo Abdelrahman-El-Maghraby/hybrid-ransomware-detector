@@ -361,6 +361,7 @@ only the ones the owner approves.
 | CR-3 | 1.4 | Least-covered modules: `engine/config.py` 81%, `core/containment.py` 82%, `detectors/fuzzy_hash.py` 83%, `core/tools.py` and `engine/logs.py` 84% | part 3.12, tests in Stage 4 on approval |
 | CR-4 | 2.1 | `.tar` and `.gz` are not unpacked; a wrapper hides its members from archive checks (documented scope) | Stage 5 candidate |
 | CR-5 | 1.5 | `tools/profile_layers.py` rounds to 0.01 s, too coarse for small corpora | F13 note, Stage 5 candidate |
+| CR-6 | 2.3 | One fuzzy (TLSH) match alone scores `High` 72, also on text documents. Texts with the same vocabulary and line shape match at distance 16. A signature taken from a document built on a common template could flag clean documents built on it. Suspicion, not a defect | Stage 3 review; any change touches detection and needs the owner's approval |
 
 Notes that are not findings:
 
@@ -398,7 +399,8 @@ Notes that are not findings:
   documented. TLSH reads two texts built from the same small vocabulary and line
   shape as the same structure (distance 16, full confidence); a first benign
   control was too close to the sample. Expected TLSH behaviour and the reason
-  signatures come only from confirmed samples; not a finding.
+  signatures come only from confirmed samples. Whether one match should
+  score `High` on its own is CR-6.
 
 ## 13. Assisting skills (Claude Code, optional)
 
