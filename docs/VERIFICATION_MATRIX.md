@@ -1367,7 +1367,7 @@ look-up) and sandbox (submit=all) all `up`.
 | LLM | `marker.txt` (stand-in answers `is_suspicious`, 0.9) | `llm_semantic` 21.6; provenance `llm`, `text`, `local` | `notes.txt` | analysed, not malicious |
 | Sandbox | marker files | task created, `reported`, malscore 9.0, ransomware signature: `sandbox_ransomware_behaviour` 80; provenance `sandbox`, `file` | `notes.txt`, `plain.js` | malscore 0, no points |
 | VirusTotal | `vt_bad.pdf` (stand-in: 40 malicious, 2 suspicious of 70) | `virustotal` 48, `x-apikey` sent | `vt_unknown.pdf`, `notes.txt` | `not_found`, not uploaded ("Upload is disabled for privacy"), scan `complete` |
-| OCR | | not run: decision 3 (Tesseract and poppler) is open; `--capabilities` lists no OCR layer | | |
+| OCR | see below | | | |
 
 All 11 scans: exit 0, records valid against the schema.
 
@@ -1381,3 +1381,16 @@ failed lookup. Only hashes were sent; no file content left this Mac. The second 
 used `ISOLATE_SCANS=0` and a driver that rewrote `https://www.virustotal.com` to the
 stand-in and refused every other non-local address; the stand-in log shows the three
 look-ups.
+
+OCR, after decision 3 (Tesseract 5.5.5 and poppler 26.12.0 from Homebrew, 2026-12-08).
+Two image-only PDFs were rendered with Pillow at 200 dpi; `pypdf` extracts no text from
+either. One shows a ransom note with the marker; the other shows a lunch menu. Runs
+were in process with the stand-ins, as above.
+
+| Run | `scanned_marker.pdf` | `scanned_plain.pdf` |
+|---|---|---|
+| `LLM_PROVIDER=ollama` (stand-in) | "Using OCR fallback" logged; the OCR text reached `/api/chat` (marker seen); `llm_semantic` 21.6, `Low` 22, `complete`; no YARA match | OCR ran; LLM not malicious; `Clean` 0 |
+| `LLM_PROVIDER=none` | no OCR; `Clean` 0, `complete`, no incomplete reason | |
+
+`--capabilities` lists no OCR entry with Tesseract installed. CR-12: OCR depends on the LLM
+setting, its text reaches only the LLM, and an unread image-only PDF reads complete.
