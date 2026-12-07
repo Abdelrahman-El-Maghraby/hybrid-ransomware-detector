@@ -72,8 +72,9 @@ proves where a file came from; it does not change what Windows or macOS show.
 
 ## 5. Notes for 4.9.0
 
-Order, as for 4.8.0: tag `v4.9.0-rc1` on the release-prep merge commit, check
-the pre-release (section 3), then tag `v4.9.0` on the same commit. If the tag
+Order: the owner chose to tag `v4.9.0` directly on the release-prep merge
+commit, without a `-rc1` pre-release; check the published files with section 3
+right after. If the tag
 is made on a later day, change the date in the `CHANGELOG.md` heading and the
 README status line first.
 

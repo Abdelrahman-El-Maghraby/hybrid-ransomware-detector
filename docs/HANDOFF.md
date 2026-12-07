@@ -9,8 +9,8 @@
   notes and known limitations; README "What's new in 4.9"; OPERATIONS 4.8 to
   4.9 upgrade note; RELEASING notes for 4.9.0.
 - Pending steps: release pull request with `tests`, `quality` and `docker` green.
-- Pending owner approval: merge the pull request, then tag `v4.9.0-rc1` and
-  `v4.9.0` (RELEASING.md section 5). No tag is pushed by an agent.
+- Pending owner approval: merge the pull request, then tag `v4.9.0` directly,
+  without a pre-release (RELEASING.md section 5). No tag is pushed by an agent.
 
 The 2026-11-30 to 2026-12-07 work is recorded in
 [VERIFICATION_MATRIX.md](VERIFICATION_MATRIX.md) sections 24 to 38; pull requests
