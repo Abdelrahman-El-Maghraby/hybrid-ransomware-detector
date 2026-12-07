@@ -40,7 +40,7 @@ available), **history** (an earlier revision only).
 | Memory limit (the worker process only; helpers: PR-M1) | RSS watchdog: stand-in tests passed here; the runaway-allocation test is not run here (memory spike) but passed in CI on macOS (`da7d6c9`) | RLIMIT_AS: runaway-allocation test passed in CI (`da7d6c9`) | Job Object: runaway-allocation test passed in CI (`da7d6c9`) |
 | Helper cleanup (L-E5) | passed here: escaped-helper tests; probe confirms the reparent-before-discovery limit | process groups: passed on a runner (section 37) | Job Object caps the worker and its helpers together: passed on a runner (section 37) |
 | Liveness of a stale worker folder (L-E6) | n/a | n/a | stand-in kernel32 only |
-| Canary containment (`stop_writers`, `lock_folders`, `network_off`) | real writer suspended, stopped writing and resumed: passed here and on a runner (section 37) | `/proc` holder lookup, real suspend and resume, chmod lock: passed on a runner (section 37) | Restart Manager holder lookup, real suspend and resume, `icacls` lock and unlock, Controlled Folder Access set and restored: passed on a runner (section 37); `network_off` not run for real anywhere |
+| Canary containment (`stop_writers`, `lock_folders`, `network_off`) | real writer suspended, stopped writing and resumed: passed here and on a runner (section 37) | `/proc` holder lookup, real suspend and resume, chmod lock: passed on a runner (section 37) | Restart Manager holder lookup, real suspend and resume, `icacls` lock and unlock, Controlled Folder Access set, refusing an unknown program's write with real-time protection on, and restored: passed on a runner (sections 37 and 38); `network_off` not run for real anywhere |
 | Background scheduler (I-4): short jobs beside a long scan | passed here (inert fakes) | passed on a runner (section 37) | passed on a runner (section 37) |
 
 ### Docker isolation, deployment, backup and restore
@@ -83,7 +83,7 @@ available), **history** (an earlier revision only).
 | Check | Status |
 |---|---|
 | GUI smoke tests (`RUN_GUI_TESTS=1`) | passed here (3) on this Mac's display; passed on runners on Linux (Xvfb), Windows and macOS (section 37) |
-| Pages, dialogs, label fit (M28, L-C6, L-G1, L-E9, M30, the new sidebar label) | every page shown and captured on runners on Linux, Windows and macOS, and the scan and Dashboard on this Mac (section 37); a person's review of the screenshots and of label fit at other scalings is still pending |
+| Pages, dialogs, label fit (M28, L-C6, L-G1, L-E9, M30, the new sidebar label) | every page shown and captured on runners on Linux, Windows and macOS, and on this Mac's display (section 37); no label cut off at 100, 125 and 150 % with the app's minimum window or larger, checked automatically on Linux and here (section 38); a person's look at fonts and spacing is not replaced by this |
 
 ### Packaging, installation, upgrade and rollback
 
@@ -980,4 +980,49 @@ Notes:
    Screen Recording permission for full-screen captures).
 
 The runners and everything on them were deleted after each job.
+
+## 38. Desktop: label fit at 125 and 150 %, and Controlled Folder Access refusing a write (2026-12-07, GitHub-hosted runners and this Mac)
+
+Revisions `8316522` and `6569d7a` on the section 37 branch; workflow
+`desktop-platforms` run 47747943966 (`8316522`) and run 47748682004
+(`6569d7a`, all seven jobs passed).
+
+Product fault found and fixed (`8316522`): wrapped descriptions used a fixed
+`wraplength` that customtkinter multiplies by the display scaling, so at 125
+and 150 % lines on Monitoring, Protection, Alerts & cloud, Settings and the
+Dashboard were wider than their panels and cut off; the Dashboard's
+heuristic-layer status was cut at 100 % in a 1024-wide window (visible in the
+section 37 Windows screenshot), and long folder paths on Scan, Monitoring and
+Settings were cut. Wrapped labels now keep their wraplength as a cap and
+follow the width they get (`aegis_gui/widgets.py` `fit_wrapped_labels`); the
+card status and the path rows wrap. New GUI smoke test: no label cut off on
+any page in the narrowest window the app allows (it fails without the fix).
+
+The tour now compares every shown label with the width its text needs, at
+100, 125 and 150 %, and fails on a cut-off label when the window is at least
+the app's minimum size (1024 x 660 times the scaling).
+
+| Tour | Linux (Xvfb 2048 x 1280) | Windows (1024 x 768) | macOS (1024 x 768) | This Mac (1440 x 900) |
+|---|---|---|---|---|
+| 100 % | 0 cut off; verdicts as section 37 | 0 cut off (window fitted to 1024 x 688) | 0 cut off | 0 cut off |
+| 125 % | 0 cut off | below the minimum window: recorded, 0 | below the minimum: 1 recorded | 0 cut off |
+| 150 % | 0 cut off | below the minimum: recorded, 0 | below the minimum: 9 recorded | below the minimum: 0 |
+
+Controlled Folder Access (Windows runner, run 47748682004): after the
+response action enabled it for a temporary folder, real-time protection was
+turned on (it is off on the runner image) and a console program compiled on
+the runner (unsigned, no reputation) wrote:
+
+| Write | Result |
+|---|---|
+| outside the protected folder | written |
+| into the protected folder, Controlled Folder Access on | refused (`FileNotFoundException` from the create call) |
+| the same path, Controlled Folder Access then turned off | written |
+
+Real-time protection, the Controlled Folder Access setting and the folder
+list were restored. Defender logged no event 1123 on the runner image, so
+the refusal is shown by the on/off control, not by the event log.
+
+Local: GUI smoke tests 4 passed here; the tour at 100, 125 and 150 % on this
+Mac with 0 cut-off labels.
 

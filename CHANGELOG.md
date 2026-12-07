@@ -13,7 +13,10 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   lock, worker-limit and helper tests with new tests for a suspended writer and
   a real `icacls` lock; Controlled Folder Access set and restored on Windows;
   and the packaged Windows GUI started, captured and checked for missing
-  layers. All passed (verification matrix section 37).
+  layers. All passed (verification matrix section 37). The tour also runs at
+  125 and 150 % and fails on a cut-off label; with real-time protection on,
+  Controlled Folder Access refused an unknown program's write and allowed it
+  once turned off (section 38).
 - Kubernetes: the `k8s-verify` workflow also runs the manual checks at the base
   resources: shutdown during a scan, the content update with a test-signed pack
   (a pack signed by an unlisted key is refused) and certificate rotation (intel
@@ -72,6 +75,10 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- GUI label fit: at 125 and 150 % display scaling, wrapped descriptions were
+  wider than their panels and cut off; the Dashboard's heuristic-layer status
+  was cut in a 1024-wide window, and long folder paths were cut. Wrapped text
+  now follows the width it gets (verification matrix section 38).
 - Packaged Windows GUI: the macro layer was off in `hrd-scanner-gui.exe`
   because oletools flushes the console streams at import on Windows and a
   windowed program has none. The import now gets stand-in streams; the console

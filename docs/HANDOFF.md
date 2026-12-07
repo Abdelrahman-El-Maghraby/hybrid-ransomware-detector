@@ -7,7 +7,7 @@
 - Pending owner approval for an active task: none.
 
 The 2026-11-30 to 2026-12-07 work is recorded in
-[VERIFICATION_MATRIX.md](VERIFICATION_MATRIX.md) sections 24 to 37; pull requests
+[VERIFICATION_MATRIX.md](VERIFICATION_MATRIX.md) sections 24 to 38; pull requests
 #53 to #73 are merged. 27.5 / B4 (section 28), WM-1 (section 29) and every
 finding of [tasks/audit-2026-11-30.md](tasks/audit-2026-11-30.md) are closed
 (D11 section 30, E4 section 31). `deploy/kubernetes/verify-cluster.sh` passed on
@@ -18,7 +18,7 @@ local-path and the `csi-driver-host-path` CSI driver, with the content update,
 shutdown during a scan and rotation (sections 35 and 36; workflow `k8s-verify`). Not run: managed clusters, other plugins and CSI drivers. The desktop GUI,
 the packaged Windows GUI and real-process containment, folder lock, Controlled
 Folder Access, Job Object and helper cleanup passed on Linux, Windows and macOS
-runners (section 37; workflow `desktop-platforms`).
+runners (sections 37 and 38; workflow `desktop-platforms`).
 
 Start a new authorised task on its task branch, then replace this idle state
 with its sanitised technical checkpoint. Follow [AI_WORKFLOW.md](AI_WORKFLOW.md)
