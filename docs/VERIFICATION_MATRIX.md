@@ -1150,3 +1150,25 @@ Modules whose numbers changed against part 1.2:
 The ten least-covered modules are the same as in part 1.2; none of them runs in
 a worker. A worker stopped by a time limit or killed writes no coverage data;
 how many did so in this run was not counted.
+
+### Part 1.5: layer timings (Python 3.14.2)
+
+`tools/profile_layers.py <corpus> --out <json>`, three runs, on the 13-file
+corpus that `tests/test_regression_corpus.py` builds. It ran from a detached
+worktree of `c5a9384` (no `.env`), with HOME and USERPROFILE in a temporary
+folder and the null keyring. In-process, no workers; LLM, VirusTotal and the
+cache off, as the tool sets them.
+
+| Measure | Runs 1, 2, 3 |
+|---|---|
+| Total | 13 files in 0.1 s, 130 files/s, each run |
+| `yara` | 0.02, 0.03, 0.02 s |
+| `prompt-guard` | 0.02 s each run |
+| `ml`, `mail`, `integrity` | 0.01 s each, each run |
+| Every other layer | 0.00 s |
+| Slowest file | `budget.xlsx` 0.03 s |
+| Verdicts | Critical 4, High 4, Medium 1, Low 1, Clean 3, each run |
+
+The tool rounds to 0.01 s, so on a corpus this small most layers read 0.00 s and
+the shares are coarse. No layer stands out; heavier timings need a larger
+synthetic set (Stage 2, F13).

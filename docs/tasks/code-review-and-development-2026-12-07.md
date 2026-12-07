@@ -311,8 +311,8 @@ push, report, then wait for the owner's word to start the next one.
 | 1.2 | Test suite with coverage, current venv | | done: 2,423 passed, 11 skipped, 0 failed; 93% (VERIFICATION_MATRIX 39) |
 | 1.3 | Python 3.12 venv: static checks and suite | decision 2 | done: all clean; 2,423 passed, 11 skipped, 0 failed; 93% (VERIFICATION_MATRIX 39) |
 | 1.4 | Coverage including worker processes | | done: 93%, workers add 49 lines (VERIFICATION_MATRIX 39) |
-| 1.5 | Layer timings | | next, on the owner's word |
-| 2.1 | F1 CLI basics | | |
+| 1.5 | Layer timings | | done: 130 files/s in-process, no hotspot (VERIFICATION_MATRIX 39) |
+| 2.1 | F1 CLI basics | | next, on the owner's word |
 | 2.2 | F2 folder scan and outputs | | |
 | 2.3 | F3 layers: hashes, allowlist, fuzzy, local database | | |
 | 2.4 | F3 layers: macro, YARA, integrity | | |
@@ -372,6 +372,9 @@ Notes that are not findings:
   `engine/workers.py` and `detectors/scoring.py`; the total stays 93%. The
   least-covered modules (`engine/config.py` 81%, `core/containment.py` 82%,
   `detectors/fuzzy_hash.py` 83%) do not run in workers: input for part 3.12.
+- Part 1.5: `tools/profile_layers.py` prints times rounded to 0.01 s, too
+  coarse for a 13-file corpus (most layers read 0.00 s). A note for F13, not
+  a defect.
 
 ## 13. Assisting skills (Claude Code, optional)
 
