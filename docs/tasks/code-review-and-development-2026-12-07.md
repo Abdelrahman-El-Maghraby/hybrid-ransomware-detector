@@ -354,6 +354,11 @@ Findings from Stages 1 and 2 are listed here as they are found and move to
 the [findings register](../FINDINGS_REGISTER.md) in part 3.13. Stage 4 fixes
 only the ones the owner approves.
 
+On 2026-12-08 the owner approved fixing anything that misses malicious input or
+works wrongly, weights included where the logic supports it. Each fix still
+starts with a failing test and shows the corpus and false-positive examples
+before and after.
+
 | ID | Part | Finding | Goes to |
 |---|---|---|---|
 | CR-1 | 2.2 | A folder in `SCAN_DIRECTORIES` that cannot be read is only a log warning: the report, the JSON Lines and the exit status (0) read as a full scan | Stage 3 review, Stage 4 fix on approval |
@@ -363,6 +368,7 @@ only the ones the owner approves.
 | CR-5 | 1.5 | `tools/profile_layers.py` rounds to 0.01 s, too coarse for small corpora | F13 note, Stage 5 candidate |
 | CR-6 | 2.3 | One fuzzy (TLSH) match alone scores `High` 72, also on text documents. Texts with the same vocabulary and line shape match at distance 16. A signature taken from a document built on a common template could flag clean documents built on it. Suspicion, not a defect | Stage 3 review; any change touches detection and needs the owner's approval |
 | CR-7 | 2.4 | A file whose content is random bytes (`encrypted.docx`, corpus `budget.xlsx`) is flagged `encrypted_content` but reads `partial`, because olevba cannot open it and the macro layer reports an error. Office cannot open such a file either, so no macro can run from it | Owner approved a fix on 2026-12-08 (Stage 4). The fix is designed in Stage 3, with the before and after corpus table, since it changes `scan_status` |
+| CR-8 | 2.5 | A PE that imports the full injection chain (`VirtualAllocEx`, `WriteProcessMemory`, `CreateRemoteThread`) scores only `pe_injection_imports` 20 (`Low`) on its own. Debuggers, overlays, security tools and installers import the same chain, so any raise needs benign data: for example, more weight when the program is also unsigned, packed or has other markers | Owner approved on 2026-12-08 revising weights where the logic supports it (Stage 4), with a before and after table of the corpus and the false-positive examples |
 
 Notes that are not findings:
 
