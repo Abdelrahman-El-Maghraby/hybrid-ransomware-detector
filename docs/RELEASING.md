@@ -70,7 +70,23 @@ proves where a file came from; it does not change what Windows or macOS show.
 * In CI both steps go into the `build` job, before `package`, with the certificate
   in an encrypted secret or a signing service, and only on tags.
 
-## 5. Notes for 4.8.0 (released 2026-11-25)
+## 5. Notes for 4.9.0
+
+Order, as for 4.8.0: tag `v4.9.0-rc1` on the release-prep merge commit, check
+the pre-release (section 3), then tag `v4.9.0` on the same commit. If the tag
+is made on a later day, change the date in the `CHANGELOG.md` heading and the
+README status line first.
+
+Carry into the release notes (from `CHANGELOG.md`, "Upgrade notes" and "Known
+limitations"):
+
+* Linux: `WORKER_MEMORY_MB` 1 to 1023 is refused with isolation on; API lockout
+  window and lockout time must be above 0.
+* Some scans now read partial or locked where 4.8.0 said complete.
+* Legal review is still open; Kubernetes ran on kind clusters only; no
+  real-sample or real-service validation; desktop binaries are unsigned.
+
+## 6. Notes for 4.8.0 (released 2026-11-25)
 
 Order, as for 4.7.0: tag `v4.8.0-rc1` on the release-prep merge commit, check
 the pre-release (section 3), then tag `v4.8.0` on the same commit.
@@ -84,7 +100,7 @@ limitations"):
 * Legal review is still open; Kubernetes has not been run on a cluster; no
   real-sample or real-service validation; desktop binaries are unsigned.
 
-## 6. Notes for 4.7.0
+## 7. Notes for 4.7.0
 
 Carry into the release notes:
 
