@@ -1,0 +1,56 @@
+name: k8s-verify
+
+# deploy/kubernetes/verify-cluster.sh on a two-node kind cluster on a disposable
+# GitHub-hosted runner (Ubuntu 24.04 x86_64, 4 vCPU, 16 GB RAM, deleted after
+# each job, no secrets: contents: read), with the base resources unchanged
+# (analysis 6 GiB), for each network plugin and storage driver in the matrix.
+# Then two concurrent inert scans and the analysis container's memory.peak.
+# Only text evidence is uploaded (.github/k8s/run.sh); test keys and
+# certificates stay on the runner. Manual dispatch, or a push to a
+# ci/k8s-runner-verify-* branch that changes the deployment or this check.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["ci/k8s-runner-verify-*"]
+    paths:
+      - deploy/kubernetes/**
+      - .github/k8s/**
+      - .github/workflows/k8s-verify.yml
+
+permissions:
+  contents: read
+
+jobs:
+  cluster:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        cni: [calico, cilium]
+        storage: [local-path, csi-hostpath]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Tools
+        run: |
+          # PyYAML for check_manifests.py, hash-pinned from the lock
+          awk '/^pyyaml==/ {p=1} p {print; if (!/\\$/) exit}' requirements.lock >"$RUNNER_TEMP/pyyaml.txt"
+          python -m pip install --quiet --no-deps --require-hashes -r "$RUNNER_TEMP/pyyaml.txt"
+          kubectl version --client
+          helm version --short
+      - name: Cluster, deployment and checks
+        env:
+          CNI: ${{ matrix.cni }}
+          STORAGE: ${{ matrix.storage }}
+        run: bash .github/k8s/run.sh "$CNI" "$STORAGE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: k8s-evidence-${{ matrix.cni }}-${{ matrix.storage }}
+          path: ${{ runner.temp }}/k8s-evidence
+          retention-days: 90
