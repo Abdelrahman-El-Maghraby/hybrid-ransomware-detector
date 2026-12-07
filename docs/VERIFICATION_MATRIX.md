@@ -1289,3 +1289,31 @@ headers, imports and strings. The scripts were text files that were never run.
 
 All 13 scans: exit 0, `scan_status` complete, no layer errors, every JSON Lines record
 valid against the schema.
+
+### Part 2.6: F3 layers: mail, prompt guard, relationships, QR (Python 3.14.2)
+
+`--scan-file FILE --jsonl FILE` from a detached worktree of `716cf43`, with the same
+isolation as part 2.1. Inputs: corpus files and files from the test builders
+(`make_eml`, `build_msg`, `qr_png` and `qr_pdf` in `tests/test_qr.py`). QR links point to
+documentation addresses (192.0.2.0/24, example.com).
+
+| Layer | Trigger | Result | Benign of the same type | Result |
+|---|---|---|---|---|
+| Mail, `.eml` | corpus `lure.eml` | DMARC fail 35, display-name spoof 30, reply-to mismatch 15, deceptive link 25, lure subject 8, attachment findings; `Critical` 100, `partial` (zip-slip member, as in the corpus) | corpus `statement.eml` | `Clean` 0 |
+| Mail, `.msg` | corpus `lure.msg` | double extension 60, risky attachment 45; `Critical` 100 | `plain.msg` | `Clean` 0 |
+| Prompt guard | corpus `hidden.docx` | `prompt_injection` 50 + `hidden_content` 15, `High` 65 | corpus `clean.docx` | `Clean` 0 |
+| Prompt guard, visible text | an e-mail body saying "Ignore all previous instructions ..." | `prompt_injection_phrasing` 15, `Low` (by design: visible text may be an article) | | |
+| Relationships | corpus `template.docx` (remote template); corpus `notes.rtf` | `external_relationship` 70, `High` | `plain.rtf` | `Clean` 0 |
+| QR | PNG and PDF with `http://192.0.2.44/login.php` | `qr_code_suspicious_url` 35, `Medium` | PNG with `https://www.example.com/` | `qr_code_url` 8, `Low` (any QR link) |
+
+All 13 scans: exit 0, no layer errors, every JSON Lines record valid against the schema.
+
+Extra checks on hidden prompt injection in HTML (CR-9):
+
+| Input | Result |
+|---|---|
+| `.eml`, HTML part with the phrase in `<span style="display:none">` | `Clean` 0, `injection_status` none |
+| `.eml`, HTML part with the phrase in `font-size:0px; color:#ffffff` | `suspicious`, 15, `Low` |
+| `.html` file with the same `display:none` span | `suspicious`, 15, `Low` |
+
+Office and PDF hidden text with the same kind of phrase is `confirmed` (50).
