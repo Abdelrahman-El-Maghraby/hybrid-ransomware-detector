@@ -318,7 +318,7 @@ push, report, then wait for the owner's word to start the next one.
 | 2.4 | F3 layers: macro, YARA, integrity | | done |
 | 2.5 | F3 layers: ELF, PE, script | | done |
 | 2.6 | F3 layers: mail, prompt guard, relationships, QR | | done |
-| 2.7 | F3 layers: archive, web, embedded | | done |
+| 2.7 | F3 layers: archive, web, embedded | | done; RAR pending on Windows (owner, 2026-12-08) |
 | 2.8 | F3 layers: emulation, ML, LLM, VirusTotal, sandbox (stand-ins) | decision 3 for OCR | next, on the owner's word |
 | 2.9 | F4 scoring and scan status | | |
 | 2.10 | F5 isolation and limits | | |
@@ -423,6 +423,10 @@ Notes that are not findings:
 - Part 2.7: archive, web and embedded layers fire on their triggers; benign
   files of each type are `Clean`. RAR was not tested: no tool on this Mac can
   write one. Notes: CR-7 (encrypted `.docx` wrapper error), CR-10 (ISO).
+  The owner decided on 2026-12-08 to run the RAR check on Windows: a RAR with
+  an executable member and a RAR with text members, through `--scan-file`,
+  with the same expectations as the ZIP and 7z rows of part 2.7 (and a
+  password-protected RAR, which should read `locked` with its reason).
 
 ## 13. Assisting skills (Claude Code, optional)
 

@@ -1343,4 +1343,5 @@ isolation as part 2.1. The program inside every container is `_pe_bytes(4096)` f
 
 All 20 scans: exit 0 and records valid against the schema; no `layer_errors`. The two
 encrypted `.docx` files carry `text_extraction: BadZipFile` from the encrypted wrapper
-(CR-7). RAR was not tested: no tool on this Mac writes RAR files.
+(CR-7). RAR was not tested: no tool on this Mac writes RAR files. The owner moved
+the RAR check to Windows (2026-12-08); it is pending.
