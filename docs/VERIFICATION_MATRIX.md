@@ -837,3 +837,60 @@ Not run: the base memory of 6 GiB (this Mac has 8 GiB of RAM in all, Docker
 Desktop about 3.8 GiB), Cilium and other plugins, CSI drivers other than
 `local-path`. The cluster, images and test secrets were deleted, and `kind` was
 uninstalled.
+
+## 35. Kubernetes: base resources, Cilium and a CSI driver (2026-12-07, GitHub-hosted runners)
+
+Revision `b10c736` (main `5229f70` plus the runner workflow; no change to the
+manifests or `verify-cluster.sh`), workflow `k8s-verify`
+(`.github/workflows/k8s-verify.yml`, `.github/k8s/run.sh`), run 47726624682.
+Each job ran on its own disposable runner and built the images from the revision.
+
+| Item | Value |
+|---|---|
+| Runner | GitHub-hosted `ubuntu-24.04`, x86_64, 4 CPU, 16 GB RAM, deleted after the job |
+| Cluster | kind 0.33.0, two nodes (Pods ran on the worker: 4 CPU and 15.6 GiB allocatable), Kubernetes 1.37.0, containerd 2.3.4, default CNI disabled, `podPidsLimit: 512` on both nodes |
+| Network plugins | Calico v3.33.1 (official manifest), Cilium 1.20.5 (Helm chart, `ipam.mode=kubernetes`, with kube-proxy) |
+| Storage | kind's `local-path`, or `csi-driver-host-path` v1.19.0 (a CSI driver, `fsGroupPolicy: File`) with external-snapshotter v8.7.1 and class `csi-hostpath-sc`; every claim `ReadWriteOncePod` |
+| Deployment | base plus `components/intel`, **base resources unchanged**: analysis 6 GiB request and limit, `AEGIS_API_MAX_CONCURRENT_SCANS=2`, `AEGIS_API_SPARE_WORKERS=2`, `WORKER_MEMORY_MB=2048`; test CAs, tokens and empty intel credentials created on the runner, never uploaded |
+| Command | `verify-cluster.sh --control-namespace --drift-test --restart-test --yes`, then two concurrent 45 MB inert scans |
+
+| Job | `verify-cluster.sh` | Two concurrent scans (48.4 MB text, 47.2 MB random bytes) | analysis `memory.peak` (idle, after the scans) |
+|---|---|---|---|
+| Calico, local-path | exit 0, 86 PASS | 200 Clean, 200 Low; 7.8 s | 337 MiB, 640 MiB |
+| Calico, csi-hostpath | exit 0, 86 PASS | 200 Clean, 200 Low; 10.8 s | 329 MiB, 630 MiB |
+| Cilium, local-path | exit 0, 86 PASS | 200 Clean, 200 Low; 10.2 s | 341 MiB, 639 MiB |
+| Cilium, csi-hostpath | exit 0, 86 PASS | 200 Clean, 200 Low; 10.4 s | 336 MiB, 640 MiB |
+
+In every job: no FAIL and no INCONCLUSIVE; both Deployments were Ready 33 to 40 s
+after the apply; `memory.max` was 6 GiB and `memory.events` showed no `high`,
+`max` or OOM event; no container restarted. Both scans were `partial`, as
+expected above 20 MiB (the fuzzy layer's size limit, section 33). Under Cilium
+the isolation gate blocked every probe, the control Pods reached their listener
+and cluster DNS while analysis did not, intel was reachable only from analysis
+(200 with its token through the Service address, so Cilium translates the
+address before policy, as K8S-1 assumes) and could not reach analysis 8443; the
+drift policy took analysis out of service in 20 s and it was Ready again 40 s
+after the removal. Shutdown times: analysis 1 to 2 s, intel 1 s.
+
+Storage ownership, read inside the Pods after the run:
+
+| Path | local-path | csi-driver-host-path |
+|---|---|---|
+| analysis state claim root `/var/lib/aegis` | root:root 0777 | root:10001 2775 (`fsGroup` applied) |
+| `RansomwareScanner` (made by `prepare-state`) | 10001:10001 0755 | 10001:10001 2755 |
+| content claim root (read-only mount, no pack installed) | root:root 0777 | root:root 0755 |
+| intel state claim root | root:root 0777 | root:10002 2775 (`fsGroup` applied) |
+
+With a CSI driver that applies `fsGroup`, `prepare-state` passes for the
+intended reason (group 10001, group-writable), not because the claim is
+world-writable as on `local-path`. The kubelet does not change ownership of the
+read-only content mount; analysis only reads it, and the content Job mounts it
+read-write.
+
+Found by the runs: kustomize 5.8 (kubectl 1.36 and 1.37) refuses an absolute
+path for a base or component ("new root ... cannot be absolute"), so the render
+command in KUBERNETES "Configure and render" failed as written; it now computes
+a relative path. Not run here: the content update, certificate rotation and
+shutdown during a scan at the base resources (done on kind with less memory,
+section 33), managed clusters, and other CSI drivers and plugins (Antrea and
+others). The runners and everything on them were deleted after each job.

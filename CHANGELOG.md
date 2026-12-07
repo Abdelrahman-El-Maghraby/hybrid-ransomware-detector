@@ -8,6 +8,13 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Kubernetes: `verify-cluster.sh` passed every check with the base resources
+  (analysis 6 GiB) on two-node kind clusters on GitHub-hosted runners, with
+  Calico 3.33 and Cilium 1.20, each with local-path and with the
+  `csi-driver-host-path` CSI driver, which applies `fsGroup`; two concurrent
+  45 MB scans peaked at 640 MiB (verification matrix section 35). New manual
+  workflow `k8s-verify`. The render command in the Kubernetes guide used an
+  absolute path that kustomize 5 refuses; it now uses a relative one.
 - Kubernetes: `verify-cluster.sh` also passed every check with Calico 3.33 as the
   network plugin, on two nodes (verification matrix section 34).
 - Kubernetes `verify-cluster.sh`: the restart test now scales intel to zero and
