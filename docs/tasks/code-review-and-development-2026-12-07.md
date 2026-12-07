@@ -316,8 +316,8 @@ push, report, then wait for the owner's word to start the next one.
 | 2.2 | F2 folder scan and outputs | | done |
 | 2.3 | F3 layers: hashes, allowlist, fuzzy, local database | | done |
 | 2.4 | F3 layers: macro, YARA, integrity | | done |
-| 2.5 | F3 layers: ELF, PE, script | | next, on the owner's word |
-| 2.6 | F3 layers: mail, prompt guard, relationships, QR | | |
+| 2.5 | F3 layers: ELF, PE, script | | done |
+| 2.6 | F3 layers: mail, prompt guard, relationships, QR | | next, on the owner's word |
 | 2.7 | F3 layers: archive, web, embedded | | |
 | 2.8 | F3 layers: emulation, ML, LLM, VirusTotal, sandbox (stand-ins) | decision 3 for OCR | |
 | 2.9 | F4 scoring and scan status | | |
@@ -406,6 +406,8 @@ Notes that are not findings:
   quiet on benign files of the same type. A random-bytes `.docx` is flagged
   `encrypted_content` and reads `partial` because olevba cannot open it (as
   `budget.xlsx` in the corpus). The owner wants it fixed: CR-7.
+- Part 2.5: the ELF, PE and script layers fire on their triggers and stay
+  quiet on benign files of the same type; no layer errors.
 
 ## 13. Assisting skills (Claude Code, optional)
 

@@ -1268,3 +1268,24 @@ All 13 scans: exit 0, records valid against the schema, and no layer errors exce
 expected one below. The random-bytes `.docx` reads `partial`: olevba cannot open it
 (`FileOpenError`), and integrity marks the content `unsupported`. The corpus file
 `budget.xlsx` does the same. The status question goes to F4 (part 2.9).
+
+### Part 2.5: F3 layers: ELF, PE, script (Python 3.14.2)
+
+`--scan-file FILE --jsonl FILE` from a detached worktree of `e3734ad`, with the same
+isolation as part 2.1. The ELF and PE files came from the test builders (`build_elf` in
+`tests/test_elf.py`, `make_pe` in `tests/helpers.py`). They hold no runnable code, only
+headers, imports and strings. The scripts were text files that were never run.
+
+| Layer | Trigger | Result | Benign of the same type | Result |
+|---|---|---|---|---|
+| ELF | a ransom-note string | `elf_behaviour` ransom_note 60, YARA 40, `Critical` 100 | an ELF with usage and hello strings | `Clean` 0 |
+| ELF | `bash -i >& /dev/tcp/...` | reverse_shell, `Medium` 45 | | |
+| ELF | no section table (`shnum=0`) | `elf_no_section_table` 10, `Low` 10 | | |
+| PE | imports `VirtualAllocEx`, `WriteProcessMemory`, `CreateRemoteThread` | `pe_injection_imports` 20, `Low` 20 | a PE importing only `ExitProcess` | `Clean` 0 |
+| PE | `vssadmin delete shadows` in `.text` | `pe_recovery_inhibition` 60, YARA 90, `Critical` 100 | | |
+| Script, PowerShell | `-EncodedCommand` with a base64 UTF-16 download cradle | one encoding layer unwound, download and execute, YARA 65, `Critical` 100 | `Get-ChildItem` listing | `Clean` 0 |
+| Script, JScript | `String.fromCharCode` and `eval` building a `WScript.Shell` call that deletes shadow copies | execute and recovery behaviour, obfuscation 20, `Critical` 98 | a function and `console.log` | `Clean` 0 |
+| Script, VBScript | `MSXML2.XMLHTTP`, `ADODB.Stream`, `WScript.Shell` Run | dropper, YARA 65, `Critical` 100 | `MsgBox "Hello"` | `Clean` 0 |
+
+All 13 scans: exit 0, `scan_status` complete, no layer errors, every JSON Lines record
+valid against the schema.
