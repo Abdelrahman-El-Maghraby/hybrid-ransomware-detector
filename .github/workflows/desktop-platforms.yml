@@ -23,6 +23,7 @@ on:
       - core/containment.py
       - core/response.py
       - engine/**
+      - detectors/macro_analysis.py
       - build.py
       - scanner.spec
       - tests/test_containment.py
@@ -160,9 +161,28 @@ jobs:
           "window title after $i s: '$title'; still running: $(-not $p.HasExited)" | Tee-Object -FilePath "$ev\gui-start.txt" -Append
           Start-Sleep -Seconds 5
           python -c "import sys; from PIL import ImageGrab; ImageGrab.grab().save(sys.argv[1])" "$ev\packaged-gui.png"
+          # The first-run dialog lists the layers that cannot run in the packaged GUI.
+          # Read its text through UI Automation: only the zbar QR layer may be missing.
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+          $A = [System.Windows.Automation.AutomationElement]
+          $scope = [System.Windows.Automation.TreeScope]
+          $byPid = New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $p.Id)
+          $texts = @($A::RootElement.FindAll($scope::Children, $byPid) | ForEach-Object {
+              $_.Current.Name
+              $_.FindAll($scope::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+                ForEach-Object { $_.Current.Name }
+            } | Where-Object { $_ })
+          $texts | Set-Content -Path "$ev\gui-windows-text.txt"
+          $problems = @($texts | Select-String -Pattern '(?m)^\W*(\S+): needs' -AllMatches |
+            ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value })
+          "layers the packaged GUI reports down: $($problems -join ', ')" | Tee-Object -FilePath "$ev\gui-start.txt" -Append
           $alive = -not $p.HasExited
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
           if ($title -ne "Aegis Sentinel" -or -not $alive) { throw "the packaged GUI did not show its window" }
+          # zbar is not installed on the runner, so the dialog must be there to read.
+          if (-not ($texts -match "cannot run")) { throw "the first-run dialog was not found" }
+          $unexpected = @($problems | Where-Object { $_ -ne "qr" })
+          if ($unexpected) { throw "the packaged GUI lacks layers: $($unexpected -join ', ')" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:
