@@ -7,13 +7,14 @@
 - Pending owner approval for an active task: none.
 
 The 2026-11-30 to 2026-12-05 work is recorded in
-[VERIFICATION_MATRIX.md](VERIFICATION_MATRIX.md) sections 24 to 33; pull requests
+[VERIFICATION_MATRIX.md](VERIFICATION_MATRIX.md) sections 24 to 34; pull requests
 #53 to #68 are merged. 27.5 / B4 (section 28), WM-1 (section 29) and every
 finding of [tasks/audit-2026-11-30.md](tasks/audit-2026-11-30.md) are closed
 (D11 section 30, E4 section 31). `deploy/kubernetes/verify-cluster.sh` passed on
-local kind clusters, one and two nodes, with the content update, rotation and
-the manual checks (sections 32 and 33). Not run: the base memory of 6 GiB, other
-network plugins and CSI drivers.
+local kind clusters, one and two nodes, with kindnet and Calico, the content
+update, rotation and the manual checks (sections 32 to 34). Not run: the base
+memory of 6 GiB (needs a node with more memory), Cilium, CSI drivers other than
+local-path.
 
 Start a new authorised task on its task branch, then replace this idle state
 with its sanitised technical checkpoint. Follow [AI_WORKFLOW.md](AI_WORKFLOW.md)

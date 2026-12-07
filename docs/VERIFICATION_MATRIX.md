@@ -812,3 +812,28 @@ Script changes found by these runs (`deploy/kubernetes/verify-cluster.sh`,
 Not run: the base memory of 6 GiB (Docker Desktop has about 3.8 GiB), other
 network plugins (Calico, Cilium) and CSI drivers. The cluster, images, test keys
 and secrets were deleted after the run, and `kind` was uninstalled.
+
+## 34. Kubernetes: Calico instead of kindnet (2026-12-07, local kind cluster)
+
+Revision `cdd5782` (main), images built from it and loaded with `kind load
+docker-image`.
+
+| Item | Value |
+|---|---|
+| Cluster | kind 0.33.0, two nodes, Kubernetes 1.37.0, default CNI disabled, Calico v3.33.1 from its official manifest (`calico-node` on both nodes), Pod range 192.168.0.0/16, `local-path`, `podPidsLimit: 512` |
+| Deployment | base plus `components/intel`, as in section 32 (analysis 2 GiB, one concurrent scan) |
+| Command | `verify-cluster.sh --control-namespace --drift-test --restart-test`, twice |
+| Result | **every check passed, exit 0, both runs** (86 PASS each) |
+
+Under Calico the isolation gate blocked every probe at start-up; the control
+Pods reached their listener and cluster DNS (positive controls) while analysis
+did not; intel was reachable only from analysis and could not reach analysis
+8443; the DNS-egress drift policy took analysis out of service in 21 and 26 s,
+and it was Ready again 35 s after the removal; both restart tests passed. Calico
+translates the intel Service address before policy, as the K8S-1 assumption
+requires (the 200 check).
+
+Not run: the base memory of 6 GiB (this Mac has 8 GiB of RAM in all, Docker
+Desktop about 3.8 GiB), Cilium and other plugins, CSI drivers other than
+`local-path`. The cluster, images and test secrets were deleted, and `kind` was
+uninstalled.

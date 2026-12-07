@@ -8,12 +8,13 @@ nothing about detection quality depends on it.
 
 **Status.** The manifests render and pass the static checks in this repository.
 `deploy/kubernetes/verify-cluster.sh` passed every check, with intel and all three
-changing tests, on local kind clusters (Kubernetes 1.37, kindnet, local-path
-storage): one node on 2026-12-05 and two nodes on 2026-12-07, where the content
-update, shutdown during a scan, two concurrent scans and certificate rotation
-were also checked ([VERIFICATION_MATRIX](VERIFICATION_MATRIX.md) sections 32 and
-33). Both runs had less memory than the base requests; other network plugins and
-CSI drivers are still unverified. Run the script on your own test cluster before
+changing tests, on local kind clusters (Kubernetes 1.37, local-path storage):
+with kindnet on one node (2026-12-05) and on two nodes (2026-12-07), where the
+content update, shutdown during a scan, two concurrent scans and certificate
+rotation were also checked, and with Calico 3.33 on two nodes (2026-12-07)
+([VERIFICATION_MATRIX](VERIFICATION_MATRIX.md) sections 32 to 34). Every run had
+less memory than the base requests; Cilium and other plugins, and CSI drivers
+other than local-path, are still unverified. Run the script on your own test cluster before
 you rely on this deployment.
 
 Contents: [Architecture](#architecture) ·
@@ -240,8 +241,9 @@ Two kinds of evidence, kept apart:
   container's hardening without any network, and the test suite fails any test
   that reaches beyond this machine.
 - **Runtime** (an approved, dedicated test cluster): `verify-cluster.sh`.
-  Run on local kind clusters on 2026-12-05 and 2026-12-07: every check passed
-  ([VERIFICATION_MATRIX](VERIFICATION_MATRIX.md) sections 32 and 33). A run
+  Run on local kind clusters on 2026-12-05 and 2026-12-07, with kindnet and with
+  Calico: every check passed ([VERIFICATION_MATRIX](VERIFICATION_MATRIX.md)
+  sections 32 to 34). A run
   describes only the cluster it ran on; repeat it on yours.
 
 ### Runtime procedure (operator-run, disposable namespaces, inert files only)
@@ -604,7 +606,7 @@ in these manifests. The external services' own settings never go into the
 analysis container: `check_manifests.py` and the isolation gate fail when they do.
 
 **Optional: `components/intel`** (option E below; implemented, and passed
-`verify-cluster.sh` on local kind clusters, VERIFICATION_MATRIX sections 32 and 33). It adds the intel Deployment (intel plus its TLS proxy), the Service
+`verify-cluster.sh` on local kind clusters with kindnet and Calico, VERIFICATION_MATRIX sections 32 to 34). It adds the intel Deployment (intel plus its TLS proxy), the Service
 `aegis-intel` with a fixed ClusterIP, a cache claim, three NetworkPolicies and
 the analysis settings `AEGIS_INTEL_URL`, `AEGIS_INTEL_SERVER_NAME`,
 `AEGIS_INTEL_CA_FILE` and `AEGIS_INTEL_TOKEN_FILE`. `overlays/example-intel`
