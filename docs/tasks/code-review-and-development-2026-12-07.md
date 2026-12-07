@@ -309,8 +309,8 @@ push, report, then wait for the owner's word to start the next one.
 | 0 | The plan | | done (`e9d855e`) |
 | 1.1 | Static checks, current venv (Python 3.14) | | done: all clean (VERIFICATION_MATRIX 39) |
 | 1.2 | Test suite with coverage, current venv | | done: 2,423 passed, 11 skipped, 0 failed; 93% (VERIFICATION_MATRIX 39) |
-| 1.3 | Python 3.12 venv: static checks and suite | decision 2 | next, on the owner's word |
-| 1.4 | Coverage including worker processes | | |
+| 1.3 | Python 3.12 venv: static checks and suite | decision 2 | done: all clean; 2,423 passed, 11 skipped, 0 failed; 93% (VERIFICATION_MATRIX 39) |
+| 1.4 | Coverage including worker processes | | next, on the owner's word |
 | 1.5 | Layer timings | | |
 | 2.1 | F1 CLI basics | | |
 | 2.2 | F2 folder scan and outputs | | |
@@ -362,6 +362,12 @@ Notes that are not findings:
   needs `cv2` and `test_emulation.py:96` needs box-js, both missing here; the
   other eight are for Windows, Linux or CI runners. One Starlette deprecation
   warning for `httpx` in the FastAPI test client.
+- After part 1.2 (owner, 2026-12-07): OpenCV installed in the project venv, so
+  the `cv2` skip is gone locally. box-js is not installed on this Mac because
+  emulation is analysis-VM only; its test stays skipped. The `httpx`
+  deprecation has a test-only fix (`httpx2` in the dev extras, after checking
+  Python 3.9 support): a candidate for Stage 4.
+- Part 1.3: Python 3.12 matches Python 3.14 on every check.
 
 ## 13. Assisting skills (Claude Code, optional)
 

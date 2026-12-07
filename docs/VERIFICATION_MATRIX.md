@@ -1095,3 +1095,30 @@ Least-covered modules (main process; worker code is counted in part 1.4):
 
 Differences from CI: Python 3.14.2 here; CI runs 3.9 and 3.12 and measures
 coverage on 3.12.
+
+After part 1.2, on the owner's request, `opencv-python-headless` 5.1.0 was
+installed in the project venv (the optional decoder named in `requirements.txt`);
+`tests/test_qr.py` then ran 18 passed, 0 skipped. box-js stays uninstalled on this
+Mac: the emulation layer is analysis-VM only (section 1, RELEASE_SCOPE), so
+`tests/test_emulation.py:96` remains skipped here (owner's decision, 2026-12-07).
+
+### Part 1.3: Python 3.12 venv
+
+`~/.venvs/hrd-py312` (Python 3.12.16, outside the repository), installed the way
+CI's coverage job installs it: `requirements.lock` with hashes, the project
+editable without dependencies, then the test and check tools. Branch tip
+`ee7d6ba`; application code unchanged since `21d7e82`.
+
+| Check | Result |
+|---|---|
+| `ruff check .` (ruff 0.17.6) | all checks passed |
+| `mypy` (mypy 2.4.1) | no issues in 70 source files, no notes |
+| `bandit ... -ll` (bandit 1.9.4, same paths as part 1.1) | no medium or high finding |
+| `pip-audit --disable-pip --require-hashes -r <lock>` (pip-audit 2.10.1) | no known vulnerabilities in the four lock files |
+| Safe selection with coverage | 2,423 passed, 11 skipped, 1 deselected, 0 failed, 1 warning; 669.54 s |
+| Line coverage, main process only | 93% (15,027 statements, 1,104 missed) |
+| `tests/test_regression_corpus.py tests/test_registry.py` | 19 passed |
+| `python -B test_smoke.py` | ALL SMOKE TESTS PASSED |
+
+The 11 skips and the warning are the same as in part 1.2 (this venv has no
+OpenCV, like CI). Python 3.12 and 3.14 give the same results.
