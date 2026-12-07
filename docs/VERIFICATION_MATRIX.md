@@ -894,3 +894,40 @@ a relative path. Not run here: the content update, certificate rotation and
 shutdown during a scan at the base resources (done on kind with less memory,
 section 33), managed clusters, and other CSI drivers and plugins (Antrea and
 others). The runners and everything on them were deleted after each job.
+
+## 36. Kubernetes: content update, shutdown during a scan and rotation at the base resources (2026-12-07, GitHub-hosted runners)
+
+Revision `ca52d44` (main `ee73522` plus `.github/k8s/run.sh` changes; no change
+to the manifests, `verify-cluster.sh` or `content-update.sh`), workflow
+`k8s-verify` dispatched on the task branch, run 47730119721. Same four jobs and
+set-up as section 35 (Calico or Cilium, local-path or `csi-driver-host-path`,
+analysis 6 GiB); the trusted rule-pack test key was set in
+`RULEPACK_PUBLIC_KEYS` through the test overlay. Test keys and packs were made
+with `tools/rulepack.py` inside the server image without network.
+
+Order in each job, after the section 35 steps (`verify-cluster.sh`, two
+concurrent scans): shutdown during a scan, content update, rotation, then
+`verify-cluster.sh` again without `--drift-test` (KUBERNETES Verify step 5).
+
+| Check | Calico, local-path | Calico, csi-hostpath | Cilium, local-path | Cilium, csi-hostpath |
+|---|---|---|---|---|
+| First `verify-cluster.sh` | exit 0, 86 PASS | exit 0, 86 PASS | exit 0, 86 PASS | exit 0, 86 PASS |
+| Two concurrent 45 MB scans: replies, `memory.peak` | 200, 200; 674 MiB | 200, 200; 645 MiB | 200, 200; 630 MiB | 200, 200; 639 MiB |
+| Shutdown during a scan: 48 MB inert text, Pod deleted at 2.6 s | reply 200 at 5.6 s, Pod ended at 6.6 s | 200 at 5.7 s, ended 6.8 s | 200 at 8.4 s, ended 9.6 s | 200 at 8.9 s, ended 9.9 s |
+| Pack 2026.12.7 signed by the trusted test key (`content-update.sh`) | installed; API reports 2026.12.7 | same | same | same |
+| Pack 2026.12.8 signed by an unlisted key | refused; 2026.12.7 stays active; analysis back to one | same | same | same |
+| Rotation (1): new intel leaf, same CA | 200; analysis not restarted | same | same | same |
+| Rotation (2): old and new CA in `aegis-intel-ca`, then a leaf from the new CA | bundle mounted after 53 s; 3 calls during intel's restart, all 200; no certificate error | 75 s; 3 x 200 | 62 s; 3 x 200, 4 x connection refused (the `Recreate` gap) | 55 s; 3 x 200, 4 x connection refused |
+| Rotation (3): leaf from an untrusted CA | `unreachable` (`SSLCertVerificationError`); 200 after the working leaf was restored | same | same | same |
+| API certificate from a new CA, analysis restarted | `/health` 200 with the new CA; curl refuses the old CA (exit 60); rules still 2026.12.7 | same | same | same |
+| Second `verify-cluster.sh` (new CA, without `--drift-test`) | exit 0, 84 PASS | exit 0, 84 PASS | exit 0, 84 PASS | exit 0, 84 PASS |
+
+No FAIL and no INCONCLUSIVE in any job. The second `verify-cluster.sh` has two
+checks fewer because the drift test was left out, as KUBERNETES step 5 says.
+`kubectl apply` printed a warning for each replaced Secret or ConfigMap that was
+first made with `kubectl create` (no `last-applied-configuration` annotation);
+the objects were replaced as intended.
+
+With this section, every row of KUBERNETES "Expected results" has been met at
+the base resources. Not run: managed clusters, other plugins and CSI drivers.
+The runners and everything on them were deleted after each job.
