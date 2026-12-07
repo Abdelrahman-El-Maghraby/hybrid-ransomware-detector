@@ -38,10 +38,10 @@ available), **history** (an earlier revision only).
 | Worker IPC: JSON replies, size and type checks, invalid replies | passed here (full suite) | CI suite passed (`da7d6c9`) | CI suite passed (`da7d6c9`) |
 | Time limit, partial and failed results, fail-closed start | passed here | CI suite passed (`da7d6c9`) | CI suite passed (`da7d6c9`) |
 | Memory limit (the worker process only; helpers: PR-M1) | RSS watchdog: stand-in tests passed here; the runaway-allocation test is not run here (memory spike) but passed in CI on macOS (`da7d6c9`) | RLIMIT_AS: runaway-allocation test passed in CI (`da7d6c9`) | Job Object: runaway-allocation test passed in CI (`da7d6c9`) |
-| Helper cleanup (L-E5) | passed here: escaped-helper tests; probe confirms the reparent-before-discovery limit | process groups: pending | Job Object: pending |
+| Helper cleanup (L-E5) | passed here: escaped-helper tests; probe confirms the reparent-before-discovery limit | process groups: passed on a runner (section 37) | Job Object caps the worker and its helpers together: passed on a runner (section 37) |
 | Liveness of a stale worker folder (L-E6) | n/a | n/a | stand-in kernel32 only |
-| Canary containment (`stop_writers`, `lock_folders`, `network_off`) | unit tests with stand-ins; no real process suspended | pending | Restart Manager and Controlled Folder Access: pending |
-| Background scheduler (I-4): short jobs beside a long scan | passed here (inert fakes) | pending | pending |
+| Canary containment (`stop_writers`, `lock_folders`, `network_off`) | real writer suspended, stopped writing and resumed: passed here and on a runner (section 37) | `/proc` holder lookup, real suspend and resume, chmod lock: passed on a runner (section 37) | Restart Manager holder lookup, real suspend and resume, `icacls` lock and unlock, Controlled Folder Access set, refusing an unknown program's write with real-time protection on, and restored: passed on a runner (sections 37 and 38); `network_off` not run for real anywhere |
+| Background scheduler (I-4): short jobs beside a long scan | passed here (inert fakes) | passed on a runner (section 37) | passed on a runner (section 37) |
 
 ### Docker isolation, deployment, backup and restore
 
@@ -82,8 +82,8 @@ available), **history** (an earlier revision only).
 
 | Check | Status |
 |---|---|
-| GUI smoke tests (`RUN_GUI_TESTS=1`) | passed here (3); headless widgets, not a check on a display |
-| Pages, dialogs, label fit (M28, L-C6, L-G1, L-E9, M30, the new sidebar label) | pending: needs a person at a display on Windows and macOS |
+| GUI smoke tests (`RUN_GUI_TESTS=1`) | passed here (3) on this Mac's display; passed on runners on Linux (Xvfb), Windows and macOS (section 37) |
+| Pages, dialogs, label fit (M28, L-C6, L-G1, L-E9, M30, the new sidebar label) | every page shown and captured on runners on Linux, Windows and macOS, and on this Mac's display (section 37); no label cut off at 100, 125 and 150 % with the app's minimum window or larger, checked automatically on Linux and here (section 38); a person's look at fonts and spacing is not replaced by this |
 
 ### Packaging, installation, upgrade and rollback
 
@@ -931,3 +931,98 @@ the objects were replaced as intended.
 With this section, every row of KUBERNETES "Expected results" has been met at
 the base resources. Not run: managed clusters, other plugins and CSI drivers.
 The runners and everything on them were deleted after each job.
+
+## 37. Desktop: the GUI, the packaged Windows GUI and host protection on real platforms (2026-12-07, GitHub-hosted runners and this Mac)
+
+Workflow `desktop-platforms` on the task branch: run 47734460408 (`1cc4a94`)
+found one product fault, fixed in `04ce6ac`, and run 47735210380 (`04ce6ac`)
+passed all seven jobs. Runners: `ubuntu-latest` (Linux 7.0 x86_64, Xvfb),
+`windows-latest` (Windows Server 2025), `macos-latest` (macOS 26.7 arm64),
+Python 3.12, dependencies from the hash-pinned lock. Inputs were generated
+inert files only.
+
+| Check | Linux | Windows | macOS |
+|---|---|---|---|
+| GUI smoke tests (`RUN_GUI_TESTS=1`) | 3 passed | 3 passed (see note 1) | 3 passed |
+| GUI tour: a scan from the window, then every page captured | invoice.pdf Critical, statement.eml Critical, notes.docx Clean; 10 screenshots | same | same |
+| Real-process tests: containment, worker limits, helper cleanup, escaped helpers, background scheduler and reliability | 87 passed, 7 skipped (other platforms only) | 78 passed, 16 skipped (POSIX or macOS only) | 88 passed, 6 skipped (other platforms only) |
+| Containment: a real writer suspended stops writing for 1.5 s and writes again after resume | passed | passed | passed |
+| Folder lock on a real folder | chmod: passed | `icacls` deny: writes refused until unlock, then allowed and the state file removed | chmod: passed |
+| Real Restart Manager holder lookup and termination | n/a | passed | n/a |
+| Real Job Object memory cap, worker and helpers together | n/a | passed | n/a |
+| Controlled Folder Access action | n/a | enabled, folder listed, then the original setting restored (4 PASS) | n/a |
+| Packaged GUI (`build.py --clean --no-package`, as the release) | n/a | 19.6 MB exe; window "Aegis Sentinel" after 5 s; first-run dialog lists only `qr: needs zbar` | n/a |
+
+Product fault found and fixed: in the windowed `hrd-scanner-gui.exe`, the macro
+layer was off ("macro: needs oletools") while the console build reported it up.
+On Windows `oletools.olevba` enables colorclass at import, which flushes
+`sys.stdout` and `sys.stderr`, and a windowed program has neither. The import
+now gets `os.devnull` stand-ins (`detectors/macro_analysis.py`,
+`tests/test_macro_windowed_import.py`, which fails on the old import). The
+`windows-binary` job now reads the first-run dialog through UI Automation and
+fails when any layer other than `qr` is reported down.
+
+Notes:
+
+1. In the first run one Windows smoke test errored while Tk started
+   (`Can't find a usable init.tcl`, "No error"); the other two and the whole tour
+   passed, a rerun of the job passed, and the second run passed. Treated as a
+   runner flake in starting a further Tk interpreter in one process.
+2. Controlled Folder Access was set and restored for real, but Defender's
+   real-time protection is off on the runner, so a write from `python.exe` into
+   the protected folder was allowed. That CFA blocks a write is not shown.
+3. `network_off` was not run for real: it would cut the runner off.
+4. The Windows runner's screen is 1024 x 768, smaller than the window's default
+   1180 x 760 plus the taskbar, so its screenshots are cut at the right edge.
+5. On this Mac (macOS 27.2.1 arm64) the GUI ran on the display: the smoke tests
+   passed (3), the tour script scanned with the same verdicts, and the Dashboard
+   was captured through the app-window screenshot tool (the terminal has no
+   Screen Recording permission for full-screen captures).
+
+The runners and everything on them were deleted after each job.
+
+## 38. Desktop: label fit at 125 and 150 %, and Controlled Folder Access refusing a write (2026-12-07, GitHub-hosted runners and this Mac)
+
+Revisions `8316522` and `6569d7a` on the section 37 branch; workflow
+`desktop-platforms` run 47747943966 (`8316522`) and run 47748682004
+(`6569d7a`, all seven jobs passed).
+
+Product fault found and fixed (`8316522`): wrapped descriptions used a fixed
+`wraplength` that customtkinter multiplies by the display scaling, so at 125
+and 150 % lines on Monitoring, Protection, Alerts & cloud, Settings and the
+Dashboard were wider than their panels and cut off; the Dashboard's
+heuristic-layer status was cut at 100 % in a 1024-wide window (visible in the
+section 37 Windows screenshot), and long folder paths on Scan, Monitoring and
+Settings were cut. Wrapped labels now keep their wraplength as a cap and
+follow the width they get (`aegis_gui/widgets.py` `fit_wrapped_labels`); the
+card status and the path rows wrap. New GUI smoke test: no label cut off on
+any page in the narrowest window the app allows (it fails without the fix).
+
+The tour now compares every shown label with the width its text needs, at
+100, 125 and 150 %, and fails on a cut-off label when the window is at least
+the app's minimum size (1024 x 660 times the scaling).
+
+| Tour | Linux (Xvfb 2048 x 1280) | Windows (1024 x 768) | macOS (1024 x 768) | This Mac (1440 x 900) |
+|---|---|---|---|---|
+| 100 % | 0 cut off; verdicts as section 37 | 0 cut off (window fitted to 1024 x 688) | 0 cut off | 0 cut off |
+| 125 % | 0 cut off | below the minimum window: recorded, 0 | below the minimum: 1 recorded | 0 cut off |
+| 150 % | 0 cut off | below the minimum: recorded, 0 | below the minimum: 9 recorded | below the minimum: 0 |
+
+Controlled Folder Access (Windows runner, run 47748682004): after the
+response action enabled it for a temporary folder, real-time protection was
+turned on (it is off on the runner image) and a console program compiled on
+the runner (unsigned, no reputation) wrote:
+
+| Write | Result |
+|---|---|
+| outside the protected folder | written |
+| into the protected folder, Controlled Folder Access on | refused (`FileNotFoundException` from the create call) |
+| the same path, Controlled Folder Access then turned off | written |
+
+Real-time protection, the Controlled Folder Access setting and the folder
+list were restored. Defender logged no event 1123 on the runner image, so
+the refusal is shown by the on/off control, not by the event log.
+
+Local: GUI smoke tests 4 passed here; the tour at 100, 125 and 150 % on this
+Mac with 0 cut-off labels.
+

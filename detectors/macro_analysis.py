@@ -42,6 +42,8 @@ NOTE: this is purely *static* analysis. No macro is ever executed.
 from __future__ import annotations
 
 import logging
+import os
+import sys
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -49,12 +51,35 @@ from typing import Dict, List, Tuple
 
 logger = logging.getLogger("RansomwareScanner.macro")
 
-try:
-    from oletools.olevba import VBA_Parser
-    OLEVBA_AVAILABLE = True
-except Exception:  # pragma: no cover - absence is a valid runtime state
-    VBA_Parser = None  # type: ignore
-    OLEVBA_AVAILABLE = False
+
+def _import_vba_parser():
+    """olevba's VBA_Parser, or None when oletools cannot be imported.
+
+    On Windows olevba enables colorclass at import, which flushes sys.stdout and
+    sys.stderr. A windowed program (the packaged hrd-scanner-gui.exe) has neither, so
+    the import used to fail there and the macro layer was silently off in the GUI.
+    Missing streams are stood in by os.devnull for the import and put back after.
+    """
+    missing = [name for name in ("stdout", "stderr") if getattr(sys, name) is None]
+    sinks = []
+    try:
+        for name in missing:
+            sink = open(os.devnull, "w", encoding="utf-8")
+            sinks.append(sink)
+            setattr(sys, name, sink)
+        from oletools.olevba import VBA_Parser as parser
+        return parser
+    except Exception:  # absence is a valid runtime state
+        return None
+    finally:
+        for name in missing:
+            setattr(sys, name, None)
+        for sink in sinks:
+            sink.close()
+
+
+VBA_Parser = _import_vba_parser()
+OLEVBA_AVAILABLE = VBA_Parser is not None
 
 # olevba's analyze_macros() tags each finding with one of these type strings.
 TYPE_AUTOEXEC = "AutoExec"

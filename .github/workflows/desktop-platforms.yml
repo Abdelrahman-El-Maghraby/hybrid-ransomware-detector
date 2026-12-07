@@ -1,0 +1,201 @@
+name: desktop-platforms
+
+# The desktop edition's platform checks on disposable GitHub-hosted runners
+# (deleted after each job; contents: read, no secrets). Inputs are generated
+# inert files only. Uploaded: text logs and screenshots of the app.
+#   gui              the real window on Linux (Xvfb), Windows and macOS: the GUI
+#                    smoke test and a tour of every page with screenshots, at
+#                    100, 125 and 150 % scaling, failing on a cut-off label
+#   host-protection  the real-process tests of containment, folder lock, worker
+#                    limits and helper cleanup, verbose; on Windows also
+#                    Controlled Folder Access, with real-time protection turned on
+#                    so an unknown program's write must be refused; all settings
+#                    restored afterwards. network_off is
+#                    not run for real: it would cut the runner off
+#   windows-binary   the PyInstaller build, as the release makes it, started and
+#                    shown on the Windows desktop
+# Manual dispatch, or a push to a ci/desktop-platform-* branch that changes the
+# desktop code or this check.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["ci/desktop-platform-*"]
+    paths:
+      - aegis_gui/**
+      - gui.py
+      - core/containment.py
+      - core/response.py
+      - engine/**
+      - detectors/macro_analysis.py
+      - build.py
+      - scanner.spec
+      - tests/test_containment.py
+      - tests/test_gui_smoke.py
+      - .github/desktop/**
+      - .github/workflows/desktop-platforms.yml
+
+permissions:
+  contents: read
+
+env:
+  LLM_PROVIDER: none
+  PYTHONIOENCODING: utf-8
+
+jobs:
+  gui:
+    name: gui · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: System packages
+        run: |
+          case "$RUNNER_OS" in
+            Linux) sudo apt-get update && sudo apt-get install -y libzbar0 xvfb ;;
+            macOS) brew install zbar unar || true
+                   echo "DYLD_FALLBACK_LIBRARY_PATH=$(brew --prefix)/lib" >> "$GITHUB_ENV" ;;
+          esac
+      - name: Dependencies (hash-pinned lock)
+        run: |
+          python -m pip install --require-hashes -r requirements.lock
+          python -m pip install pytest
+      - name: GUI smoke test and page tour
+        run: |
+          mkdir -p "$RUNNER_TEMP/gui-evidence"
+          run() { if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 2048x1280x24" "$@"; else "$@"; fi; }
+          status=0
+          RUN_GUI_TESTS=1 run python -m pytest -v -rfs tests/test_gui_smoke.py 2>&1 \
+            | tee "$RUNNER_TEMP/gui-evidence/gui-smoke.txt" || status=1
+          run python .github/desktop/gui_tour.py "$RUNNER_TEMP/gui-evidence" 2>&1 \
+            | tee "$RUNNER_TEMP/gui-evidence/tour.txt" || status=1
+          # The same tour at 125 % and 150 % scaling: no label may be cut off. Counted
+          # where the screen holds the app's minimum window (Linux's 2048 x 1280 Xvfb
+          # screen); the 1024 x 768 Windows and macOS runner screens only record it.
+          for scale in 1.25 1.5; do
+            run python .github/desktop/gui_tour.py "$RUNNER_TEMP/gui-evidence/scale-$scale" "$scale" 2>&1 \
+              | tee "$RUNNER_TEMP/gui-evidence/tour-$scale.txt" || status=1
+          done
+          exit $status
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: gui-${{ matrix.os }}
+          path: ${{ runner.temp }}/gui-evidence
+          retention-days: 90
+
+  host-protection:
+    name: host-protection · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Dependencies (hash-pinned lock)
+        run: |
+          python -m pip install --require-hashes -r requirements.lock
+          python -m pip install pytest
+      - name: Real-process tests
+        run: |
+          mkdir -p "$RUNNER_TEMP/host-evidence"
+          python -m pytest -v -rfs tests/test_containment.py tests/test_worker_limits.py \
+            tests/test_helper_cleanup.py tests/test_escaped_helpers.py \
+            tests/test_background_scheduler.py tests/test_background_reliability.py 2>&1 \
+            | tee "$RUNNER_TEMP/host-evidence/pytest.txt"
+      - name: Controlled Folder Access (Windows, restored afterwards)
+        if: runner.os == 'Windows'
+        run: python .github/desktop/windows_cfa.py "$RUNNER_TEMP/host-evidence/controlled-folder-access.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: host-protection-${{ matrix.os }}
+          path: ${{ runner.temp }}/host-evidence
+          retention-days: 90
+
+  windows-binary:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Dependencies and PyInstaller (hash-pinned, as the release)
+        run: |
+          python -m pip install --require-hashes -r requirements.lock
+          python -m pip install --require-hashes -r requirements-build.lock
+      - name: Build and smoke-test (build.py)
+        run: |
+          mkdir -p "$RUNNER_TEMP/binary-evidence"
+          python build.py --clean --no-package 2>&1 | tee "$RUNNER_TEMP/binary-evidence/build.txt"
+      - name: Start the packaged GUI and show it
+        shell: pwsh
+        run: |
+          $ev = "$env:RUNNER_TEMP\binary-evidence"
+          $exe = Get-ChildItem dist -Recurse -Filter hrd-scanner-gui.exe | Select-Object -First 1
+          if (-not $exe) { throw "hrd-scanner-gui.exe was not built" }
+          "exe: $($exe.FullName) ($([math]::Round($exe.Length / 1MB, 1)) MB)" | Tee-Object -FilePath "$ev\gui-start.txt"
+          $p = Start-Process -FilePath $exe.FullName -PassThru
+          $title = ""
+          for ($i = 0; $i -lt 60 -and -not $title; $i++) {
+            Start-Sleep -Seconds 1
+            $title = (Get-Process -Id $p.Id -ErrorAction SilentlyContinue).MainWindowTitle
+          }
+          "window title after $i s: '$title'; still running: $(-not $p.HasExited)" | Tee-Object -FilePath "$ev\gui-start.txt" -Append
+          Start-Sleep -Seconds 5
+          python -c "import sys; from PIL import ImageGrab; ImageGrab.grab().save(sys.argv[1])" "$ev\packaged-gui.png"
+          # The first-run dialog lists the layers that cannot run in the packaged GUI.
+          # Read its text through UI Automation: only the zbar QR layer may be missing.
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+          $A = [System.Windows.Automation.AutomationElement]
+          $scope = [System.Windows.Automation.TreeScope]
+          $byPid = New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $p.Id)
+          $texts = @($A::RootElement.FindAll($scope::Children, $byPid) | ForEach-Object {
+              $_.Current.Name
+              $_.FindAll($scope::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+                ForEach-Object { $_.Current.Name }
+            } | Where-Object { $_ })
+          $texts | Set-Content -Path "$ev\gui-windows-text.txt"
+          $problems = @($texts | Select-String -Pattern '(?m)^\W*(\S+): needs' -AllMatches |
+            ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value })
+          "layers the packaged GUI reports down: $($problems -join ', ')" | Tee-Object -FilePath "$ev\gui-start.txt" -Append
+          $alive = -not $p.HasExited
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          if ($title -ne "Aegis Sentinel" -or -not $alive) { throw "the packaged GUI did not show its window" }
+          # zbar is not installed on the runner, so the dialog must be there to read.
+          if (-not ($texts -match "cannot run")) { throw "the first-run dialog was not found" }
+          $unexpected = @($problems | Where-Object { $_ -ne "qr" })
+          if ($unexpected) { throw "the packaged GUI lacks layers: $($unexpected -join ', ')" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: windows-binary
+          path: ${{ runner.temp }}/binary-evidence
+          retention-days: 90

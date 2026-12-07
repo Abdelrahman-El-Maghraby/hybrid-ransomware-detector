@@ -19,7 +19,7 @@ from aegis_gui.common import (
     filedialog,
 )
 from aegis_gui.pages.base import BasePage
-from aegis_gui.widgets import Section
+from aegis_gui.widgets import Section, fit_wrapped_labels
 
 
 class ScanPage(BasePage):
@@ -104,8 +104,9 @@ class ScanPage(BasePage):
             row.pack(fill="x", pady=2)
             exists = os.path.isdir(directory)
             ctk.CTkLabel(row, text=directory, font=self.app.font_mono_small,
-                         text_color=TEXT if exists else AMBER_SOFT,
-                         anchor="w").pack(side="left", fill="x", expand=True, padx=(4, 8))
+                         text_color=TEXT if exists else AMBER_SOFT, anchor="w",
+                         justify="left", wraplength=640   # a long path wraps, not cut
+                         ).pack(side="left", fill="x", expand=True, padx=(4, 8))
             if not exists:
                 ctk.CTkLabel(row, text="missing", font=self.app.font_small,
                              text_color=AMBER_SOFT).pack(side="left", padx=(0, 8))
@@ -114,6 +115,7 @@ class ScanPage(BasePage):
                           border_color=BORDER_2, text_color=MUTED,
                           command=lambda d=directory: self._remove_directory(d)
                           ).pack(side="right")
+        fit_wrapped_labels(self.dir_list)
 
     def _add_directory(self):
         chosen = filedialog.askdirectory(title="Choose a directory to monitor")

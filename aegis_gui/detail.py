@@ -33,7 +33,7 @@ from aegis_gui.formatting import (
     verdict_color,
     verdict_text,
 )
-from aegis_gui.widgets import Section
+from aegis_gui.widgets import Section, fit_wrapped_labels
 
 # --- Result detail window --------------------------------------------------------
 
@@ -57,6 +57,7 @@ class DetailWindow(ctk.CTkToplevel):
         for section in self.SECTIONS:
             section(self, sr)
         self._actions()
+        fit_wrapped_labels(self)
 
     # ------------------------------------------------------------- building blocks
     def _section(self, title):
