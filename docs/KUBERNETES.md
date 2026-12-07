@@ -12,10 +12,12 @@ changing tests, on local kind clusters (Kubernetes 1.37, local-path storage):
 with kindnet on one node (2026-12-05) and on two nodes (2026-12-07), where the
 content update, shutdown during a scan, two concurrent scans and certificate
 rotation were also checked, and with Calico 3.33 on two nodes (2026-12-07)
-([VERIFICATION_MATRIX](VERIFICATION_MATRIX.md) sections 32 to 34). Every run had
-less memory than the base requests; Cilium and other plugins, and CSI drivers
-other than local-path, are still unverified. Run the script on your own test cluster before
-you rely on this deployment.
+([VERIFICATION_MATRIX](VERIFICATION_MATRIX.md) sections 32 to 34). With the base
+resources unchanged (analysis 6 GiB) it passed on two-node kind clusters on
+GitHub-hosted runners with Calico 3.33 and Cilium 1.20, each with local-path and
+with the `csi-driver-host-path` CSI driver (2026-12-07, section 35). Managed
+clusters, other plugins and other CSI drivers are unverified. Run the script on
+your own test cluster before you rely on this deployment.
 
 Contents: [Architecture](#architecture) ·
 [Cluster requirements](#cluster-requirements) · [Images](#images) ·
@@ -175,10 +177,19 @@ a Secret of that name with `tls.crt` and `tls.key`.
 ```bash
 cp -r deploy/kubernetes/overlays/example ~/aegis-overlay   # outside the repository
 # edit ~/aegis-overlay/kustomization.yaml: every REPLACE value
-sed -i.bak 's|\.\./\.\./base|'"$PWD"'/deploy/kubernetes/base|' ~/aegis-overlay/kustomization.yaml
+# point it at this checkout's base: kustomize 5 refuses an absolute path here
+base="$(python3 -c 'import os,sys; print(os.path.relpath(os.path.realpath(sys.argv[1]), os.path.realpath(sys.argv[2])))' \
+  deploy/kubernetes/base ~/aegis-overlay)"
+sed -i.bak "s|\.\./\.\./base|$base|" ~/aegis-overlay/kustomization.yaml
 kubectl kustomize ~/aegis-overlay > aegis.yaml
 python3 deploy/kubernetes/check_manifests.py aegis.yaml   # needs PyYAML
 ```
+
+An absolute path fails with "new root ... cannot be absolute" (kustomize 5.8,
+kubectl 1.36 and 1.37). With `overlays/example-intel`, give its `../example` and
+`../../components/intel` entries relative paths the same way, or list the base and
+`components/intel` directly, as the runner's overlay does
+(`.github/k8s/run.sh`).
 
 The overlay sets: the image references; `RULEPACK_PUBLIC_KEYS` (public keys of
 the rule-pack signers); the storage class; how clients reach the Service; and the
@@ -242,8 +253,10 @@ Two kinds of evidence, kept apart:
   that reaches beyond this machine.
 - **Runtime** (an approved, dedicated test cluster): `verify-cluster.sh`.
   Run on local kind clusters on 2026-12-05 and 2026-12-07, with kindnet and with
-  Calico: every check passed ([VERIFICATION_MATRIX](VERIFICATION_MATRIX.md)
-  sections 32 to 34). A run
+  Calico, and on GitHub-hosted runners with the base resources, Calico and
+  Cilium, local-path and a CSI driver (`.github/workflows/k8s-verify.yml`):
+  every check passed ([VERIFICATION_MATRIX](VERIFICATION_MATRIX.md)
+  sections 32 to 35). A run
   describes only the cluster it ran on; repeat it on yours.
 
 ### Runtime procedure (operator-run, disposable namespaces, inert files only)
@@ -438,6 +451,12 @@ root-owned. Each claim is mounted by one Pod only (`ReadWriteOncePod`), so the
 exposure is the node itself; on a shared or production cluster, use a CSI driver
 that applies `fsGroup`.
 
+Seen with `csi-driver-host-path` (a CSI driver with `fsGroupPolicy: File`,
+2026-12-07, VERIFICATION_MATRIX section 35): the kubelet applied `fsGroup`, so
+the state claim root was root-owned, group 10001, mode 2775 (intel's: group
+10002), and `prepare-state` passed because the group may write there. The
+read-only content mount kept root:root 0755, which analysis only reads.
+
 ## Backup and restore
 
 What needs a backup: the **secret files** (API token, TLS key and certificate:
@@ -606,7 +625,7 @@ in these manifests. The external services' own settings never go into the
 analysis container: `check_manifests.py` and the isolation gate fail when they do.
 
 **Optional: `components/intel`** (option E below; implemented, and passed
-`verify-cluster.sh` on local kind clusters with kindnet and Calico, VERIFICATION_MATRIX sections 32 to 34). It adds the intel Deployment (intel plus its TLS proxy), the Service
+`verify-cluster.sh` on kind clusters with kindnet, Calico and Cilium, VERIFICATION_MATRIX sections 32 to 35). It adds the intel Deployment (intel plus its TLS proxy), the Service
 `aegis-intel` with a fixed ClusterIP, a cache claim, three NetworkPolicies and
 the analysis settings `AEGIS_INTEL_URL`, `AEGIS_INTEL_SERVER_NAME`,
 `AEGIS_INTEL_CA_FILE` and `AEGIS_INTEL_TOKEN_FILE`. `overlays/example-intel`
