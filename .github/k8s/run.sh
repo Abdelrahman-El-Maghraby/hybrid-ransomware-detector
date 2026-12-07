@@ -2,8 +2,11 @@
 # Runs deploy/kubernetes/verify-cluster.sh on a two-node kind cluster on a
 # disposable GitHub-hosted runner (.github/workflows/k8s-verify.yml), with the
 # base resources unchanged (analysis 6 GiB, two concurrent scans, 2048 MB
-# workers), then the manual memory check from docs/KUBERNETES.md: two
-# concurrent inert scans and the analysis container's memory.peak.
+# workers), then the manual checks from docs/KUBERNETES.md: two concurrent
+# inert scans and the analysis container's memory.peak, shutdown during a scan,
+# the content update with a test-signed pack (and one signed by an unlisted key),
+# certificate rotation (intel leaf, intel CA, an untrusted CA, the API's own
+# certificate), and verify-cluster.sh again afterwards.
 #
 #   .github/k8s/run.sh CNI STORAGE
 #     CNI      calico | cilium
@@ -150,6 +153,17 @@ ca intel && leaf intel intel "aegis-intel.$ns.svc"
 token >"$sec/api_token"
 token >"$sec/intel_token"
 for f in virustotal_api_key openai_api_key sandbox_token smtp_password; do : >"$sec/$f"; done
+# Two test rule-pack keys and two packs, made with the repository's tool inside
+# the server image (no network): 2026.12.7 signed by the trusted key, 2026.12.8
+# by a key the deployment does not list (docs/RULE_PACKS.md, "Publishing").
+rp="$sec/rulepack" && mkdir -p "$rp" && chmod 0777 "$rp"
+rulepack() { docker run --rm --network none -u 10001:10001 -v "$rp:/w" -w /app aegis-sentinel:ci python tools/rulepack.py "$@"; }
+rulepack keygen /w/trusted >/dev/null && rulepack keygen /w/other >/dev/null
+rulepack build rules --version 2026.12.7 --out /w/good.tar.gz >/dev/null
+rulepack sign /w/good.tar.gz --key /w/trusted/rulepack_private.pem >/dev/null
+rulepack build rules --version 2026.12.8 --out /w/untrusted.tar.gz >/dev/null
+rulepack sign /w/untrusted.tar.gz --key /w/other/rulepack_private.pem >/dev/null
+rulepack_key="$(tr -d '\n' <"$rp/trusted/rulepack_public.txt")"
 
 log "overlay and render"
 sc_patch=""
@@ -174,6 +188,11 @@ components:
 images:
   - {name: aegis-sentinel, newName: docker.io/library/aegis-sentinel, newTag: ci}
   - {name: aegis-sentinel-proxy, newName: docker.io/library/aegis-sentinel-proxy, newTag: ci}
+configMapGenerator:
+  - name: aegis-analysis-config
+    behavior: merge
+    literals:
+      - RULEPACK_PUBLIC_KEYS=$rulepack_key
 labels:
   - pairs: {aegis-sentinel.io/verification: disposable}
     includeSelectors: false
@@ -314,7 +333,153 @@ for p in ("/var/lib/aegis", "/var/lib/aegis/RansomwareScanner", "/var/lib/aegis/
 import os; s = os.stat("/var/lib/aegis-intel"); print("/var/lib/aegis-intel", s.st_uid, s.st_gid, oct(s.st_mode & 0o7777))'
 } 2>&1 | tee "$ev/06-storage.txt"
 
-k -n "$ns" get events --sort-by=.lastTimestamp >"$ev/07-events.txt" 2>&1 || true
-[ "$verify_rc" = 0 ] || { echo "verify-cluster.sh exit $verify_rc" >&2; exit 1; }
+bad=0
+[ "$verify_rc" = 0 ] || { echo "verify-cluster.sh exit $verify_rc" >&2; bad=1; }
 grep -q '^text:   200 ' "$ev/05-concurrent-scans.txt" && grep -q '^random: 200 ' "$ev/05-concurrent-scans.txt" \
-  || { echo "a concurrent scan did not return 200" >&2; exit 1; }
+  || { echo "a concurrent scan did not return 200" >&2; bad=1; }
+
+# ---- maintenance at the base resources (docs/KUBERNETES.md, Verify: the manual
+# checks, step 5 and "Certificate rotation"). Each expectation that does not
+# hold is printed as FAIL and fails the job at the end.
+api_ca="$sec/api-ca.pem"
+check() {  # what expected actual
+  if [ "$2" = "$3" ]; then echo "PASS  $1 ($3)"; else echo "FAIL  $1: expected $2, got $3"; bad=1; fi
+}
+analysis_pod() { k -n "$ns" get pod -l app.kubernetes.io/component=analysis --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}'; }
+pf_start() {
+  kill "$pf" 2>/dev/null || true; wait "$pf" 2>/dev/null || true
+  k -n "$ns" port-forward service/aegis-sentinel "$port:8443" >"$tmp/pf.log" 2>&1 &
+  pf=$!
+  for _ in $(seq 30); do
+    curl -s -o /dev/null --cacert "$api_ca" --resolve "$server_name:$port:127.0.0.1" "https://$server_name:$port/health" && return 0
+    sleep 1
+  done
+  echo "port-forward did not answer: $(tail -n 2 "$tmp/pf.log")"
+}
+rules_version() {
+  curl -s --cacert "$api_ca" --resolve "$server_name:$port:127.0.0.1" -H "@$sec/auth" "https://$server_name:$port/version" \
+    | python3 -c 'import json,sys; print(json.load(sys.stdin)["rules"]["version"])' 2>/dev/null || echo "(no answer)"
+}
+# analysis's own intel client (as in verify-cluster.sh); a failure prints its reason
+intel_call='from engine.config import CONFIG
+from core.intel_client import IntelError, client_from_config
+try:
+    client_from_config(CONFIG).call("GET", "/v1/capabilities", timeout=15); print("200")
+except IntelError as e:
+    print(e.status or "unreachable: %s" % e)'
+intel_now() { k -n "$ns" exec "$(analysis_pod)" -c analysis -- python -c "$intel_call" 2>/dev/null | tail -n 1 || true; }
+intel_ready() { k -n "$ns" rollout status deployment/aegis-intel --timeout=10m >/dev/null; }
+put_intel_leaf() {  # cert key
+  k -n "$ns" create secret tls aegis-intel-tls --cert="$1" --key="$2" --dry-run=client -o yaml | k apply -f - >/dev/null
+  k -n "$ns" rollout restart deployment/aegis-intel >/dev/null
+  intel_ready
+}
+
+log "shutdown during a scan"
+{
+  pod="$(analysis_pod)"
+  echo "analysis Pod $pod"
+  start=$(date +%s.%N)
+  scan "$tmp/text.txt" "$tmp/shutdown.json" >"$tmp/shutdown.code" &
+  s=$!
+  sleep 2.5
+  k -n "$ns" delete pod "$pod" --wait=false >/dev/null
+  echo "Pod deleted at $(python3 -c "import sys,time; print(round(time.time() - float(sys.argv[1]), 1))" "$start") s"
+  wait "$s" || true
+  echo "reply at $(python3 -c "import sys,time; print(round(time.time() - float(sys.argv[1]), 1))" "$start") s: $(cat "$tmp/shutdown.code") $(summary "$tmp/shutdown.json")"
+  k -n "$ns" wait --for=delete "pod/$pod" --timeout=400s >/dev/null || true
+  echo "Pod ended at $(python3 -c "import sys,time; print(round(time.time() - float(sys.argv[1]), 1))" "$start") s (grace period 330 s)"
+  check "the scan in progress was answered before shutdown" 200 "$(cut -d' ' -f1 "$tmp/shutdown.code")"
+  k -n "$ns" rollout status deployment/aegis-analysis --timeout=15m >/dev/null
+  pf_start
+} >"$ev/08-shutdown-during-scan.txt" 2>&1
+cat "$ev/08-shutdown-during-scan.txt"
+
+log "content update (step 5)"
+{
+  echo "before: rules $(rules_version)"
+  if "$repo/deploy/kubernetes/content-update.sh" --context "$ctx" --namespace "$ns" --pack "$rp/good.tar.gz" --yes; then good=installed; else good=refused; fi
+  check "pack 2026.12.7 signed by the trusted test key" installed "$good"
+  k -n "$ns" rollout status deployment/aegis-analysis --timeout=15m >/dev/null
+  pf_start
+  check "the API reports the new pack" 2026.12.7 "$(rules_version)"
+  if "$repo/deploy/kubernetes/content-update.sh" --context "$ctx" --namespace "$ns" --pack "$rp/untrusted.tar.gz" --yes; then other=installed; else other=refused; fi
+  check "pack 2026.12.8 signed by a key the deployment does not list" refused "$other"
+  k -n "$ns" rollout status deployment/aegis-analysis --timeout=15m >/dev/null
+  pf_start
+  check "the trusted pack stays active" 2026.12.7 "$(rules_version)"
+  check "analysis scaled back to one" 1 "$(k -n "$ns" get deployment aegis-analysis -o jsonpath='{.status.readyReplicas}')"
+} >"$ev/09-content-update.txt" 2>&1
+cat "$ev/09-content-update.txt"
+
+log "certificate rotation"
+{
+  check "intel before the rotation" 200 "$(intel_now)"
+  # (1) a new intel leaf from the same CA; analysis is not restarted
+  a_before="$(analysis_pod)"
+  leaf intel intel-r1 "aegis-intel.$ns.svc"
+  put_intel_leaf "$sec/intel-r1.pem" "$sec/intel-r1.key"
+  check "(1) new leaf, same CA" 200 "$(intel_now)"
+  check "(1) analysis not restarted" "$a_before" "$(analysis_pod)"
+  # (2) a CA change: old and new CA in aegis-intel-ca, wait for the kubelet to
+  # update the mounted bundle, then a leaf from the new CA, calls during the restart
+  ca intel2
+  cat "$sec/intel-ca.pem" "$sec/intel2-ca.pem" >"$sec/intel-bundle.pem"
+  k -n "$ns" create configmap aegis-intel-ca --from-file=ca.crt="$sec/intel-bundle.pem" --dry-run=client -o yaml | k apply -f - >/dev/null
+  t0=$SECONDS
+  for _ in $(seq 120); do
+    n="$(k -n "$ns" exec "$(analysis_pod)" -c analysis -- python -c "print(open('/etc/aegis-intel-ca/ca.crt').read().count('BEGIN CERTIFICATE'))" 2>/dev/null || true)"
+    [ "$n" = 2 ] && break
+    sleep 2
+  done
+  echo "INFO  the mounted CA bundle held both CAs after $((SECONDS - t0)) s"
+  check "(2) both CAs mounted in analysis" 2 "$n"
+  leaf intel2 intel-r2 "aegis-intel.$ns.svc"
+  : >"$tmp/during.txt"
+  ( while [ ! -f "$tmp/stop" ]; do intel_now >>"$tmp/during.txt"; sleep 1; done ) &
+  w=$!
+  put_intel_leaf "$sec/intel-r2.pem" "$sec/intel-r2.key"
+  sleep 5; touch "$tmp/stop"; wait "$w" || true
+  echo "INFO  calls during intel's restart: $(sort "$tmp/during.txt" | uniq -c | tr -s ' ' | tr '\n' ';')"
+  check "(2) no certificate error during the CA change" 0 "$(grep -c -i -E 'certif|verify|ssl' "$tmp/during.txt" || true)"
+  check "(2) leaf from the new CA" 200 "$(intel_now)"
+  # (3) a leaf from a CA analysis does not trust: never 200; then restore
+  ca rogue
+  leaf rogue intel-rogue "aegis-intel.$ns.svc"
+  put_intel_leaf "$sec/intel-rogue.pem" "$sec/intel-rogue.key"
+  r="$(intel_now)"
+  echo "INFO  (3) untrusted leaf: $r"
+  check "(3) untrusted CA refused" unreachable "${r%%:*}"
+  put_intel_leaf "$sec/intel-r2.pem" "$sec/intel-r2.key"
+  check "(3) working leaf restored" 200 "$(intel_now)"
+  # the API's own certificate from a new CA; analysis restarted
+  ca api2 && leaf api2 api-r1 "$server_name"
+  k -n "$ns" create secret tls aegis-tls --cert="$sec/api-r1.pem" --key="$sec/api-r1.key" --dry-run=client -o yaml | k apply -f - >/dev/null
+  k -n "$ns" rollout restart deployment/aegis-analysis >/dev/null
+  k -n "$ns" rollout status deployment/aegis-analysis --timeout=15m >/dev/null
+  api_ca="$sec/api2-ca.pem"
+  pf_start
+  check "API /health with the new CA" 200 "$(curl -s -o /dev/null -w '%{http_code}' --cacert "$sec/api2-ca.pem" --resolve "$server_name:$port:127.0.0.1" "https://$server_name:$port/health")"
+  old_rc=0
+  curl -s -o /dev/null --cacert "$sec/api-ca.pem" --resolve "$server_name:$port:127.0.0.1" "https://$server_name:$port/health" || old_rc=$?
+  check "API refuses the old CA (curl exit)" 60 "$old_rc"
+  check "rules after the restarts" 2026.12.7 "$(rules_version)"
+} >"$ev/10-rotation.txt" 2>&1
+cat "$ev/10-rotation.txt"
+kill "$pf" 2>/dev/null || true
+
+log "verify-cluster.sh after the update and the rotations (step 5: without --drift-test)"
+set +e
+"$repo/deploy/kubernetes/verify-cluster.sh" --context "$ctx" --namespace "$ns" \
+  --token-file "$sec/api_token" --ca-file "$sec/api2-ca.pem" \
+  --image-digest "$server_digest" --proxy-digest "$proxy_digest" \
+  --server-name "$server_name" --control-namespace "$cns" \
+  --restart-test --yes 2>&1 | tee "$ev/11-verify-cluster-after.txt"
+rc2=${PIPESTATUS[0]}
+set -e
+echo "verify-cluster.sh exit $rc2; PASS $(grep -c '^PASS' "$ev/11-verify-cluster-after.txt") FAIL $(grep -c '^FAIL' "$ev/11-verify-cluster-after.txt") INCONCLUSIVE $(grep -c '^INCONCLUSIVE' "$ev/11-verify-cluster-after.txt")" \
+  | tee -a "$ev/11-verify-cluster-after.txt"
+[ "$rc2" = 0 ] || bad=1
+
+k -n "$ns" get events --sort-by=.lastTimestamp >"$ev/07-events.txt" 2>&1 || true
+exit "$bad"

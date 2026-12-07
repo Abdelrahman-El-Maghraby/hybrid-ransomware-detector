@@ -4,7 +4,8 @@ name: k8s-verify
 # GitHub-hosted runner (Ubuntu 24.04 x86_64, 4 vCPU, 16 GB RAM, deleted after
 # each job, no secrets: contents: read), with the base resources unchanged
 # (analysis 6 GiB), for each network plugin and storage driver in the matrix.
-# Then two concurrent inert scans and the analysis container's memory.peak.
+# Then the manual checks: two concurrent inert scans and memory.peak, shutdown
+# during a scan, a test-signed content update and certificate rotation.
 # Only text evidence is uploaded (.github/k8s/run.sh); test keys and
 # certificates stay on the runner. Manual dispatch, or a push to a
 # ci/k8s-runner-verify-* branch that changes the deployment or this check.
