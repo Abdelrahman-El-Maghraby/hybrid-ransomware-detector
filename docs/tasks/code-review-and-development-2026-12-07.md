@@ -350,8 +350,17 @@ push, report, then wait for the owner's word to start the next one.
 
 ## 12. Findings so far
 
-None yet. Findings from Stages 1 and 2 are listed here as they are found and
-move to the register in part 3.13.
+Findings from Stages 1 and 2 are listed here as they are found and move to
+the [findings register](../FINDINGS_REGISTER.md) in part 3.13. Stage 4 fixes
+only the ones the owner approves.
+
+| ID | Part | Finding | Goes to |
+|---|---|---|---|
+| CR-1 | 2.2 | A folder in `SCAN_DIRECTORIES` that cannot be read is only a log warning: the report, the JSON Lines and the exit status (0) read as a full scan | Stage 3 review, Stage 4 fix on approval |
+| CR-2 | 1.2 | The API tests use Starlette's `TestClient` on `httpx`, which warns it is deprecated in favour of `httpx2` | Stage 4 on approval (decision 5); check Python 3.9 support first |
+| CR-3 | 1.4 | Least-covered modules: `engine/config.py` 81%, `core/containment.py` 82%, `detectors/fuzzy_hash.py` 83%, `core/tools.py` and `engine/logs.py` 84% | part 3.12, tests in Stage 4 on approval |
+| CR-4 | 2.1 | `.tar` and `.gz` are not unpacked; a wrapper hides its members from archive checks (documented scope) | Stage 5 candidate |
+| CR-5 | 1.5 | `tools/profile_layers.py` rounds to 0.01 s, too coarse for small corpora | F13 note, Stage 5 candidate |
 
 Notes that are not findings:
 
