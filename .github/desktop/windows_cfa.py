@@ -105,12 +105,25 @@ def check_block(folder, say):
             time.sleep(2)
         say(f"{'PASS' if blocked else 'FAIL'}  Controlled Folder Access refuses its write "
             f"into the protected folder: {out_prot}")
-        _, events, _ = ps("Get-WinEvent -LogName 'Microsoft-Windows-Windows Defender/Operational'"
-                          " -MaxEvents 50 | Where-Object Id -eq 1123 | Select-Object -First 1"
-                          " | ForEach-Object { $_.TimeCreated.ToString('s') + ' ' +"
-                          " ($_.Message -split [Environment]::NewLine)[0] }")
-        say(f"INFO  Defender event 1123 (blocked by Controlled Folder Access): {events or 'none'}")
-        return (0 if rc_free == 0 else 1) + (0 if blocked else 1)
+        _, events, err = ps("Get-WinEvent -FilterHashtable @{LogName="
+                            "'Microsoft-Windows-Windows Defender/Operational'; Id=1123,1124}"
+                            " -MaxEvents 3 | ForEach-Object { $m = $_.Message -replace '\\s+',' ';"
+                            " $_.Id.ToString() + ' ' + $_.TimeCreated.ToString('s') + ' ' +"
+                            " $m.Substring(0, [Math]::Min(300, $m.Length)) }")
+        say(f"INFO  Defender events 1123/1124 (Controlled Folder Access): "
+            f"{events or err[:200] or 'none'}")
+        # Control: the same program, the same path, with Controlled Folder Access off.
+        ps("Set-MpPreference -EnableControlledFolderAccess Disabled")
+        allowed, out_ctl = False, ""
+        for _ in range(15):
+            rc, out_ctl = run_writer(exe, folder / "written-by-an-unknown-program.txt")
+            if rc == 0:
+                allowed = True
+                break
+            time.sleep(2)
+        say(f"{'PASS' if allowed else 'FAIL'}  with Controlled Folder Access off, the same "
+            f"write succeeds (so the refusal was Controlled Folder Access): {out_ctl}")
+        return sum(0 if ok else 1 for ok in (rc_free == 0, blocked, allowed))
     finally:
         if not was_on:
             ps("Set-MpPreference -DisableRealtimeMonitoring $true")

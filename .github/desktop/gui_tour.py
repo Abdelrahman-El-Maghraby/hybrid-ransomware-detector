@@ -10,7 +10,8 @@ window scaling, as a display set to 125 % or 150 % gives. The window is fitted
 to the screen when the screen is smaller than its default size.
 
 On every page, each shown text label is compared with the width it asks for;
-a label narrower than its text is listed as clipped. Exit 0 only when the scan
+a label narrower than its text is listed as clipped. Clipping counts as a
+problem only when the window is at least the app's own minimum size. Exit 0 only when the scan
 finished with the expected verdicts, every page could be shown and no label is
 clipped.
 """
@@ -70,16 +71,23 @@ def clipped_labels(root):
 
 
 def fit_to_screen(app):
+    """Fit the window to a smaller screen. Returns (note, below_minimum)."""
     app.update()
     sw, sh = app.winfo_screenwidth(), app.winfo_screenheight()
     w, h = app.winfo_width(), app.winfo_height()
+    min_w, min_h = tkinter.Tk.wm_minsize(app)   # the app's own minimum, scaled
     if w <= sw and h + 80 <= sh:
-        return None
+        return None, False
     w, h = min(w, sw), min(h, sh - 80)
-    app.minsize(min(w, 800), min(h, 500))
+    below = w < min_w or h < min_h
+    app.minsize(min(w, min_w), min(h, min_h))
     app.geometry(f"{w}x{h}+0+0")
     app.update()
-    return f"window fitted to the {sw} x {sh} screen"
+    note = f"window fitted to the {sw} x {sh} screen: {w} x {h}"
+    if below:
+        note += (f", below the app's minimum of {min_w} x {min_h}; cut-off labels are "
+                 "recorded, not counted")
+    return note, below
 
 
 def main(out, scale=1.0):
@@ -108,7 +116,7 @@ def main(out, scale=1.0):
         app.deiconify()
         app.lift()
         pump(app, 1.0)
-        note = fit_to_screen(app)
+        note, below_minimum = fit_to_screen(app)
         if note:
             notes.append(note)
             pump(app, 0.5)
@@ -135,7 +143,8 @@ def main(out, scale=1.0):
             cut = clipped_labels(app.pages[key])   # the page, not the one-line log bar
             if cut:
                 clipped[key] = cut
-                problems.append(f"page {label}: {len(cut)} clipped label(s)")
+                if not below_minimum:
+                    problems.append(f"page {label}: {len(cut)} clipped label(s)")
             name = f"{i:02d}-{key}.png"
             if shot(app, out / name):
                 shots.append(name)
@@ -144,7 +153,7 @@ def main(out, scale=1.0):
             pump(app, 0.6)
             detail.update()
             cut = clipped_labels(detail)
-            if cut:
+            if cut and not below_minimum:
                 clipped["detail"] = cut
                 problems.append(f"detail window: {len(cut)} clipped label(s)")
             x, y = detail.winfo_rootx(), detail.winfo_rooty()

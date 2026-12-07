@@ -74,13 +74,15 @@ jobs:
       - name: GUI smoke test and page tour
         run: |
           mkdir -p "$RUNNER_TEMP/gui-evidence"
-          run() { if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1600x1000x24" "$@"; else "$@"; fi; }
+          run() { if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 2048x1280x24" "$@"; else "$@"; fi; }
           status=0
           RUN_GUI_TESTS=1 run python -m pytest -v -rfs tests/test_gui_smoke.py 2>&1 \
             | tee "$RUNNER_TEMP/gui-evidence/gui-smoke.txt" || status=1
           run python .github/desktop/gui_tour.py "$RUNNER_TEMP/gui-evidence" 2>&1 \
             | tee "$RUNNER_TEMP/gui-evidence/tour.txt" || status=1
-          # The same tour at 125 % and 150 % scaling: no label may be cut off.
+          # The same tour at 125 % and 150 % scaling: no label may be cut off. Counted
+          # where the screen holds the app's minimum window (Linux's 2048 x 1280 Xvfb
+          # screen); the 1024 x 768 Windows and macOS runner screens only record it.
           for scale in 1.25 1.5; do
             run python .github/desktop/gui_tour.py "$RUNNER_TEMP/gui-evidence/scale-$scale" "$scale" 2>&1 \
               | tee "$RUNNER_TEMP/gui-evidence/tour-$scale.txt" || status=1
