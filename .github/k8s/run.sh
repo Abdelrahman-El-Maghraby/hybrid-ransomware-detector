@@ -160,14 +160,17 @@ if [ "$storage" = csi-hostpath ]; then
         path: /spec/storageClassName
         value: $storage_class"
 fi
+# kustomize refuses an absolute path for a base or component: relative ones
+rel() { python3 -c 'import os,sys; print(os.path.relpath(os.path.realpath(sys.argv[1]), os.path.realpath(sys.argv[2])))' "$1" "$ov"; }
+base_rel="$(rel "$repo/deploy/kubernetes/base")" intel_rel="$(rel "$repo/deploy/kubernetes/components/intel")"
 cat >"$ov/kustomization.yaml" <<EOF
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: $ns
 resources:
-  - $repo/deploy/kubernetes/base
+  - $base_rel
 components:
-  - $repo/deploy/kubernetes/components/intel
+  - $intel_rel
 images:
   - {name: aegis-sentinel, newName: docker.io/library/aegis-sentinel, newTag: ci}
   - {name: aegis-sentinel-proxy, newName: docker.io/library/aegis-sentinel-proxy, newTag: ci}
