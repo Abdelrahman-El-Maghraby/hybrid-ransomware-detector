@@ -308,8 +308,8 @@ push, report, then wait for the owner's word to start the next one.
 |---|---|---|---|
 | 0 | The plan | | done (`e9d855e`) |
 | 1.1 | Static checks, current venv (Python 3.14) | | done: all clean (VERIFICATION_MATRIX 39) |
-| 1.2 | Test suite with coverage, current venv | | next, on the owner's word |
-| 1.3 | Python 3.12 venv: static checks and suite | decision 2 | |
+| 1.2 | Test suite with coverage, current venv | | done: 2,423 passed, 11 skipped, 0 failed; 93% (VERIFICATION_MATRIX 39) |
+| 1.3 | Python 3.12 venv: static checks and suite | decision 2 | next, on the owner's word |
 | 1.4 | Coverage including worker processes | | |
 | 1.5 | Layer timings | | |
 | 2.1 | F1 CLI basics | | |
@@ -358,6 +358,10 @@ Notes that are not findings:
 - Part 1.1: mypy did not check the body of `_Findings.__init__` in
   `detectors/prompt_guard.py` (no return annotation). Fixed on the owner's
   request on 2026-12-07 by adding `-> None`; mypy now reports no notes.
+- Part 1.2: 11 skips. The GUI tests run in part 2.17; `test_qr.py:154`
+  needs `cv2` and `test_emulation.py:96` needs box-js, both missing here; the
+  other eight are for Windows, Linux or CI runners. One Starlette deprecation
+  warning for `httpx` in the FastAPI test client.
 
 ## 13. Assisting skills (Claude Code, optional)
 

@@ -1047,3 +1047,51 @@ Differences from CI: CI installs the latest ruff, mypy and bandit on Python 3.12
 and lets pip resolve the locks for pip-audit; here the venv's own tools ran on
 Python 3.14.2 and pip-audit read the pinned versions without installing them.
 Not run in this part: the test suite (part 1.2) and Python 3.12 (part 1.3).
+
+### Part 1.2: test suite with coverage, project venv (Python 3.14.2)
+
+Branch tip `21d7e82`. The safe selection of section 19 with
+`--cov --cov-report=term`, then the regression corpus and `test_smoke.py`.
+
+| Run | Result |
+|---|---|
+| Safe selection with coverage | 2,423 passed, 11 skipped, 1 deselected, 0 failed, 1 warning; 631.75 s |
+| Line coverage, main process only | 93% (15,020 statements, 1,105 missed) |
+| `tests/test_regression_corpus.py tests/test_registry.py` (the CI regression-corpus job) | 19 passed |
+| `python -B test_smoke.py` | ALL SMOKE TESTS PASSED |
+
+Skipped tests and their reasons:
+
+| Test | Reason |
+|---|---|
+| `tests/test_gui_smoke.py:15` | GUI tests are opt-in (`RUN_GUI_TESTS=1` with a display); part 2.17 |
+| `tests/test_containment.py:229`, `:282` | Windows only (Restart Manager, icacls) |
+| `tests/test_worker_limits.py:94`, `:104` | Windows only (real Job Object) |
+| `tests/test_worker_limits.py:166` | Linux only (`/proc`) |
+| `tests/test_worker_limits.py:411` | not macOS (libproc exists here) |
+| `tests/test_workers.py:84` | real macOS watchdog; CI runners only |
+| `tests/test_elf.py:119` | no system ELF binary on macOS |
+| `tests/test_emulation.py:96` | box-js not installed |
+| `tests/test_qr.py:154` | `cv2` (OpenCV) not installed in the venv |
+
+Deselected: `tests/test_workers.py::test_memory_limit_stops_runaway_allocation`
+(section 19). The warning: `fastapi.testclient` reports a Starlette deprecation of
+`httpx` in `tests/test_alerts.py::test_intel_sends_validated_alerts_once`.
+
+Least-covered modules (main process; worker code is counted in part 1.4):
+
+| Module | Statements | Coverage |
+|---|---|---|
+| `engine/config.py` | 105 | 81% |
+| `core/containment.py` | 502 | 82% |
+| `detectors/fuzzy_hash.py` | 120 | 83% |
+| `core/tools.py` | 32 | 84% |
+| `engine/logs.py` | 62 | 84% |
+| `detectors/qr_scanner.py` | 247 | 85% |
+| `engine/fsutil.py` | 41 | 85% |
+| `core/canary.py` | 282 | 87% |
+| `detectors/macos_packages.py` | 294 | 87% |
+| `detectors/container_extractor.py` | 805 | 88% |
+
+Differences from CI: Python 3.14.2 here; CI runs 3.9 and 3.12 and measures
+coverage on 3.12.
