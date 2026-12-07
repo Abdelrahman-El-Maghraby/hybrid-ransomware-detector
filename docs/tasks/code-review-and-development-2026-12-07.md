@@ -362,6 +362,7 @@ only the ones the owner approves.
 | CR-4 | 2.1 | `.tar` and `.gz` are not unpacked; a wrapper hides its members from archive checks (documented scope) | Stage 5 candidate |
 | CR-5 | 1.5 | `tools/profile_layers.py` rounds to 0.01 s, too coarse for small corpora | F13 note, Stage 5 candidate |
 | CR-6 | 2.3 | One fuzzy (TLSH) match alone scores `High` 72, also on text documents. Texts with the same vocabulary and line shape match at distance 16. A signature taken from a document built on a common template could flag clean documents built on it. Suspicion, not a defect | Stage 3 review; any change touches detection and needs the owner's approval |
+| CR-7 | 2.4 | A file whose content is random bytes (`encrypted.docx`, corpus `budget.xlsx`) is flagged `encrypted_content` but reads `partial`, because olevba cannot open it and the macro layer reports an error. Office cannot open such a file either, so no macro can run from it | Owner approved a fix on 2026-12-08 (Stage 4). The fix is designed in Stage 3, with the before and after corpus table, since it changes `scan_status` |
 
 Notes that are not findings:
 
@@ -404,8 +405,7 @@ Notes that are not findings:
 - Part 2.4: the macro, YARA and integrity layers fire on their triggers and stay
   quiet on benign files of the same type. A random-bytes `.docx` is flagged
   `encrypted_content` and reads `partial` because olevba cannot open it (as
-  `budget.xlsx` in the corpus). Whether that should be `partial` is for F4
-  (part 2.9).
+  `budget.xlsx` in the corpus). The owner wants it fixed: CR-7.
 
 ## 13. Assisting skills (Claude Code, optional)
 
