@@ -70,7 +70,7 @@ proves where a file came from; it does not change what Windows or macOS show.
 * In CI both steps go into the `build` job, before `package`, with the certificate
   in an encrypted secret or a signing service, and only on tags.
 
-## 5. Notes for 4.9.0
+## 5. Notes for 4.9.0 (released 2026-12-07)
 
 Order: the owner chose to tag `v4.9.0` directly on the release-prep merge
 commit, without a `-rc1` pre-release; check the published files with section 3

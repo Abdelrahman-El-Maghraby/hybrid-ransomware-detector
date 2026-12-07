@@ -1,20 +1,19 @@
 # Current task handoff
 
-- Status: active.
-- Active task: prepare the 4.9.0 release on branch `release/v4.9.0`.
-- Active agent: Claude.
-- Done on the branch: version 4.9.0 in `engine/config.py`, `pyproject.toml`,
-  `docker-compose.yml`, `deploy/backup.sh`, `deploy/restore.sh` and the docs;
-  `[Unreleased]` folded into a dated `[4.9.0]` changelog section with upgrade
-  notes and known limitations; README "What's new in 4.9"; OPERATIONS 4.8 to
-  4.9 upgrade note; RELEASING notes for 4.9.0.
-- Pending steps: release pull request with `tests`, `quality` and `docker` green.
-- Pending owner approval: merge the pull request, then tag `v4.9.0` directly,
-  without a pre-release (RELEASING.md section 5). No tag is pushed by an agent.
+- Status: idle.
+- Active task: none.
+- Active agent: none.
+- Pending steps: none.
+- Pending owner approval for an active task: none.
+
+Release 4.9.0 is published (tag `v4.9.0` on `530bb74`, PR #75, release workflow
+passed on 2026-12-07). `SHA256SUMS` passed `sigstore verify github` for the tag's
+release workflow, and its digests match the digests GitHub records for every
+asset; the binaries themselves were not downloaded or run after publishing.
 
 The 2026-11-30 to 2026-12-07 work is recorded in
 [VERIFICATION_MATRIX.md](VERIFICATION_MATRIX.md) sections 24 to 38; pull requests
-#53 to #73 are merged. 27.5 / B4 (section 28), WM-1 (section 29) and every
+#53 to #75 are merged. 27.5 / B4 (section 28), WM-1 (section 29) and every
 finding of [tasks/audit-2026-11-30.md](tasks/audit-2026-11-30.md) are closed
 (D11 section 30, E4 section 31). `deploy/kubernetes/verify-cluster.sh` passed on
 local kind clusters, one and two nodes, with kindnet and Calico, the content
