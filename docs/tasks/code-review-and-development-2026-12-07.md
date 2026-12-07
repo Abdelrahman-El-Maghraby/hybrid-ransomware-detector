@@ -1,0 +1,296 @@
+# Task brief: code review, functional checks and development (2026-12-07)
+
+Sanitised technical brief. The owner's request in short: run every part of the
+scanner and confirm that it does what it should, review the code, fix what is
+wrong, then improve and extend the code. This file is the plan and the tracker;
+evidence goes to the registers named below. Shared rules: [AGENTS.md](../../AGENTS.md)
+and [AI_WORKFLOW.md](../AI_WORKFLOW.md).
+
+**Status: Stage 0. The plan is written and waits for the owner's approval. No
+later stage has started and no application code has changed.**
+
+## 1. Starting point (main `7f9a850`, 2026-12-07)
+
+- Version 4.9.0 is released (tag `v4.9.0` on `530bb74`). CI on main is green
+  (tests 6/6 after a re-run of macOS jobs no runner picked up, quality, docker).
+  No pull request is open.
+- Application code, about 31,000 lines in 97 Python files: `detectors/` 10,070,
+  `engine/` 7,241, `core/` 6,254, `aegis_gui/` 3,698, `tools/` 1,432, `api/`
+  1,285, `RansomwareScanner.py` and `gui.py` 1,169. The pipeline has 22 layers
+  (19 layer classes) and 16 detection engines; `rules/` holds 25 YARA rules in
+  five files.
+- Tests: 2,452 collected from 165 files in `tests/`, plus `test_smoke.py`. The
+  last full local run (VERIFICATION_MATRIX section 19) took about 600 s.
+- Earlier reviews, all closed: [PROJECT_REVIEW](../PROJECT_REVIEW.md) sections 28
+  to 34, the [repository audit](repository-audit-2026-11-18.md) and the
+  [quality audit](audit-2026-11-30.md). Every finding's status is in the
+  [findings register](../FINDINGS_REGISTER.md). This plan does not redo them.
+- Never read by the quality audit: `aegis_gui/`, `tools/`, `deploy/`,
+  `detectors/scoring.py`, `detectors/signals.py`, `detectors/ml_classifier.py`
+  and `detectors/llm_backends.py`.
+- Changed after that audit (`75e59e0..7f9a850`): 27 application files, +353 and
+  -97 lines. The largest changes: `core/http.py` (+86),
+  `detectors/pe_analysis.py` (+47), `aegis_gui/widgets.py` (+39) and
+  `detectors/macro_analysis.py` (+37).
+- Coverage: the last local data file (2026-12-02, not regenerated, may predate
+  later tests) gives 90 % over `engine`, `detectors`, `core` and `api`. Lowest:
+  `core/http.py` 31 %, `detectors/macro_analysis.py` 58 %, `engine/scanner.py`
+  71 %, `engine/workers.py` 72 %, `engine/validation.py` 76 %. Workers start with
+  the `spawn` method and the coverage settings in `pyproject.toml` do not measure
+  child processes, so code that runs only inside a worker is not counted: these
+  figures are lower bounds.
+- This Mac: the project venv runs Python 3.14.2, which CI does not test (CI runs
+  3.9 and 3.12; releases build on 3.12). Local results are therefore a 3.14
+  signal, not CI parity. `uv` is installed and can create a 3.12 venv. Present:
+  7-Zip (`7zz`), `unar`, zbar. Absent: Tesseract, poppler, kind, actionlint,
+  atheris. Docker is installed but its daemon is not running.
+- Already tracked, not to be duplicated: the remaining blockers in
+  [RELEASE_READINESS](../RELEASE_READINESS.md) (M1 real-sample evaluation, the
+  legal review, O1 and M2 on a clean Linux host, U1, X2, the arm64 image) and
+  register sections 2 to 6 (PR-M1 option C, S-Y1 and S-Y4, platform and service
+  checks, owner decisions).
+
+## 2. Rules for every stage
+
+- A stage starts only on the owner's explicit approval. Approving one stage does
+  not approve the next: findings do not authorise fixes, and fixes do not
+  authorise new features.
+- Detection weights, indicator thresholds and inspection coverage do not change
+  without an explicit request. The result schema (`api/scan_result.schema.json`)
+  stays compatible. A change that moves a score, verdict or `scan_status` is
+  listed separately for approval, with a before and after table for the
+  regression corpus.
+- No malware on this Mac. Inputs are inert and synthetic: `tests/data`, the
+  regression corpus, `tests/fp_examples.py`, `tests/sy_examples.py` and files
+  generated for the check. Real samples only in the isolated VM, on a separate
+  request.
+- One branch per stage or fix batch, from updated main; pull requests; the owner
+  merges and tags. No force-push.
+- Checkpoints: [HANDOFF](../HANDOFF.md) updated on the task branch, explicit
+  paths staged, a push after each meaningful step, local and remote tips compared
+  after each push.
+- Evidence: every check goes to [VERIFICATION_MATRIX](../VERIFICATION_MATRIX.md)
+  with the command, platform, Python version, result, skips and duration. A check
+  that was not run is never reported as passing.
+- Findings: check the register and RELEASE_READINESS first and extend an existing
+  ID where one fits; a new finding gets `CR-n` (a prefix not used before in
+  `docs/`).
+- Public repository: technical content only.
+- Do not edit `docs/*.md` while a test suite runs. Do not wrap test commands in
+  `/usr/bin/env` or `/usr/bin/time`: macOS strips `DYLD_*` from them, zbar is
+  then not found and QR-dependent tests read `partial`.
+
+## 3. Running the parts safely on this Mac
+
+The entry points are built for a real user's machine. To run them here without
+touching the owner's settings or data:
+
+- Never start an entry point from the main checkout. `engine/config.py` reads the
+  `.env` next to the code (`SCRIPT_DIR/.env`), and `init_runtime()` moves any
+  secret it finds there into the OS keyring. Run from a separate worktree
+  (`git worktree add`) that has no `.env`, or from a wheel installed in a scratch
+  venv.
+- Isolate as `tests/conftest.py` does: `HOME` and `USERPROFILE` set to a new
+  temporary folder (so `~/RansomwareScanner`, its data, outbox and vault are
+  throwaway), `PYTHON_KEYRING_BACKEND=keyring.backends.null.Keyring`,
+  `LLM_PROVIDER=none`, no real API keys, and
+  `DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib` for zbar.
+- External services are local stand-ins only: a local webhook receiver and the
+  suite's SMTP, IMAP, CAPE and intel fakes. No VirusTotal, LLM or CAPE request
+  with a real key.
+- Not run on this Mac without the owner's approval: `--setup-autostart`,
+  `--remove-autostart` and `--create-shortcut` (they change the login items and
+  the desktop), and folder lock or process suspension outside the existing
+  real-process tests, which use temporary folders. Canaries only in temporary
+  folders.
+- Long checks run in the background with a time limit. The runaway-memory test
+  and `tests/test_fuzz_parsers.py` stay excluded here (CI and the VM only), as
+  documented.
+
+## 4. Stages and gates
+
+| Stage | Content | Output | Gate to start | Size |
+|---|---|---|---|---|
+| 0 | This plan | this file, the handoff | the owner's request | done |
+| 1 | Baseline: gates, suite, coverage including workers, layer timings, on Python 3.12 and 3.14 | VERIFICATION_MATRIX section 39 | the owner approves the plan | one session |
+| 2 | Run every part (section 6) | evidence per part, findings | Stage 1 done | two or three sessions |
+| 3 | Code review (section 7) | `CR-n` findings in the register, a fix list for approval | may overlap Stage 2 | two or three sessions |
+| 4 | Fixes in approved batches (section 8) | one pull request per batch | the owner approves the fix list | depends on the findings |
+| 5 | Development (section 9) | one brief and pull request per item | the owner picks the items | per item |
+| 6 | Release ([RELEASING](../RELEASING.md)) | a release pull request; the owner tags | the owner asks | one session |
+
+Stages 1 to 3 commit documentation only (this brief, the registers,
+VERIFICATION_MATRIX, the handoff). Scratch scripts, generated inputs and raw
+output stay outside the repository.
+
+## 5. Stage 1: baseline
+
+1. Branch `review/code-review-2026-12-07` from main `7f9a850` (created with this
+   plan).
+2. A Python 3.12 venv outside the repository, installed the way CI's coverage
+   job installs it:
+
+   ```sh
+   uv venv --seed --python 3.12 ~/.venvs/hrd-py312
+   ~/.venvs/hrd-py312/bin/python -m pip install --require-hashes -r requirements.lock
+   ~/.venvs/hrd-py312/bin/python -m pip install -e ".[dev]" --no-deps
+   ~/.venvs/hrd-py312/bin/python -m pip install pytest pytest-cov hypothesis qrcode httpx jsonschema setuptools
+   ```
+
+3. Static gates in both venvs: `ruff check .`, `mypy`,
+   `bandit -q -r engine detectors core api aegis_gui tools RansomwareScanner.py deploy -ll`,
+   and `pip-audit --require-hashes -r <lock>` for the four lock files.
+4. The safe selection (the command of VERIFICATION_MATRIX section 19) in both
+   venvs, with `--cov --cov-report=term` added, then `test_smoke.py` and the
+   regression corpus. The three intel socket tests make a private folder in
+   `/tmp` for a short socket path; they run unless `/tmp` is unavailable.
+
+   ```sh
+   DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib .venv/bin/python -m pytest -p no:cacheprovider \
+     -q -rfE -rs --tb=short -o faulthandler_timeout=300 \
+     --ignore=tests/test_fuzz_parsers.py \
+     --deselect tests/test_workers.py::test_memory_limit_stops_runaway_allocation tests
+   ```
+
+5. One exploratory coverage run that also measures worker processes
+   (coverage.py's `concurrency = ["multiprocessing"]`, `sigterm = true` and
+   `parallel = true` in a temporary config passed with `--cov-config`, then
+   `coverage combine`), to replace the lower bounds in section 1. A worker
+   stopped by a time limit writes no data; the record says how many were. The
+   temporary config is not committed in this stage.
+6. Layer timings with `tools/profile_layers.py` on the synthetic corpus.
+7. Record section 39 in VERIFICATION_MATRIX, update the handoff, commit, push.
+
+Exit: one table per Python version with each gate's result, the test counts
+(passed, failed, skipped with reasons, deselected), durations, coverage per
+module and layer timings. A failure on 3.12 is a finding; a failure on 3.14 only
+is a forward-compatibility note.
+
+## 6. Stage 2: run every part
+
+Each part is started the way a user would start it (CLI, GUI, API, service),
+with the isolation of section 3 and inert inputs, and what it does is compared
+with what [README](../../README.md) and the docs promise. Unit tests alone do not
+answer this: the point is the real entry points working together. Each part gets
+an evidence line in VERIFICATION_MATRIX (commands, results) and, when something
+is wrong, a finding. Driver scripts stay outside the repository in this stage;
+the useful ones become tests in Stage 5 (A3).
+
+| # | Part | Run here | Correct when | Elsewhere |
+|---|---|---|---|---|
+| F1 | CLI basics | `--version`, `--capabilities`, `--scan-file` on each regression-corpus file and on generated inert files of every supported type; a missing path | 4.9.0; every layer listed as up or down with its reason (OCR down without Tesseract and poppler); verdicts and scores equal to the corpus expectations; exit 1 for a missing input and 3 when isolation is unavailable, as the README says | |
+| F2 | Folder scan and outputs | `--scan-now` with `SCAN_DIRECTORIES` on a temporary tree (nested and overlapping folders, an unreadable folder, long and right-to-left names); `--jsonl`; `AUTO_QUARANTINE` on and off | each file scanned once; report files and JSON Lines written; every JSON Lines record validates against `api/scan_result.schema.json`; quarantine only when enabled and the verdict reaches it | |
+| F3 | Detection layers | for each of the 22 layers, one inert input that should trigger it and one benign input of the same type, through `--scan-file` (isolated workers, the default) | the layer's `scan_results` entry and its signal appear for the trigger and not for the benign file; no `layer_errors`; `--capabilities` agrees with what ran | OCR needs Tesseract and poppler; CAPE, VirusTotal and the LLM run against local stand-ins only |
+| F4 | Scoring and scan status | the corpus, `tests/fp_examples.py`, `tests/sy_examples.py`; inputs made incomplete on purpose (an encrypted archive, text over a limit, a cut stream) | scores, bands and verdict labels equal to the baseline; `scan_status` complete, partial, locked or failed as the input dictates, with the reason in the report | |
+| F5 | Isolation and limits | a slow input under a lowered `scan_timeout_seconds`, a deeply nested container, a worker killed during a scan | a stopped or partial result, never a hang; the worker and its helpers stopped and replaced; the parent parses nothing | runaway memory: CI and the VM |
+| F6 | Quarantine and keys | `--quarantine`, `--list-quarantine`, `--restore`, `--restore-to`, `--export-key`, `--import-key`, `--replace-key` in the temporary home | encrypted at rest; a restore gives the same SHA-256; a wrong key is refused; key files private | |
+| F7 | Canaries and containment | `--deploy-canaries`, `--verify-canaries` after changing a canary, `--remove-canaries`, in temporary folders; containment through its real-process tests | a changed canary gives exit 2 and an alert; removal leaves nothing behind | Windows Controlled Folder Access and Job Objects: `desktop-platforms` workflow |
+| F8 | Alerts and delivery | a local webhook receiver, the SMTP stand-in, JSON Lines, a receiver outage then recovery (outbox retry), a cloud upload against a stub | queued alerts delivered after recovery; incomplete and failed scans notify; no secret or work-folder path in any payload | real SMTP, webhook services and S3 |
+| F9 | Monitoring and the service | the folder monitor on a temporary folder (new, renamed and partly written files); `--background` with a short schedule; `--scan-imap` against a local IMAP stand-in | each new file scanned once; an unscanned batch member retried alone; canary checks keep their own thread during a long scan; new messages scanned once | real IMAP servers |
+| F10 | REST API and intel | `aegis-api` on localhost with a test token; `aegis-intel` on a Unix socket with stand-in services | `/health` and `/ready` answer; `/scan`, `/version`, `/schema` and `/metrics` refuse a missing or wrong token before an upload is read; size, rate and lockout limits hold; `/scan` results validate against the schema; intel refuses a wrong token and caps its replies | the Docker and Kubernetes layouts: F15, `docker` and `k8s-verify` workflows |
+| F11 | Rule packs | a pack signed with a throwaway key: install it; refuse an unsigned pack, an unknown key, and a downgrade without `--allow-downgrade` | as [RULE_PACKS](../RULE_PACKS.md) says; the active rules change only after a valid install | |
+| F12 | GUI | the GUI tests with `RUN_GUI_TESTS=1`; `.github/desktop/gui_tour.py` at scale 1, 1.25 and 1.5; one pass on screen (by the owner, or by Claude with screenshots once the owner allows it) | every page opens; the tour's scan gives the expected verdicts; no clipped label; settings saved and read back | Windows and Linux: `desktop-platforms` workflow |
+| F13 | Tools | `tools/evaluate.py`, `calibrate_weights.py` (report only), `build_fuzzy_db.py`, `profile_layers.py`, `splits.py`, `mbox_to_eml.py` and `rulepack.py` on synthetic inputs | the documented output; a clear error for bad input; no weight file changed | |
+| F14 | Packaging | build the wheel, install it in a clean venv, run `hrd-scanner --capabilities` and a scan; `python build.py` on macOS arm64 (it builds the binary and runs its smoke test) | the YARA rules load from the installed package; the binary reports 4.9.0 and the expected verdicts | Windows and Linux binaries: a release workflow dry run |
+| F15 | Docker deployment | only if the owner starts Docker Desktop: `docker compose build`, `deploy/check-deployment.sh` | every isolation check passes; `/ready` answers 200 through the proxy | Kubernetes: `k8s-verify` workflow |
+
+## 7. Stage 3: code review
+
+The code is read in this order:
+
+| Order | Scope | Why |
+|---|---|---|
+| R1 | `detectors/scoring.py`, `detectors/signals.py`, `detectors/indicators.yaml` (consistency only), `detectors/ml_classifier.py`, `detectors/llm_backends.py` | the verdict logic and two external-opinion paths were never read by the quality audit |
+| R2 | `aegis_gui/` and `gui.py` | never audited; the main desktop entry point |
+| R3 | `tools/` and the Python and shell scripts in `deploy/` | never audited; used to evaluate, calibrate, build and deploy |
+| R4 | the 27 files changed after the audit (`git diff 75e59e0..7f9a850`) | new code since the last read |
+| R5 | the largest modules (`engine/workers.py` 1,465 lines, `detectors/container_extractor.py` 1,172, `RansomwareScanner.py` 1,139, `detectors/mail_analyzer.py` 1,079) and the modules Stage 1 shows least covered | most of the risk and of the maintenance cost |
+
+Each file is read with six questions: is it correct; is it safe against a hostile
+file ([THREAT_MODEL](../THREAT_MODEL.md)); is it bounded in time and memory; would
+a test fail if it broke; is it clear (names, size, complexity); is anything in it
+unused or repeated. Tools help but do not decide: ruff and mypy with the current
+settings; one exploratory mypy run with `--check-untyped-defs` that also covers
+`aegis_gui`, `tools`, `RansomwareScanner.py` and `gui.py`, counted and not fixed
+in this stage; dead-code or complexity tools only in a scratch venv and only if
+the owner agrees.
+
+Each finding records:
+
+| Field | Content |
+|---|---|
+| ID | `CR-n`, or the existing ID it extends |
+| Class | defect, weakness, unfinished feature, or deployment requirement |
+| Severity | high, medium or low |
+| Where | file and line at the reviewed commit |
+| Evidence | a reproduction, a failing test or the code path |
+| Proposed fix | with the test that will prove it |
+| Detection impact | none, or the scores, verdicts or statuses it would change (needs approval) |
+
+Output: a new section in the findings register, the list in this brief and a fix
+list in the order proposed for approval. The work then stops for the owner.
+
+## 8. Stage 4: fixes
+
+- Only the fixes the owner approves, in batches by area, each on its own branch
+  (`fix/<area>-<date>`) and pull request.
+- Each fix starts with a test that fails on the old code and passes on the new
+  one.
+- Order: security and data loss; a wrong verdict or `scan_status`; crashes,
+  hangs and unbounded use; wrong or missing outputs and alerts; the GUI; code
+  health.
+- Before each pull request: ruff, mypy, bandit, the safe selection on Python 3.12
+  and 3.14, the regression corpus unchanged (or the approved before and after
+  table), then CI on all three systems and both Python versions.
+
+## 9. Stage 5: development
+
+Each item gets its own short brief, branch and approval. Tracks A and D must not
+change any result; track B changes detection and needs the explicit request
+AGENTS.md asks for; track C adds capability.
+
+| Track | Item | What | Notes |
+|---|---|---|---|
+| A, code health | A1 | Measure coverage inside worker processes in CI, then raise the weakest modules with tests | true numbers before any target |
+| | A2 | Type-check `aegis_gui`, `tools` and the CLI; then turn on `check_untyped_defs` one package at a time | errors fixed package by package |
+| | A3 | End-to-end tests built from the Stage 2 drivers: CLI, folder scan, API and monitor in a temporary home | the manual run becomes a repeatable check |
+| | A4 | Split the largest modules only where Stage 3 shows a real cost (for example the platform memory and process code in `engine/workers.py`, the command handlers in `RansomwareScanner.py`), keeping the entry points `hrd-scanner`, `hrd-scanner-gui`, `aegis-api` and `aegis-intel` | behaviour locked by tests and the corpus first |
+| | A5 | The deferred improvements of register section 4: outbox caps and permanent-error classes, wall-clock expiry, leftover `.alert.*.tmp` files, `chmod 0700` on a chosen outbox folder, refusing a non-ASCII API token at start-up, the proxy cap from `AEGIS_API_MAX_UPLOAD_MB` | already analysed; each small |
+| | A6 | CI: Python 3.13 and 3.14 jobs (this Mac already runs 3.14); automatic lock-update pull requests (register section 4) | |
+| B, detection content | B1 | New YARA rules for current ransomware and phishing-delivery techniques, each with an inert positive fixture and benign negatives, tested like `tests/test_yara_rule_coverage.py`; the regression-corpus diff reviewed | explicit request needed |
+| | B2 | The open policy decisions S-Y1 and S-Y4 (proposals P1 to P3) | owner decision |
+| C, capability | C1 | Microsoft 365 mailbox intake through Microsoft Graph, next to IMAP, through the same `_scan_targets()` path | needs a test tenant and an app registration from the owner; design first |
+| | C2 | Detection measurement (RELEASE_READINESS M1 and X1) in the isolated VM or on a dedicated CI runner | separate request; only metadata and digests in Git |
+| | C3 | PR-M1 option C: the helpers' memory on Linux | owner decision |
+| D, performance | D1 | Speed up the slowest layers from the Stage 1 timings with identical results, as TX-2c did | results compared file by file |
+
+## 10. Owner decisions
+
+Before Stage 1:
+
+1. Approve this plan, or change its order or scope.
+2. Allow the Python 3.12 venv made with `uv` outside the repository (it downloads
+   Python 3.12 and the locked packages).
+
+Before Stage 2:
+
+3. Optional host tools: Tesseract and poppler from Homebrew (so the OCR layer runs
+   here) and starting Docker Desktop (F15). Without them those parts are recorded
+   as not run here and left to CI.
+4. The GUI pass on screen (F12): by the owner, or by Claude with screenshots.
+
+After Stage 3:
+
+5. Which findings to fix, and in which batches.
+6. Which development items to take, and in which order.
+
+## 11. Progress
+
+| Step | State | Evidence |
+|---|---|---|
+| Stage 0: plan | done; awaiting the owner's approval | this file |
+| Stage 1: baseline | not started | |
+| Stage 2: F1 to F15 | not started | |
+| Stage 3: R1 to R5 | not started | |
+| Stage 4: fixes | not started | |
+| Stage 5: development | not started | |
