@@ -8,6 +8,8 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Kubernetes: `verify-cluster.sh` also passed every check with Calico 3.33 as the
+  network plugin, on two nodes (verification matrix section 34).
 - Kubernetes `verify-cluster.sh`: the restart test now scales intel to zero and
   back instead of deleting its Pod (a deleted Pod was replaced inside the
   client's time-out, so the outage could go unseen), and restores it on exit if
