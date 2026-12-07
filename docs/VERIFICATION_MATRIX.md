@@ -1245,3 +1245,26 @@ shape as the sample. TLSH read it as the same structure (distance 16, under the
 strong-match distance of 50) and it matched. That is how TLSH works, not a defect:
 signatures come only from confirmed samples. The control was replaced by a different
 text.
+
+### Part 2.4: F3 layers: macro, YARA, integrity (Python 3.14.2)
+
+`--scan-file FILE --jsonl FILE` from a detached worktree of `2a2364f`, with the same
+isolation as part 2.1. The tests fake olevba, so a scratch script built real VBA
+projects: MS-OVBA streams with literal-only compression, written with
+`detectors/cfb_writer.py` and stored as `word/vbaProject.bin` in a `.docm`. No macro
+does anything but `MsgBox`; the suspicious names sit in a comment. `olevba -a` reads
+them as Word would store them.
+
+| Layer | Trigger | Result | Benign of the same type | Result |
+|---|---|---|---|---|
+| Macro, VBA | `autoexec.docm`: `AutoOpen`, with `Shell`, `powershell`, `CreateObject` and a URL in a comment | `has_macros`, autoexec `AutoOpen`, 3 suspicious names. `Critical` 98 (`macro_autoexec` 22, `macro_exec_primitive` 56, `macro_dropper_synergy` 20) | `plain_macro.docm`: one `Sub` with `MsgBox` | `has_macros`, nothing classified, `Clean` 0 |
+| Macro, XLM | `xlm.xlsm` with an `xl/macrosheets/` part | `xlm_macros`, `High` 55 | `real.docx` (corpus `clean.docx`) | `Clean` 0 |
+| YARA | `vss.bat` (`vssadmin delete shadows /all /quiet`); corpus `notes.txt` | `Ransomware_Shadow_Copy_Deletion`, `Critical` 100 (with `script_behaviour`); `Ransom_Note_Language`, `Medium` 40 | `hello.bat`; `plain.txt` | no match, `Clean` 0 |
+| Integrity, disguised program | corpus `invoice.pdf` (a PE named `.pdf`) | `disguised_executable: pe`, `Critical` 100 | corpus `letter.pdf` | format `pdf`, `Clean` 0 |
+| Integrity, encrypted content | 60,000 random bytes named `.docx` | `encrypted_content` 70, `High` | corpus `clean.docx` | `Clean` 0 |
+| Integrity, appended payload | a valid PNG with a PE after `IEND` | `appended_payload: pe`, `High` 70 | the same PNG alone | `Clean` 0 |
+
+All 13 scans: exit 0, records valid against the schema, and no layer errors except the
+expected one below. The random-bytes `.docx` reads `partial`: olevba cannot open it
+(`FileOpenError`), and integrity marks the content `unsupported`. The corpus file
+`budget.xlsx` does the same. The status question goes to F4 (part 2.9).
