@@ -268,10 +268,10 @@ works wrongly; on 2026-12-08 the owner said to continue with the batches below (
 | CR-6 | defect (false positive) | one TLSH match alone gives `High` 72, also on text documents | 4.1, fixed in PR #77 (not merged) |
 | CR-7 | defect | random-byte content is flagged but reads `partial` | 4.1, fixed in PR #77 (not merged) |
 | CR-8 | defect (missed malicious) | the full injection import chain scores only 20 | 4.1, fixed in PR #77 (not merged) |
-| CR-9 | defect (missed malicious) | prompt injection hidden in HTML is not seen as hidden | 4.1, fixed in PR #77 (not merged) |
+| CR-9 | defect (missed malicious) | prompt injection hidden in HTML is not seen as hidden | 4.1, fixed in PR #77 (not merged); the reader is linear on every Python (the stdlib `HTMLParser` hung CI on 3.9.13 and 3.12.10) |
 | CR-10 | defect (missed malicious) | an executable in an ISO scores like one in a ZIP | 4.1, fixed in PR #77 (not merged) |
 | CR-12 | defect (missed malicious) | scanned PDFs get OCR only when an LLM is on | 4.1, fixed in PR #77 (not merged) |
-| CR-32 | weakness (missed malicious) | the folder monitor skips look-alike scanner folders in the temp folder | 4.1, fixed in PR #77 (not merged) |
+| CR-32 | weakness (missed malicious) | the folder monitor skips look-alike scanner folders in the temp folder | 4.1, fixed in PR #77 (not merged); the record is `engine/own_temp.py` so workers do not load every detector |
 | CR-35 | weakness (missed malicious, partial) | very deep MIME nesting stops the mail analyzer | 4.1, fixed in PR #77 (not merged) |
 | CR-26 | defect | weight overrides are not checked for value (NaN, negative, text) | 4.2, fixed in PR #78 (not merged) |
 | CR-27 | defect | a CAPE severity that is not an integer raises | 4.2, fixed in PR #78 (not merged) |

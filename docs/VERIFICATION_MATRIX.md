@@ -2035,16 +2035,30 @@ Pull request [#78](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-
 base `review/code-review-2026-12-07`, not merged: every CI job passed (Linux, macOS and Windows,
 Python 3.9 and 3.12, coverage, lint, deployment, corpus).
 
-### PR #77 CI (2026-12-08): a test hangs on macOS and Windows
+### PR #77 CI (2026-12-08): the macOS and Windows hang, found and fixed
 
 On PR #77 the test jobs on macOS (3.9, 3.12) and Windows (3.9, 3.12) stopped at the 25-minute
-job limit; Linux passed in 11 to 13 minutes, and PR #78 (without the 4.1 changes) passed on every
-platform. Both macOS and Windows stop after 1,296 results (Windows marks the next test failed 14
-minutes later); by the count of tests CI collects, that is near
-`test_very_deep_mime_nesting_still_reaches_the_attachment` (CR-35), but this is not confirmed.
-Not reproduced on this Mac: the test takes 0.17 s on Python 3.14 and 0.37 s on Python 3.12, and
-the whole suite on Python 3.12 (`uv` venv, `pytest-timeout` 120 s) had no hang. The standard
-parser fails fast at 1,000 and 2,000 levels on Python 3.9.13 and 3.12.10, the versions CI uses.
-A diagnostic run on a temporary branch (`diag/4.1-ci-hang`, `faulthandler_timeout`, verbose)
-names the test; the coverage job's failure on PR #77 was its system-package step timing out.
+job limit; Linux passed, and PR #78 (without the 4.1 changes) passed on every platform. Not
+reproduced at first on this Mac (Python 3.14.2 and a `uv` 3.12.16). A diagnostic run on a
+temporary branch (`diag/4.1-ci-hang`, `faulthandler_timeout=240`, verbose; deleted after) named
+the test: `test_mail_html_linear.py::test_hostile_html_is_analysed_in_linear_time[<a]`, held in
+the standard `html.parser` called by CR-9's `prompt_guard.html_hidden_injection`.
+
+| Check | Before | After |
+|---|---|---|
+| Cause | CR-9 read hidden HTML text with the stdlib `HTMLParser`, which is quadratic on unclosed tags before CPython 3.12.11 and 3.9.23. CI's macOS and Windows runners use 3.12.10 and 3.9.13; Linux and this Mac have fixed versions | a linear tag reader in `detectors/prompt_guard.py`: every character read once, attribute values and text unescaped, comments, script and style text skipped, a tag that runs to the end of the input dropped |
+| `HTMLParser` on 100 KB of `<a`, Python 3.12.10 (`uv`) | 10.3 s (1 MB: about 17 minutes) | not used |
+| New test `test_hostile_html_is_checked_in_linear_time_on_every_python` (9 shapes, 1 MB each, with `>` before, after or not at all), Python 3.12.10 | 7 failed at the 60 s timeout (6 min 40 s for the file) | passed; the two test files in 8 s |
+| New test `test_hidden_text_reading_follows_html_tag_rules` | passed on `HTMLParser` (one assertion corrected: `x` and `Ignore` joined form no word) | passed |
+| 20,000 random bodies, old reader (`HTMLParser`, Python 3.14) against the new one | | same findings and reasons on all 20,000 |
+| Windows run after the fix | | the hang gone; two failures. (1) `test_regex_guard`: the reader's attribute `=` regex took 0.52 s searched over a run of spaces (limit 0.5 s); replaced by a space skip and a character check; every detector pattern now at most 0.006 s here. (2) `test_job_object_caps_the_worker_and_its_helpers_together`: `MemoryError` in the parent under the 400 MB job |
+| Cause of (2), a CR-32 regression | `engine.workers` imported `detectors.own_temp`, which runs `detectors/__init__.py` and loads every detector: importing `engine.workers` held 198 MB and 1,806 modules (31 MB and 165 modules on the review branch) | `own_temp` moved to `engine/own_temp.py` (standard library only); new test `test_the_worker_module_does_not_load_every_detector` failed before the move and passes after |
+| Full suite | | Python 3.14.2: 2,478 passed, 10 skipped. Python 3.12.10 (`uv`): 2,402 passed, 23 skipped, 1 failed (`test_packaging`: no `setuptools` in that venv). Python 3.9.13 (`uv`, CI's 3.9 dependency set): 2,472 passed, 16 skipped |
+| ruff, mypy (71 files), bandit `-ll` | | clean |
+| PR #77 CI at `4984451` | | Linux, Windows (3.9, 3.12), macOS 3.12, coverage, lint, audit, corpus and deployment pass. macOS 3.9 was cancelled at the 25-minute limit at 86 % with 5 tests marked failed and no names (the job was cancelled before the summary); it passed here on 3.9.13 in 14.5 minutes and was re-run on CI: passed in 16 minutes. Every PR #77 check is green |
+
+Commits on `fix/4.1-missed-malicious`: `0c89183` (linear tag reader), `2e7ebfe` (the `=` regex),
+`4984451` (`own_temp` to `engine`). The file move landed in `2e7ebfe` instead of `4984451`, so
+`2e7ebfe` alone does not import; the branch head is correct and the history was not rewritten.
+An earlier run's macOS jobs were cancelled without starting (no hosted macOS runner available).
 
