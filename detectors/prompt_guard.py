@@ -37,6 +37,7 @@ import re
 import secrets
 import zipfile
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Union
 
@@ -145,6 +146,104 @@ class PromptGuardResult:
         }
 
 
+_HTML_EXTS = (".html", ".htm", ".xhtml", ".shtml", ".hta", ".svg")
+_MAX_HTML_BYTES = 2 * 1024 * 1024     # as the web layer's visible-text limit
+_HTML_VOID = frozenset({"area", "base", "br", "col", "embed", "hr", "img", "input", "link",
+                        "meta", "param", "source", "track", "wbr"})
+_HTML_SKIP = frozenset({"script", "style", "template", "noscript"})
+# (pattern over the style attribute, reason). Inline styles only: class rules in a
+# <style> sheet are not resolved.
+_HTML_HIDDEN_STYLES: Tuple[Tuple[re.Pattern, str], ...] = (
+    (re.compile(r"(?:^|;)\s*display\s*:\s*none\b", re.I), "html_display_none"),
+    (re.compile(r"(?:^|;)\s*visibility\s*:\s*(?:hidden|collapse)\b", re.I),
+     "html_visibility_hidden"),
+    (re.compile(r"(?:^|;)\s*font-size\s*:\s*(?:0*\.?0+|0*\.\d+|1)\s*(?:px|pt|em|rem|%)?\s*"
+                r"(?:!important\s*)?(?:;|$)", re.I), "html_tiny_font"),
+    (re.compile(r"(?:^|;)\s*opacity\s*:\s*0*\.?0+\s*(?:!important\s*)?(?:;|$)", re.I),
+     "html_transparent"),
+    (re.compile(r"(?:^|;)\s*mso-hide\s*:\s*all\b", re.I), "html_mso_hide"),
+    (re.compile(r"(?:^|;)\s*(?:max-)?(?:height|width)\s*:\s*0+(?:px|pt|em|%)?\s*"
+                r"(?:!important\s*)?(?:;|$)", re.I), "html_zero_size"),
+)
+
+
+def _html_hidden_reason(attrs: List[Tuple[str, Optional[str]]]) -> str:
+    style = ""
+    for name, value in attrs:
+        if name == "hidden":
+            return "html_hidden_attribute"
+        if name == "style" and value:
+            style = value
+    for rx, reason in _HTML_HIDDEN_STYLES:
+        if rx.search(style):
+            return reason
+    return ""
+
+
+class _HiddenHtml(HTMLParser):
+    """Text inside elements an inline style or the `hidden` attribute conceals,
+    one piece per outermost hidden element. HTMLParser is linear and tolerant."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.stack: List[Tuple[str, str]] = []     # (tag, reason of the hidden ancestor)
+        self.pieces: List[Tuple[str, List[str]]] = []
+        self.skip = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in _HTML_SKIP:
+            self.skip += 1
+            return
+        if tag in _HTML_VOID:
+            return
+        inherited = self.stack[-1][1] if self.stack else ""
+        reason = inherited or _html_hidden_reason(attrs)
+        if reason and not inherited:
+            self.pieces.append((reason, []))
+        self.stack.append((tag, reason))
+
+    def handle_startendtag(self, tag, attrs):
+        return                                     # <x/> holds no text
+
+    def handle_endtag(self, tag):
+        if tag in _HTML_SKIP:
+            self.skip = max(0, self.skip - 1)
+            return
+        for i in range(len(self.stack) - 1, -1, -1):
+            if self.stack[i][0] == tag:
+                del self.stack[i:]
+                return
+
+    def handle_data(self, data):
+        if not self.skip and self.stack and self.stack[-1][1] and self.pieces:
+            self.pieces[-1][1].append(data)
+
+
+def html_hidden_injection(markup: str) -> HiddenTextResult:
+    """CR-9: injection phrasing inside concealed HTML (a web page or a mail body).
+    Only hidden text that carries such phrasing is reported: newsletters hide
+    preheader text, so hidden HTML alone is not scored."""
+    result = HiddenTextResult()
+    if len(markup) > _MAX_HTML_BYTES:
+        result.not_checked = (f"HTML after the first {_MAX_HTML_BYTES // (1024 * 1024)} MiB "
+                              "not checked for hidden text")
+        markup = markup[:_MAX_HTML_BYTES]
+    parser = _HiddenHtml()
+    try:
+        parser.feed(markup)
+        parser.close()
+    except Exception as e:  # pragma: no cover - HTMLParser is tolerant
+        result.error = f"{type(e).__name__}: {e}"[:200]
+    found = _Findings()
+    for reason, parts in parser.pieces:
+        text = re.sub(r"\s+", " ", "".join(parts)).strip()
+        if text and any(rx.search(text) for rx, _ in INJECTION_PATTERNS):
+            found.add(reason, text)
+    out = found.result()
+    out.not_checked, out.error = result.not_checked, result.error
+    return out
+
+
 class PromptGuard:
     """Hidden-content inspection + prompt-injection classification."""
 
@@ -162,6 +261,13 @@ class PromptGuard:
             inspect = self._inspect_pptx
         elif ext in _XLS_EXTS:
             inspect = self._inspect_xls
+        elif ext in _HTML_EXTS:
+            try:
+                with open(path, "rb") as fh:
+                    raw = fh.read(_MAX_HTML_BYTES + 1)
+            except OSError as e:
+                return HiddenTextResult(error=f"{type(e).__name__}: {e}"[:200])
+            return html_hidden_injection(raw.decode("utf-8", "replace"))
         else:
             return HiddenTextResult()
         found = _Findings()

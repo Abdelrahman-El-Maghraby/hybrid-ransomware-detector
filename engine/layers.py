@@ -98,6 +98,7 @@ class ScanContext:
         return self._data
     hashes: Dict = field(default_factory=dict)
     text: str = ""                # visible text (or the e-mail body)
+    mail_hidden: Any = None       # CR-9: HiddenTextResult of an e-mail's HTML body
     strings: str = ""             # printable strings from the raw bytes
     text_complete: bool = True    # RV-L2: False when text or strings were partly read
     signals: Signals = field(default_factory=Signals)
@@ -358,7 +359,8 @@ class PromptGuardLayer(Layer):
         if extraction:
             ctx.scan_results["text_extraction"] = extraction
             ctx.text_complete = False
-        hidden = scanner.prompt_guard.inspect_hidden_content(ctx.path)
+        hidden = (ctx.mail_hidden if ctx.is_mail and ctx.mail_hidden is not None
+                  else scanner.prompt_guard.inspect_hidden_content(ctx.path))
         guard = scanner.prompt_guard.analyze(ctx.text, ctx.strings, hidden)
         ctx.scan_results["prompt_guard"] = guard.as_dict()
         ctx.signals.prompt_guard = PromptGuardSignal(

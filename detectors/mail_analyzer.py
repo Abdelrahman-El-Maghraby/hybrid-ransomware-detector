@@ -77,6 +77,7 @@ from .container_extractor import (
     visible_name,
     windows_name,
 )
+from .prompt_guard import HiddenTextResult, html_hidden_injection
 
 logger = logging.getLogger("RansomwareScanner.mail")
 
@@ -412,6 +413,7 @@ class MailResult:
     body_text: str = ""             # plain text (HTML stripped) for prompt-guard / LLM
     body_not_checked: str = ""      # TX-1: body text over the limit, not read (partial)
     structure_not_kept: str = ""    # CR-35: nesting too deep to parse; parts read flat (partial)
+    html_hidden: Optional[HiddenTextResult] = None   # CR-9: injection hidden in the HTML body
     archive_passwords: List[str] = field(default_factory=list)   # "Password: ..." in the mail
     error: str = ""
     detail: str = ""
@@ -656,6 +658,9 @@ class MailAnalyzer:
     def _judge_body(self, plain: str, html_body: str, res: MailResult) -> None:
         text_from_html = ""
         if html_body:
+            # CR-9: the plain part may hide nothing while the HTML part hides an
+            # instruction to an AI that reads the raw HTML
+            res.html_hidden = html_hidden_injection(html_body)
             for href, inner in _anchors(html_body):
                 res.link_count += 1
                 shown = html.unescape(_strip_tags(inner, "")).strip()
