@@ -1874,3 +1874,19 @@ constraint). CLI probes ran in a detached worktree with a temporary home.
 | exploratory `mypy --check-untyped-defs` | 22 errors, mostly `CONFIG` values typed `object` and `sys.stdout.reconfigure`; no defect behind those read |
 
 One new finding: CR-34.
+
+### Part 3.11: R5 review of `detectors/mail_analyzer.py`
+
+Read at `181d476` (1,079 lines). Mail behaviour was exercised in part 2.7; inert test messages
+were built in the scratch folder and deleted.
+
+| Check | Result |
+|---|---|
+| attachments on disk | each in its own numbered folder of a `hrd_mail_` sandbox under a flattened name (base name, right-to-left mark removed, unsafe characters replaced, leading dots and device names removed); the sandbox is removed when the `with` block ends |
+| limits | message size checked before reading; attachment count and total bytes bounded, and anything over them is reported as `attachments_skipped`, which makes the scan partial (`engine/completeness`); body text cut at 200,000 characters and reported |
+| charsets | punycode replaced (M22), `idna` and undefined charsets fall back to UTF-8 (M33) |
+| attached messages | `message/rfc822` parts are saved as `.eml` so the pipeline scans them with their own verdict; Outlook items nest at most 3 levels |
+| deep MIME nesting | an EML with an `.exe` attachment inside 900 nested `multipart/mixed` levels is read and the attachment found; at 2,000 levels `_leaf_parts` (recursive) raises `RecursionError` after 0.14 s, the message is reported "not analysed" (partial) and the attachment is not scanned. The standard parser had read it. CR-35 |
+| errors | any exception while analysing is kept as `mail.error` and shown as partial, not as clean and complete |
+
+One new finding: CR-35.

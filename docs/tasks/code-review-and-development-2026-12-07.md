@@ -344,8 +344,8 @@ push, report, then wait for the owner's word to start the next one.
 | 3.8 | R5 `engine/workers.py` | | done |
 | 3.9 | R5 `detectors/container_extractor.py` | | done |
 | 3.10 | R5 `RansomwareScanner.py` | | done |
-| 3.11 | R5 `detectors/mail_analyzer.py` | | next |
-| 3.12 | R5 the least-covered modules after part 1.4 | | |
+| 3.11 | R5 `detectors/mail_analyzer.py` | | done |
+| 3.12 | R5 the least-covered modules after part 1.4 | | next |
 | 3.13 | Findings into the register; the fix list for approval | decision 5 | |
 | 4.x | One part per approved fix batch | decision 5 | |
 | 5.x | One part per chosen development item | decision 6 | |
@@ -397,6 +397,7 @@ before and after.
 | CR-32 | 3.7 | Weakness, medium (missed malicious). The folder monitor skips any file inside a folder of the system temp folder whose name starts with `aegis_worker_`, `aegis_api_`, `aegis_warmup_`, `aegis_intel_` or `hrd_` (`core/folder_watch._in_own_temp_folder`); the test is the name only, so any program can drop a file into `$TMPDIR/hrd_x/` and the real-time monitor does not scan it. On Windows `%TEMP%` is inside the user's home | Stage 4: skip only folders this install made (record each `mkdtemp` path the scanner creates, or check a marker file the scanner writes with its own random value), so a look-alike folder is scanned; failing test first with `$TMPDIR/hrd_evil/payload.exe`. Detection impact: files dropped there are scanned again |
 | CR-33 | 3.8 | Weakness, low. `engine/workers.check_reply`: a member contribution whose `points` is an integer too large for a float (`10**400`) raises `OverflowError` instead of `InvalidReply`, so the parent reports a dead worker rather than an invalid reply (the file still fails closed); `risk_score` and contribution points are checked for type and finiteness but not range (`-10**30` is accepted into the result) | Stage 4: turn `OverflowError` into `InvalidReply` in `_check_contributions` and `_check_result`, and refuse a `risk_score` outside 0 to 100 and points outside the scorer's bounds; tests in `tests/test_workers.py` |
 | CR-34 | 3.10 | Weakness, low (one item medium for detection). `RansomwareScanner.py`: `--import-database` accepts a file with the right header and no rows (or rows that are not hashes) and replaces the working hash database, so a wrong file silently empties the hash layer; `--resume-pid abc` ends in a `ValueError` traceback; the cron, systemd and `.desktop` start-up entries do not escape `%` in the install paths | Stage 4: refuse an import with no valid `md5Hash` row and report how many rows were refused (the current database is kept); print a usage error for a non-numeric pid; escape `%` (`%%` for systemd and `.desktop`, `\%` for cron); tests with a header-only file and a `%` path |
+| CR-35 | 3.11 | Weakness, low (missed malicious, reported as partial). `detectors/mail_analyzer._leaf_parts` walks MIME parts recursively: past about 1,000 nested multiparts it raises `RecursionError`, the message is reported "not analysed" and its attachments are not scanned, although Python's parser had read them (an `.exe` inside 2,000 levels) | Stage 4: walk the parts with an explicit stack and a depth limit; past the limit, keep scanning the attachments found and add a partial reason for the depth; test with 2,000 levels. Detection impact: the attachment is scanned |
 
 Notes that are not findings:
 
@@ -535,6 +536,8 @@ Notes that are not findings:
   and streams through the byte budget; no new finding.
 - Part 3.10: the CLI runs its system commands without a shell; a
   header-only hash import empties the hash layer, plus two small gaps: CR-34.
+- Part 3.11: the mail analyzer bounds and flattens what it writes and
+  reports what it skips; very deep MIME nesting stops it: CR-35.
 
 ## 13. Assisting skills (Claude Code, optional)
 
