@@ -1745,3 +1745,20 @@ The page modules follow in part 3.4.
 | `apply_settings` number fields | `_convert` catches `ValueError` only: `"inf"` or `"1e400"` in a number field raises `OverflowError` out of the save handler, so no message is shown. CR-30 |
 | opening links and files | `formatting.open_path` passes a path as one argument to `open` or `xdg-open` (no shell). The detail window's "Open VirusTotal report" passes `vt["permalink"]` to `webbrowser.open` unchecked; the engine builds it from the hash, but the Reports page also shows saved report files, whose `permalink` is not checked to be an `https://www.virustotal.com/` address. On macOS `webbrowser.open` goes through `open`, which also starts other URL schemes. CR-30 (defence in depth: the report folder is the user's own) |
 | "Open folder" of a mailbox result | `open_path(Path(file_path).parent)` with an `imap://...` path opens `imap:/...`, a mail URL, not a folder. Part of CR-30 |
+
+### Part 3.4: R2 review of `aegis_gui/pages/`
+
+Read at `4c69c92` (1,678 lines in 11 modules; `protection.py` 319, `settings.py` 292,
+`dashboard.py` 275, `outputs.py` 232 are the largest).
+
+| Check | Result |
+|---|---|
+| destructive actions | removing canaries, restoring a quarantined file, deleting one permanently and replacing the vault key each ask first (`messagebox.askyesno`); restore and delete errors are shown, not raised. Deploying canaries needs a scan folder that exists |
+| key backup | export asks for the passphrase twice (10 or more characters); import with a different key installed asks before replacing and keeps the old key as `.bak` |
+| network and slow work | the e-mail and upload tests (`outputs.py`) and autostart changes (`settings.py`) run in threads and report through `app.bus` |
+| hash-database import (`database.py`) on the Tk thread | 300,000 rows (14 MB) validated and copied in 0.24 s: no freeze worth moving. `RansomwareScanner.import_hash_database` assumes the data folder exists: called directly on a fresh home it fails with `No such file or directory: ...data_file.csv.tmp`; the CLI and the GUI create the folder first, so users are not affected. Added to CR-30's fix list |
+| Reports page | lists at most 120 files; a `.json` report is shown as a summary plus its first 60,000 characters, other files as text; read errors are shown in the viewer. Files are read whole before the cut, which is fine for the app's own reports |
+| automatic-quarantine choice | written to `.env` from a fixed list of choices and applied to the running scanner |
+| secrets on the Outputs page | entry fields are cleared after saving; stored values are shown masked (`mask_key`) |
+
+No new finding in the pages.
