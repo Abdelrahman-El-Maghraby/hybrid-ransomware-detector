@@ -273,13 +273,13 @@ works wrongly; on 2026-12-08 the owner said to continue with the batches below (
 | CR-12 | defect (missed malicious) | scanned PDFs get OCR only when an LLM is on | 4.1, fixed in PR #77 (not merged) |
 | CR-32 | weakness (missed malicious) | the folder monitor skips look-alike scanner folders in the temp folder | 4.1, fixed in PR #77 (not merged) |
 | CR-35 | weakness (missed malicious, partial) | very deep MIME nesting stops the mail analyzer | 4.1, fixed in PR #77 (not merged) |
-| CR-26 | defect | weight overrides are not checked for value (NaN, negative, text) | 4.2 |
-| CR-27 | defect | a CAPE severity that is not an integer raises | 4.2 |
-| CR-28 | defect | LLM replies: `"false"` read as suspicious, NaN confidence, unbounded explanation | 4.2 |
-| CR-29 | defect | ML `entropy_tail` reads the wrong part of large files | 4.2 |
-| CR-33 | weakness | worker reply number checks: huge integers, score range | 4.2 |
-| CR-34 | weakness | header-only hash import empties the hash layer; CLI and start-up entry gaps | 4.2 |
-| CR-24 | defect | measurement tools accept missing folders and bad labels | 4.2 |
+| CR-26 | defect | weight overrides are not checked for value (NaN, negative, text) | 4.2, fixed in PR #78 (not merged) |
+| CR-27 | defect | a CAPE severity that is not an integer raises | 4.2, fixed in PR #78 (not merged) |
+| CR-28 | defect | LLM replies: `"false"` read as suspicious, NaN confidence, unbounded explanation | 4.2, fixed in PR #78 (not merged) |
+| CR-29 | defect | ML `entropy_tail` reads the wrong part of large files | 4.2, fixed in PR #78 (not merged) |
+| CR-33 | weakness | worker reply number checks: huge integers, score range | 4.2, fixed in PR #78 (not merged) |
+| CR-34 | weakness | header-only hash import empties the hash layer; CLI and start-up entry gaps | 4.2, fixed in PR #78 (not merged) |
+| CR-24 | defect | measurement tools accept missing folders and bad labels | 4.2, fixed in PR #78 (not merged) |
 | CR-1 | defect | an unreadable scan folder still reads as a full scan | 4.3 |
 | CR-13 | defect | two incomplete reasons name the wrong cause | 4.3 |
 | CR-15 | weakness | `--remove-canaries` summary hides kept canaries | 4.3 |

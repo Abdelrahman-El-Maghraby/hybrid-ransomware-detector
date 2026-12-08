@@ -348,7 +348,8 @@ push, report, then wait for the owner's word to start the next one.
 | 3.12 | R5 the least-covered modules after part 1.4 | | done |
 | 3.13 | Findings into the register; the fix list for approval | decision 5 | done; waits for decision 5 |
 | 4.1 | Missed malicious and scoring: CR-6 to CR-10, CR-12, CR-32, CR-35 | decision 5 | done: PR #77 (not merged); 2,467 passed, 10 skipped |
-| 4.2 to 4.5 | One part per approved fix batch | decision 5 | |
+| 4.2 | Wrong results from bad values: CR-24, CR-26 to CR-29, CR-33, CR-34 | decision 5 | done: PR #78 (not merged); 2,514 passed, 10 skipped; CI green |
+| 4.3 to 4.5 | One part per approved fix batch | decision 5 | |
 | 5.x | One part per chosen development item | decision 6 | |
 
 ## 12. Findings so far
@@ -570,6 +571,11 @@ Notes that are not findings:
   documents with other hard evidence, keep 72; the TLSH threshold is
   unchanged. CR-10 needed no code change (a test locks it). Part 3.11 named
   the wrong cause for CR-35: Python's own parser stops near 1,000 levels.
+- Part 4.2: done on `fix/4.2-bad-values`, PR #78 (base the review branch,
+  not merged); no detection weight, threshold or rule changed, the corpus
+  is unchanged. PR #77's test jobs hang on macOS and Windows CI (Linux
+  passes, not reproduced on this Mac); a diagnostic run names the test
+  before 4.1 is changed.
 - Decision 5: on 2026-12-08 the owner answered "continue" to the batches of
   section 12.1, taken as approval to start part 4.1. The CR-6 choice
   (threshold or weight) is still open, so CR-6 is done last in 4.1.

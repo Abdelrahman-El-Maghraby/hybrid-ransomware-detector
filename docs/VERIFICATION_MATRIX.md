@@ -2011,3 +2011,40 @@ call `see("end")` on a `wrap="none"` text box, which also scrolls to the end of 
 line): CR-37. Not a finding: on a 1389x868 screen the window's bottom edge (the status
 line) is under the Dock; the window can be moved and resized.
 
+### Part 4.2: wrong results from bad values (branch `fix/4.2-bad-values`)
+
+Branch from the review branch at `cd7cbf1`, independent of part 4.1. Each fix began with a
+test that failed on the code before it:
+
+| Finding | Commit | Before | After |
+|---|---|---|---|
+| CR-26 | `db366f7` | override weights `NaN`, `-5`, `"x"`, missing or unknown table keys accepted; a NaN contribution made the risk score NaN | `ValueError`, and start-up refuses the file (`WEIGHTS_OVERRIDE=...`); NaN counts at its category cap; the score is clamped to 0 to 100 (10 tests failed before) |
+| CR-27 | `64b6696` | severity `"high"`, `"2.5"`, NaN or a list raised, and the whole sandbox report was lost; a text `malscore` raised | severity read as a number, a numeric string or low/medium/high/critical, otherwise 1; a bad `malscore` is 0 (17 test cases, 10 failed before) |
+| CR-28 | `20999b3` | `"is_suspicious": "false"` or `"no"` read as suspicious; NaN confidence 1.0; any explanation type and length; no Ollama output limit | JSON boolean or `"true"`/`"false"` only, otherwise no opinion with an error; NaN or infinite confidence refused; explanation a string of at most 2,000 characters; `num_predict` 1000 (14 of 18 cases failed before) |
+| CR-29 | `3301900` | `entropy_tail` of a 8.06 MiB file with a random tail: 0.0 (end of the 8 MiB sample) | above 7.5 (the file's real last 4 KiB) |
+| CR-33 | `380efc4` | member points `10**400`: `OverflowError`; risk `-1e30`, `100.5` accepted | `InvalidReply`; risk 0 to 100, points 0 to 1,000 (10 cases failed before) |
+| CR-34 | `b7c651b` | a header-only import replaced the hash database; `--resume-pid abc`: `ValueError` traceback; `%` copied raw into the unit, `.desktop` and cron lines | import refused, current database kept, refused rows counted; usage error, exit 2; `%%` (systemd, `.desktop`) and `\%` (cron) |
+| CR-24 | `5994b23` | a missing `--malicious` folder or `--labels` file: "0 malicious", exit 0; a `sha256,family` file gave no labels; tracebacks for a bad `--features-in` or `--merge`; a NaN coefficient became weight 100 | exit 2 naming the path; both label layouts read, a warning when none was read; clear errors (exit 2); the current weight is kept |
+
+The start-up entries were checked as the generated strings; no autostart was installed.
+Corpus of 60 inert files scanned at `cd7cbf1` and at `5994b23`: identical scores, statuses
+and YARA rules (no detection weight, threshold or rule changed). Full suite at `5994b23`
+(temporary home, LLM off): 2,514 passed, 10 skipped, 0 failed in 10 min 32 s. `ruff check .`,
+`mypy` (70 source files) and bandit as in the quality workflow: clean. CHANGELOG `54065ca`.
+Pull request [#78](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/78),
+base `review/code-review-2026-12-07`, not merged: every CI job passed (Linux, macOS and Windows,
+Python 3.9 and 3.12, coverage, lint, deployment, corpus).
+
+### PR #77 CI (2026-12-08): a test hangs on macOS and Windows
+
+On PR #77 the test jobs on macOS (3.9, 3.12) and Windows (3.9, 3.12) stopped at the 25-minute
+job limit; Linux passed in 11 to 13 minutes, and PR #78 (without the 4.1 changes) passed on every
+platform. Both macOS and Windows stop after 1,296 results (Windows marks the next test failed 14
+minutes later); by the count of tests CI collects, that is near
+`test_very_deep_mime_nesting_still_reaches_the_attachment` (CR-35), but this is not confirmed.
+Not reproduced on this Mac: the test takes 0.17 s on Python 3.14 and 0.37 s on Python 3.12, and
+the whole suite on Python 3.12 (`uv` venv, `pytest-timeout` 120 s) had no hang. The standard
+parser fails fast at 1,000 and 2,000 levels on Python 3.9.13 and 3.12.10, the versions CI uses.
+A diagnostic run on a temporary branch (`diag/4.1-ci-hang`, `faulthandler_timeout`, verbose)
+names the test; the coverage job's failure on PR #77 was its system-package step timing out.
+
