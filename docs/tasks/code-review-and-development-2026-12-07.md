@@ -329,8 +329,8 @@ push, report, then wait for the owner's word to start the next one.
 | 2.13 | F8 alerts and delivery | | done |
 | 2.14 | F9 monitoring and the service | | done |
 | 2.15 | F10 REST API and intel | | done |
-| 2.16 | F11 rule packs | | next, on the owner's word |
-| 2.17 | F12 GUI | decision 4 | |
+| 2.16 | F11 rule packs | | done |
+| 2.17 | F12 GUI | decision 4 | next |
 | 2.18 | F13 tools | | |
 | 2.19 | F14 packaging | | |
 | 2.20 | F15 Docker deployment | decision 3 | |
@@ -484,6 +484,10 @@ Notes that are not findings:
   exactly, caps bodies, and the client refuses oversized or malformed
   replies. Notes: CR-21 (spare-worker folders left on SIGTERM), CR-22
   (intel capabilities cached for life).
+- Part 2.16: rule packs install only when signed by a configured key,
+  complete, compilable and newer; refusals leave the active rules unchanged;
+  a signed rollback, removing a key and recovering from an untrusted signer
+  work as RULE_PACKS.md says; hostile entries are refused. No new finding.
 
 ## 13. Assisting skills (Claude Code, optional)
 

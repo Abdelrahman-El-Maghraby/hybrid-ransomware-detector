@@ -1579,3 +1579,34 @@ The Docker and Kubernetes layouts are checked in part 2.20 (F15), as the plan sa
 The intel socket file is created mode 0666; the Dockerfile puts it in
 `/run/aegis/intel`, mode 0750 `intel:intel-clients`, so only the analysis service's group
 reaches it.
+
+### Part 2.16: F11 rule packs (Python 3.14.2)
+
+`tools/rulepack.py` and `--update-rules` from a detached worktree of `4a39638`, with the
+isolation of part 2.1. Two throwaway Ed25519 key pairs (k1, k2) made in a temporary
+folder; the keys were never written to the repository. The test pack adds one inert
+rule, `Review_Pack_Marker_2216`, that matches the text `AEGIS-PACK-MARKER-2216`; a
+plain text file holding it was the scan target.
+
+| Run | Result |
+|---|---|
+| baseline scan | `Clean` 0, rules `bundled with 4.9.0`, marker rule not hit |
+| `verify`: the k1 pack with k1, with k2; a tampered copy with k1 | OK (version 2026.12.8, 6 files); "signature does not match any trusted key"; the same |
+| install with `RULEPACK_PUBLIC_KEYS` empty | refused: "no trusted public key configured", exit 1 |
+| an unsigned pack | refused: "signature file missing", exit 1 |
+| a pack signed by k2 with only k1 trusted; a tampered pack | refused: "signature does not match any trusted key", exit 1 |
+| a signed pack whose rules do not compile | refused: "rules do not compile"; the `.staging-*` folder was removed |
+| after the five refusals | still `Clean` 0 with the bundled rules: the active rules did not change |
+| the valid pack 2026.12.8 | installed (exit 0); the next scan: `High` 65, `provenance.rules` "rule pack 2026.12.8", marker rule hit. `active.json` records the version and the signer fingerprint |
+| the same pack again; an older signed pack 2026.12.7; the older pack with `--allow-downgrade` | refused: "not newer than installed 2026.12.8" twice; `--allow-downgrade` refused with the pointer to a signed rollback. The rules stayed 2026.12.8 |
+| `rollback` of a signed pack of the bundled rules as 2026.12.12, signed with k1 | installed; `active.json` has `rollback_of: 2026.12.5`; the marker rule no longer hits (`Clean` 0) |
+| the key removed (`RULEPACK_PUBLIC_KEYS` empty) | the scanner uses the bundled rules and warns "signed by key ..., but no key is configured ... not used", on the console and in the log |
+| only k2 trusted (the active pack's signer is untrusted) | bundled rules, with "which is no longer trusted: not used" on the console and in the log; a k2 pack 2026.12.9, older than the untrusted 2026.12.12, then installs, as the compromise-recovery steps say |
+| validly signed hostile packs (k2): `../escape.yar`, `rules/../../escape2.yar`, an absolute path, a symbolic link, a hard link, a file not in the manifest, a hash mismatch, `bin/run.sh`, version `../../2026` | each refused ("unsafe entry", "manifest does not list exactly the files", "hash mismatch", "unexpected file", "not numeric"); no file was written outside the `rulepacks` folder |
+| a validly signed pack with version `9999.1` | installed. This is the compromised-key case of RULE_PACKS.md: the remedy is to remove the key, shown above |
+| `pytest tests/test_rulepack.py` | 54 passed. A running scanner picking up a new pack before its next scan is covered by `tests/test_cache_keys.py::test_rule_change_on_disk_is_used_by_the_next_scan` |
+
+The signature is checked before the archive is opened, so only a trusted signer can make
+the installer expand a pack (members are capped at 2,000 files of 20 MiB each, with no
+cap on the total). That is within the trust model and is not recorded as a finding.
+No new finding in this part.
