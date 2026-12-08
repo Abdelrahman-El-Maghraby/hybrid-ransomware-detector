@@ -341,8 +341,8 @@ push, report, then wait for the owner's word to start the next one.
 | 3.5 | R3 `tools/` | | done |
 | 3.6 | R3 `deploy/` scripts | | done |
 | 3.7 | R4 files changed after the audit | | done |
-| 3.8 | R5 `engine/workers.py` | | next |
-| 3.9 | R5 `detectors/container_extractor.py` | | |
+| 3.8 | R5 `engine/workers.py` | | done |
+| 3.9 | R5 `detectors/container_extractor.py` | | next |
 | 3.10 | R5 `RansomwareScanner.py` | | |
 | 3.11 | R5 `detectors/mail_analyzer.py` | | |
 | 3.12 | R5 the least-covered modules after part 1.4 | | |
@@ -395,6 +395,7 @@ before and after.
 | CR-30 | 3.3 | Weakness, low. GUI: the detail window opens `vt["permalink"]` with `webbrowser.open` without checking it is an `https://www.virustotal.com/` address, and saved report files shown on the Reports page can carry any value; `apply_settings` catches `ValueError` but not `OverflowError` (`inf` in a number field ends the save handler with a traceback, no message); "Open folder" on a mailbox result opens an `imap:` URL | Stage 4: open only VirusTotal https links, catch `OverflowError` (and refuse non-finite numbers) with the usual message, and offer "Open folder" only for local paths; make `import_hash_database` create its data folder; tests without a display through `aegis_gui.integration` and `formatting` |
 | CR-31 | 3.6 | Weakness, medium. `deploy/restore.sh` empties each volume before unpacking its archive and never tests the archive, so a corrupt backup leaves the volume empty and the stack down; `deploy/backup.sh` writes volume archives as root with the container's umask, so they are not private on Linux despite `umask 077`; `deploy/isolation_check.py` appends to the real `allowlist.txt` when it can and does not undo it | Stage 4: `tar -tzf` every archive (and the config archive) before deleting anything, and unpack into a fresh folder then swap; `chmod 600` the archives inside the backup container (or `--user` the host uid); make the write probe use and remove its own file as `isolation_gate.py` does; tests in `tests/test_deployment.py` that read the scripts |
 | CR-32 | 3.7 | Weakness, medium (missed malicious). The folder monitor skips any file inside a folder of the system temp folder whose name starts with `aegis_worker_`, `aegis_api_`, `aegis_warmup_`, `aegis_intel_` or `hrd_` (`core/folder_watch._in_own_temp_folder`); the test is the name only, so any program can drop a file into `$TMPDIR/hrd_x/` and the real-time monitor does not scan it. On Windows `%TEMP%` is inside the user's home | Stage 4: skip only folders this install made (record each `mkdtemp` path the scanner creates, or check a marker file the scanner writes with its own random value), so a look-alike folder is scanned; failing test first with `$TMPDIR/hrd_evil/payload.exe`. Detection impact: files dropped there are scanned again |
+| CR-33 | 3.8 | Weakness, low. `engine/workers.check_reply`: a member contribution whose `points` is an integer too large for a float (`10**400`) raises `OverflowError` instead of `InvalidReply`, so the parent reports a dead worker rather than an invalid reply (the file still fails closed); `risk_score` and contribution points are checked for type and finiteness but not range (`-10**30` is accepted into the result) | Stage 4: turn `OverflowError` into `InvalidReply` in `_check_contributions` and `_check_result`, and refuse a `risk_score` outside 0 to 100 and points outside the scorer's bounds; tests in `tests/test_workers.py` |
 
 Notes that are not findings:
 
@@ -527,6 +528,8 @@ Notes that are not findings:
   smaller gaps: CR-31.
 - Part 3.7: the post-audit changes are sound and their tests pass; the
   temp-folder rule of the folder monitor still trusts a folder name: CR-32.
+- Part 3.8: the worker protocol is checked before use and fails closed;
+  two small gaps in the number checks: CR-33.
 
 ## 13. Assisting skills (Claude Code, optional)
 

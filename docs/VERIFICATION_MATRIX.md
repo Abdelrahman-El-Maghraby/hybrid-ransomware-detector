@@ -1823,3 +1823,21 @@ temporary home: 422 passed, 8 skipped.
 | exploratory `mypy --check-untyped-defs` on six changed modules | no issues |
 
 One new finding: CR-32.
+
+### Part 3.8: R5 review of `engine/workers.py`
+
+Read at `14d58e1` (1,465 lines; branch coverage 93% after part 1.4). Exploratory
+`mypy --check-untyped-defs engine/workers.py`: no issues.
+
+| Check | Result |
+|---|---|
+| parent reads a worker message | `recv_bytes(MAX_REPLY_BYTES)`, then JSON, then `check_reply` before any field is used; a message over the limit is refused without being read into memory |
+| message shapes | every kind has a fixed shape (`ready`/`clear` without payload, `error` text cut to `MAX_ERROR_CHARS`, log records without `args`, `exc_info` or dunder keys, container signals rebuilt through their dataclass, sandbox task ids bounded, provisional results naming their stopped layers at `timeout`, a snapshot for another file refused) |
+| a member contribution with `points: 10**400` (an integer JSON can carry) | `math.isfinite` raises `OverflowError`, not `InvalidReply`; `_receive` turns any other exception into `dead`, so the file still fails closed, but it is reported as a dead worker, not as an invalid reply. CR-33 |
+| `risk_score` of an `ok` result | type and finiteness are checked, not range: `-10**30` is accepted. A worker that lies can already claim a clean verdict (H6 residual), so this adds no evasion; it can put an out-of-range score into reports. CR-33 |
+| time and memory limits | checked after every progress message, so a chatty worker cannot run past them; on macOS the watchdog counts the worker's tracked helpers (part 3.7) |
+| stopping a worker | macOS: verified descendant generations; other POSIX: its own process group (`setpgid(0, 0)`, signalled only when the worker leads it); Windows: Job Object with kill-on-close. The worker's temp folder is removed by the parent |
+| stale-folder sweep | only `aegis_worker_<pid>_*` folders whose pid is not alive (in doubt: alive; Windows `OpenProcess` access-denied counts as alive); `shutil.rmtree(..., ignore_errors=True)` does not follow a symlinked folder |
+| start failure | closes both pipe ends and removes the new temp folder, since no live pid would protect it from the sweep |
+
+One new finding: CR-33.
