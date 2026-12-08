@@ -326,8 +326,8 @@ push, report, then wait for the owner's word to start the next one.
 | 2.10 | F5 isolation and limits | | done |
 | 2.11 | F6 quarantine and keys | | done |
 | 2.12 | F7 canaries and containment | | done |
-| 2.13 | F8 alerts and delivery | | next, on the owner's word |
-| 2.14 | F9 monitoring and the service | | |
+| 2.13 | F8 alerts and delivery | | done |
+| 2.14 | F9 monitoring and the service | | next, on the owner's word |
 | 2.15 | F10 REST API and intel | | |
 | 2.16 | F11 rule packs | | |
 | 2.17 | F12 GUI | decision 4 | |
@@ -378,6 +378,8 @@ before and after.
 | CR-13 | 2.10 | Two incomplete reasons name the wrong cause. An LLM request cut by the scan time limit (read timeout) reads "Local LLM (Ollama) unreachable". A ZIP nested deeper than `archive_max_depth` reads "unpacking stopped at the size limits (zip bomb)", while `zip_bomb_reason` says "nested deeper than 3 levels". Minor defect | Stage 4: say timeout and depth limit, with tests |
 | CR-14 | 2.11 | The `keystore` and `quarantine` folders are created 0755; every file in them is 0600. Another local user can list item ids and see that a key exists, but cannot read either. Hardening | Stage 4: create both folders 0700 (POSIX), with a test |
 | CR-15 | 2.12 | `--remove-canaries` keeps a canary whose content changed (FI-3, by design) and says so only in a log line. The summary reads "Removed N canary file(s)" with no count of kept files, and the registry is cleared, so the kept file is no longer tracked. After a rename trip, the `.lockbit` copy is left with no message. Minor | Stage 4: name kept and renamed files in the summary, with a test |
+| CR-16 | 2.13 | Only a CHM gap sends an incomplete-scan notice (`incomplete_alert`). Any other partial scan below the alert floor sends nothing, for example a truncated `.docx` at `Low` 15 `partial`. The plan expects incomplete scans to notify | Stage 4: a notice for every partial scan (kind `incomplete_scan`, with its reasons), with a test |
+| CR-17 | 2.13 | Output failures do not change the exit code. A `--jsonl` file that cannot be written is only a logged error, with exit 0. Alerts left in the outbox after a one-off CLI scan give only log warnings, with exit 0. Nothing retries them unless the background service runs or a later scan flushes them, and there is no command to flush them | Stage 4: report undelivered outputs in the summary and exit code (with CR-1), and add a flush command, with tests |
 
 Notes that are not findings:
 
@@ -460,6 +462,11 @@ Notes that are not findings:
   beside them and deletion, each with exit 2 and an alert file; intact ones
   are removed completely. Containment real-process tests pass (Windows-only
   ones skip). Note: CR-15 (what removal says about changed canaries).
+- Part 2.13: webhook (signed), TLS e-mail and the redacted cloud upload all
+  reach local stand-ins. Alerts queued during an outage go out once after
+  recovery, with backoff. A failed scan sends a notice. No secret or work
+  folder is in any payload. Notes: CR-16 (non-CHM partial scans send no
+  notice), CR-17 (output failures exit 0; no flush command).
 
 ## 13. Assisting skills (Claude Code, optional)
 

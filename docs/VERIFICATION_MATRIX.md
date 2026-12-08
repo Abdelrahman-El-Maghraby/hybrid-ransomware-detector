@@ -1483,3 +1483,33 @@ temporary folders.
 A first rename attempt was invalid. A changed decoy from the previous step was still in
 place, because removal keeps changed files, so the new deployment skipped that path. The
 rename test was repeated on a fresh deployment.
+
+### Part 2.13: F8 alerts and delivery (Python 3.14.2)
+
+`--scan-now --jsonl` from a detached worktree of `b9471ee`, with the isolation of part
+2.1. Three local stand-ins on 127.0.0.1 only: a webhook receiver (plain HTTP, checks the
+HMAC signature), an SMTP server with implicit TLS and AUTH, and an S3-style HTTPS endpoint.
+The TLS stand-ins used a throwaway test CA (`SSL_CERT_FILE` for SMTP, `CLOUD_CA_BUNDLE`
+for the upload). Every secret was a dummy value with a unique marker. The outbox was
+flushed with an in-process call to `core.outbox.flush_pending`, and the upload with
+`core.cloud.run_uploads`. These are the calls the background service makes every minute
+and every 5 minutes.
+
+| Run | Result |
+|---|---|
+| 14 corpus files, all receivers up | 12 results (8 at High or above). 8 webhook alerts, each signed (`X-Aegis-Signature` verified) with `Idempotency-Key` equal to `alert_id`. Exit 0 |
+| e-mail in the same run | the first try failed `SSLCertVerificationError`: the test certificate had no Authority Key Identifier, which Python 3.14 requires. That was a setup fault, and the scanner was right to refuse it. After a fixed certificate, one flush delivered all 8 e-mails over TLS with AUTH. Each one held fields only: kind, verdict, risk band, file name, SHA-256, time, scan id, reason codes, alert id |
+| cloud upload | 1 redacted report (`"redacted": true`, file names pseudonymised) stored with a SigV4 signature, `If-None-Match: *` and a SHA-256 checksum; spool empty afterwards |
+| Leak check over every webhook body, e-mail, uploaded object, outbox file and JSON Lines file | none of the 4 dummy secrets (webhook, SMTP, cloud key and key id), and no app-data, outbox, spool or temporary work folder. The webhook payload carries the scanned file's own path, as documented |
+| Outage: webhook and SMTP stopped, 4 files (2 at High or above) | both alerts queued for both channels, "retry in 30s" warnings, exit 0. A flush before 30 s sent nothing (`waiting 4`) |
+| Recovery | after 30 s, e-mail delivered. The webhook stand-in had failed to restart (a stand-in fault), so the webhook retry failed and backed off to 60 s. After 60 s, both webhooks were delivered with valid signatures. A further flush sent nothing: each alert went out once per channel |
+| Failed scan: the worker on `slow.txt` killed (`SIGKILL`) while it waited on a slow LLM stand-in | `slow.txt` `Medium (failed scan)`. A `scan_failed` notice went out on the webhook (`detection: false`, reason "the worker process died (exit code -9)") and by e-mail. Exit 0 (CR-1) |
+| Partial scan that is not a CHM: `cut.docx` (truncated), `Low` 15 `partial` | no notice on any channel. Only CHM gaps notify (`incomplete_alert`): CR-16 |
+| `--jsonl` pointing at a folder | refused at start: "JSONL_PATH=... is a folder, not a file", exit 2 |
+| `--jsonl` pointing at a read-only file | logged "could not be written: Permission denied"; the alert was still delivered; exit 0: CR-17 |
+| JSON Lines output (runs 1 to 3) | 18 records, schema-valid, no duplicates |
+| Folder modes | `outbox`, `pending`, `sent` and the cloud spool are 0700 |
+| `pytest` alert, failed-scan, incomplete-scan, output-failure, cloud and output/API tests | 155 passed |
+
+Not covered here: real SMTP providers, webhook services and S3 (as the plan says). The
+CHM incomplete-scan notice is covered by `tests/test_incomplete_scan_alert.py` only.
