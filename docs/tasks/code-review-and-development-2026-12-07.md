@@ -328,8 +328,8 @@ push, report, then wait for the owner's word to start the next one.
 | 2.12 | F7 canaries and containment | | done |
 | 2.13 | F8 alerts and delivery | | done |
 | 2.14 | F9 monitoring and the service | | done |
-| 2.15 | F10 REST API and intel | | next, on the owner's word |
-| 2.16 | F11 rule packs | | |
+| 2.15 | F10 REST API and intel | | done |
+| 2.16 | F11 rule packs | | next, on the owner's word |
 | 2.17 | F12 GUI | decision 4 | |
 | 2.18 | F13 tools | | |
 | 2.19 | F14 packaging | | |
@@ -383,6 +383,8 @@ before and after.
 | CR-18 | 2.14 | A mailbox scan's attachment names (`scan_results.mail.attachment_results[].name`) hold the temporary folder the message was fetched into (`.../hrd_imap_<random>/1.eml!/...`), in the JSON Lines record and the report. The rest of the result uses the `imap://` path. Minor (a work-folder path in the output) | Stage 4: name members after the `imap://` path, with a test |
 | CR-19 | 2.14 | `--background` has no SIGTERM handler. A service manager's stop (launchd, systemd) ends it without the shutdown path: no log line, and the monitor and job threads are not stopped. No worker was left behind in the test. Minor | Stage 4: handle SIGTERM like Ctrl+C, with a test |
 | CR-20 | 2.14 | `tests/conftest.py` makes a `hrd_test_home_*` folder per run and never removes it (113 had built up on this Mac). Test hygiene | Stage 4: remove it at exit |
+| CR-21 | 2.15 | On SIGTERM, `aegis-api` leaves its spare workers' `aegis_worker_<pid>_*` folders: uvicorn 0.54 re-raises the signal after its shutdown, so the `atexit` call to `service.close` never runs. No worker process is left, and the next start sweeps the folders. Minor | Stage 4: close the service in a FastAPI shutdown (lifespan) hook, with a test |
+| CR-22 | 2.15 | `IntelClient.capabilities()` keeps the first successful answer for the life of the process. With intel down, `/ready` and `/version` still show `llm: up ... via intel` (scans do report the failure as `partial`), and a service intel enables or disables later is not seen until the API restarts. Minor | Stage 4: refresh the answer after a time limit and after a failed call, with a test |
 
 Notes that are not findings:
 
@@ -476,6 +478,12 @@ Notes that are not findings:
   run during a long scan, and the background mailbox check scans new
   messages once. Notes: CR-18 (temporary path in mailbox results), CR-19
   (no SIGTERM handling), CR-20 (test homes left behind).
+- Part 2.15: the API refuses a missing or wrong token before reading an
+  upload; size, rate, lockout and scan-slot limits hold; `/scan` results
+  validate against the schema. Intel refuses a wrong token, checks inputs
+  exactly, caps bodies, and the client refuses oversized or malformed
+  replies. Notes: CR-21 (spare-worker folders left on SIGTERM), CR-22
+  (intel capabilities cached for life).
 
 ## 13. Assisting skills (Claude Code, optional)
 

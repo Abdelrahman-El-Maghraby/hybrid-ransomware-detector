@@ -1,6 +1,6 @@
 # Current task handoff
 
-- Status: active, Stage 2. Parts 1.1 to 2.14 done; part 2.15 waits for the owner's word.
+- Status: active, Stage 2. Parts 1.1 to 2.15 done; part 2.16 waits for the owner's word.
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).
 - Active agent: Claude. No other agent is working on this branch.
@@ -20,8 +20,8 @@
 - Part 0: the plan (`e9d855e`), then split into parts at the owner's request.
 - Part 1.1: ruff, mypy, bandit and pip-audit (four lock files) on the project
   venv, Python 3.14.2: all clean. Evidence: VERIFICATION_MATRIX section 39.
-- Parts 1.2 to 2.14: recorded part by part in VERIFICATION_MATRIX section 39
-  and the brief's progress table. Findings CR-1 to CR-20 are in section 12 of
+- Parts 1.2 to 2.15: recorded part by part in VERIFICATION_MATRIX section 39
+  and the brief's progress table. Findings CR-1 to CR-22 are in section 12 of
   the brief. The owner approved fixing missed malicious inputs and wrong
   behaviour (weights included where the logic supports it) in Stage 4, each
   with a failing test first.
@@ -44,10 +44,10 @@ vulnerabilities in 77, 59, 6 and 32 packages. The test suite was not run yet
 
 ## Next steps
 
-1. Part 2.15 (F10 REST API and intel), then 2.16 to 2.20 and Stage 3.
+1. Part 2.16 (F11 rule packs), then 2.17 to 2.20 and Stage 3.
 2. Stage 4: the approved fixes for the CR findings.
 
-Exact next action: wait for the owner's word, then start part 2.15.
+Exact next action: wait for the owner's word, then start part 2.16.
 
 Technical task state only. Update this file on the task branch, never directly
 on main. Reset it to idle as the last commit before the owner merges the task's

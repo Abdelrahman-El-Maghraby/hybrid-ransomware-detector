@@ -1544,3 +1544,38 @@ An unscanned batch member retried alone (no isolated worker could start) was not
 on this Mac. `test_a_partly_unscanned_batch_still_delivers_what_was_scanned` covers it,
 and it passed. Every pytest run leaves one `hrd_test_home_*` folder in the temporary
 folder: CR-20. Real IMAP servers are not covered here, as the plan says.
+
+### Part 2.15: F10 REST API and intel (Python 3.14.2)
+
+`aegis-api` and `aegis-intel` from a detached worktree of `3fb48b1`, with the isolation
+of part 2.1 and freshly generated test tokens. The API listened on 127.0.0.1 only, with
+`AEGIS_API_MAX_UPLOAD_MB=1` and `AEGIS_API_AUTH_LOCKOUT_SECONDS=20`; intel listened on a
+Unix socket in a mode-0700 folder, with the Ollama stand-in of part 2.10 as its LLM
+(`AEGIS_INTEL_MAX_UPLOAD_MB=1`, `AEGIS_INTEL_BURST=5`). uvicorn 0.54.0.
+
+| Run | Result |
+|---|---|
+| `/health`, `/ready` without a token | 200 `{"status":"ok"}`; `/ready` gives only `{"ready":true}` |
+| `/version`, `/schema`, `/metrics`: no token, a wrong token, the token | 401, 401, 200 each. `/ready` with the token adds the checks and layer states |
+| `POST /scan` headers plus 1 KB of a 900 KB body, then a stall | no token or a wrong token: 401 at once (0.00 s), so the body was not read. With the token the server waits for the body (no answer in 15 s), as designed |
+| uploads over the limit | 1.1 MB file: 413 "file larger than 1 MB" (the check on the stored file); 3 MB, with and without chunked encoding: 413 "request body larger than 1114112 bytes" in under 3 ms, before parsing; 1.1 MB with no token: 401. No `aegis_api_*` work folder left |
+| 7 wrong tokens in a row | 401 five times, then 429. The right token while locked: 429 with `Retry-After: 20`; `/ready` with the token: 429; `/health`: 200. After 21 s the token works again |
+| 15 quick requests with the token | 10 x 200, then 429 (burst 10) |
+| 40 quick `/ready` requests without a token | 30 x 200, then 429 (per-address burst 30); `/health` still 200 |
+| two stalled uploads with the token, then a third scan | 503 "scanner busy" with `Retry-After: 5`; once the stalled clients closed, the next scan got 200 |
+| the 13 corpus files through `/scan` | 13 results, all valid against `api/scan_result.schema.json`; `file_path` and `file_name` are the upload's name; no work-folder path in any result; verdicts match the CLI of part 2.9 |
+| intel: `/v1/capabilities` with no token, a wrong token, the token | 401, 401, 200 (no secret in the answer) |
+| intel: 500 KB body with a wrong token | 401 |
+| intel input checks | an extra field, 8 001 characters of content, a body that is not JSON, `task_id: true`, a hash that is not 64 hex digits: 422 each. A 1.2 MB body: 413. VirusTotal, sandbox and e-mail not configured: 403 |
+| intel LLM | the stand-in answered; the same text again came from the cache (`"cached": true`, no second request to the stand-in) |
+| intel rate limit, 8 quick capability requests | 5 x 200, then 429. 30 wrong tokens: 30 x 401 (no lockout on intel; the socket folder is the access control) |
+| the analysis-side client against a hostile socket: a 2 MiB reply, 3 MiB with no length, 2 MiB chunked, a lying length, gzip | each refused (over the 1 MiB limit, not JSON, or unsupported encoding); intel reads as unreachable. A small honest reply is accepted |
+| the API with `AEGIS_INTEL_SOCKET` and `LLM_PROVIDER=none` (the Docker layout) | `/version` shows `llm: ollama (local) via intel`; scans that reach the LLM layer have `chatgpt_analysis`, and the stand-in logged the requests |
+| intel stopped, the API still running | a scan returns `partial` with "LLM analysis through the intel service failed", which is right. But `/ready` still shows `llm: up ... via intel`: the client caches the first capabilities answer for the life of the process. CR-22 |
+| SIGTERM to the API | the server logged its shutdown, but the two spare workers' `aegis_worker_<pid>_*` folders stayed (reproduced twice). uvicorn re-raises the signal after shutdown, so `atexit` (`service.close`) does not run. No worker process was left; the next start's sweep removes the folders. CR-21 |
+| `pytest` API auth, upload auth, outputs and API, intel reply limit, intel service, intel TLS, closed limits | 159 passed |
+
+The Docker and Kubernetes layouts are checked in part 2.20 (F15), as the plan says.
+The intel socket file is created mode 0666; the Dockerfile puts it in
+`/run/aegis/intel`, mode 0750 `intel:intel-clients`, so only the analysis service's group
+reaches it.
