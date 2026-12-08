@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -125,18 +126,42 @@ class SandboxResult:
                 "transmission": TRANSMISSION.get(self.submission, "possible")}
 
 
+_SEVERITY_NAMES = {"info": 1, "low": 1, "medium": 2, "moderate": 2, "high": 3, "critical": 3}
+
+
+def _finite(value) -> Optional[float]:
+    """`value` as a finite float, or None (a bool, a name, NaN or infinity)."""
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _severity(value) -> int:
+    """A CAPE signature severity read leniently, 1 to 3 (CR-27): a number, a numeric
+    string or a name such as low, medium or high; anything else counts as 1."""
+    if isinstance(value, str) and value.strip().lower() in _SEVERITY_NAMES:
+        return _SEVERITY_NAMES[value.strip().lower()]
+    if isinstance(value, int) and not isinstance(value, bool):
+        return max(1, min(3, value))
+    number = _finite(value)
+    return 1 if number is None else max(1, min(3, int(number)))
+
+
 def summarise_report(report: Dict, res: SandboxResult) -> None:
     """Fill `res` from a CAPE JSON report."""
-    res.malscore = float(report.get("malscore") or 0)
+    res.malscore = _finite(report.get("malscore") or 0) or 0.0
     sigs = []
     for s in report.get("signatures") or []:
         if not isinstance(s, dict):
             continue
         name = str(s.get("name", ""))
         cats = [str(c) for c in (s.get("categories") or [])]
-        sev = int(s.get("severity") or 1)
         sigs.append({"name": name, "description": str(s.get("description", ""))[:200],
-                     "severity": max(1, min(3, sev)), "categories": cats[:5]})
+                     "severity": _severity(s.get("severity")), "categories": cats[:5]})
         text = (name + " " + " ".join(cats)).lower()
         if any(h in text for h in RANSOM_HINTS):
             res.ransomware.append(name)
