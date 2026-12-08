@@ -345,8 +345,8 @@ push, report, then wait for the owner's word to start the next one.
 | 3.9 | R5 `detectors/container_extractor.py` | | done |
 | 3.10 | R5 `RansomwareScanner.py` | | done |
 | 3.11 | R5 `detectors/mail_analyzer.py` | | done |
-| 3.12 | R5 the least-covered modules after part 1.4 | | next |
-| 3.13 | Findings into the register; the fix list for approval | decision 5 | |
+| 3.12 | R5 the least-covered modules after part 1.4 | | done |
+| 3.13 | Findings into the register; the fix list for approval | decision 5 | next |
 | 4.x | One part per approved fix batch | decision 5 | |
 | 5.x | One part per chosen development item | decision 6 | |
 
@@ -538,6 +538,8 @@ Notes that are not findings:
   header-only hash import empties the hash layer, plus two small gaps: CR-34.
 - Part 3.11: the mail analyzer bounds and flattens what it writes and
   reports what it skips; very deep MIME nesting stops it: CR-35.
+- Part 3.12: the uncovered lines of the least-covered modules are mostly
+  Windows-only or error paths; no new finding.
 
 ## 13. Assisting skills (Claude Code, optional)
 

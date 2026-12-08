@@ -1890,3 +1890,27 @@ were built in the scratch folder and deleted.
 | errors | any exception while analysing is kept as `mail.error` and shown as partial, not as clean and complete |
 
 One new finding: CR-35.
+
+### Part 3.12: R5 review of the least-covered modules
+
+The modules under 86% in part 1.4 that no earlier part read in full: `core/containment.py`,
+`detectors/fuzzy_hash.py`, `engine/config.py`, `engine/fsutil.py`, `engine/logs.py` and
+`core/tools.py`. Their own tests were run with coverage in a detached worktree at `442ea82`
+(temporary home): 85 passed, 2 skipped. The coverage of that selection alone is lower than the
+whole-suite numbers of part 1.4 (containment 81%, fuzzy hash 72%, config 70%, fsutil 68%,
+logs 77%, tools 84%); the uncovered lines were read.
+
+A first attempt passed a glob that matched no file, so pytest started the whole suite (in the
+worktree, temporary home); it was stopped at once and rerun with an explicit file list. My
+mistake, no effect outside the scratch folder.
+
+| Module | Uncovered lines read | Result |
+|---|---|---|
+| `core/containment.py` | 612-701: Windows process table, `NtSuspendProcess`/`TerminateProcess`, Restart Manager holders | Windows-only; checked by the Windows CI jobs, not on this Mac. A pid is signalled by number after the holder list is read, so pid reuse in that short window is possible (Restart Manager returns a start time that is not compared). Known race, noted as a residual, not a new finding |
+| | protection checks | own pid and its parent, pids 0, 1 and 4, critical Windows processes, protected names, other users' processes and root-owned system binaries are never stopped |
+| `detectors/fuzzy_hash.py` | file read errors, matching loop | read errors give no digest instead of an exception; a malformed signature database is logged and treated as empty; matches need the digest within the configured distance or similarity |
+| `engine/config.py` | rules folder lookup, runtime setup | rules from `rules/` beside the code, else the installed `aegis_sentinel_rules` package; `init_runtime` runs once and logs only where each secret came from, not its value |
+| `engine/fsutil.py` | `open_regular` errors, `write_atomic` failure clean-up | the file type is checked on the opened descriptor (a FIFO swapped in is refused); the temporary file is removed when the write fails |
+| `engine/logs.py`, `core/tools.py` | handler set-up, tool lookup fallbacks | no defect found |
+
+No new finding in this part.
