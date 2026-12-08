@@ -186,7 +186,7 @@ def _html_hidden_reason(attrs: List[Tuple[str, Optional[str]]]) -> str:
 _TAG_OPEN = re.compile(r"<(/?)([A-Za-z][^\t\n\f\r />]*)")
 _ATTR_GAP = re.compile(r"[\t\n\f\r /]*")
 _ATTR_NAME = re.compile(r"[^\t\n\f\r />][^\t\n\f\r /=>]*")
-_ATTR_EQUALS = re.compile(r"[\t\n\f\r ]*=[\t\n\f\r ]*")
+_SPACES = re.compile(r"[\t\n\f\r ]*")
 _ATTR_UNQUOTED = re.compile(r"[^\t\n\f\r >]*")
 _RAW_TEXT_END = {t: re.compile(rf"</{t}(?=[\t\n\f\r />])", re.I) for t in ("script", "style")}
 Attrs = List[Tuple[str, Optional[str]]]
@@ -207,9 +207,9 @@ def _read_attributes(markup: str, pos: int) -> Optional[Tuple[Attrs, int, bool]]
         name = _ATTR_NAME.match(markup, pos)
         pos = name.end()                                    # type: ignore[union-attr]
         value: Optional[str] = None
-        equals = _ATTR_EQUALS.match(markup, pos)
-        if equals:
-            pos = equals.end()
+        after = _SPACES.match(markup, pos).end()            # type: ignore[union-attr]
+        if after < n and markup[after] == "=":
+            pos = _SPACES.match(markup, after + 1).end()    # type: ignore[union-attr]
             if pos < n and markup[pos] in "\"'":
                 close = markup.find(markup[pos], pos + 1)
                 if close < 0:
