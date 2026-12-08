@@ -174,6 +174,17 @@ def _sandbox(s: RansomwareScanner) -> State:
     return _state(detail=f"submit={s.config.get('sandbox_submit', 'suspicious')}")
 
 
+def ocr_state() -> State:
+    """CR-12: whether scanned PDFs (page images) can be read. Optional: without it
+    such a PDF is scanned, and reported partial, with no text read."""
+    import shutil
+
+    from engine import text
+    missing = [] if text.OCR_AVAILABLE else ["pytesseract", "pdf2image"]
+    missing += [tool for tool in ("tesseract", "pdftoppm") if not shutil.which(tool)]
+    return _state(missing, detail="tesseract")
+
+
 def _local_db(s: RansomwareScanner) -> State:
     return _state(detail=f"{len(s.hash_database)} hashes")
 

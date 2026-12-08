@@ -56,6 +56,7 @@ from detectors.signals import (
     VirusTotalSignal,
     YaraSignal,
 )
+from detectors.yara_engine import SEVERITY_ORDER
 
 from .containers import ArchiveHandler, EmbeddedHandler, MailHandler, WebHandler, scan_container
 from .text import extract_suspicious_strings
@@ -339,11 +340,12 @@ class PromptGuardLayer(Layer):
         if ctx.is_archive:
             ctx.text = ""
         elif not ctx.is_mail:      # an e-mail's body was captured by its container
-            llm_on = getattr(scanner.llm_backend, "available", True)
             failures: List[str] = []
             omitted: List[str] = []
-            ctx.text = scanner._extract_text_from_file(ctx.path, allow_ocr=llm_on, errors=failures,
+            # CR-12: OCR whenever it is installed, not only with an LLM
+            ctx.text = scanner._extract_text_from_file(ctx.path, allow_ocr=True, errors=failures,
                                                        omitted=omitted)
+            _yara_on_text(scanner, ctx)
             if failures:              # a parser failed: no text, not "no text in it"
                 extraction["error"] = failures[0]
             if omitted:               # TX-1: a limit left text unread (scan_status partial)
@@ -362,6 +364,39 @@ class PromptGuardLayer(Layer):
         ctx.signals.prompt_guard = PromptGuardSignal(
             injection_status=guard.injection_status, indicators=guard.injection_indicators,
             hidden_text_found=guard.hidden_text_found, hidden_reasons=guard.hidden_reasons)
+
+
+# Documents whose text YARA cannot see in the file's own bytes (compressed PDF
+# streams, zipped Office XML, OCR of page images).
+TEXT_YARA_EXTENSIONS = (".pdf", ".docx", ".docm", ".dotx", ".dotm", ".xlsx", ".xlsm",
+                        ".pptx", ".pptm")
+TEXT_YARA_MAX_BYTES = 4 * 1024 * 1024
+
+
+def _yara_on_text(scanner: RansomwareScanner, ctx: ScanContext) -> None:
+    """CR-12: run the YARA rules over a document's extracted text as well, and add
+    the rules that only the text matched to the yara result (`text_matches`). The
+    text is prose, so the rules see it as a .txt file: their prose guards (a quoted
+    command counts only next to an API that runs it) apply as to an advisory."""
+    if not ctx.text.strip() or not ctx.path.lower().endswith(TEXT_YARA_EXTENSIONS):
+        return
+    found = scanner.yara_engine.scan_file(
+        ctx.path, data=ctx.text.encode("utf-8", "replace")[:TEXT_YARA_MAX_BYTES], ext="txt")
+    if not found.matched:
+        return
+    current = ctx.scan_results.get("yara") or {}
+    known = {m.get("rule") for m in current.get("matches") or []}
+    new = [m for m in found.matches if m.rule not in known]
+    if not new:
+        return
+    matches = list(current.get("matches") or []) + [m.as_dict() for m in new]
+    severities = [str(m.get("severity") or "medium") for m in matches]
+    top = max(severities, key=lambda sev: SEVERITY_ORDER.get(sev, 2))
+    current.update(available=True, matched=True, matches=matches, top_severity=top,
+                   text_matches=sorted(m.rule for m in new))
+    ctx.scan_results["yara"] = current
+    ctx.signals.yara = YaraSignal(matched=True, top_severity=top,
+                                  rules=sorted({str(m.get("rule")) for m in matches}))
 
 
 class RelationshipLayer(Layer):
@@ -605,6 +640,7 @@ ORDER_RULES: Tuple[Tuple[str, str, str], ...] = (
     ("hashes", "sandbox", "sandbox reports are cached by SHA-256"),
     ("mail", "prompt-guard", "the guard reads the e-mail body the mail container sets"),
     ("prompt-guard", "llm", "the LLM reads the text and strings the guard extracts"),
+    ("yara", "prompt-guard", "the guard adds text-only YARA matches to the yara result"),
 )
 FAST_BEFORE_HEAVY = ("hashes", "allowlist", "local-db")
 SANDBOX_LAST = "sandbox"     # its "suspicious" gate scores every earlier layer's signals
