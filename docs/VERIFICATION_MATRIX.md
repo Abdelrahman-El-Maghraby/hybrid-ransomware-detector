@@ -1730,3 +1730,18 @@ Read at `39d730e`. Checks run with the project venv in a scratch folder.
 
 The semantic category is capped at 24 points and cannot reach High alone, so CR-28 can
 at most add a Low or Medium verdict to a clean file; it is still wrong behaviour.
+
+### Part 3.3: R2 review of `gui.py` and `aegis_gui` outside `pages/`
+
+Read at `71119f6` (`app.py` 572 lines, `detail.py` 524, `formatting.py` 371,
+`integration.py` 204, `state.py` 154, `widgets.py` 110, `common.py` 73, `gui.py` 30).
+The page modules follow in part 3.4.
+
+| Check | Result |
+|---|---|
+| exploratory `mypy --check-untyped-defs` over `gui.py` and `aegis_gui` (counted, not fixed) | 14 errors in 5 files (`state.py` 6, `settings.py` 3, `app.py` 2, `integration.py` 2, `widgets.py` 1): missing annotations, `winreg` names on macOS, `store` reassigned after a `None` default. None is a defect on its own |
+| threads and Tk | the canary check and the outbox and cloud deliveries run in daemon threads and hand results back through `self.bus` (a queue) that `_poll` reads on the Tk thread; scans go through the controller and the log through a queue handler. No Tk call from a worker thread was found |
+| settings | `gui_settings.json` holds only folders, extensions, interval and switches, written through a temporary file; secrets go to the OS keyring and never to `.env` (`integration.SECRETS`); every change is validated with `validate_config` before anything is saved |
+| `apply_settings` number fields | `_convert` catches `ValueError` only: `"inf"` or `"1e400"` in a number field raises `OverflowError` out of the save handler, so no message is shown. CR-30 |
+| opening links and files | `formatting.open_path` passes a path as one argument to `open` or `xdg-open` (no shell). The detail window's "Open VirusTotal report" passes `vt["permalink"]` to `webbrowser.open` unchecked; the engine builds it from the hash, but the Reports page also shows saved report files, whose `permalink` is not checked to be an `https://www.virustotal.com/` address. On macOS `webbrowser.open` goes through `open`, which also starts other URL schemes. CR-30 (defence in depth: the report folder is the user's own) |
+| "Open folder" of a mailbox result | `open_path(Path(file_path).parent)` with an `imap://...` path opens `imap:/...`, a mail URL, not a folder. Part of CR-30 |

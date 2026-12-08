@@ -336,8 +336,8 @@ push, report, then wait for the owner's word to start the next one.
 | 2.20 | F15 Docker deployment | decision 3 | not run: Docker Desktop off, decision 3 open; offline checks done |
 | 3.1 | R1 `scoring.py`, `signals.py`, `indicators.yaml` | | done |
 | 3.2 | R1 `ml_classifier.py`, `llm_backends.py` | | done |
-| 3.3 | R2 `gui.py` and the `aegis_gui` modules outside `pages/` | | next |
-| 3.4 | R2 `aegis_gui/pages/` | | |
+| 3.3 | R2 `gui.py` and the `aegis_gui` modules outside `pages/` | | done |
+| 3.4 | R2 `aegis_gui/pages/` | | next |
 | 3.5 | R3 `tools/` | | |
 | 3.6 | R3 `deploy/` scripts | | |
 | 3.7 | R4 files changed after the audit | | |
@@ -392,6 +392,7 @@ before and after.
 | CR-27 | 3.1 | Defect, low. `core/sandbox.summarise_report` takes `int(severity)`; a CAPE signature with severity `"high"` or `"2.5"` raises `ValueError`, and the whole sandbox report is lost | Stage 4: read the severity leniently (number, numeric string, or a name such as low/medium/high), default 1; a test |
 | CR-28 | 3.2 | Defect, medium. `detectors/llm_backends._parse_analysis`: a reply with `"is_suspicious": "false"` or `"no"` is read as suspicious (`bool()` of a string), with the reply's confidence; a NaN confidence becomes 1.0; `explanation` is kept as any type and any length. Ollama requests set no output limit (`num_predict`). Detection impact: a clean file can get up to 24 semantic points (Low or Medium, `is_malicious` true) from a malformed reply | Stage 4: accept only a JSON boolean (or the strings true/false) for the verdict, else no opinion with an error; refuse a non-finite confidence; keep `explanation` as a string of at most 2,000 characters; set `num_predict`; tests for each, and the before-and-after table for the corpus |
 | CR-29 | 3.2 | Defect, low. `detectors/ml_classifier.extract_features` computes `entropy_tail` on the last 4 KiB of the first 8 MiB, while the module documents "the last 4 KiB" of the file. For files over 8 MiB an encrypted tail is not seen | Stage 4: read the file's real last 4 KiB (one extra seek), with a test; this changes a feature, so a trained model must be retrained (none ships), and the rule engine does not use this feature |
+| CR-30 | 3.3 | Weakness, low. GUI: the detail window opens `vt["permalink"]` with `webbrowser.open` without checking it is an `https://www.virustotal.com/` address, and saved report files shown on the Reports page can carry any value; `apply_settings` catches `ValueError` but not `OverflowError` (`inf` in a number field ends the save handler with a traceback, no message); "Open folder" on a mailbox result opens an `imap:` URL | Stage 4: open only VirusTotal https links, catch `OverflowError` (and refuse non-finite numbers) with the usual message, and offer "Open folder" only for local paths; tests without a display through `aegis_gui.integration` and `formatting` |
 
 Notes that are not findings:
 
@@ -513,6 +514,8 @@ Notes that are not findings:
   not match its description (CR-29). The LLM prompt and failure handling are
   sound, but reply parsing reads "false" as suspicious and keeps an
   unbounded explanation (CR-28).
+- Part 3.3: the GUI keeps Tk calls on its own thread, secrets in the keyring
+  and validates settings before saving. Three small gaps: CR-30.
 
 ## 13. Assisting skills (Claude Code, optional)
 
