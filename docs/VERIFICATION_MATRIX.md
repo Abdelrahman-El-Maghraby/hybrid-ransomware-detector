@@ -1981,3 +1981,33 @@ Whole branch at `984cf15` (detached worktree, temporary home): full suite 2,467 
 workflow: clean. Pull request
 [#77](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/77), base
 `review/code-review-2026-12-07`, not merged. Not run here: the CI jobs on Windows and Linux.
+
+### Part 2.20 rerun (2026-12-08): F15 Docker deployment
+
+Decision 3 answered: Docker Desktop started on this Mac (client and server 29.9.3, Compose
+v5.7.0). `bash deploy/check-deployment.sh` at `cd7cbf1` (detached worktree) built
+`aegis-sentinel:4.9.0` and `aegis-sentinel-proxy:4.9.0` and passed in 2 min: 37 checks
+PASS, 0 FAIL. The analysis container has no route and cannot reach 1.1.1.1, 8.8.8.8 (TCP
+and UDP), the cloud metadata address, the Docker gateway, an IPv6 address or DNS; the intel
+service answers only with the token (401 without it), has no `/v1/fetch`, `/v1/proxy` or
+`/v1/http` (404), validates input (422) and refuses unknown e-mail fields (403). Both
+containers run without root, without capabilities, with `no-new-privileges`, seccomp, a
+read-only root and a `noexec,nosuid` `/tmp`; the detection content and the allowlist are
+read-only. Through the TLS proxy `/ready` is 200 with every required layer up, a scan
+returns Clean complete with LLM, VirusTotal and sandbox off, no result cache is left in the
+analysis container and `/version` without a token is 401. No new finding.
+
+### Part 2.17 on-screen pass (2026-12-08): F12 GUI
+
+Decision 4 answered. The GUI ran from `cd7cbf1` with a temporary home and `LLM_PROVIDER=none`,
+and every page was opened on screen (Dashboard, Scan, Monitoring, Protection, Alerts and
+cloud, Reports, Database, Logs, Settings) without starting a scan, autostart, a shortcut,
+canaries or a lock. The pages show the expected state for an empty home: hash database not
+imported, 5 YARA files compiled, VirusTotal key missing, LLM disabled, canaries not deployed,
+an empty vault, the missing `Downloads` folder marked "missing", and Diagnostics listing
+each layer that is off and why. `gui.log` holds no error. Finding: the Logs page opens
+scrolled sideways, so the start of every line is hidden (`LogsPage.on_show` and `append`
+call `see("end")` on a `wrap="none"` text box, which also scrolls to the end of the last
+line): CR-37. Not a finding: on a 1389x868 screen the window's bottom edge (the status
+line) is under the Dock; the window can be moved and resized.
+

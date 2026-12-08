@@ -330,10 +330,10 @@ push, report, then wait for the owner's word to start the next one.
 | 2.14 | F9 monitoring and the service | | done |
 | 2.15 | F10 REST API and intel | | done |
 | 2.16 | F11 rule packs | | done |
-| 2.17 | F12 GUI | decision 4 | done, except the on-screen pass (decision 4) |
+| 2.17 | F12 GUI | decision 4 | done; on-screen pass done 2026-12-08 (CR-37) |
 | 2.18 | F13 tools | | done |
 | 2.19 | F14 packaging | | done |
-| 2.20 | F15 Docker deployment | decision 3 | not run: Docker Desktop off, decision 3 open; offline checks done |
+| 2.20 | F15 Docker deployment | decision 3 | done 2026-12-08: deployment check 37 PASS, 0 FAIL |
 | 3.1 | R1 `scoring.py`, `signals.py`, `indicators.yaml` | | done |
 | 3.2 | R1 `ml_classifier.py`, `llm_backends.py` | | done |
 | 3.3 | R2 `gui.py` and the `aegis_gui` modules outside `pages/` | | done |
@@ -400,6 +400,7 @@ before and after.
 | CR-34 | 3.10 | Weakness, low (one item medium for detection). `RansomwareScanner.py`: `--import-database` accepts a file with the right header and no rows (or rows that are not hashes) and replaces the working hash database, so a wrong file silently empties the hash layer; `--resume-pid abc` ends in a `ValueError` traceback; the cron, systemd and `.desktop` start-up entries do not escape `%` in the install paths | Stage 4: refuse an import with no valid `md5Hash` row and report how many rows were refused (the current database is kept); print a usage error for a non-numeric pid; escape `%` (`%%` for systemd and `.desktop`, `\%` for cron); tests with a header-only file and a `%` path |
 | CR-35 | 3.11 | Weakness, low (missed malicious, reported as partial). `detectors/mail_analyzer._leaf_parts` walks MIME parts recursively: past about 1,000 nested multiparts it raises `RecursionError`, the message is reported "not analysed" and its attachments are not scanned, although Python's parser had read them (an `.exe` inside 2,000 levels) | Stage 4: walk the parts with an explicit stack and a depth limit; past the limit, keep scanning the attachments found and add a partial reason for the depth; test with 2,000 levels. Detection impact: the attachment is scanned |
 | CR-36 | 3.12 | Weakness, low (wrong process could be stopped). `core/containment.signal_processes` stops a holder by pid after the holder list is read; on Windows the Restart Manager start time (`ProcessStartTime`) is read but never compared, and on POSIX nothing ties the pid to the holder found, so a pid reused in that window would be suspended or killed. Part 3.12 first noted it as a residual; reclassified on 2026-12-08 because it can stop the wrong process | Stage 4: keep the start time with each holder and compare it (Windows `GetProcessTimes`, POSIX process create time) right before signalling; skip and report a holder whose start time changed; test with a fake process table |
+| CR-37 | 2.17 | Defect, low (display). The GUI Logs page opens scrolled sideways, so the start of every line is hidden: `aegis_gui/pages/logs.py` `on_show` and `append` call `see("end")` on a `wrap="none"` text box, which also scrolls to the end of the last line. Found in the on-screen pass of 2026-12-08 | Stage 4: after `see("end")` call `xview_moveto(0)`; test that the horizontal view starts at 0 after loading long lines |
 
 ### 12.1 Fix list for approval (decision 5, part 3.13)
 
@@ -414,7 +415,7 @@ corpus and false-positive examples before and after.
 | 4.2 | Wrong results from bad values | CR-24, CR-26, CR-27, CR-28, CR-29, CR-33, CR-34 | CR-29 changes an ML feature: no shipped model, retraining needed for any local one |
 | 4.3 | Reporting, notices and exit codes | CR-1, CR-13, CR-15, CR-16, CR-17, CR-18 | CR-1 and CR-17 share the exit-code change |
 | 4.4 | Services, settings and files | CR-11, CR-14, CR-19, CR-21, CR-22, CR-30, CR-36 | |
-| 4.5 | Deployment, tools and tests | CR-2, CR-3, CR-20, CR-23, CR-25, CR-31 | CR-31 cannot run against Docker until decision 3 |
+| 4.5 | Deployment, tools and tests | CR-2, CR-3, CR-20, CR-23, CR-25, CR-31, CR-37 | Docker Desktop available since 2026-12-08 (decision 3) |
 | Stage 5 | Development candidates | CR-4, CR-5 | with decision 6 |
 
 Notes that are not findings:
@@ -521,15 +522,16 @@ Notes that are not findings:
   work as RULE_PACKS.md says; hostile entries are refused. No new finding.
 - Part 2.17: the GUI tests pass and the tour gives the expected verdicts with
   no clipped label at scales 1, 1.25 and 1.5. Its screenshots showed another
-  window and were deleted: CR-23. The on-screen pass waits for decision 4.
+  window and were deleted: CR-23. On-screen pass (2026-12-08): every page as
+  expected; the Logs page opens scrolled sideways: CR-37.
 - Part 2.18: the tools give their documented outputs and leave the weights
   unchanged, but bad input is often accepted silently: CR-24.
 - Part 2.19: the wheel holds the rules and entry points, the installed
   scanner and the PyInstaller binary give the expected verdicts with every
   production layer up. Installing the lock on Python 3.14 needs openssl@3
   build flags for yara-python: CR-25.
-- Part 2.20: not run (Docker Desktop off; decision 3 open). The deployment
-  tests pass and the deploy scripts parse.
+- Part 2.20: run 2026-12-08 with Docker Desktop: `check-deployment.sh` passed,
+  37 checks, 0 failed (isolation, intel service, TLS proxy). No new finding.
 - Part 3.1: weights and indicators agree between the code and the registry.
   Weight overrides are not value-checked (CR-26) and a non-numeric sandbox
   severity loses the report (CR-27).

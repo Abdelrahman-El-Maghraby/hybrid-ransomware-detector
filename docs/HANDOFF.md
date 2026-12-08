@@ -1,6 +1,6 @@
 # Current task handoff
 
-- Status: active, Stage 3. Parts 1.1 to 2.19 done, 2.20 not run (Docker Desktop off) (2.17 without the on-screen pass, decision 4); the owner asked (2026-12-08) to continue part after part without waiting.
+- Status: active, Stage 3. Parts 1.1 to 2.20 done (2.20 and the 2.17 on-screen pass run 2026-12-08); the owner asked (2026-12-08) to continue part after part without waiting.
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).
 - Active agent: Claude. No other agent is working on this branch.
@@ -44,10 +44,10 @@ vulnerabilities in 77, 59, 6 and 32 packages. The test suite was not run yet
 
 ## Next steps
 
-1. Stage 4, part 4.2 (decision 5: the owner said to continue on 2026-12-08). Part 4.1 done: PR #77 from `fix/4.1-missed-malicious` into the review branch, not merged; full suite 2,467 passed, 10 skipped. CR-1 to CR-36 in the findings register section 7, batches in the plan's section 12.1. Part 2.20 waits for Docker Desktop (decision 3).
+1. Stage 4, part 4.2 (decision 5: the owner said to continue on 2026-12-08). Part 4.1 done: PR #77 from `fix/4.1-missed-malicious` into the review branch, not merged; full suite 2,467 passed, 10 skipped. CR-1 to CR-36 in the findings register section 7, batches in the plan's section 12.1.
 2. Stage 4: the approved fixes for the CR findings.
 
-Exact next action: part 4.2 on branch `fix/4.2-bad-values` from `review/code-review-2026-12-07` (independent of PR #77): failing test first for CR-24, CR-26, CR-27, CR-28, CR-29, CR-33, CR-34; one pull request, not merged. Waiting on the owner: Docker Desktop (2.20, CR-31 test), the on-screen GUI pass (decision 4), removal of old `hrd_test_home_*` folders.
+Exact next action: part 4.2 on branch `fix/4.2-bad-values` from `review/code-review-2026-12-07` (independent of PR #77): failing test first for CR-24, CR-26, CR-27, CR-28, CR-29, CR-33, CR-34; one pull request, not merged. Done 2026-12-08: part 2.20 with Docker Desktop (passed) and the on-screen GUI pass (CR-37, batch 4.5). Branch `fix/4.2-bad-values` has CR-26 (`db366f7`); next CR-24, CR-27, CR-28, CR-29, CR-33, CR-34. RAR checks stay on the Windows CI. Waiting on the owner: removal of old `hrd_test_home_*` folders.
 
 Technical task state only. Update this file on the task branch, never directly
 on main. Reset it to idle as the last commit before the owner merges the task's

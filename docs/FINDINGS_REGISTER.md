@@ -255,7 +255,7 @@ The current matrix, by platform and service, is [VERIFICATION_MATRIX](VERIFICATI
   section 1). Remaining: its runtime verification, below.
 - Whether to run `deploy/kubernetes/verify-cluster.sh` on a dedicated test cluster.
 
-## 7. Code review 2026-12-07 (CR-1 to CR-36)
+## 7. Code review 2026-12-07 (CR-1 to CR-37)
 
 Found in Stages 1 to 3 of the [code review plan](tasks/code-review-and-development-2026-12-07.md);
 each row there (section 12) has the location, the evidence and the proposed fix, and the
@@ -295,6 +295,7 @@ works wrongly; on 2026-12-08 the owner said to continue with the batches below (
 | CR-36 | weakness | containment can stop a reused pid (start time not compared) | 4.4 |
 | CR-31 | weakness | `restore.sh` deletes before it validates; backup archive modes; write probe | 4.5 |
 | CR-23 | defect | `gui_tour.py` captures other windows on macOS | 4.5 |
+| CR-37 | defect | GUI Logs page opens scrolled sideways; the start of each line is hidden | 4.5 |
 | CR-25 | gap | documented install fails on macOS with Python 3.14 (yara-python build) | 4.5 |
 | CR-20 | improvement | test homes are never removed | 4.5 |
 | CR-2 | improvement | Starlette test client deprecation (`httpx`) | 4.5 |
