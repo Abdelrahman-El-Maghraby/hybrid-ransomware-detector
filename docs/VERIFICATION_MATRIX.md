@@ -1776,3 +1776,24 @@ Read at `f6bca2d` (1,432 lines in 8 tools). Their behaviour was exercised in par
 | `splits.py` | deterministic family-grouped split (SHA-256 of seed and group); the label-layout gap is CR-24 |
 
 No new finding in this part.
+
+### Part 3.6: R3 review of `deploy/` scripts
+
+Read at `9ca4bc0`: `backup.sh` 53, `restore.sh` 57, `check-deployment.sh` 60,
+`kubernetes/content-update.sh` 106, `kubernetes/verify-cluster.sh` 572 lines; `isolation_check.py` 205,
+`kubernetes/base/isolation_gate.py` 350, `kubernetes/check_manifests.py` 563 lines. Nothing was run
+against Docker or a cluster (decision 3); `bash -n` is clean on every script.
+
+| Check | Result |
+|---|---|
+| `restore.sh` order | each volume is emptied (`find /v -mindepth 1 -delete`) before its archive is unpacked; a corrupt or truncated `.tar.gz` therefore leaves the live volume empty. The archive is never tested first (`tar -tzf`). CR-31 |
+| `backup.sh` file modes | `umask 077` covers files made by the script, but the volume archives are written inside `docker run --user 0` with the image's umask, so on Linux they are root-owned with default modes. CR-31 |
+| `&&` lists under `set -e` | safe in both scripts: a failing step still fails the script |
+| `check-deployment.sh` | its `chmod 0644` acts only on a temporary copy of the secrets |
+| `content-update.sh` | names `--context` and namespace on every call, asks first, validates image and ConfigMap names and the pack size (900,000 bytes), scales the Deployment back in an `EXIT` trap; the Job has `backoffLimit: 0`, `activeDeadlineSeconds: 600`, `restartPolicy: Never` |
+| `verify-cluster.sh` | `set -uo pipefail` (no `-e`, each check is counted); every `kubectl` call names `--context` and namespace; a Pod is deleted only after its ReplicaSet owner is checked; temporary objects and marker files are removed in an `EXIT` trap |
+| `check_manifests.py` | `yaml.safe_load_all` only |
+| `isolation_gate.py` write probe | removes its probe file if the write succeeds. `isolation_check.py` instead appends `x` to the real `allowlist.txt` when the content mount is writable, so a failed check leaves the allowlist changed. Added to CR-31 |
+| exploratory `mypy --check-untyped-defs` on the three Python files | 1 error: `RESULTS` in `isolation_check.py` needs an annotation. No defect behind it |
+
+One new finding: CR-31.
