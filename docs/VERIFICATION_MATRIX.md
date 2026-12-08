@@ -1655,3 +1655,25 @@ in part 2.16.
 | `profile_layers.py` a folder; `--list` with a missing entry; no input | per-layer times, slowest files and verdicts, `--out` JSON; the missing entry counted as 1 error; exit 2 "no files" |
 | `mbox_to_eml.py` | 2 messages written, 1 duplicate skipped; `--limit 1` writes 1; a missing mbox and a PDF exit 1 with 0 written |
 | `pytest` calibrate, evaluation, fuzzy db, mbox, profile and tools-path tests | 31 passed |
+
+### Part 2.19: F14 packaging (Python 3.14.2, macOS arm64)
+
+From a detached worktree of `6a811ed`, with the isolation of part 2.1. The clean venv
+was made with `uv` from Python 3.14.2 and filled from the hash-pinned
+`requirements.lock` (packages missing from the local cache came from PyPI).
+
+| Run | Result |
+|---|---|
+| `pip wheel --no-deps .` | `hybrid_ransomware_detector-4.9.0-py3-none-any.whl` (533 KB, 112 entries): the 5 YARA files under `aegis_sentinel_rules/`, `api/scan_result.schema.json`, entry points `hrd-scanner`, `hrd-scanner-gui`, `aegis-api`, `aegis-intel`. No `.env`, key, test or cache file |
+| `uv pip install --require-hashes -r requirements.lock` into the clean venv | failed: `yara-python` 4.5.4 has no macOS wheel for Python 3.14 and builds from source; the build is universal2 (arm64 + x86_64) and compiles against Homebrew's default OpenSSL, now 4.1.0, where `ASN1_STRING` is opaque (`incomplete definition of type 'ASN1_STRING'`). CR-25 |
+| the same with `ARCHFLAGS="-arch arm64"` and `CFLAGS`/`LDFLAGS` for `openssl@3` (3.5.9) | installed; `yara` 4.5.4 imports. This Mac's project venv was built the same way (its `yara` links `openssl@3`) |
+| the wheel installed, `hrd-scanner --version` from a folder outside the repository | `hybrid-ransomware-detector 4.9.0` |
+| `hrd-scanner --capabilities cli` | every production layer `up` (YARA included), `production_problems` empty; emulation, LLM, VirusTotal and sandbox disabled as configured |
+| `hrd-scanner --scan-file` 4 corpus files | `invoice.pdf` Critical 100, `clean.docx` Clean 0, `setup.exe` Low 20, `lure.eml` Critical 100; `provenance.rules` bundled, 5 files: the rules load from the installed package |
+| `python build.py` | exit 0. The smoke test passed: `--version` 4.9.0, `clean.pdf` Clean, `invoice.pdf` Critical, every production layer up (YARA 5 rule files, QR through pyzbar), the GUI toolkit bundled. `dist/hrd-scanner-4.9.0-macos-arm64.tar.gz` (260.5 MB); `SHA256SUMS` verifies |
+| the archive's contents | 8,417 entries; names that look like secrets are only library CA bundles (`certifi`, `botocore`) and AWS SDK metadata; no `.env`, key or report |
+| the built `hrd-scanner` on 6 corpus files | `invoice.pdf` Critical 100, `clean.docx` Clean 0, `setup.exe` Low 20, `parcel.zip` Critical 100, `lure.msg` Critical 100, `budget.xlsx` High 70: the same as the CLI in part 2.9 |
+| `pytest tests/test_packaging.py tests/test_macos_packages.py` | 71 passed |
+
+Windows and Linux binaries are left to the release workflow, as the plan says. The build
+folders stayed in the worktree, which was removed after this part.
