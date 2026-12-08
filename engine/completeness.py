@@ -245,6 +245,8 @@ def _budget_gaps(scanner: RansomwareScanner, sr: Dict, ctx: ScanContext,
                           f"message not analysed: {sr['mail']['error']}"))
     if (sr.get("mail") or {}).get("body_not_checked"):
         out.append(reason(PARTIAL, ctx.display, "mail", str(sr["mail"]["body_not_checked"])))
+    if (sr.get("mail") or {}).get("structure_not_kept"):
+        out.append(reason(PARTIAL, ctx.display, "mail", str(sr["mail"]["structure_not_kept"])))
     if (sr.get("mail") or {}).get("attachments_skipped"):
         out.append(reason(PARTIAL, ctx.display, "mail",
                           f"{sr['mail']['attachments_skipped']} attachment(s) not unpacked"))

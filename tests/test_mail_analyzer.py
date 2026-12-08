@@ -287,3 +287,33 @@ def test_corrupt_msg_never_raises(tmp_path):
     p.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + os.urandom(2000))
     res = analyze(p)
     assert res.error and res.attachments == []
+
+
+def _deeply_nested_eml(path: Path, depth: int) -> Path:
+    """`depth` nested multipart/mixed parts with an .exe attachment at the bottom."""
+    head = [b"From: a@vendor.example\r\nTo: user@corp.example\r\nSubject: nested\r\n"
+            b"MIME-Version: 1.0\r\n"]
+    tail = []
+    for i in range(depth):
+        head.append(b'Content-Type: multipart/mixed; boundary="b%d"\r\n\r\n--b%d\r\n' % (i, i))
+        tail.append(b"\r\n--b%d--\r\n" % i)
+    head.append(b"Content-Type: text/plain\r\n\r\nhello\r\n--b%d\r\n" % (depth - 1))
+    head.append(b'Content-Type: application/octet-stream\r\n'
+                b'Content-Disposition: attachment; filename="payload.exe"\r\n'
+                b"Content-Transfer-Encoding: base64\r\n\r\nTVqQAAMAAAAEAAAA//8AALgAAAAA\r\n")
+    path.write_bytes(b"".join(head) + b"".join(reversed(tail)))
+    return path
+
+
+def test_very_deep_mime_nesting_still_reaches_the_attachment(tmp_path):
+    """CR-35: 2,000 nested multiparts used to raise RecursionError in the part walker,
+    so the message read 'not analysed' and the .exe was never scanned."""
+    res = MailAnalyzer().analyze(_deeply_nested_eml(tmp_path / "deep.eml", 2000))
+    assert res.error == ""
+    assert "payload.exe" in res.executable_attachments
+    assert "hello" in res.body_text
+    assert res.structure_not_kept                 # reported as partial, not hidden
+    assert res.as_dict()["structure_not_kept"]
+    shallow = MailAnalyzer().analyze(_deeply_nested_eml(tmp_path / "ok.eml", 20))
+    assert "payload.exe" in shallow.executable_attachments
+    assert not shallow.structure_not_kept

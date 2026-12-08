@@ -411,6 +411,7 @@ class MailResult:
     attachments_skipped: int = 0
     body_text: str = ""             # plain text (HTML stripped) for prompt-guard / LLM
     body_not_checked: str = ""      # TX-1: body text over the limit, not read (partial)
+    structure_not_kept: str = ""    # CR-35: nesting too deep to parse; parts read flat (partial)
     archive_passwords: List[str] = field(default_factory=list)   # "Password: ..." in the mail
     error: str = ""
     detail: str = ""
@@ -450,6 +451,8 @@ class MailResult:
             "rtlo_attachments": self.rtlo_attachments,
             "error": self.error, "detail": self.detail,
             **({"body_not_checked": self.body_not_checked} if self.body_not_checked else {}),
+            **({"structure_not_kept": self.structure_not_kept}
+               if self.structure_not_kept else {}),
         }
 
 
@@ -523,7 +526,14 @@ class MailAnalyzer:
 
     # ----------------------------------------------------------------- EML
     def _parse_eml(self, raw: bytes, sandbox: Path, res: MailResult) -> None:
-        msg = email.message_from_bytes(raw, policy=email.policy.compat32)
+        try:
+            msg = email.message_from_bytes(raw, policy=email.policy.compat32)
+        except RecursionError:
+            # The standard parser recurses once per nested multipart and stops near
+            # 1,000 levels; read every part flat so attachments are still scanned (CR-35).
+            msg = _flat_message(raw)
+            res.structure_not_kept = ("MIME nesting too deep to parse; every part was read "
+                                      "without its nesting")
         self._judge_headers(msg, res)
         plain, html_parts = [], []
         for part in _leaf_parts(msg):
@@ -693,15 +703,53 @@ class MailAnalyzer:
 # ---------------------------------------------------------------------------
 
 def _leaf_parts(msg: Message) -> Iterator[Message]:
-    """Like Message.walk() but treats an attached message/rfc822 as one leaf."""
-    if msg.get_content_type() == "message/rfc822":
-        yield msg
-    elif msg.is_multipart():
-        for sub in msg.get_payload() or []:
-            if isinstance(sub, Message):
-                yield from _leaf_parts(sub)
-    else:
-        yield msg
+    """Like Message.walk() but treats an attached message/rfc822 as one leaf.
+    An explicit stack, not recursion: deep nesting must not stop the walk (CR-35);
+    the message size limit bounds the number of parts."""
+    stack = [msg]
+    while stack:
+        part = stack.pop()
+        if part.get_content_type() != "message/rfc822" and part.is_multipart():
+            subs = [p for p in (part.get_payload() or []) if isinstance(p, Message)]
+            stack.extend(reversed(subs))          # keep document order
+        else:
+            yield part
+
+
+_BOUNDARY = re.compile(rb'boundary\s*=\s*(?:"([^"\r\n]{1,200})"|([^\s;"]{1,200}))', re.I)
+
+
+def _flat_message(raw: bytes) -> Message:
+    """A multipart Message holding the top-level headers and every leaf part of `raw`
+    as direct children, found by splitting on every declared boundary line. No
+    recursion, so any nesting depth is read; the nesting itself is lost."""
+    boundaries = {m.group(1) or m.group(2) for m in _BOUNDARY.finditer(raw)}
+    segments: List[List[bytes]] = [[]]
+    for line in raw.splitlines(keepends=True):
+        bare = line.rstrip(b"\r\n").rstrip(b" \t")
+        if bare.startswith(b"--"):
+            mark = bare[2:-2] if bare.endswith(b"--") and bare[2:-2] in boundaries else bare[2:]
+            if mark in boundaries:
+                segments.append([])
+                continue
+        segments[-1].append(line)
+    top = email.message_from_bytes(b"".join(segments[0]).split(b"\r\n\r\n", 1)[0]
+                                   .split(b"\n\n", 1)[0] + b"\r\n\r\n",
+                                   policy=email.policy.compat32)
+    leaves: List[Union[Message, str]] = []
+    for seg in segments[1:]:
+        if not b"".join(seg).strip():
+            continue
+        part = email.message_from_bytes(b"".join(seg), policy=email.policy.compat32)
+        if not part.get_content_type().startswith("multipart/"):
+            leaves.append(part)
+    flat = Message()
+    for key, value in top.items():
+        if key.lower() not in ("content-type", "content-transfer-encoding"):
+            flat[key] = value
+    flat["Content-Type"] = "multipart/mixed"
+    flat.set_payload(leaves)
+    return flat
 
 
 def _rfc822_bytes(part: Message) -> bytes:
