@@ -1461,3 +1461,25 @@ and `invoice.pdf`, and the passphrases were test values.
 | C with its own key: restore of A's item | "Vault authentication failed" (different key) |
 | C: `--import-key` without `--replace-key` | refused: "A different quarantine key is already installed ...", exit 1 |
 | C: with `--replace-key` | replaced; old key kept as `quarantine.key.bak-<time>` (0600); A's item restored with the same SHA-256 |
+
+### Part 2.12: F7 canaries and containment (Python 3.14.2)
+
+CLI from a detached worktree of `8efad2b`, with the isolation of part 2.1.
+`CANARY_RESPONSE` was empty, so no response action ran. Canaries went only into two
+temporary folders.
+
+| Run | Result |
+|---|---|
+| `--deploy-canaries d1 d2` | 3 decoys per folder (`!000_Finance_Records_Backup.docx`, `!000_Signed_Contracts_Archive.pdf`, `!000_Asset_Inventory.csv`); existing files untouched |
+| `--verify-canaries`, untouched | "6/6 canaries intact", exit 0 |
+| a canary rewritten with random bytes | `[encrypted]` "rewritten with high-entropy data (format now 'unknown', expected 'zip')", exit 2, `canary_alert_<time>.txt` written |
+| a canary renamed to `.docx.lockbit` | `[renamed]` "... appeared beside it - typical of ransomware appending its extension", exit 2 |
+| `HOW_TO_DECRYPT.txt` created beside the canaries | `[ransom_note]`, exit 2, alert file |
+| a canary deleted | `[deleted]`, exit 2, alert file with the containment advice |
+| `--remove-canaries`, all intact | every decoy removed, folders as before, registry empty |
+| `--remove-canaries` after a rewrite or rename | intact decoys removed; the changed file kept with a log warning (FI-3) and the `.lockbit` copy left without a word: CR-15 |
+| `pytest tests/test_containment.py tests/test_canary*.py` | 59 passed, 2 skipped (Windows Restart Manager, `icacls`) |
+
+A first rename attempt was invalid. A changed decoy from the previous step was still in
+place, because removal keeps changed files, so the new deployment skipped that path. The
+rename test was repeated on a fresh deployment.
