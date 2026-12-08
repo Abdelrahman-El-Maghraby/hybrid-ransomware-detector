@@ -57,3 +57,46 @@ def test_cli_failed_import_and_missing_scan_file_exit_1(tmp_path):
     assert run.returncode == 1
     run = _cli(tmp_path, "--scan-file", str(tmp_path / "does-not-exist.pdf"))
     assert run.returncode == 1 and "file not found" in run.stdout
+
+
+# CR-34 ---------------------------------------------------------------------
+
+def test_cr34_header_only_file_keeps_the_working_database(tmp_path):
+    db = tmp_path / "data_file.csv"
+    db.write_text(GOOD)
+    empty = tmp_path / "empty.csv"
+    empty.write_text("FileName,md5Hash,Benign\n")
+    out = RS.import_hash_database(str(empty), str(db))
+    assert out["ok"] is False and db.read_text() == GOOD
+    assert "no valid md5Hash" in out["message"]
+
+
+def test_cr34_rows_without_a_hash_are_refused_and_counted(tmp_path):
+    db = tmp_path / "data_file.csv"
+    db.write_text(GOOD)
+    junk = tmp_path / "junk.csv"
+    junk.write_text("FileName,md5Hash,Benign\na,not-a-hash,0\nb,,1\n")
+    out = RS.import_hash_database(str(junk), str(db))
+    assert out["ok"] is False and db.read_text() == GOOD
+    mixed = tmp_path / "mixed.csv"
+    mixed.write_text(GOOD + "c,zz,0\n")
+    out = RS.import_hash_database(str(mixed), str(db))
+    assert out["ok"] is True and out["entries"] == 1 and out["refused_rows"] == 1
+    assert "1 row(s) refused" in out["message"]
+
+
+def test_cr34_non_numeric_resume_pid_is_a_usage_error(tmp_path):
+    run = _cli(tmp_path, "--resume-pid", "abc")
+    assert run.returncode == 2, run.stdout[-500:] + run.stderr[-500:]
+    assert "Traceback" not in run.stderr and "--resume-pid" in (run.stdout + run.stderr)
+
+
+def test_cr34_percent_in_paths_is_escaped_in_startup_entries():
+    exe, script = "/opt/100%py/bin/python", "/home/u/50%off/RansomwareScanner.py"
+    assert RS._systemd_exec(exe, script) == (
+        'ExecStart="/opt/100%%py/bin/python" "/home/u/50%%off/RansomwareScanner.py" --background')
+    assert RS._desktop_exec(exe, script) == (
+        'Exec="/opt/100%%py/bin/python" "/home/u/50%%off/RansomwareScanner.py" --scan-now')
+    assert RS._cron_line(exe, script).startswith(
+        '@reboot "/opt/100\\%py/bin/python" "/home/u/50\\%off/RansomwareScanner.py" --background')
+    assert RS._systemd_exec("/usr/bin/python3", "") == 'ExecStart="/usr/bin/python3" --background'
