@@ -61,3 +61,47 @@ def test_registry_file_round_trips(tmp_path):
     p = tmp_path / "copy.yaml"
     p.write_text(yaml.safe_dump(data))
     assert load_registry(p).weights == REGISTRY.weights
+
+
+# ---------------------------------------------------------------- CR-26
+@pytest.mark.parametrize("override, why", [
+    ({"W_LOCAL_DB": float("nan")}, "finite"),
+    ({"W_LOCAL_DB": float("inf")}, "finite"),
+    ({"W_LOCAL_DB": "100"}, "number"),
+    ({"W_LOCAL_DB": True}, "number"),
+    ({"W_LOCAL_DB": -5.0}, "0 or more"),
+    ({"W_YARA": {"high": 65.0}}, "missing"),
+    ({"W_YARA": {"critical": 90.0, "high": 65.0, "medium": 40.0, "low": "x"}}, "number"),
+    ({"W_YARA": {"critical": 90.0, "high": 65.0, "medium": 40.0, "low": 18.0, "extra": 1.0}},
+     "unknown"),
+])
+def test_bad_override_values_are_refused(override, why):
+    with pytest.raises(ValueError, match=why):
+        ScoringMatrix(override)
+
+
+def test_a_valid_partial_override_still_loads():
+    m = ScoringMatrix({"W_LOCAL_DB": 0, "W_YARA": {"critical": 80, "high": 60.5, "medium": 40,
+                                                   "low": 10}})
+    assert m.score({"local_db_hit": True}).risk_score == 0
+
+
+def test_start_up_refuses_a_bad_override_file(tmp_path):
+    from engine.validation import validate_config
+    from tests.test_scanner_integration import _config
+    bad = tmp_path / "w.yaml"
+    bad.write_text("weights:\n  W_LOCAL_DB: .nan\n")
+    errors, _ = validate_config(_config(tmp_path, weights_override=str(bad)))
+    assert any("WEIGHTS_OVERRIDE" in e and "finite" in e for e in errors), errors
+    bad.write_text("weights: [1, 2\n")
+    errors, _ = validate_config(_config(tmp_path, weights_override=str(bad)))
+    assert any("WEIGHTS_OVERRIDE" in e for e in errors), errors
+
+
+def test_the_risk_score_stays_within_0_to_100():
+    from detectors.scoring import Contribution
+    from detectors.signals import Signals
+    m = ScoringMatrix()
+    assert m._aggregate([Contribution("x", "technical", -500.0, "")], Signals()).risk_score == 0
+    nan = m._aggregate([Contribution("x", "reputation", float("nan"), "")], Signals())
+    assert nan.risk_score == 80 and nan.verdict == "Critical"   # counted as the category cap
