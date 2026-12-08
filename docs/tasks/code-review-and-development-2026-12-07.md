@@ -327,8 +327,8 @@ push, report, then wait for the owner's word to start the next one.
 | 2.11 | F6 quarantine and keys | | done |
 | 2.12 | F7 canaries and containment | | done |
 | 2.13 | F8 alerts and delivery | | done |
-| 2.14 | F9 monitoring and the service | | next, on the owner's word |
-| 2.15 | F10 REST API and intel | | |
+| 2.14 | F9 monitoring and the service | | done |
+| 2.15 | F10 REST API and intel | | next, on the owner's word |
 | 2.16 | F11 rule packs | | |
 | 2.17 | F12 GUI | decision 4 | |
 | 2.18 | F13 tools | | |
@@ -380,6 +380,9 @@ before and after.
 | CR-15 | 2.12 | `--remove-canaries` keeps a canary whose content changed (FI-3, by design) and says so only in a log line. The summary reads "Removed N canary file(s)" with no count of kept files, and the registry is cleared, so the kept file is no longer tracked. After a rename trip, the `.lockbit` copy is left with no message. Minor | Stage 4: name kept and renamed files in the summary, with a test |
 | CR-16 | 2.13 | Only a CHM gap sends an incomplete-scan notice (`incomplete_alert`). Any other partial scan below the alert floor sends nothing, for example a truncated `.docx` at `Low` 15 `partial`. The plan expects incomplete scans to notify | Stage 4: a notice for every partial scan (kind `incomplete_scan`, with its reasons), with a test |
 | CR-17 | 2.13 | Output failures do not change the exit code. A `--jsonl` file that cannot be written is only a logged error, with exit 0. Alerts left in the outbox after a one-off CLI scan give only log warnings, with exit 0. Nothing retries them unless the background service runs or a later scan flushes them, and there is no command to flush them | Stage 4: report undelivered outputs in the summary and exit code (with CR-1), and add a flush command, with tests |
+| CR-18 | 2.14 | A mailbox scan's attachment names (`scan_results.mail.attachment_results[].name`) hold the temporary folder the message was fetched into (`.../hrd_imap_<random>/1.eml!/...`), in the JSON Lines record and the report. The rest of the result uses the `imap://` path. Minor (a work-folder path in the output) | Stage 4: name members after the `imap://` path, with a test |
+| CR-19 | 2.14 | `--background` has no SIGTERM handler. A service manager's stop (launchd, systemd) ends it without the shutdown path: no log line, and the monitor and job threads are not stopped. No worker was left behind in the test. Minor | Stage 4: handle SIGTERM like Ctrl+C, with a test |
+| CR-20 | 2.14 | `tests/conftest.py` makes a `hrd_test_home_*` folder per run and never removes it (113 had built up on this Mac). Test hygiene | Stage 4: remove it at exit |
 
 Notes that are not findings:
 
@@ -467,6 +470,12 @@ Notes that are not findings:
   recovery, with backoff. A failed scan sends a notice. No secret or work
   folder is in any payload. Notes: CR-16 (non-CHM partial scans send no
   notice), CR-17 (output failures exit 0; no flush command).
+- Part 2.14: IMAP scans each new message once, read-only. The folder
+  monitor scans new and changed files once after they settle, and skips
+  touches, links outside the folder and other extensions. Canary checks
+  run during a long scan, and the background mailbox check scans new
+  messages once. Notes: CR-18 (temporary path in mailbox results), CR-19
+  (no SIGTERM handling), CR-20 (test homes left behind).
 
 ## 13. Assisting skills (Claude Code, optional)
 

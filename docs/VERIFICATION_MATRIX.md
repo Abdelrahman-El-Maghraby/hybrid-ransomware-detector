@@ -1513,3 +1513,34 @@ and every 5 minutes.
 
 Not covered here: real SMTP providers, webhook services and S3 (as the plan says). The
 CHM incomplete-scan notice is covered by `tests/test_incomplete_scan_alert.py` only.
+
+### Part 2.14: F9 monitoring and the service (Python 3.14.2)
+
+CLI from a detached worktree of `0f56c8d`, with the isolation of part 2.1. Local
+stand-ins on 127.0.0.1 only: an IMAP server with implicit TLS (test CA through
+`SSL_CERT_FILE`, a dummy password), and the slow Ollama stand-in of part 2.10 (60 s
+before it answers text holding `SLOW-MARKER`). Canaries went only into a temporary
+folder; `CANARY_RESPONSE` was empty.
+
+| Run | Result |
+|---|---|
+| `--scan-imap`, 2 messages | both scanned (`INBOX UID 1` Critical, `UID 2` Clean), exit 0. State `last_uid` 2. The stand-in log shows `EXAMINE`, `UID FETCH ... (RFC822.SIZE)` and `(BODY.PEEK[])` only: no `STORE`, nothing marked read |
+| `--scan-imap` again | "No new messages in INBOX". The search `UID 3:*` returned UID 2, as RFC 3501 says, and it was not scanned again |
+| a third message added, `--scan-imap` | only `UID 3` scanned; `last_uid` 3 |
+| IMAP result fields | `file_path` is `imap://reader@example.test@localhost/INBOX;UID=n` with no password. But `scan_results.mail.attachment_results[].name` holds the temporary folder of the fetched message (`/var/folders/.../hrd_imap_<random>/1.eml!/Remittance.pdf`), in the JSON Lines record and the report. The folder itself was removed: CR-18 |
+| `--background`, `WATCH_DIRS` a temporary folder: a new PDF | scanned once (`Critical` 100) |
+| the PDF renamed | scanned again under its new name (duplicates are matched per path) |
+| `touch` with no change | not scanned again |
+| a `.docx` written in 3 parts 1 s apart (settle time 2 s) | one scan, of the whole file (36 657 bytes, `High` 65, `complete`) |
+| the content of a watched file changed | scanned again (`Low` 15) |
+| a writer that paused 5 s halfway | two scans: the half file (`Low` 15 `partial`, 18 469 bytes), then the whole file (`High` 70 `complete`). This is expected from the settle time |
+| a `.tmp` file and a link to a file outside the folder | neither scanned |
+| `--background` with canaries, the LLM stand-in holding a 62 s scan of `slow.txt`; a canary rewritten 3 s into the scan | the real-time watcher tripped 1 s later (`CANARY TRIPWIRE TRIGGERED`, alert file). The 1-minute scheduled check also ran and reported at 04:22:00, while the scan was still running (it ended at 04:22:01). One alert file, though the log repeats the CRITICAL lines every minute while the canary stays changed |
+| `IMAP_CHECK_MINUTES=1` in the same service, a fourth message added | the next check scanned 1 new message (`INBOX UID 4`); the check after it scanned 0 |
+| stopping the service | Ctrl+C could not be sent: a background job of a non-interactive shell ignores SIGINT. `SIGTERM` ended it with no worker left, but with no "stopped" line, and the `finally` that stops the monitor and the job threads did not run: CR-19 |
+| `pytest` folder monitor, background reliability and scheduler, canary watch, mailbox | 43 passed |
+
+An unscanned batch member retried alone (no isolated worker could start) was not caused
+on this Mac. `test_a_partly_unscanned_batch_still_delivers_what_was_scanned` covers it,
+and it passed. Every pytest run leaves one `hrd_test_home_*` folder in the temporary
+folder: CR-20. Real IMAP servers are not covered here, as the plan says.
