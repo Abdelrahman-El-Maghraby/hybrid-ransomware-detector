@@ -331,8 +331,8 @@ push, report, then wait for the owner's word to start the next one.
 | 2.15 | F10 REST API and intel | | done |
 | 2.16 | F11 rule packs | | done |
 | 2.17 | F12 GUI | decision 4 | done, except the on-screen pass (decision 4) |
-| 2.18 | F13 tools | | next |
-| 2.19 | F14 packaging | | |
+| 2.18 | F13 tools | | done |
+| 2.19 | F14 packaging | | next |
 | 2.20 | F15 Docker deployment | decision 3 | |
 | 3.1 | R1 `scoring.py`, `signals.py`, `indicators.yaml` | | |
 | 3.2 | R1 `ml_classifier.py`, `llm_backends.py` | | |
@@ -386,6 +386,7 @@ before and after.
 | CR-21 | 2.15 | On SIGTERM, `aegis-api` leaves its spare workers' `aegis_worker_<pid>_*` folders: uvicorn 0.54 re-raises the signal after its shutdown, so the `atexit` call to `service.close` never runs. No worker process is left, and the next start sweeps the folders. Minor | Stage 4: close the service in a FastAPI shutdown (lifespan) hook, with a test |
 | CR-22 | 2.15 | `IntelClient.capabilities()` keeps the first successful answer for the life of the process. With intel down, `/ready` and `/version` still show `llm: up ... via intel` (scans do report the failure as `partial`), and a service intel enables or disables later is not seen until the API restarts. Minor | Stage 4: refresh the answer after a time limit and after a failed call, with a test |
 | CR-23 | 2.17 | `.github/desktop/gui_tour.py` on macOS: `shot()` grabs the screen area of the window, and `app.lift()` does not bring the window in front, so every screenshot showed another application's window (here a Finder window with private file names). Screenshots are uploaded as CI evidence, so on a developer's machine they can capture private content. Each run also leaves an `aegis_gui_tour_*` temporary folder. Minor (a test tool) | Stage 4: bring the window in front (`-topmost` while capturing) and check that the image matches the window, or capture the window itself; remove the folder at the end |
+| CR-24 | 2.18 | The measurement tools accept bad input silently. `evaluate.py` and `calibrate_weights.py` exit 0 and write a report when a `--malicious` folder does not exist ("0 malicious", "detection 0.0 %"), and `evaluate.py` when the `--labels` file does not exist. `tools/splits.load_families` takes the family from the third column, while `build_fuzzy_db.py` documents `sha256,family`; a two-column file gives no labels and no warning, so the family-grouped split is silently lost. `calibrate_weights.py --features-in` a missing file and `build_fuzzy_db.py --merge` a non-JSON file end in Python tracebacks. Medium (wrong measurements can be reported as real) | Stage 4: refuse a missing folder or labels file (exit 2), accept both label layouts by header or warn when no row matched, and turn the two tracebacks into clear errors; tests for each |
 
 Notes that are not findings:
 
@@ -492,6 +493,8 @@ Notes that are not findings:
 - Part 2.17: the GUI tests pass and the tour gives the expected verdicts with
   no clipped label at scales 1, 1.25 and 1.5. Its screenshots showed another
   window and were deleted: CR-23. The on-screen pass waits for decision 4.
+- Part 2.18: the tools give their documented outputs and leave the weights
+  unchanged, but bad input is often accepted silently: CR-24.
 
 ## 13. Assisting skills (Claude Code, optional)
 

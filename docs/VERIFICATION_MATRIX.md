@@ -1629,3 +1629,29 @@ The verdicts and the label measurements come from the widgets, not from the imag
 they stand. Settings saved and read back are covered by the GUI tests above. A visual
 check of the pages still needs decision 4: the owner, or Claude with screenshots once
 the window is reliably in front.
+
+### Part 2.18: F13 tools (Python 3.14.2)
+
+From a detached worktree of `8d16558`, with the isolation of part 2.1. Synthetic inputs:
+5 inert lures from the corpus as "malicious" (folders `FamA`, `FamB`), 4 benign corpus
+files, a labels file, and an mbox of 3 messages (one repeated). `rulepack.py` was run
+in part 2.16.
+
+| Tool and run | Result |
+|---|---|
+| `evaluate.py --malicious --benign --labels` (labels `sha256,family`, as `build_fuzzy_db.py` documents) | exit 0; 5 malicious and 3 benign measured (`.txt` skipped as unsupported); 100 % detection, 0 % false alarms; 2 partial scans reported apart. But "Malicious files without a family label: 5 of 5": `tools/splits.load_families` takes the family from the third column (`sha256,type,family`), so a two-column file gives no labels, with no warning. CR-24 |
+| the same with `sha256,type,family` | 0 of 5 unlabelled; the family table and the 15 % warning appear |
+| `evaluate.py --split test` | exit 0; only the test part (0 malicious, 2 benign with this seed) |
+| `evaluate.py`, a `--malicious` folder that does not exist | exit 0, and a report saying "Malicious files scanned: 0". CR-24 |
+| `evaluate.py`, a `--labels` file that does not exist | exit 0, labels silently empty. CR-24 |
+| `evaluate.py`, empty folders | exit 1, "No supported files found." |
+| `calibrate_weights.py` | exit 0; `features.jsonl`, `weights.json`, `weights.override.yaml` and `summary.md` in the output folder only. `detectors/indicators.yaml` and `detectors/scoring.py` unchanged (SHA-256 before and after), and `git status` clean |
+| `calibrate_weights.py --features-in` (re-use) | exit 0 |
+| `calibrate_weights.py`, a `--malicious` folder that does not exist | exit 0 and a report on 3 files with "detection 0.0 %". CR-24 |
+| `calibrate_weights.py --features-in` a missing file | exit 1 with a Python traceback (`FileNotFoundError`). CR-24 |
+| `calibrate_weights.py` with no input | exit 2, a clear usage error |
+| `build_fuzzy_db.py` (folder families; then labels and `--benign`; then `--merge`) | 4 signatures (1 file too small); with `--benign`, 1 signature that matched a benign file dropped and listed in `*.benign-matches.local.json`; the merge adds 1 new and counts 3 duplicates. The output holds digests, SHA-256 and family names only |
+| `build_fuzzy_db.py`, a missing folder; a `--merge` file that is not JSON | exit 2 "not a folder"; exit 1 with a Python traceback (`JSONDecodeError`). CR-24 |
+| `profile_layers.py` a folder; `--list` with a missing entry; no input | per-layer times, slowest files and verdicts, `--out` JSON; the missing entry counted as 1 error; exit 2 "no files" |
+| `mbox_to_eml.py` | 2 messages written, 1 duplicate skipped; `--limit 1` writes 1; a missing mbox and a PDF exit 1 with 0 written |
+| `pytest` calibrate, evaluation, fuzzy db, mbox, profile and tools-path tests | 31 passed |
