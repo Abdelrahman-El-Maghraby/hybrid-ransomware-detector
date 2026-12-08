@@ -330,8 +330,8 @@ push, report, then wait for the owner's word to start the next one.
 | 2.14 | F9 monitoring and the service | | done |
 | 2.15 | F10 REST API and intel | | done |
 | 2.16 | F11 rule packs | | done |
-| 2.17 | F12 GUI | decision 4 | next |
-| 2.18 | F13 tools | | |
+| 2.17 | F12 GUI | decision 4 | done, except the on-screen pass (decision 4) |
+| 2.18 | F13 tools | | next |
 | 2.19 | F14 packaging | | |
 | 2.20 | F15 Docker deployment | decision 3 | |
 | 3.1 | R1 `scoring.py`, `signals.py`, `indicators.yaml` | | |
@@ -385,6 +385,7 @@ before and after.
 | CR-20 | 2.14 | `tests/conftest.py` makes a `hrd_test_home_*` folder per run and never removes it (113 had built up on this Mac). Test hygiene | Stage 4: remove it at exit |
 | CR-21 | 2.15 | On SIGTERM, `aegis-api` leaves its spare workers' `aegis_worker_<pid>_*` folders: uvicorn 0.54 re-raises the signal after its shutdown, so the `atexit` call to `service.close` never runs. No worker process is left, and the next start sweeps the folders. Minor | Stage 4: close the service in a FastAPI shutdown (lifespan) hook, with a test |
 | CR-22 | 2.15 | `IntelClient.capabilities()` keeps the first successful answer for the life of the process. With intel down, `/ready` and `/version` still show `llm: up ... via intel` (scans do report the failure as `partial`), and a service intel enables or disables later is not seen until the API restarts. Minor | Stage 4: refresh the answer after a time limit and after a failed call, with a test |
+| CR-23 | 2.17 | `.github/desktop/gui_tour.py` on macOS: `shot()` grabs the screen area of the window, and `app.lift()` does not bring the window in front, so every screenshot showed another application's window (here a Finder window with private file names). Screenshots are uploaded as CI evidence, so on a developer's machine they can capture private content. Each run also leaves an `aegis_gui_tour_*` temporary folder. Minor (a test tool) | Stage 4: bring the window in front (`-topmost` while capturing) and check that the image matches the window, or capture the window itself; remove the folder at the end |
 
 Notes that are not findings:
 
@@ -488,6 +489,9 @@ Notes that are not findings:
   complete, compilable and newer; refusals leave the active rules unchanged;
   a signed rollback, removing a key and recovering from an untrusted signer
   work as RULE_PACKS.md says; hostile entries are refused. No new finding.
+- Part 2.17: the GUI tests pass and the tour gives the expected verdicts with
+  no clipped label at scales 1, 1.25 and 1.5. Its screenshots showed another
+  window and were deleted: CR-23. The on-screen pass waits for decision 4.
 
 ## 13. Assisting skills (Claude Code, optional)
 

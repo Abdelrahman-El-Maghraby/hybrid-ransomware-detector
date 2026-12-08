@@ -1610,3 +1610,22 @@ The signature is checked before the archive is opened, so only a trusted signer 
 the installer expand a pack (members are capped at 2,000 files of 20 MiB each, with no
 cap on the total). That is within the trust model and is not recorded as a finding.
 No new finding in this part.
+
+### Part 2.17: F12 GUI (Python 3.14.2)
+
+From a detached worktree of `5fb049c`, with the isolation of part 2.1, on the Mac's own
+display (1440 x 900). The hands-on pass on screen (decision 4) was not done: the owner
+was away.
+
+| Run | Result |
+|---|---|
+| `RUN_GUI_TESTS=1 pytest tests/test_gui_smoke.py` | 4 passed |
+| `pytest tests/test_gui_delivery.py tests/test_gui_integration.py` | 16 passed |
+| `.github/desktop/gui_tour.py` at scale 1, 1.25 and 1.5 | exit 0 each. Verdicts `invoice.pdf` Critical, `notes.docx` Clean, `statement.eml` Critical; all 10 pages shown; no clipped label. At 1.25 and 1.5 the window was fitted to the screen (1440 x 820), below the app's minimum (1280 x 825 and 1536 x 990), so cut-off labels would be recorded, not counted; none was found |
+| the tour's screenshots | not valid evidence. All 32 images showed another application's window (Finder) that was in front of the app: `shot()` grabs the screen area where the window is, and `app.lift()` did not bring it in front on macOS. The images held private file names, so they were deleted at once; none left the scratchpad. CR-23 |
+| temporary folders | each tour run leaves an `aegis_gui_tour_*` folder (10 older ones remain from earlier runs; the 3 from this part were removed). CR-23 |
+
+The verdicts and the label measurements come from the widgets, not from the images, so
+they stand. Settings saved and read back are covered by the GUI tests above. A visual
+check of the pages still needs decision 4: the owner, or Claude with screenshots once
+the window is reliably in front.
