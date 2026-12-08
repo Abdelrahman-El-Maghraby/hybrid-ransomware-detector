@@ -1762,3 +1762,17 @@ Read at `4c69c92` (1,678 lines in 11 modules; `protection.py` 319, `settings.py`
 | secrets on the Outputs page | entry fields are cleared after saving; stored values are shown masked (`mask_key`) |
 
 No new finding in the pages.
+
+### Part 3.5: R3 review of `tools/`
+
+Read at `f6bca2d` (1,432 lines in 8 tools). Their behaviour was exercised in part 2.18.
+
+| Check | Result |
+|---|---|
+| exploratory `mypy --check-untyped-defs tools` | 6 errors in 3 files: dict value types in `calibrate_weights.py` and `profile_layers.py`, a global scanner typed optional and an unannotated set in `evaluate.py`. No defect behind them |
+| external commands | only `refresh_locks.py`: `uv pip compile` and `pip-audit --disable-pip --require-hashes` as argument lists (no shell), writing only to an output folder that may not be the repository; tracked locks are never touched. It resolves for Python 3.12 (`--python-version 3.12`), which is why the locks have no Python 3.14 wheel for `yara-python` (CR-25) |
+| sample handling | `evaluate.py` and `calibrate_weights.py` scan in a `spawn` pool with the cache, sandbox, VirusTotal and LLM off unless asked, and the product's per-worker memory limit; on macOS no memory limit applies (documented in the code, L-C9). `profile_layers.py` scans in this process and is meant for benign folders. `build_fuzzy_db.py` only reads bytes and writes digests. `mbox_to_eml.py` only splits the mailbox |
+| `calibrate_weights.py` proposals | each proposed weight is clamped with `max(0.0, min(100.0, w))`; a NaN coefficient would become 100 there (`min(100.0, nan)` is 100.0). Seen by reading, not reproduced; added to CR-24's fix list |
+| `splits.py` | deterministic family-grouped split (SHA-256 of seed and group); the label-layout gap is CR-24 |
+
+No new finding in this part.
