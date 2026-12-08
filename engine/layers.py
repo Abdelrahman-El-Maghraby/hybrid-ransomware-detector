@@ -251,6 +251,13 @@ class YaraLayer(Layer):
                                       rules=sorted({m.rule for m in res.matches}))
 
 
+# CR-6: content read as a document (its TLSH digest measures text shape)
+DOCUMENT_FORMATS = frozenset({"text", "html", "xml", "rtf", "mht", "pdf"})
+OFFICE_EXTENSIONS = (".doc", ".dot", ".docx", ".docm", ".dotx", ".dotm", ".xls", ".xlt",
+                     ".xlsx", ".xlsm", ".xltx", ".xltm", ".ppt", ".pot", ".pps", ".pptx",
+                     ".pptm", ".potx", ".potm", ".ppsx", ".ppsm", ".odt", ".ods", ".odp")
+
+
 class IntegrityLayer(Layer):
     """Format vs extension, disguised executables, encrypted content."""
     name = "integrity"
@@ -265,10 +272,14 @@ class IntegrityLayer(Layer):
         rtlo_name = visible_name(name) if ctx.depth == 0 and RTLO in name else ""
         if rtlo_name:
             ctx.scan_results["file_integrity"]["rtlo_name"] = rtlo_name
+        fmt = res.detected_format
+        document = (fmt in DOCUMENT_FORMATS
+                    or (fmt in ("zip", "ole") and ctx.path.lower().endswith(OFFICE_EXTENSIONS)))
+        ctx.scan_results["file_integrity"]["document"] = document
         ctx.signals.integrity = IntegritySignal(
             disguised_executable=res.disguised_executable, encrypted_likely=res.encrypted_likely,
             format_mismatch=res.format_mismatch, appended_payload=res.appended_payload,
-            detail=res.detail, rtlo_name=rtlo_name)
+            detail=res.detail, rtlo_name=rtlo_name, document=document)
 
 
 class ElfLayer(Layer):

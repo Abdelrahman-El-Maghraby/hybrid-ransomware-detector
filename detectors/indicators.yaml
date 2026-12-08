@@ -26,6 +26,7 @@ weights:         # points when an indicator fires fully
     low: 18.0
   W_YARA_EXTRA: 8.0   # each additional rule beyond the top one
   W_FUZZY: 72.0   # scaled by structural similarity confidence
+  W_FUZZY_DOCUMENT_ALONE: 45.0   # CR-6: cap for a document whose only hard evidence is a fuzzy match
   W_MACRO_AUTOEXEC: 22.0   # an auto-run trigger exists
   W_MACRO_CRITICAL: 40.0   # first exec/download primitive (Shell, etc.)
   W_MACRO_CRITICAL_EXTRA: 8.0   # each additional critical primitive

@@ -64,6 +64,7 @@ class IntegritySignal:
     appended_payload: Optional[str] = None
     detail: str = ""
     rtlo_name: str = ""          # M30: the file's own name holds a right-to-left override
+    document: bool = False       # CR-6: text, a web page, a PDF or an Office document
 
 
 @dataclass

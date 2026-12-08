@@ -164,7 +164,24 @@ class ScoringMatrix:
     def score(self, signals: Union[Signals, Dict[str, Any]]) -> ScoreResult:
         s = as_signals(signals)
         contribs = [c for scorer in SCORERS for c in scorer(self, s)]
-        return self._aggregate(contribs, s)
+        return self._aggregate(self._cap_document_fuzzy(contribs, s), s)
+
+    def _cap_document_fuzzy(self, contribs: List[Contribution], s: Signals) -> List[Contribution]:
+        """CR-6: in a document, TLSH matches the shape of the text (a shared template
+        matches closely), so a fuzzy match with no other hard evidence is capped at
+        W_FUZZY_DOCUMENT_ALONE (Medium). Programs, and documents with other hard
+        evidence, keep the full weight."""
+        if s.integrity is None or not s.integrity.document:
+            return contribs
+        cap = float(self.W_FUZZY_DOCUMENT_ALONE)
+        fuzzy = [c for c in contribs if c.indicator == "fuzzy_family_match" and c.points > cap]
+        hard = [c for c in contribs if c.indicator != "fuzzy_family_match" and c.points > 0
+                and c.category in ("technical", "reputation", "dynamic")]
+        if not fuzzy or hard:
+            return contribs
+        return [C(c.indicator, c.category, cap,
+                  c.detail + " Capped: a document with no other hard evidence.")
+                if c in fuzzy else c for c in contribs]
 
     def _aggregate(self, contribs: List[Contribution], s: Signals) -> ScoreResult:
         """Per-category caps, the semantic-only clamp, the allowlist, the bands."""
