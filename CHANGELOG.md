@@ -28,6 +28,9 @@ section 39 (part 4.1); finding IDs: `docs/FINDINGS_REGISTER.md` section 7.
   `visibility:hidden`, a zero or 1-unit font, `opacity:0`, `mso-hide:all`,
   zero size, or the `hidden` attribute) in a web page or an e-mail HTML body
   is a confirmed attempt. Hidden HTML without injection phrasing is not scored.
+  The hidden text is read by a linear tag reader, not the stdlib HTMLParser,
+  which is quadratic on unclosed tags before CPython 3.12.11 and 3.9.23
+  (1 MB of `<a` took about 17 minutes on 3.12.10).
 - CR-7: random bytes behind an Office name (a file encrypted by ransomware)
   stay `encrypted_content` and now read complete: the macro parser's failure
   on ciphertext or non-document content is not a gap.

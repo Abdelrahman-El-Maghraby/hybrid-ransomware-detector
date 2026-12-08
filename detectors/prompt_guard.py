@@ -32,12 +32,12 @@ hostile document). Without `defusedxml` the .docx check is skipped.
 
 from __future__ import annotations
 
+import html
 import logging
 import re
 import secrets
 import zipfile
 from dataclasses import dataclass, field
-from html.parser import HTMLParser
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Union
 
@@ -180,17 +180,102 @@ def _html_hidden_reason(attrs: List[Tuple[str, Optional[str]]]) -> str:
     return ""
 
 
-class _HiddenHtml(HTMLParser):
+# A linear tag reader (HTML tokenizer rules, simplified). The stdlib HTMLParser is
+# quadratic on unclosed tags before CPython 3.12.11 / 3.9.23: 1 MB of "<a" took about
+# 17 minutes on 3.12.10, so one crafted mail body could hold a scan.
+_TAG_OPEN = re.compile(r"<(/?)([A-Za-z][^\t\n\f\r />]*)")
+_ATTR_GAP = re.compile(r"[\t\n\f\r /]*")
+_ATTR_NAME = re.compile(r"[^\t\n\f\r />][^\t\n\f\r /=>]*")
+_ATTR_EQUALS = re.compile(r"[\t\n\f\r ]*=[\t\n\f\r ]*")
+_ATTR_UNQUOTED = re.compile(r"[^\t\n\f\r >]*")
+_RAW_TEXT_END = {t: re.compile(rf"</{t}(?=[\t\n\f\r />])", re.I) for t in ("script", "style")}
+Attrs = List[Tuple[str, Optional[str]]]
+
+
+def _read_attributes(markup: str, pos: int) -> Optional[Tuple[Attrs, int, bool]]:
+    """Attributes from `pos` to the tag's closing '>' outside quotes: (attributes,
+    index after the '>', self-closing). None when the tag runs to the end of the
+    input, which then holds no text. Every character is read once."""
+    attrs: Attrs = []
+    n = len(markup)
+    while True:
+        pos = _ATTR_GAP.match(markup, pos).end()            # type: ignore[union-attr]
+        if pos >= n:
+            return None
+        if markup[pos] == ">":
+            return attrs, pos + 1, markup[pos - 1] == "/"
+        name = _ATTR_NAME.match(markup, pos)
+        pos = name.end()                                    # type: ignore[union-attr]
+        value: Optional[str] = None
+        equals = _ATTR_EQUALS.match(markup, pos)
+        if equals:
+            pos = equals.end()
+            if pos < n and markup[pos] in "\"'":
+                close = markup.find(markup[pos], pos + 1)
+                if close < 0:
+                    return None
+                value, pos = markup[pos + 1:close], close + 1
+            else:
+                bare = _ATTR_UNQUOTED.match(markup, pos)
+                value, pos = bare.group(), bare.end()       # type: ignore[union-attr]
+            value = html.unescape(value)
+        attrs.append((name.group().lower(), value))         # type: ignore[union-attr]
+
+
+class _HiddenHtml:
     """Text inside elements an inline style or the `hidden` attribute conceals,
-    one piece per outermost hidden element. HTMLParser is linear and tolerant."""
+    one piece per outermost hidden element. Linear on any input and the same on
+    every Python version."""
 
     def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
         self.stack: List[Tuple[str, str]] = []     # (tag, reason of the hidden ancestor)
+        self.open: Dict[str, int] = {}             # tag -> count in the stack
         self.pieces: List[Tuple[str, List[str]]] = []
         self.skip = 0
 
-    def handle_starttag(self, tag, attrs):
+    def feed(self, markup: str) -> None:
+        pos, n = 0, len(markup)
+        while pos < n:
+            lt = markup.find("<", pos)
+            if lt < 0:
+                self.handle_data(markup[pos:])
+                return
+            if lt > pos:
+                self.handle_data(markup[pos:lt])
+            if markup.startswith("<!--", lt):
+                end = markup.find("-->", lt + 4)
+                if end < 0:
+                    return                         # the rest is a comment
+                pos = end + 3
+                continue
+            tag_open = _TAG_OPEN.match(markup, lt)
+            if tag_open is None:
+                if markup.startswith(("<!", "<?", "</"), lt):   # doctype, CDATA, bogus
+                    end = markup.find(">", lt + 2)
+                    if end < 0:
+                        return
+                    pos = end + 1
+                else:
+                    self.handle_data("<")
+                    pos = lt + 1
+                continue
+            read = _read_attributes(markup, tag_open.end())
+            if read is None:
+                return
+            attrs, pos, self_closing = read
+            tag = tag_open.group(2).lower()
+            if tag_open.group(1):
+                self.handle_endtag(tag)
+            elif not self_closing:                 # <x/> holds no text
+                self.handle_starttag(tag, attrs)
+                raw_end = _RAW_TEXT_END.get(tag)
+                if raw_end is not None:            # script and style text is not markup
+                    found = raw_end.search(markup, pos)
+                    if found is None:
+                        return
+                    pos = found.start()
+
+    def handle_starttag(self, tag: str, attrs: Attrs) -> None:
         if tag in _HTML_SKIP:
             self.skip += 1
             return
@@ -201,22 +286,24 @@ class _HiddenHtml(HTMLParser):
         if reason and not inherited:
             self.pieces.append((reason, []))
         self.stack.append((tag, reason))
+        self.open[tag] = self.open.get(tag, 0) + 1
 
-    def handle_startendtag(self, tag, attrs):
-        return                                     # <x/> holds no text
-
-    def handle_endtag(self, tag):
+    def handle_endtag(self, tag: str) -> None:
         if tag in _HTML_SKIP:
             self.skip = max(0, self.skip - 1)
             return
+        if not self.open.get(tag):                 # a stray end tag costs no stack walk
+            return
         for i in range(len(self.stack) - 1, -1, -1):
             if self.stack[i][0] == tag:
+                for closed, _ in self.stack[i:]:
+                    self.open[closed] -= 1
                 del self.stack[i:]
                 return
 
-    def handle_data(self, data):
+    def handle_data(self, data: str) -> None:
         if not self.skip and self.stack and self.stack[-1][1] and self.pieces:
-            self.pieces[-1][1].append(data)
+            self.pieces[-1][1].append(html.unescape(data))
 
 
 def html_hidden_injection(markup: str) -> HiddenTextResult:
@@ -229,11 +316,7 @@ def html_hidden_injection(markup: str) -> HiddenTextResult:
                               "not checked for hidden text")
         markup = markup[:_MAX_HTML_BYTES]
     parser = _HiddenHtml()
-    try:
-        parser.feed(markup)
-        parser.close()
-    except Exception as e:  # pragma: no cover - HTMLParser is tolerant
-        result.error = f"{type(e).__name__}: {e}"[:200]
+    parser.feed(markup)
     found = _Findings()
     for reason, parts in parser.pieces:
         text = re.sub(r"\s+", " ", "".join(parts)).strip()
