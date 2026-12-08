@@ -255,13 +255,13 @@ The current matrix, by platform and service, is [VERIFICATION_MATRIX](VERIFICATI
   section 1). Remaining: its runtime verification, below.
 - Whether to run `deploy/kubernetes/verify-cluster.sh` on a dedicated test cluster.
 
-## 7. Code review 2026-12-07 (CR-1 to CR-35)
+## 7. Code review 2026-12-07 (CR-1 to CR-36)
 
 Found in Stages 1 to 3 of the [code review plan](tasks/code-review-and-development-2026-12-07.md);
 each row there (section 12) has the location, the evidence and the proposed fix, and the
 [verification matrix](VERIFICATION_MATRIX.md) section 39 has the runs. All are open. On
 2026-12-08 the owner approved fixing, in principle, anything that misses malicious input or
-works wrongly; the batches below wait for decision 5.
+works wrongly; on 2026-12-08 the owner said to continue with the batches below (decision 5).
 
 | ID | Category | Short description | Batch |
 |---|---|---|---|
@@ -292,6 +292,7 @@ works wrongly; the batches below wait for decision 5.
 | CR-21 | defect | `aegis-api` leaves worker folders on SIGTERM | 4.4 |
 | CR-22 | defect | intel capabilities are kept for the life of the process | 4.4 |
 | CR-30 | weakness | GUI: unchecked VirusTotal link, `OverflowError` in settings, `imap:` "Open folder" | 4.4 |
+| CR-36 | weakness | containment can stop a reused pid (start time not compared) | 4.4 |
 | CR-31 | weakness | `restore.sh` deletes before it validates; backup archive modes; write probe | 4.5 |
 | CR-23 | defect | `gui_tour.py` captures other windows on macOS | 4.5 |
 | CR-25 | gap | documented install fails on macOS with Python 3.14 (yara-python build) | 4.5 |

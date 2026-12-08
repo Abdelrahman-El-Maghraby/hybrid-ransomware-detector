@@ -1920,3 +1920,13 @@ No new finding in this part.
 CR-1 to CR-35 were written into [FINDINGS_REGISTER](FINDINGS_REGISTER.md) section 7, with a
 category and a proposed Stage 4 batch each; the batches are in the plan's section 12.1.
 No code was changed. Stage 4 waits for decision 5.
+
+### Part 3.13 follow-up (2026-12-08): CR-36
+
+Two notes from parts 3.9 and 3.12 were checked again before Stage 4.
+`detectors/container_extractor._stream_into` is an ordinary method (the `@staticmethod` at
+line 560 belongs to `_target`), so ZIP members are written through it as intended: no
+finding. The pid-reuse residual of part 3.12 in `core/containment.signal_processes` was
+reclassified as CR-36 (batch 4.4): the Restart Manager `ProcessStartTime` is read and not
+compared, and on POSIX nothing ties the pid to the holder found, so a reused pid could be
+stopped. Read only; no code changed.
