@@ -342,8 +342,8 @@ push, report, then wait for the owner's word to start the next one.
 | 3.6 | R3 `deploy/` scripts | | done |
 | 3.7 | R4 files changed after the audit | | done |
 | 3.8 | R5 `engine/workers.py` | | done |
-| 3.9 | R5 `detectors/container_extractor.py` | | next |
-| 3.10 | R5 `RansomwareScanner.py` | | |
+| 3.9 | R5 `detectors/container_extractor.py` | | done |
+| 3.10 | R5 `RansomwareScanner.py` | | next |
 | 3.11 | R5 `detectors/mail_analyzer.py` | | |
 | 3.12 | R5 the least-covered modules after part 1.4 | | |
 | 3.13 | Findings into the register; the fix list for approval | decision 5 | |
@@ -530,6 +530,8 @@ Notes that are not findings:
   temp-folder rule of the folder monitor still trusts a folder name: CR-32.
 - Part 3.8: the worker protocol is checked before use and fails closed;
   two small gaps in the number checks: CR-33.
+- Part 3.9: the extractor writes only flattened names inside its sandbox
+  and streams through the byte budget; no new finding.
 
 ## 13. Assisting skills (Claude Code, optional)
 

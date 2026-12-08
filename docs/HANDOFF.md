@@ -44,10 +44,10 @@ vulnerabilities in 77, 59, 6 and 32 packages. The test suite was not run yet
 
 ## Next steps
 
-1. Stage 3, parts 3.9 to 3.13 (code review; 3.1 to 3.8 done). Part 2.20 waits for Docker Desktop (decision 3).
+1. Stage 3, parts 3.10 to 3.13 (code review; 3.1 to 3.9 done). Part 2.20 waits for Docker Desktop (decision 3).
 2. Stage 4: the approved fixes for the CR findings.
 
-Exact next action: start part 3.9.
+Exact next action: start part 3.10.
 
 Technical task state only. Update this file on the task branch, never directly
 on main. Reset it to idle as the last commit before the owner merges the task's

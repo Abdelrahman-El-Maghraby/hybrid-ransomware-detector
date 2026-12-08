@@ -1841,3 +1841,20 @@ Read at `14d58e1` (1,465 lines; branch coverage 93% after part 1.4). Exploratory
 | start failure | closes both pipe ends and removes the new temp folder, since no live pid would protect it from the sweep |
 
 One new finding: CR-33.
+
+### Part 3.9: R5 review of `detectors/container_extractor.py`
+
+Read at `16ed817` (1,172 lines; 88% line coverage in part 1.4). Behaviour against archives was
+exercised in part 2.7; this part reads the code paths.
+
+| Check | Result |
+|---|---|
+| where members are written | every member gets its own numbered folder in a `hrd_unpack_` sandbox, under a flattened name (`_target`: base name only, unsafe characters replaced, right-to-left mark removed, Windows device names and dot-only names replaced); the sandbox is removed when the `with` block ends, also after an exception |
+| path and link checks | `_admit` refuses unsafe paths and link entries for every format before extraction; 7-Zip images are streamed with `7z e -so` one regular file at a time, so 7-Zip never writes a file |
+| byte budget | ZIP and image members are streamed through the budget and cut as soon as they pass it; declared sizes, member count and per-member ratio are checked first. 7z (`py7zr` 1.1.4) writes the admitted members itself and the real size is checked afterwards, so its bound relies on `py7zr` keeping to the declared sizes, which `_limits_ok` has already checked against the budget. Not tested with a lying header here |
+| 7z results | a member is taken only if its resolved path is inside the raw folder, is a regular file and not a link |
+| passwords | per-thread extra passwords (from the e-mail) first, then the defaults and the archive's name; every attempt is inside the worker's time limit |
+| nesting | depth over `max_depth` marks a bomb; disk images nest at most two levels |
+| failures | any exception while walking marks the rest of the archive unreadable and the scan goes on with what was read |
+
+No new finding in this part.
