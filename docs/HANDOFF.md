@@ -21,7 +21,7 @@
 - Part 1.1: ruff, mypy, bandit and pip-audit (four lock files) on the project
   venv, Python 3.14.2: all clean. Evidence: VERIFICATION_MATRIX section 39.
 - Parts 1.2 to 2.20: recorded part by part in VERIFICATION_MATRIX section 39
-  and the brief's progress table. Findings CR-1 to CR-25 are in section 12 of
+  and the brief's progress table. Findings CR-1 to CR-27 are in section 12 of
   the brief. The owner approved fixing missed malicious inputs and wrong
   behaviour (weights included where the logic supports it) in Stage 4, each
   with a failing test first.
@@ -44,10 +44,10 @@ vulnerabilities in 77, 59, 6 and 32 packages. The test suite was not run yet
 
 ## Next steps
 
-1. Stage 3, parts 3.1 to 3.13 (code review). Part 2.20 waits for Docker Desktop (decision 3).
+1. Stage 3, parts 3.2 to 3.13 (code review; 3.1 done). Part 2.20 waits for Docker Desktop (decision 3).
 2. Stage 4: the approved fixes for the CR findings.
 
-Exact next action: start part 3.1.
+Exact next action: start part 3.2.
 
 Technical task state only. Update this file on the task branch, never directly
 on main. Reset it to idle as the last commit before the owner merges the task's

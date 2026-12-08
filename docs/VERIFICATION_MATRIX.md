@@ -1693,3 +1693,22 @@ without a daemon, from a detached worktree of `45075b1`:
 
 Part 3.6 reads these scripts. The deployment checks still need either Docker Desktop
 started by the owner or the `docker` and `k8s-verify` workflows in CI.
+
+### Part 3.1: R1 review of `scoring.py`, `signals.py`, `indicators.yaml`
+
+Read at `3f43378` with the six questions of the brief (correct, safe against a hostile
+file, bounded, tested, clear, nothing unused). Checks run in a scratch folder with the
+project venv.
+
+| Check | Result |
+|---|---|
+| weights used in `scoring.py` against `indicators.yaml` | every `m.W_*` used exists in `weights`, and every weight is used; every indicator name emitted has an entry in `indicators`, and every entry is emitted; no category differs between the code and the registry |
+| caps and the semantic-only rule | semantic 24 plus statistical 20 is 44, under `semantic_only_max` 49, so the two soft categories together stay Medium; technical, reputation and dynamic count as hard signals, as documented |
+| `WEIGHTS_OVERRIDE` values (`Registry.with_overrides` checks only names and dict-or-number shape) | `W_LOCAL_DB: .nan`: a local-database hit scores **49 Medium, `is_malicious` false**. `W_LOCAL_DB: "100"`: scoring raises `TypeError` for any database hit. `W_YARA.high: -500`: risk score -500, verdict "Critical" (`_band` falls through), `is_malicious` false. `W_YARA` with only `high`: every YARA match raises `KeyError: 'medium'`. `check_config` only checks that the file exists. CR-26 |
+| `core/sandbox.summarise_report`, the signature severity | `int(s.get("severity") or 1)`: a CAPE report with severity `"high"` or `"2.5"` raises `ValueError`, so the whole report is lost, not just that field. CR-27 |
+| allowlist | the evidence is kept and not scored unless the local database also has the hash; `is_malicious` false. As documented |
+| container scoring | an archive, mail, web page or embedded file is scored as its worst member, prefixed; member categories are kept, so the caps and the semantic-only rule still apply |
+| clarity | one scorer per layer in `SCORERS`, typed signals with unknown keys refused (`Signals.from_dict`). `_embedded` reuses the indicator name `mail_archive_password_in_body` for a document opened with a password from the message; the label then says "archive" for a document. Minor, noted under CR-26's fix list as a naming clean-up, not a separate finding |
+
+Tests that would catch a regression exist for the scoring rules (`tests/test_scoring*.py`
+and the regression corpus); none feeds a bad override or a non-numeric sandbox severity.
