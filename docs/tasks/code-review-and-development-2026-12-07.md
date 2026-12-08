@@ -343,8 +343,8 @@ push, report, then wait for the owner's word to start the next one.
 | 3.7 | R4 files changed after the audit | | done |
 | 3.8 | R5 `engine/workers.py` | | done |
 | 3.9 | R5 `detectors/container_extractor.py` | | done |
-| 3.10 | R5 `RansomwareScanner.py` | | next |
-| 3.11 | R5 `detectors/mail_analyzer.py` | | |
+| 3.10 | R5 `RansomwareScanner.py` | | done |
+| 3.11 | R5 `detectors/mail_analyzer.py` | | next |
 | 3.12 | R5 the least-covered modules after part 1.4 | | |
 | 3.13 | Findings into the register; the fix list for approval | decision 5 | |
 | 4.x | One part per approved fix batch | decision 5 | |
@@ -396,6 +396,7 @@ before and after.
 | CR-31 | 3.6 | Weakness, medium. `deploy/restore.sh` empties each volume before unpacking its archive and never tests the archive, so a corrupt backup leaves the volume empty and the stack down; `deploy/backup.sh` writes volume archives as root with the container's umask, so they are not private on Linux despite `umask 077`; `deploy/isolation_check.py` appends to the real `allowlist.txt` when it can and does not undo it | Stage 4: `tar -tzf` every archive (and the config archive) before deleting anything, and unpack into a fresh folder then swap; `chmod 600` the archives inside the backup container (or `--user` the host uid); make the write probe use and remove its own file as `isolation_gate.py` does; tests in `tests/test_deployment.py` that read the scripts |
 | CR-32 | 3.7 | Weakness, medium (missed malicious). The folder monitor skips any file inside a folder of the system temp folder whose name starts with `aegis_worker_`, `aegis_api_`, `aegis_warmup_`, `aegis_intel_` or `hrd_` (`core/folder_watch._in_own_temp_folder`); the test is the name only, so any program can drop a file into `$TMPDIR/hrd_x/` and the real-time monitor does not scan it. On Windows `%TEMP%` is inside the user's home | Stage 4: skip only folders this install made (record each `mkdtemp` path the scanner creates, or check a marker file the scanner writes with its own random value), so a look-alike folder is scanned; failing test first with `$TMPDIR/hrd_evil/payload.exe`. Detection impact: files dropped there are scanned again |
 | CR-33 | 3.8 | Weakness, low. `engine/workers.check_reply`: a member contribution whose `points` is an integer too large for a float (`10**400`) raises `OverflowError` instead of `InvalidReply`, so the parent reports a dead worker rather than an invalid reply (the file still fails closed); `risk_score` and contribution points are checked for type and finiteness but not range (`-10**30` is accepted into the result) | Stage 4: turn `OverflowError` into `InvalidReply` in `_check_contributions` and `_check_result`, and refuse a `risk_score` outside 0 to 100 and points outside the scorer's bounds; tests in `tests/test_workers.py` |
+| CR-34 | 3.10 | Weakness, low (one item medium for detection). `RansomwareScanner.py`: `--import-database` accepts a file with the right header and no rows (or rows that are not hashes) and replaces the working hash database, so a wrong file silently empties the hash layer; `--resume-pid abc` ends in a `ValueError` traceback; the cron, systemd and `.desktop` start-up entries do not escape `%` in the install paths | Stage 4: refuse an import with no valid `md5Hash` row and report how many rows were refused (the current database is kept); print a usage error for a non-numeric pid; escape `%` (`%%` for systemd and `.desktop`, `\%` for cron); tests with a header-only file and a `%` path |
 
 Notes that are not findings:
 
@@ -532,6 +533,8 @@ Notes that are not findings:
   two small gaps in the number checks: CR-33.
 - Part 3.9: the extractor writes only flattened names inside its sandbox
   and streams through the byte budget; no new finding.
+- Part 3.10: the CLI runs its system commands without a shell; a
+  header-only hash import empties the hash layer, plus two small gaps: CR-34.
 
 ## 13. Assisting skills (Claude Code, optional)
 

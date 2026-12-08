@@ -1858,3 +1858,19 @@ exercised in part 2.7; this part reads the code paths.
 | failures | any exception while walking marks the rest of the archive unreadable and the scan goes on with what was read |
 
 No new finding in this part.
+
+### Part 3.10: R5 review of `RansomwareScanner.py`
+
+Read at `b3e74a4` (1,139 lines). The autostart and shortcut commands were read, not run (standing
+constraint). CLI probes ran in a detached worktree with a temporary home.
+
+| Check | Result |
+|---|---|
+| external commands | `launchctl`, `systemctl --user` and `crontab` as argument lists, no shell; the launchd plist is written with `plistlib` (L-C5) |
+| paths written into start-up entries | the cron line, the systemd `ExecStart` and the Linux `.desktop` `Exec` put the interpreter and script paths in double quotes without escaping `%`. Cron turns `%` into a newline, systemd expands `%` specifiers and `.desktop` files treat `%` as a field code, so an install path holding `%` gives a broken start-up entry. Seen by reading, not run. CR-34 |
+| `--resume-pid abc` | `ValueError` traceback (exit 1) instead of a message; `--resume-pid 99999999` is refused with a clear line |
+| `--import-database` | a missing file gives a clear error; a file with only the header (`FileName,md5Hash,Benign`) is accepted as "validated, 0 entries" and replaces the working hash database. Rows are counted, not checked. CR-34 |
+| containment release | resumes only pids the tripwire recorded; unlocking is logged with the user name |
+| exploratory `mypy --check-untyped-defs` | 22 errors, mostly `CONFIG` values typed `object` and `sys.stdout.reconfigure`; no defect behind those read |
+
+One new finding: CR-34.
