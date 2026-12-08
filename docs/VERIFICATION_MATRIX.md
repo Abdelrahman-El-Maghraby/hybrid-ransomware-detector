@@ -1677,3 +1677,19 @@ was made with `uv` from Python 3.14.2 and filled from the hash-pinned
 
 Windows and Linux binaries are left to the release workflow, as the plan says. The build
 folders stayed in the worktree, which was removed after this part.
+
+### Part 2.20: F15 Docker deployment (not run on this Mac)
+
+Docker Desktop was not running (`docker info`: no socket at `~/.docker/run/docker.sock`),
+and starting it is the owner's decision (decision 3), which was still open. Without
+it the `compose` plugin is not available either, so `docker compose build`,
+`docker compose config` and `deploy/check-deployment.sh` were **not run**. What ran
+without a daemon, from a detached worktree of `45075b1`:
+
+| Run | Result |
+|---|---|
+| `pytest tests/test_deploy_env_version.py tests/test_deploy_settings.py tests/test_deployment.py` | 39 passed |
+| `bash -n` on `deploy/backup.sh`, `deploy/restore.sh`, `deploy/check-deployment.sh`, `deploy/kubernetes/verify-cluster.sh`, `deploy/kubernetes/content-update.sh` | no syntax error. `shellcheck` and `hadolint` are not installed here |
+
+Part 3.6 reads these scripts. The deployment checks still need either Docker Desktop
+started by the owner or the `docker` and `k8s-verify` workflows in CI.

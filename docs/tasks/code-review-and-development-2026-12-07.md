@@ -333,8 +333,8 @@ push, report, then wait for the owner's word to start the next one.
 | 2.17 | F12 GUI | decision 4 | done, except the on-screen pass (decision 4) |
 | 2.18 | F13 tools | | done |
 | 2.19 | F14 packaging | | done |
-| 2.20 | F15 Docker deployment | decision 3 | next |
-| 3.1 | R1 `scoring.py`, `signals.py`, `indicators.yaml` | | |
+| 2.20 | F15 Docker deployment | decision 3 | not run: Docker Desktop off, decision 3 open; offline checks done |
+| 3.1 | R1 `scoring.py`, `signals.py`, `indicators.yaml` | | next |
 | 3.2 | R1 `ml_classifier.py`, `llm_backends.py` | | |
 | 3.3 | R2 `gui.py` and the `aegis_gui` modules outside `pages/` | | |
 | 3.4 | R2 `aegis_gui/pages/` | | |
@@ -500,6 +500,8 @@ Notes that are not findings:
   scanner and the PyInstaller binary give the expected verdicts with every
   production layer up. Installing the lock on Python 3.14 needs openssl@3
   build flags for yara-python: CR-25.
+- Part 2.20: not run (Docker Desktop off; decision 3 open). The deployment
+  tests pass and the deploy scripts parse.
 
 ## 13. Assisting skills (Claude Code, optional)
 
