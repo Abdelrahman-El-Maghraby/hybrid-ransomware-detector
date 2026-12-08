@@ -335,8 +335,8 @@ push, report, then wait for the owner's word to start the next one.
 | 2.19 | F14 packaging | | done |
 | 2.20 | F15 Docker deployment | decision 3 | not run: Docker Desktop off, decision 3 open; offline checks done |
 | 3.1 | R1 `scoring.py`, `signals.py`, `indicators.yaml` | | done |
-| 3.2 | R1 `ml_classifier.py`, `llm_backends.py` | | next |
-| 3.3 | R2 `gui.py` and the `aegis_gui` modules outside `pages/` | | |
+| 3.2 | R1 `ml_classifier.py`, `llm_backends.py` | | done |
+| 3.3 | R2 `gui.py` and the `aegis_gui` modules outside `pages/` | | next |
 | 3.4 | R2 `aegis_gui/pages/` | | |
 | 3.5 | R3 `tools/` | | |
 | 3.6 | R3 `deploy/` scripts | | |
@@ -390,6 +390,8 @@ before and after.
 | CR-25 | 2.19 | The documented install, `pip install --require-hashes -r requirements.lock` (README, Python 3.12 and later), fails on macOS with Python 3.14 and current Homebrew: `yara-python` 4.5.4 has no wheel there, and its source build (universal2, against Homebrew's default OpenSSL 4.1) stops on `incomplete definition of type 'ASN1_STRING'`. It builds with `ARCHFLAGS="-arch arm64"` and `openssl@3` include and library paths. No document says so; without YARA the scanner loses a production layer. Deployment requirement, medium | Stage 4: document the build flags (README install section) and check for a `yara-python` release with Python 3.14 wheels or OpenSSL 4 support; a CI job on macOS with Python 3.14 that installs from the lock |
 | CR-26 | 3.1 | Defect, medium. `detectors/registry.py` `with_overrides` checks only weight names and shape, and `engine/validation.py` only that the `WEIGHTS_OVERRIDE` file exists. A NaN weight turns a local-database hit into 49 Medium, not malicious; a string weight raises `TypeError` while scoring; a negative weight gives -500 labelled Critical but not malicious; a partial table (`W_YARA` with only `high`) raises `KeyError` on every YARA match. Detection impact: none with valid weights | Stage 4: refuse at start-up any override value that is not a finite number of at least 0, and any table missing a key of the default; clamp the risk score to 0-100 in `_aggregate`; tests for each case. Also rename the indicator `_embedded` emits for a document opened with a password from the message |
 | CR-27 | 3.1 | Defect, low. `core/sandbox.summarise_report` takes `int(severity)`; a CAPE signature with severity `"high"` or `"2.5"` raises `ValueError`, and the whole sandbox report is lost | Stage 4: read the severity leniently (number, numeric string, or a name such as low/medium/high), default 1; a test |
+| CR-28 | 3.2 | Defect, medium. `detectors/llm_backends._parse_analysis`: a reply with `"is_suspicious": "false"` or `"no"` is read as suspicious (`bool()` of a string), with the reply's confidence; a NaN confidence becomes 1.0; `explanation` is kept as any type and any length. Ollama requests set no output limit (`num_predict`). Detection impact: a clean file can get up to 24 semantic points (Low or Medium, `is_malicious` true) from a malformed reply | Stage 4: accept only a JSON boolean (or the strings true/false) for the verdict, else no opinion with an error; refuse a non-finite confidence; keep `explanation` as a string of at most 2,000 characters; set `num_predict`; tests for each, and the before-and-after table for the corpus |
+| CR-29 | 3.2 | Defect, low. `detectors/ml_classifier.extract_features` computes `entropy_tail` on the last 4 KiB of the first 8 MiB, while the module documents "the last 4 KiB" of the file. For files over 8 MiB an encrypted tail is not seen | Stage 4: read the file's real last 4 KiB (one extra seek), with a test; this changes a feature, so a trained model must be retrained (none ships), and the rule engine does not use this feature |
 
 Notes that are not findings:
 
@@ -507,6 +509,10 @@ Notes that are not findings:
 - Part 3.1: weights and indicators agree between the code and the registry.
   Weight overrides are not value-checked (CR-26) and a non-numeric sandbox
   severity loses the report (CR-27).
+- Part 3.2: the ML layer is bounded and loads models safely; one feature does
+  not match its description (CR-29). The LLM prompt and failure handling are
+  sound, but reply parsing reads "false" as suspicious and keeps an
+  unbounded explanation (CR-28).
 
 ## 13. Assisting skills (Claude Code, optional)
 

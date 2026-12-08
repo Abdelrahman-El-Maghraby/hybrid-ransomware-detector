@@ -1712,3 +1712,21 @@ project venv.
 
 Tests that would catch a regression exist for the scoring rules (`tests/test_scoring*.py`
 and the regression corpus); none feeds a bad override or a non-numeric sandbox severity.
+
+### Part 3.2: R1 review of `ml_classifier.py`, `llm_backends.py`
+
+Read at `39d730e`. Checks run with the project venv in a scratch folder.
+
+| Check | Result |
+|---|---|
+| ML feature extraction bounds | reads at most 8 MiB; windows capped at 2,048; PE sections capped at 96 and imports at 512. A crafted 8 MiB PE with 96 sections of 8 MiB each: `extract_features` 1.44 s (one 8 MiB entropy 0.05 s). Bounded |
+| ML model loading | `joblib` (pickle) loads only a file owned by the user or root and not writable by group or others, of the expected format and feature list, saved by the same scikit-learn version; otherwise the rule engine is used and `load_error` says why. Saved models are 0600 |
+| ML `entropy_tail` | computed on the last 4 KiB of the first 8 MiB, not of the file, although the module documentation says "the last 4 KiB". For files over 8 MiB, an encrypted tail (intermittent encryption) is not seen by this feature. CR-29 |
+| LLM prompt | system role holds the instructions; the document goes in the user role between `<UNTRUSTED_DATA_nonce>` markers with a fresh nonce; temperature 0; JSON asked for. `PROMPT_VERSION` keys the cache to the prompt text |
+| LLM failures | an empty, non-JSON or verdict-less reply, an HTTP error or an exception is "no opinion" with `error`, so the scan is `partial`, not clean |
+| LLM reply parsing (`_parse_analysis`) | `"is_suspicious": "false"` and `"no"` give `is_malicious` **true** (`bool()` of a non-empty string), with the reply's confidence; `"confidence_score": NaN` becomes 1.0 (`min(1.0, nan)` is 1.0); `explanation` is passed on as any JSON type (a dict was kept) and any length (50,000 characters kept), into the report and JSON Lines. CR-28 |
+| LLM output size | OpenAI requests set `max_tokens` 1000; Ollama requests set no `num_predict`, so the reply length is bounded only by the time-out. Part of CR-28 |
+| `auto` provider | prefers a reachable local Ollama, falls back to OpenAI only with a key and logs that documents leave the machine. As documented |
+
+The semantic category is capped at 24 points and cannot reach High alone, so CR-28 can
+at most add a Low or Medium verdict to a clean file; it is still wrong behaviour.
