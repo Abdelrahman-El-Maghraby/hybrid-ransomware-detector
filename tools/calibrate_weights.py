@@ -132,7 +132,9 @@ def fit_logistic(X: List[List[float]], y: List[int], l2: float = 1.0, epochs: in
 def to_points(b: float, w: List[float]) -> List[float]:
     """Coefficients -> points: a file whose logit is 0 (p = 0.5) sits exactly on HIGH."""
     scale = HIGH / max(-b, 0.5)
-    return [max(0.0, min(100.0, wj * scale)) for wj in w]
+    # CR-24: min(100, nan) is 100; a non-finite coefficient proposes nothing (nan)
+    return [max(0.0, min(100.0, wj * scale)) if math.isfinite(wj * scale) else math.nan
+            for wj in w]
 
 
 def score_rows(rows: List[Dict], weights: Dict[str, float]) -> List[int]:
@@ -183,7 +185,8 @@ def calibrate(rows: Iterable[Dict], min_support: int = 10, folds: int = 5,
             return dict(current)
         b, w = fit_logistic(X, y)
         pts = dict(zip(names, to_points(b, w)))
-        return {k: (pts[k] if sum(support[k].values()) >= min_support else current[k])
+        return {k: (pts[k] if sum(support[k].values()) >= min_support
+                    and math.isfinite(pts[k]) else current[k])
                 for k in names}
 
     proposed = fit(rows)
@@ -207,7 +210,8 @@ def calibrate(rows: Iterable[Dict], min_support: int = 10, folds: int = 5,
 
     table = [{"indicator": k, "current": round(current[k], 1), "proposed": round(proposed[k], 1),
               "change": round(proposed[k] - current[k], 1), **support[k],
-              "kept_current": sum(support[k].values()) < min_support} for k in names]
+              "kept_current": (sum(support[k].values()) < min_support
+                               or proposed[k] == current[k])} for k in names]
     table.sort(key=lambda t: -abs(t["change"]))
     return {
         "indicators": table,
@@ -269,12 +273,25 @@ def main(argv: Optional[List[str]] = None) -> int:
                     help="fit only on this part of the family-grouped split (tools/splits.py); "
                          "use 'calibration', then evaluate.py --split test")
     a = ap.parse_args(argv)
-    a.out.mkdir(parents=True, exist_ok=True)
+    # CR-24: refuse missing inputs before anything is written
     if a.features_in:
-        rows = [json.loads(line) for line in a.features_in.read_text().splitlines() if line.strip()]
+        if not a.features_in.is_file():
+            ap.error(f"features file not found: {a.features_in}")
+        try:
+            rows = [json.loads(line) for line in a.features_in.read_text().splitlines()
+                    if line.strip()]
+        except (ValueError, UnicodeDecodeError) as e:
+            ap.error(f"{a.features_in} is not a JSON-lines features file ({e})")
     else:
         if not a.malicious or not a.benign:
             ap.error("give --malicious and --benign folders, or --features-in")
+        for folder in [*a.malicious, *a.benign]:
+            if not folder.expanduser().is_dir():
+                ap.error(f"not a folder: {folder}")
+    if a.labels and not Path(a.labels).expanduser().is_file():
+        ap.error(f"labels file not found: {a.labels}")
+    a.out.mkdir(parents=True, exist_ok=True)
+    if not a.features_in:
         rows = scan_folders(a.malicious, a.benign)
         with open(a.out / "features.jsonl", "w") as fh:
             for r in rows:

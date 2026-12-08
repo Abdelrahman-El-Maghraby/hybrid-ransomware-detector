@@ -162,6 +162,20 @@ def main(argv=None) -> int:
     if not a.samples.is_dir():
         print(f"not a folder: {a.samples}", file=sys.stderr)
         return 2
+    if a.labels and not a.labels.is_file():
+        print(f"labels file not found: {a.labels}", file=sys.stderr)
+        return 2
+    if a.merge and a.merge.exists():
+        # CR-24: a clear error, not a traceback, for a file that is not a database
+        try:
+            existing = json.loads(a.merge.read_text(encoding="utf-8"))
+        except (ValueError, UnicodeDecodeError) as e:
+            print(f"--merge {a.merge}: not a JSON database ({e})", file=sys.stderr)
+            return 2
+        if not (isinstance(existing, dict) and isinstance(existing.get("signatures", []), list)):
+            print(f"--merge {a.merge}: not a fuzzy database (no signatures list)",
+                  file=sys.stderr)
+            return 2
     local: List[Dict] = []
     db = build(a.samples, a.labels, a.benign, a.merge, a.dedup, local_report=local)
     a.out.write_text(json.dumps(db, indent=2))
