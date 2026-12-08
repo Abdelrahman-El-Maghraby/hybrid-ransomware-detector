@@ -346,7 +346,7 @@ push, report, then wait for the owner's word to start the next one.
 | 3.10 | R5 `RansomwareScanner.py` | | done |
 | 3.11 | R5 `detectors/mail_analyzer.py` | | done |
 | 3.12 | R5 the least-covered modules after part 1.4 | | done |
-| 3.13 | Findings into the register; the fix list for approval | decision 5 | next |
+| 3.13 | Findings into the register; the fix list for approval | decision 5 | done; waits for decision 5 |
 | 4.x | One part per approved fix batch | decision 5 | |
 | 5.x | One part per chosen development item | decision 6 | |
 
@@ -398,6 +398,22 @@ before and after.
 | CR-33 | 3.8 | Weakness, low. `engine/workers.check_reply`: a member contribution whose `points` is an integer too large for a float (`10**400`) raises `OverflowError` instead of `InvalidReply`, so the parent reports a dead worker rather than an invalid reply (the file still fails closed); `risk_score` and contribution points are checked for type and finiteness but not range (`-10**30` is accepted into the result) | Stage 4: turn `OverflowError` into `InvalidReply` in `_check_contributions` and `_check_result`, and refuse a `risk_score` outside 0 to 100 and points outside the scorer's bounds; tests in `tests/test_workers.py` |
 | CR-34 | 3.10 | Weakness, low (one item medium for detection). `RansomwareScanner.py`: `--import-database` accepts a file with the right header and no rows (or rows that are not hashes) and replaces the working hash database, so a wrong file silently empties the hash layer; `--resume-pid abc` ends in a `ValueError` traceback; the cron, systemd and `.desktop` start-up entries do not escape `%` in the install paths | Stage 4: refuse an import with no valid `md5Hash` row and report how many rows were refused (the current database is kept); print a usage error for a non-numeric pid; escape `%` (`%%` for systemd and `.desktop`, `\%` for cron); tests with a header-only file and a `%` path |
 | CR-35 | 3.11 | Weakness, low (missed malicious, reported as partial). `detectors/mail_analyzer._leaf_parts` walks MIME parts recursively: past about 1,000 nested multiparts it raises `RecursionError`, the message is reported "not analysed" and its attachments are not scanned, although Python's parser had read them (an `.exe` inside 2,000 levels) | Stage 4: walk the parts with an explicit stack and a depth limit; past the limit, keep scanning the attachments found and add a partial reason for the depth; test with 2,000 levels. Detection impact: the attachment is scanned |
+
+### 12.1 Fix list for approval (decision 5, part 3.13)
+
+The 35 findings are in the [findings register](../FINDINGS_REGISTER.md) section 7.
+Proposed Stage 4 batches, one part, branch and pull request each, not merged
+without the owner. Every fix starts with a failing test; detection changes show the
+corpus and false-positive examples before and after.
+
+| Part | Batch | Findings | Notes |
+|---|---|---|---|
+| 4.1 | Missed malicious and scoring | CR-7, CR-8, CR-9, CR-10, CR-12, CR-32, CR-35; CR-6 | CR-6 lowers a score (false positive): the owner chooses the threshold or weight |
+| 4.2 | Wrong results from bad values | CR-24, CR-26, CR-27, CR-28, CR-29, CR-33, CR-34 | CR-29 changes an ML feature: no shipped model, retraining needed for any local one |
+| 4.3 | Reporting, notices and exit codes | CR-1, CR-13, CR-15, CR-16, CR-17, CR-18 | CR-1 and CR-17 share the exit-code change |
+| 4.4 | Services, settings and files | CR-11, CR-14, CR-19, CR-21, CR-22, CR-30 | |
+| 4.5 | Deployment, tools and tests | CR-2, CR-3, CR-20, CR-23, CR-25, CR-31 | CR-31 cannot run against Docker until decision 3 |
+| Stage 5 | Development candidates | CR-4, CR-5 | with decision 6 |
 
 Notes that are not findings:
 
@@ -540,6 +556,8 @@ Notes that are not findings:
   reports what it skips; very deep MIME nesting stops it: CR-35.
 - Part 3.12: the uncovered lines of the least-covered modules are mostly
   Windows-only or error paths; no new finding.
+- Part 3.13: CR-1 to CR-35 written into the findings register (section 7)
+  and grouped into five Stage 4 batches (section 12.1). Waiting for decision 5.
 
 ## 13. Assisting skills (Claude Code, optional)
 

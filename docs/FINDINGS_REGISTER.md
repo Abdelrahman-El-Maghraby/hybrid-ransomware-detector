@@ -254,3 +254,49 @@ The current matrix, by platform and service, is [VERIFICATION_MATRIX](VERIFICATI
 - **K8S-1:** decided 2026-11-19 (option E, approved and implemented as K8S-1 in
   section 1). Remaining: its runtime verification, below.
 - Whether to run `deploy/kubernetes/verify-cluster.sh` on a dedicated test cluster.
+
+## 7. Code review 2026-12-07 (CR-1 to CR-35)
+
+Found in Stages 1 to 3 of the [code review plan](tasks/code-review-and-development-2026-12-07.md);
+each row there (section 12) has the location, the evidence and the proposed fix, and the
+[verification matrix](VERIFICATION_MATRIX.md) section 39 has the runs. All are open. On
+2026-12-08 the owner approved fixing, in principle, anything that misses malicious input or
+works wrongly; the batches below wait for decision 5.
+
+| ID | Category | Short description | Batch |
+|---|---|---|---|
+| CR-6 | defect (false positive) | one TLSH match alone gives `High` 72, also on text documents | 4.1, needs the owner's choice of threshold or weight |
+| CR-7 | defect | random-byte content is flagged but reads `partial` | 4.1 |
+| CR-8 | defect (missed malicious) | the full injection import chain scores only 20 | 4.1 |
+| CR-9 | defect (missed malicious) | prompt injection hidden in HTML is not seen as hidden | 4.1 |
+| CR-10 | defect (missed malicious) | an executable in an ISO scores like one in a ZIP | 4.1 |
+| CR-12 | defect (missed malicious) | scanned PDFs get OCR only when an LLM is on | 4.1 |
+| CR-32 | weakness (missed malicious) | the folder monitor skips look-alike scanner folders in the temp folder | 4.1 |
+| CR-35 | weakness (missed malicious, partial) | very deep MIME nesting stops the mail analyzer | 4.1 |
+| CR-26 | defect | weight overrides are not checked for value (NaN, negative, text) | 4.2 |
+| CR-27 | defect | a CAPE severity that is not an integer raises | 4.2 |
+| CR-28 | defect | LLM replies: `"false"` read as suspicious, NaN confidence, unbounded explanation | 4.2 |
+| CR-29 | defect | ML `entropy_tail` reads the wrong part of large files | 4.2 |
+| CR-33 | weakness | worker reply number checks: huge integers, score range | 4.2 |
+| CR-34 | weakness | header-only hash import empties the hash layer; CLI and start-up entry gaps | 4.2 |
+| CR-24 | defect | measurement tools accept missing folders and bad labels | 4.2 |
+| CR-1 | defect | an unreadable scan folder still reads as a full scan | 4.3 |
+| CR-13 | defect | two incomplete reasons name the wrong cause | 4.3 |
+| CR-15 | weakness | `--remove-canaries` summary hides kept canaries | 4.3 |
+| CR-16 | weakness | only a CHM gap sends an incomplete-scan notice | 4.3 |
+| CR-17 | defect | output failures do not change the exit code | 4.3 |
+| CR-18 | defect | mailbox attachment names hold a temporary folder | 4.3 |
+| CR-11 | defect | `virustotal_api_url` is not used | 4.4 |
+| CR-14 | weakness | `keystore` and `quarantine` folders are 0755 | 4.4 |
+| CR-19 | defect | `--background` has no SIGTERM handler | 4.4 |
+| CR-21 | defect | `aegis-api` leaves worker folders on SIGTERM | 4.4 |
+| CR-22 | defect | intel capabilities are kept for the life of the process | 4.4 |
+| CR-30 | weakness | GUI: unchecked VirusTotal link, `OverflowError` in settings, `imap:` "Open folder" | 4.4 |
+| CR-31 | weakness | `restore.sh` deletes before it validates; backup archive modes; write probe | 4.5 |
+| CR-23 | defect | `gui_tour.py` captures other windows on macOS | 4.5 |
+| CR-25 | gap | documented install fails on macOS with Python 3.14 (yara-python build) | 4.5 |
+| CR-20 | improvement | test homes are never removed | 4.5 |
+| CR-2 | improvement | Starlette test client deprecation (`httpx`) | 4.5 |
+| CR-3 | improvement | tests for the least-covered modules | 4.5 |
+| CR-4 | improvement | `.tar` and `.gz` are not unpacked | Stage 5 candidate |
+| CR-5 | improvement | `profile_layers.py` rounds to 0.01 s | Stage 5 candidate |

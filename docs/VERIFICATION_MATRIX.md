@@ -1914,3 +1914,9 @@ mistake, no effect outside the scratch folder.
 | `engine/logs.py`, `core/tools.py` | handler set-up, tool lookup fallbacks | no defect found |
 
 No new finding in this part.
+
+### Part 3.13: findings into the register
+
+CR-1 to CR-35 were written into [FINDINGS_REGISTER](FINDINGS_REGISTER.md) section 7, with a
+category and a proposed Stage 4 batch each; the batches are in the plan's section 12.1.
+No code was changed. Stage 4 waits for decision 5.
