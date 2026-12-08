@@ -42,13 +42,13 @@ import hashlib
 import logging
 import os
 import stat
-import tempfile
 import threading
 import time
 from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
+from detectors import own_temp
 from engine.fsutil import open_regular
 
 logger = logging.getLogger("RansomwareScanner.monitor")
@@ -63,7 +63,6 @@ except ImportError:  # pragma: no cover - depends on the environment
     WATCHDOG_AVAILABLE = False
 
 _EVENTS = frozenset({"created", "modified", "moved", "closed"})
-TEMP_PREFIXES = ("aegis_worker_", "aegis_api_", "aegis_warmup_", "aegis_intel_", "hrd_")
 SEEN_LIMIT = 10_000
 
 
@@ -82,14 +81,11 @@ def _real(path: str) -> str:
 
 
 def _in_own_temp_folder(real: str) -> bool:
-    """A folder the scanner made with tempfile.mkdtemp (no dir=): a prefixed folder
-    name inside the system temp folder. The file name itself never counts, so
-    ~/Downloads/hrd_invoice.docm is still scanned (audit A4)."""
-    temp = _real(tempfile.gettempdir())
-    if not _inside(real, temp):
-        return False
-    folders = os.path.relpath(os.path.dirname(real), temp).split(os.sep)
-    return any(f.startswith(TEMP_PREFIXES) for f in folders)
+    """Inside a temporary folder this scanner made (detectors.own_temp), recorded by
+    path when it was made. A look-alike name is not enough (CR-32): another
+    program's <temp>/hrd_evil/payload.exe is scanned, and so is
+    ~/Downloads/hrd_invoice.docm (audit A4)."""
+    return own_temp.contains(real)
 
 
 def _inside(path: str, root: str) -> bool:

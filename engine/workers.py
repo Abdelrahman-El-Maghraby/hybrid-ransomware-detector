@@ -56,6 +56,7 @@ import time
 from collections import deque
 from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 
+from detectors import own_temp
 from engine.completeness import PRECEDENCE
 from engine.helper_processes import track_descendants
 from engine.metrics import METRICS, VERDICTS
@@ -820,7 +821,7 @@ class _Worker:
             _SWEPT = True
             sweep_stale_worker_dirs()
         self.parent, child = ctx.Pipe()
-        self.temp_dir = tempfile.mkdtemp(prefix=f"{WORKER_TEMP_PREFIX}{os.getpid()}_")
+        self.temp_dir = str(own_temp.make(f"{WORKER_TEMP_PREFIX}{os.getpid()}_"))
         level = logging.getLogger("RansomwareScanner").getEffectiveLevel()
         self.proc = ctx.Process(target=_worker_main,
                                 args=(config, memory_mb, child, self.temp_dir, level),

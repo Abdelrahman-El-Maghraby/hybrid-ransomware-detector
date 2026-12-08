@@ -13,6 +13,7 @@ from core import folder_watch as FW
 from core.outbox import verdict_alert
 from core.outputs import alert_payload
 from core.quarantine import QuarantineError
+from detectors import own_temp
 from engine.validation import ConfigError, check_config, validate_config
 from tests.helpers import make_pdf
 from tests.test_scanner_integration import _config
@@ -53,17 +54,28 @@ def _pdf(path, text="hello"):
 
 
 # ------------------------------------------------------------------ what is watched
-def test_a_prefix_in_the_file_name_is_still_scanned(tmp_path, monkeypatch):
+def test_a_prefix_in_the_file_name_is_still_scanned(tmp_path):
     """Audit A4: the temp-folder prefixes name the scanner's own folders inside the
     system temp folder; a downloaded hrd_invoice.pdf is an ordinary file."""
     w = _watch(tmp_path)
     m = _monitor(tmp_path, _scanner(tmp_path))
     named = _pdf(w / "hrd_invoice.pdf")
     assert m.wanted(str(named)) == FW._real(str(named))
-    monkeypatch.setattr(FW.tempfile, "gettempdir", lambda: str(tmp_path / "systemp"))
-    (tmp_path / "systemp").mkdir()
-    assert FW._in_own_temp_folder(FW._real(str(tmp_path / "systemp" / "hrd_x" / "a.pdf")))
     assert not FW._in_own_temp_folder(FW._real(str(w / "aegis_worker_1" / "a.pdf")))
+
+
+def test_a_look_alike_scanner_folder_in_the_temp_folder_is_scanned(tmp_path):
+    """CR-32: only folders this scanner made are skipped, not any folder whose name
+    starts like one; a payload dropped in <temp>/hrd_evil/ is scanned."""
+    temp = tmp_path / "watch" / "systemp"          # a temp folder inside a watched root
+    temp.mkdir(parents=True)
+    m = _monitor(tmp_path, _scanner(tmp_path))
+    for name in ("hrd_evil", "aegis_worker_1_x", "aegis_api_x", "hrd_unpack_x"):
+        planted = _pdf(temp / name / "payload.pdf")
+        assert m.wanted(str(planted)) == FW._real(str(planted)), name
+    own = own_temp.make("hrd_unpack_", dir=str(temp))
+    inner = _pdf(own / "nested" / "member.pdf")
+    assert m.wanted(str(inner)) is None             # the scanner's own folder
 
 
 def test_own_folders_links_and_other_files_are_never_scanned(tmp_path):
@@ -74,7 +86,8 @@ def test_own_folders_links_and_other_files_are_never_scanned(tmp_path):
     ok = _pdf(w / "sub" / "invoice.pdf")
     assert m.wanted(str(ok)) == FW._real(str(ok))
     for own in (_pdf(w / "reports" / "x.pdf"), _pdf(w / "vault" / "y.pdf"),
-                _pdf(w / "aegis_worker_123_x" / "m.pdf"), _pdf(w / "~$lock.pdf")):
+                _pdf(own_temp.make("aegis_worker_123_", dir=str(w)) / "m.pdf"),
+                _pdf(w / "~$lock.pdf")):
         assert m.wanted(str(own)) is None, own
     (w / "notes.xyz").write_text("x")
     assert m.wanted(str(w / "notes.xyz")) is None                   # not a scanned extension

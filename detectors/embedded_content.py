@@ -37,11 +37,11 @@ import logging
 import re
 import shutil
 import struct
-import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Callable, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
+from . import own_temp
 from .container_extractor import not_a_device
 from .file_integrity import detect_format
 
@@ -260,7 +260,7 @@ class EmbeddedContentAnalyzer:
     def open(self, path: PathLike, extract: bool = True) -> Iterator[EmbeddedResult]:
         p = Path(path)
         res = EmbeddedResult(kind=sniff(p))
-        sandbox = Path(tempfile.mkdtemp(prefix="hrd_emb_"))
+        sandbox = own_temp.make("hrd_emb_")
         try:
             try:
                 handler = {"onenote": self._onenote, "chm": self._chm, "msi": self._msi,

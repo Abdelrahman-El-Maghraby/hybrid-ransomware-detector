@@ -72,6 +72,7 @@ from typing import BinaryIO, Dict, Iterator, List, Optional, Union, cast
 
 from core.tools import trusted_which
 
+from . import own_temp
 from .macos_packages import (
     FS_IMAGE_SUFFIXES,
     BudgetExceeded,
@@ -435,7 +436,7 @@ class ContainerExtractor:
         path = Path(file_path)
         result = ContainerResult(is_container=True,
                                  container_type=detect_container(path) or "zip")
-        sandbox = Path(tempfile.mkdtemp(prefix="hrd_unpack_"))
+        sandbox = own_temp.make("hrd_unpack_")
         try:
             try:
                 self._walk(path, path.name, sandbox, 1, result)

@@ -60,7 +60,6 @@ import quopri
 import re
 import shutil
 import struct
-import tempfile
 from dataclasses import dataclass, field
 from email.message import Message
 from email.utils import getaddresses, parseaddr
@@ -68,6 +67,7 @@ from itertools import islice
 from pathlib import Path, PurePosixPath
 from typing import Callable, Dict, Iterator, List, Optional, Tuple, Union
 
+from . import own_temp
 from .cfb_writer import MAX_TREE_BYTES, write_cfb
 from .container_extractor import (
     EXECUTABLE_EXTENSIONS,
@@ -477,7 +477,7 @@ class MailAnalyzer:
         """Analyse the message; attachments exist on disk only inside the block."""
         path = Path(file_path)
         res = MailResult(is_mail=True)
-        sandbox = Path(tempfile.mkdtemp(prefix="hrd_mail_"))
+        sandbox = own_temp.make("hrd_mail_")
         try:
             try:
                 self._analyze(path, sandbox, res)

@@ -24,13 +24,13 @@ import logging
 import os
 import shutil
 import subprocess
-import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
 
 from core.tools import trusted_which
 
+from . import own_temp
 from .script_analysis import decode_script_encoder
 
 logger = logging.getLogger("RansomwareScanner.emulation")
@@ -92,7 +92,7 @@ class ScriptEmulator:
             decoded = decode_script_encoder(raw.decode("latin-1"))
             if decoded:
                 source = decoded.encode("latin-1", "replace")
-        work = Path(tempfile.mkdtemp(prefix="hrd_emu_"))
+        work = own_temp.make("hrd_emu_")
         try:
             sample = work / "sample.js"
             sample.write_bytes(source)

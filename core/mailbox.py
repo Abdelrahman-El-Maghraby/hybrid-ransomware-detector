@@ -27,11 +27,12 @@ import os
 import re
 import shutil
 import ssl
-import tempfile
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Set, Tuple
+
+from detectors import own_temp
 
 logger = logging.getLogger("RansomwareScanner.mailbox")
 
@@ -136,7 +137,7 @@ class MailboxScanner:
             conn = self.connect(s)
         except (OSError, imaplib.IMAP4.error, ssl.SSLError) as e:
             raise MailboxError(f"cannot connect to {s.host}:{s.port}: {e}") from e
-        workdir = Path(tempfile.mkdtemp(prefix="hrd_imap_"))      # mode 700
+        workdir = own_temp.make("hrd_imap_")      # mode 700
         try:
             try:
                 conn.login(s.user, s.password)
