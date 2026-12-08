@@ -347,7 +347,8 @@ push, report, then wait for the owner's word to start the next one.
 | 3.11 | R5 `detectors/mail_analyzer.py` | | done |
 | 3.12 | R5 the least-covered modules after part 1.4 | | done |
 | 3.13 | Findings into the register; the fix list for approval | decision 5 | done; waits for decision 5 |
-| 4.x | One part per approved fix batch | decision 5 | |
+| 4.1 | Missed malicious and scoring: CR-6 to CR-10, CR-12, CR-32, CR-35 | decision 5 | done: PR #77 (not merged); 2,467 passed, 10 skipped |
+| 4.2 to 4.5 | One part per approved fix batch | decision 5 | |
 | 5.x | One part per chosen development item | decision 6 | |
 
 ## 12. Findings so far
@@ -561,6 +562,12 @@ Notes that are not findings:
   reclassified as CR-36 (batch 4.4), since it can stop the wrong process.
 - Part 3.13: CR-1 to CR-35 written into the findings register (section 7)
   and grouped into five Stage 4 batches (section 12.1). Waiting for decision 5.
+- Part 4.1: done on `fix/4.1-missed-malicious`, PR #77 (base the review
+  branch, not merged). CR-6: the owner chose on 2026-12-08 the mix: a fuzzy
+  match alone in a document is capped at Medium (45); programs, and
+  documents with other hard evidence, keep 72; the TLSH threshold is
+  unchanged. CR-10 needed no code change (a test locks it). Part 3.11 named
+  the wrong cause for CR-35: Python's own parser stops near 1,000 levels.
 - Decision 5: on 2026-12-08 the owner answered "continue" to the batches of
   section 12.1, taken as approval to start part 4.1. The CR-6 choice
   (threshold or weight) is still open, so CR-6 is done last in 4.1.

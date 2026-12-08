@@ -1930,3 +1930,54 @@ finding. The pid-reuse residual of part 3.12 in `core/containment.signal_process
 reclassified as CR-36 (batch 4.4): the Restart Manager `ProcessStartTime` is read and not
 compared, and on POSIX nothing ties the pid to the holder found, so a reused pid could be
 stopped. Read only; no code changed.
+
+### Part 4.1: missed malicious input and scoring (branch `fix/4.1-missed-malicious`)
+
+Decision 5: on 2026-12-08 the owner answered "continue" to the batches of the plan's
+section 12.1. Every fix started with a failing test (run against the code before the fix);
+detection changes were compared on 60 inert files (the 13 corpus files, every example in
+`tests/fp_examples.py` and `tests/sy_examples.py` as written, and each `fp_examples` text as a
+`.docx`), scanned in-process with the LLM off, before and after each commit. Temporary home,
+null keyring.
+
+| Finding | Commit | Before | After | Tests |
+|---|---|---|---|---|
+| CR-32 | `cb63e43` | a payload in `<temp>/hrd_evil/`, `aegis_worker_1_x/`, `aegis_api_x/` or `hrd_unpack_x/` was never scanned; the old A4 test passed only through the bug (a watched folder named `aegis_worker_1` under the system temp folder was skipped) | scanned; only folders recorded by `detectors/own_temp.make` (and what is inside them) are skipped | `tests/test_folder_monitor.py`: 2 failed before, 15 passed after |
+| CR-35 | `d524690` | 2,000 nested multiparts: `RecursionError`, "not analysed", the `.exe` attachment not scanned | attachment found and scanned, body read, `structure_not_kept` makes the scan partial | `tests/test_mail_analyzer.py` (new test failed before) |
+| CR-12 | `c71d77b` | scanned ransom note (page image), LLM off: `Clean` 0, `complete`; with OCR missing, no reason given | OCR whatever the LLM setting: `Ransom_Note_Language` from the text, risk 40 (as the same text in `.txt` and a text PDF); OCR missing: partial with a reason; `--capabilities` has `ocr` | `tests/test_ocr_text_layers.py`: 4 failed before, 4 passed after |
+| CR-9 | `bacd472` | `display:none` injection span in a mail HTML body: `Clean` 0; in a web page: `suspicious` 15 | `confirmed` (risk 50 or more); a newsletter preheader hidden without injection phrasing: 0, not hidden content | `tests/test_html_hidden_injection.py` (new) |
+| CR-7 | `d32d227` | random bytes as `.xlsx`/`.docx`/`.pptm`: `encrypted_content` 70 and `partial` (macro parser error) | 70 and `complete`; a macro error on real Office content is still partial | `tests/test_encrypted_content_status.py` |
+| CR-8 | `d12e376` | unsigned injector, packed: `Medium` 40; with writable code: `Medium` 30 | `High` 60 and 50 (`pe_injection_corroborated` 20); injection alone stays `Low` 20; signed packed stays 40 | `tests/test_scoring_context.py` |
+| CR-10 | `d12e376` | ISO with a program attached to an e-mail: `Critical` 80 (`mail_risky_attachment` 45 plus the member); ISO alone 35, as a ZIP | no change; a test locks both | `tests/test_scoring_context.py` |
+| CR-6 | `984cf15` | a clean 80-line memo built on the same template as a TLSH signature: `fuzzy_family_match` 55, `High` (part 2.3: 72 at distance 16) | `Medium` 45 (`W_FUZZY_DOCUMENT_ALONE`); a program variant stays 72; a document with other hard evidence keeps the full weight. Owner's choice on 2026-12-08: the mix (cap documents only; threshold unchanged, since any distance up to 50 already gets full confidence) | `tests/test_fuzzy_document_cap.py`: 5 failed before, 5 passed after |
+
+The password-protected `.docx` case of CR-7 no longer reproduces: with a candidate password
+the embedded layer decrypts it and the scan is complete (risk 11, ML).
+
+First text-YARA attempt (CR-12) scanned extracted document text under the document's own
+extension. The comparison showed four harmless advisories as `.docx` at 90
+(`Ransomware_Shadow_Copy_Deletion`): the rules' prose guards key on `file_ext`. The text is
+now scanned as `txt`; each example as `.docx` then scores as its own text file does
+(`harmless-advisory` 40 through `Ransom_Note_Language`, the same as `advisory.html` before
+the change). Corpus comparison after each commit:
+
+| Commit | Files changed (of 60) |
+|---|---|
+| CR-12 | 4 harmful texts as `.docx` 0 to 65, 73, 90, 65; `harmless-advisory.docx` 0 to 40 (as its `.html`); corpus unchanged |
+| CR-9 | none |
+| CR-7 | `corpus-budget.xlsx` partial to complete (70 both) |
+| CR-8 | none |
+| CR-6 | none (no fuzzy signature matches the 60 files) |
+
+Correction to part 3.11: it said Python's parser had read the 2,000 levels and only
+`_leaf_parts` failed. The parser itself raises `RecursionError` near 1,000 levels (900 read,
+1,000 failed, on this Mac); 3.11's description of the cause was wrong, its result (attachment
+not scanned) right. The fix handles both: a flat read when the parser fails, and a walker
+without recursion.
+
+Whole branch at `984cf15` (detached worktree, temporary home): full suite 2,467 passed,
+10 skipped, 0 failed in 10 min 36 s (at `d12e376`, before CR-6: 2,462 passed, 10 skipped).
+`ruff check .`, `mypy` (71 source files) and `bandit -q -r ... -ll`, as in the quality
+workflow: clean. Pull request
+[#77](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/77), base
+`review/code-review-2026-12-07`, not merged. Not run here: the CI jobs on Windows and Linux.

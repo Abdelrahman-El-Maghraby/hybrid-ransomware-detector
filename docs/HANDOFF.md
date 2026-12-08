@@ -44,10 +44,10 @@ vulnerabilities in 77, 59, 6 and 32 packages. The test suite was not run yet
 
 ## Next steps
 
-1. Stage 4, part 4.1 (decision 5: the owner said to continue on 2026-12-08; code review done: 3.1 to 3.13; CR-1 to CR-36 in the findings register section 7, Stage 4 batches in the plan's section 12.1; CR-6 waits for the owner's threshold-or-weight choice). Part 2.20 waits for Docker Desktop (decision 3).
+1. Stage 4, part 4.2 (decision 5: the owner said to continue on 2026-12-08). Part 4.1 done: PR #77 from `fix/4.1-missed-malicious` into the review branch, not merged; full suite 2,467 passed, 10 skipped. CR-1 to CR-36 in the findings register section 7, batches in the plan's section 12.1. Part 2.20 waits for Docker Desktop (decision 3).
 2. Stage 4: the approved fixes for the CR findings.
 
-Exact next action: part 4.1 on branch `fix/4.1-missed-malicious` from `review/code-review-2026-12-07`: failing test first for CR-32, CR-35, CR-7, CR-8, CR-9, CR-10, CR-12, then CR-6 after the owner's choice; one pull request, not merged.
+Exact next action: part 4.2 on branch `fix/4.2-bad-values` from `fix/4.1-missed-malicious` (it builds on 4.1): failing test first for CR-24, CR-26, CR-27, CR-28, CR-29, CR-33, CR-34; one pull request, not merged. Waiting on the owner: Docker Desktop (2.20, CR-31 test), the on-screen GUI pass (decision 4), removal of old `hrd_test_home_*` folders.
 
 Technical task state only. Update this file on the task branch, never directly
 on main. Reset it to idle as the last commit before the owner merges the task's
