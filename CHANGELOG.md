@@ -14,7 +14,9 @@ section 39 (part 4.1); finding IDs: `docs/FINDINGS_REGISTER.md` section 7.
 - CR-32: the folder monitor skipped any folder in the system temp folder whose
   name started like one of the scanner's own (`hrd_`, `aegis_worker_`, ...), so
   a payload in `<temp>/hrd_evil/` was never scanned. The scanner now records
-  the temporary folders it makes (`detectors/own_temp.py`) and skips only those.
+  the temporary folders it makes (`engine/own_temp.py`) and skips only those.
+  The record lives in `engine`, not `detectors`: importing it from `detectors`
+  loaded every detector into the scan process (about 200 MB instead of 30 MB).
 - CR-35: Python's e-mail parser stops near 1,000 nested multiparts, and such a
   message read "not analysed" with its attachments unscanned. The analyzer now
   reads every part flat, scans the attachments, and reports the lost nesting

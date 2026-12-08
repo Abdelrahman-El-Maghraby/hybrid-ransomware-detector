@@ -29,8 +29,8 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from core.tools import trusted_which
+from engine import own_temp
 
-from . import own_temp
 from .script_analysis import decode_script_encoder
 
 logger = logging.getLogger("RansomwareScanner.emulation")

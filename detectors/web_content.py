@@ -46,7 +46,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple, Union
 
-from . import own_temp
+from engine import own_temp
+
 from .file_integrity import detect_format
 from .mail_analyzer import _strip_script_style, _strip_tags  # H2: the same patterns, linear
 

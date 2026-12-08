@@ -56,7 +56,7 @@ import time
 from collections import deque
 from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 
-from detectors import own_temp
+from engine import own_temp
 from engine.completeness import PRECEDENCE
 from engine.helper_processes import track_descendants
 from engine.metrics import METRICS, VERDICTS

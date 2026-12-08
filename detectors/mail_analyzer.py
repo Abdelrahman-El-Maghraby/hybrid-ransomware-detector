@@ -67,7 +67,8 @@ from itertools import islice
 from pathlib import Path, PurePosixPath
 from typing import Callable, Dict, Iterator, List, Optional, Tuple, Union
 
-from . import own_temp
+from engine import own_temp
+
 from .cfb_writer import MAX_TREE_BYTES, write_cfb
 from .container_extractor import (
     EXECUTABLE_EXTENSIONS,

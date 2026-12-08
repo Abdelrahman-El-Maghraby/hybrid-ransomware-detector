@@ -13,7 +13,7 @@ from core import folder_watch as FW
 from core.outbox import verdict_alert
 from core.outputs import alert_payload
 from core.quarantine import QuarantineError
-from detectors import own_temp
+from engine import own_temp
 from engine.validation import ConfigError, check_config, validate_config
 from tests.helpers import make_pdf
 from tests.test_scanner_integration import _config

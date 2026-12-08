@@ -32,7 +32,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Set, Tuple
 
-from detectors import own_temp
+from engine import own_temp
 
 logger = logging.getLogger("RansomwareScanner.mailbox")
 

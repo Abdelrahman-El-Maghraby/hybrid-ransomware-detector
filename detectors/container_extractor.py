@@ -71,8 +71,8 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import BinaryIO, Dict, Iterator, List, Optional, Union, cast
 
 from core.tools import trusted_which
+from engine import own_temp
 
-from . import own_temp
 from .macos_packages import (
     FS_IMAGE_SUFFIXES,
     BudgetExceeded,

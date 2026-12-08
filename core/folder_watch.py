@@ -48,7 +48,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
-from detectors import own_temp
+from engine import own_temp
 from engine.fsutil import open_regular
 
 logger = logging.getLogger("RansomwareScanner.monitor")
@@ -81,7 +81,7 @@ def _real(path: str) -> str:
 
 
 def _in_own_temp_folder(real: str) -> bool:
-    """Inside a temporary folder this scanner made (detectors.own_temp), recorded by
+    """Inside a temporary folder this scanner made (engine.own_temp), recorded by
     path when it was made. A look-alike name is not enough (CR-32): another
     program's <temp>/hrd_evil/payload.exe is scanned, and so is
     ~/Downloads/hrd_invoice.docm (audit A4)."""
