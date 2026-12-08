@@ -523,6 +523,17 @@ def _pe(m: ScoringMatrix, s: Signals) -> List[Contribution]:
         out.append(C("pe_injection_imports", "technical", m.W_PE_INJECTION,
                      "Imports the process-injection chain (T1055): "
                      + " + ".join(pe.injection) + "."))
+        hiding = [what for what, present in (
+            ("packed", pe.packed), ("writable code", bool(pe.wx_sections)),
+            ("run-time imports", pe.runtime_imports_only),
+            ("appended program", pe.overlay_executable),
+            ("encrypted appended data", pe.overlay_encrypted)) if present]
+        if hiding and not pe.signature_present:
+            # CR-8: debuggers and installers import the chain too, but rarely
+            # unsigned and hiding their code
+            out.append(C("pe_injection_corroborated", "technical", m.W_PE_INJECTION_CORROBORATED,
+                         "Unsigned program with the injection chain also hides its code ("
+                         + ", ".join(hiding) + ")."))
     if pe.ransomware_apis:
         out.append(C("pe_ransomware_imports", "technical", m.W_PE_RANSOM_APIS,
                      "Unsigned program imports encryption, directory walking and file writing: "
