@@ -340,8 +340,8 @@ push, report, then wait for the owner's word to start the next one.
 | 3.4 | R2 `aegis_gui/pages/` | | done |
 | 3.5 | R3 `tools/` | | done |
 | 3.6 | R3 `deploy/` scripts | | done |
-| 3.7 | R4 files changed after the audit | | next |
-| 3.8 | R5 `engine/workers.py` | | |
+| 3.7 | R4 files changed after the audit | | done |
+| 3.8 | R5 `engine/workers.py` | | next |
 | 3.9 | R5 `detectors/container_extractor.py` | | |
 | 3.10 | R5 `RansomwareScanner.py` | | |
 | 3.11 | R5 `detectors/mail_analyzer.py` | | |
@@ -394,6 +394,7 @@ before and after.
 | CR-29 | 3.2 | Defect, low. `detectors/ml_classifier.extract_features` computes `entropy_tail` on the last 4 KiB of the first 8 MiB, while the module documents "the last 4 KiB" of the file. For files over 8 MiB an encrypted tail is not seen | Stage 4: read the file's real last 4 KiB (one extra seek), with a test; this changes a feature, so a trained model must be retrained (none ships), and the rule engine does not use this feature |
 | CR-30 | 3.3 | Weakness, low. GUI: the detail window opens `vt["permalink"]` with `webbrowser.open` without checking it is an `https://www.virustotal.com/` address, and saved report files shown on the Reports page can carry any value; `apply_settings` catches `ValueError` but not `OverflowError` (`inf` in a number field ends the save handler with a traceback, no message); "Open folder" on a mailbox result opens an `imap:` URL | Stage 4: open only VirusTotal https links, catch `OverflowError` (and refuse non-finite numbers) with the usual message, and offer "Open folder" only for local paths; make `import_hash_database` create its data folder; tests without a display through `aegis_gui.integration` and `formatting` |
 | CR-31 | 3.6 | Weakness, medium. `deploy/restore.sh` empties each volume before unpacking its archive and never tests the archive, so a corrupt backup leaves the volume empty and the stack down; `deploy/backup.sh` writes volume archives as root with the container's umask, so they are not private on Linux despite `umask 077`; `deploy/isolation_check.py` appends to the real `allowlist.txt` when it can and does not undo it | Stage 4: `tar -tzf` every archive (and the config archive) before deleting anything, and unpack into a fresh folder then swap; `chmod 600` the archives inside the backup container (or `--user` the host uid); make the write probe use and remove its own file as `isolation_gate.py` does; tests in `tests/test_deployment.py` that read the scripts |
+| CR-32 | 3.7 | Weakness, medium (missed malicious). The folder monitor skips any file inside a folder of the system temp folder whose name starts with `aegis_worker_`, `aegis_api_`, `aegis_warmup_`, `aegis_intel_` or `hrd_` (`core/folder_watch._in_own_temp_folder`); the test is the name only, so any program can drop a file into `$TMPDIR/hrd_x/` and the real-time monitor does not scan it. On Windows `%TEMP%` is inside the user's home | Stage 4: skip only folders this install made (record each `mkdtemp` path the scanner creates, or check a marker file the scanner writes with its own random value), so a look-alike folder is scanned; failing test first with `$TMPDIR/hrd_evil/payload.exe`. Detection impact: files dropped there are scanned again |
 
 Notes that are not findings:
 
@@ -524,6 +525,8 @@ Notes that are not findings:
 - Part 3.6: the Kubernetes scripts are careful (context named, owner checked,
   cleanup traps); the Docker restore deletes before it validates, and two
   smaller gaps: CR-31.
+- Part 3.7: the post-audit changes are sound and their tests pass; the
+  temp-folder rule of the folder monitor still trusts a folder name: CR-32.
 
 ## 13. Assisting skills (Claude Code, optional)
 

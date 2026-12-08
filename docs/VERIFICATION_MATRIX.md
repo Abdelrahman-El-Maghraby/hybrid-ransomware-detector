@@ -1797,3 +1797,29 @@ against Docker or a cluster (decision 3); `bash -n` is clean on every script.
 | exploratory `mypy --check-untyped-defs` on the three Python files | 1 error: `RESULTS` in `isolation_check.py` needs an annotation. No defect behind it |
 
 One new finding: CR-31.
+
+### Part 3.7: R4 review of the files changed after the audit
+
+Read `git diff 75e59e0..7f9a850` outside `docs/` (69 files, +2,505 and -150): the detector, engine,
+core and API changes, `RansomwareScanner.py`, the deploy scripts (part 3.6) and the new workflows and
+`.github/` helpers. The 16 test files changed in that range were run in a detached worktree with a
+temporary home: 422 passed, 8 skipped.
+
+| Change | Result |
+|---|---|
+| `core/http.SharedRateLimiter` (E4) | file created `0600`, read and written under `flock` (`msvcrt.locking` on Windows); a value more than an hour ahead is ignored; any file error falls back to the per-process pace. Sound |
+| `core/folder_watch._in_own_temp_folder` (A4) | narrows the old rule (any path part starting `hrd_` was skipped) to folders inside the system temp folder. Still decided by name only: a file at `$TMPDIR/hrd_evil/payload.exe` or `$TMPDIR/x/hrd_a/b.exe` returns `True` and is not scanned by the folder monitor, and any program can make such a folder. On Windows the temp folder is inside the user's home, which users may watch. CR-32 |
+| `detectors/pe_analysis` signature past the read (D8) | reads the 9-byte `WIN_CERTIFICATE` header from disk only when the read was cut; same M23 test as before |
+| `detectors/container_extractor` (D11) | decompressed `Scripts`/`Payload` streams count against the byte budget whether or not their cpio is readable; a stream expanded by the XAR layer is counted for both decompressions, which errs toward "too large", never toward a missed member |
+| `detectors/macro_analysis` windowed import | stands in `os.devnull` for missing `stdout`/`stderr` during the `olevba` import and puts `None` back after |
+| `detectors/embedded_content`, `script_analysis`, `engine/completeness` (D7, D10) | skipped installer streams, notebooks past 64 MiB, script text past the read and a locked member past the 200 listed now show as partial or locked |
+| `detectors/emulation` (D9) | a `.jse` without an encoded block is emulated as plain script |
+| `engine/workers`, `helper_processes` (PR-M1) | Windows job adds `JOB_OBJECT_LIMIT_JOB_MEMORY`; on macOS the watchdog adds tracked helpers that are still the same process |
+| `engine/validation._worker_memory` (WM-1) | refuses `0 < WORKER_MEMORY_MB < 1024` on Linux with isolation on |
+| `core/rulepack._public_keys` (A5) | a malformed key is skipped with a warning; no valid key still refuses a signed pack |
+| `api/limits.env_number`, `SAFE_EXT` (A7) | one copy shared by the API and the intel service; same checks |
+| `RansomwareScanner._allow_file` | reads the last byte in binary mode before appending |
+| new workflows (`b4-validation`, `desktop-platforms`, `k8s-verify`, `rerun-unstarted`) | `contents: read` or `permissions: {}` with job-level grants; actions pinned by SHA; `workflow_dispatch` inputs reach shell only through `env`; `rerun-unstarted` runs from the default branch, checks out no code from the triggering run and stops at the third attempt |
+| exploratory `mypy --check-untyped-defs` on six changed modules | no issues |
+
+One new finding: CR-32.
