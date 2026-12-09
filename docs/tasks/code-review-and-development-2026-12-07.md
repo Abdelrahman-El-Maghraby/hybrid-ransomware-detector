@@ -354,7 +354,16 @@ push, report, then wait for the owner's word to start the next one.
 | 4.5 | Deployment, tools and tests: CR-2, CR-3, CR-20, CR-23, CR-25, CR-31, CR-37 | decision 5 | done: PR #81 (not merged, CI green at `53d4a43`, 13 checks); 2,484 passed, 11 skipped, coverage 93.12 %; CR-31 checked with real Docker |
 | 5.1 | CR-4: unpack `.tar`, `.tgz`, `.tar.gz` and `.gz` | decision 6 | done: PR #83 (not merged, CI green, 11 checks); 2,446 passed, 9 skipped; corpus unchanged; tar and gzip samples before and after in VERIFICATION_MATRIX section 39 |
 | 5.2 | CR-5: finer times in `tools/profile_layers.py` | decision 6 | done: PR #84 (not merged); 2,427 passed, 9 skipped; before and after timings in VERIFICATION_MATRIX section 39 |
-| 5.x | One part per further development item (section 9) | decision 6 | |
+| 5.3 | A5, outbox: permanent-error classes, caps, wall-clock expiry, leftover `.alert.*.tmp` files, `chmod 0700` on a chosen outbox folder | decision 6 | |
+| 5.4 | A5, API: refuse a non-ASCII API token at start-up; proxy cap from `AEGIS_API_MAX_UPLOAD_MB` | decision 6 | |
+| 5.5 | A6: CI jobs for Python 3.13 and 3.14; automatic lock-update pull requests | decision 6 | |
+| 5.6 | A2: type-check `aegis_gui`, `tools` and the CLI; `check_untyped_defs` one package at a time | decision 6 | |
+| 5.7 | A1: coverage inside worker processes in CI; tests for the weakest modules | decision 6 | |
+| 5.8 | A3: end-to-end tests from the Stage 2 drivers | decision 6 | |
+| 5.9 | D1: speed up the slowest layers with identical results | decision 6 | |
+| 5.10 | B1: new YARA rules with inert positives and benign negatives | decision 6 | |
+| 5.11 | A4: split the largest modules where Stage 3 shows a real cost | decision 6 | |
+| 5.12 | B2, C1, C2, C3: need owner input (a choice among P1 to P3; a Microsoft test tenant and app registration; an isolated VM or runner; the PR-M1 option C decision) | decision 6 | waiting for the owner |
 
 ## 12. Findings so far
 
@@ -582,7 +591,12 @@ Notes that are not findings:
   path escape (weight 80).
 - Part 5.2 (2026-12-09): CR-5 done on `dev/5.2-profile-precision`, PR #84. Display and
   result precision only; no detection change. Parts 5.1 and 5.2 finish what decision 6
-  approved. The other Stage 5 items (section 9, tracks A to D) wait for the owner's choice.
+  approved.
+- Decision 6, second answer (2026-12-09): asked which tracks to take, the owner answered
+  "all of it". Parts 5.3 to 5.11 take the items in the order above: the code-health items
+  that change no result first, then speed, then new YARA rules, then module splits. That
+  answer is the explicit request AGENTS.md needs for B1. B2, C1, C2 and C3 need something
+  only the owner can give (part 5.12) and are asked for when they are reached.
 - Part 3.13: CR-1 to CR-35 written into the findings register (section 7)
   and grouped into five Stage 4 batches (section 12.1). Waiting for decision 5.
 - Part 4.1: done on `fix/4.1-missed-malicious`, PR #77 (base the review
