@@ -159,7 +159,10 @@ def _archive_gaps(sr: Dict, ctx: ScanContext, out: List[Reason]) -> None:
                           f"{arc['skipped_members']} member(s) over the member limit: names "
                           "checked, content not unpacked"))
     if arc.get("zip_bomb"):
+        # CR-13: the limit that stopped it (depth, size, entries), not always "size"
+        why = str(arc.get("zip_bomb_reason") or "").strip().rstrip(".")
         out.append(reason(PARTIAL, ctx.display, "archive",
+                          f"unpacking stopped: {why[:1].lower() + why[1:]}" if why else
                           "unpacking stopped at the size limits (zip bomb)"))
     # Members that were not extracted are listed above; anything else counted as
     # unreadable is an archive (or nested archive) that could not be opened at all.
