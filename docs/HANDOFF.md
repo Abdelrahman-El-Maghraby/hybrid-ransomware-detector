@@ -1,13 +1,13 @@
 # Current task handoff
 
-- Status: active, Stage 3. Parts 1.1 to 2.20 done (2.20 and the 2.17 on-screen pass run 2026-12-08); the owner asked (2026-12-08) to continue part after part without waiting.
+- Status: active, Stage 5. Stage 4 and parts 5.1 to 5.5 are merged into main (2026-12-10); parts 5.6 to 5.12 are not started.
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).
 - Active agent: Claude. No other agent is working on this branch.
-- Branch: `review/code-review-2026-12-07`, from main `7f9a850`. Base branch:
-  main. Pull request: none yet.
-- Code baseline: `7f9a850` (4.9.0 released, CI on main green). No application
-  code has changed on this branch.
+- Branch: `review/code-review-2026-12-07`, fast-forwarded to main `f35492d`.
+  Base branch: main. Open pull requests: none.
+- Code baseline: main `f35492d`. Main before the merges: `7f9a850`; the
+  review branch before them is tagged `pre-merge-2026-12-09` (`200824a`).
 - Approval boundary: the owner accepted the plan on 2026-12-07 on one condition:
   one part at a time (brief section 11). After each part: record, commit, push,
   report, then wait for the owner's word before the next part. Part 1.3 also
@@ -42,12 +42,35 @@ vulnerabilities in 77, 59, 6 and 32 packages. The test suite was not run yet
 - The coverage figures in section 1 of the brief predate later tests and do not
   count code that runs inside worker processes; parts 1.2 and 1.4 replace them.
 
+## Merge record (2026-12-09 and 2026-12-10)
+
+At the owner's request every open PR was merged, in order, with the full suite
+after each merge (ruff and mypy clean every time):
+
+| PR | Into | Suite after the merge |
+|---|---|---|
+| #77, #78, #79, #80, #81 | review branch | 2,478 / 2,549 / 2,565 / 2,587 / 2,628 passed |
+| #83, #84, #85, #86, #87 | review branch | 2,649 / 2,650 / 2,675 / 2,706 / 2,715 passed |
+| #88 (review branch) | main `00eb6e1` | 2,715 passed, 11 skipped; CI tests, quality, docker green |
+| #82 (dependabot, release action 3.0.5) | main `f35492d` | workflow tests 17 passed; SHA checked against the v3.0.5 tag |
+
+Conflicts were only in `CHANGELOG.md` (all sections kept) and one in
+`RansomwareScanner.py` at #79 (both new CLI options kept). Follow-up commit
+`dd6854a`: `lock-refresh.yml` installs httpx2 from Python 3.11, as the other
+workflows do since #81 (test first). A fresh clone of the review branch was
+also run by hand: version, a text file and a `.tar.gz` scanned as expected.
+
 ## Next steps
 
-1. Stage 5 (decision 6: all tracks). Part 5.5 done: PR #87 from `dev/5.5-ci-new-pythons` (A6: Python 3.13 and 3.14 jobs, `lock-refresh` workflow), not merged; full suite 2,451 passed, 10 skipped (VERIFICATION_MATRIX section 39, "Part 5.5"). Part 5.4 done: PR #86 from `dev/5.4-api-token-proxy-cap` (A5 API items), not merged; full suite 2,474 passed, 10 skipped (VERIFICATION_MATRIX section 39, "Part 5.4"). Part 5.3 done: PR #85 from `dev/5.3-outbox-hardening` (A5 outbox items), not merged; full suite 2,468 passed, 10 skipped; corpus unchanged (VERIFICATION_MATRIX section 39, "Part 5.3"). Part 5.2 done: PR #84 from `dev/5.2-profile-precision` (CR-5, profiler times in ms), not merged; full suite 2,444 passed, 10 skipped (VERIFICATION_MATRIX section 39, "Part 5.2"). Part 5.1 done: PR #83 from `dev/5.1-tar-gz-unpack` (CR-4, tar and gzip unpacking), not merged, CI green (11 checks); full suite 2,464 passed, 10 skipped; corpus unchanged (VERIFICATION_MATRIX section 39, "Part 5.1"). Stage 4 done. Part 4.5 done: PR #81 from `fix/4.5-deploy-tools-tests` (CR-2, CR-3, CR-20, CR-23, CR-25, CR-31, CR-37), not merged, CI green (13 checks); full suite 2,484 passed, 11 skipped (VERIFICATION_MATRIX section 39, "Part 4.5"). Part 4.4 done: PR #80 from `fix/4.4-services-settings` (CR-11, CR-14, CR-19, CR-21, CR-22, CR-30, CR-36), not merged; full suite 2,464 passed, 10 skipped (VERIFICATION_MATRIX section 39, "Part 4.4"). Part 4.3 done: PR #79 from `fix/4.3-reporting` (CR-1, CR-13, CR-15 to CR-18; new exit code 4 and `--flush-alerts`), not merged; full suite 2,459 passed, 10 skipped (VERIFICATION_MATRIX section 39, "Part 4.3"). Part 4.2 done: PR #78, CI green, not merged. Part 4.1 done: PR #77 from `fix/4.1-missed-malicious` into the review branch, not merged; full suite 2,478 passed, 10 skipped after the CI fixes of 2026-12-08 (VERIFICATION_MATRIX section 39, "PR #77 CI"). CR-1 to CR-36 in the findings register section 7, batches in the plan's section 12.1.
-2. Stage 4: the approved fixes for the CR findings.
+1. New finding, not yet numbered: macOS `tar` adds AppleDouble `._name`
+   members, which read as unknown content, so a Mac-made archive is reported
+   `unsupported`. Proposed fix: recognise AppleDouble by its magic
+   `00 05 16 07`, never by the `._` name. Needs the owner's approval.
+2. Stage 5 parts 5.6 (A2 type checks), 5.7 (A1), 5.8 (A3), 5.9 (D1),
+   5.10 (B1), 5.11 (A4); 5.12 (B2, C1, C2, C3) needs the owner's input.
 
-Exact next action: record the CI results of PRs #84 and #85; then part 5.6 (A2, type-check `aegis_gui`, `tools` and the CLI) on its own branch from the review branch, after the owner says to continue. The owner then chose all Stage 5 tracks (decision 6, second answer): parts 5.3 to 5.12 in the plan's section 11, one at a time. Open PRs into the review branch: #77 to #81, #83, #84, #85, #86, #87. Owner priority: after the end merges nothing may break (merge in order, full suite after each, CI on the review branch before main). Owner decision (2026-12-09): merge the batch PRs into the review branch at the end, in the order #77, #78, #79, #80, #81, with the tests after each. Open owner questions: merge PRs #77 to #81 into the review branch (and later the review branch into main, a separate decision); delete old `hrd_test_home_*` folders; force-push to tidy commit `2e7ebfe` on PR #77 (broken alone, fixed by `4984451`). Done 2026-12-08: the PR #77 macOS and Windows hang (CR-9 read hidden HTML with the stdlib `HTMLParser`, quadratic on unclosed tags before CPython 3.12.11 and 3.9.23) fixed with a linear tag reader; the Windows memory failure that followed (CR-32 made `engine.workers` load every detector) fixed by moving `own_temp` to `engine`; `diag/4.1-ci-hang` deleted. Part 2.20 with Docker Desktop (passed) and the on-screen GUI pass (CR-37, batch 4.5) done. Part 4.2 done: PR #78 from `fix/4.2-bad-values` (CR-24, CR-26 to CR-29, CR-33, CR-34), CI green, not merged. RAR checks stay on the Windows CI. Waiting on the owner: removal of old `hrd_test_home_*` folders.
+Exact next action: wait for the owner's word, then part 5.6 on its own branch
+from the review branch, which now equals main.
 
 Technical task state only. Update this file on the task branch, never directly
 on main. Reset it to idle as the last commit before the owner merges the task's
