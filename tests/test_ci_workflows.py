@@ -113,3 +113,20 @@ def test_the_api_test_client_runs_on_httpx2_where_python_allows():
         pytest.importorskip("fastapi")
         import starlette.testclient
         assert starlette.testclient.httpx.__name__ == "httpx2"
+
+
+def test_the_lock_is_installed_on_macos_with_the_newest_python():
+    """CR-25: yara-python 4.5.4 has no macOS wheel for Python 3.14 and its source
+    build fails against Homebrew's default OpenSSL 4. A CI job installs the lock
+    there with the documented build settings and checks that YARA loads; the
+    README says how."""
+    job = _load("quality.yml")["jobs"]["lock-install-macos-py314"]
+    assert job["runs-on"].startswith("macos")
+    setup = next(s for s in job["steps"] if "setup-python@" in s.get("uses", ""))
+    assert setup["with"]["python-version"] == "3.14"
+    run = "\n".join(s.get("run", "") for s in job["steps"])
+    for part in ("ARCHFLAGS", "openssl@3", "pip install --require-hashes -r requirements.lock",
+                 "import yara", "--capabilities"):
+        assert part in run, part
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "ARCHFLAGS" in readme and "openssl@3" in readme
