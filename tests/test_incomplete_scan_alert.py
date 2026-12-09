@@ -68,12 +68,38 @@ def test_a_fully_read_help_file_sends_nothing(scanner, chm, tmp_path, receiver):
 
 @pytest.mark.parametrize("reason", ["not unpacked: member limit",
                                     "not unpacked: x.exe: member limit reached"])
-def test_other_partial_scans_send_no_notice(reason):
-    """An archive's limit, or the member limit of a OneNote, MSI or XLL file."""
+def test_other_partial_scans_send_the_notice_too(reason):
+    """CR-16 (replaces the CHM-only rule of L-D7 ii): an archive's limit, or the
+    member limit of a OneNote, MSI or XLL file, also notifies, with its reason."""
     r = dict(_result("Clean", score=0), scan_status="partial",
              incomplete_reasons=[{"member_path": "a.one", "layer": "embedded",
                                   "reason": reason, "status": "partial"}])
-    assert OB.incomplete_alert(r) is None
+    notice = OB.incomplete_alert(r)
+    assert notice["kind"] == "incomplete_scan"
+    assert notice["email"]["reason_codes"] == ["partial_scan"]
+    assert notice["webhook"]["gaps"] == [{"member_path": "a.one", "reason": reason}]
+    assert notice["webhook"]["detection"] is False
+
+
+def test_a_locked_member_notifies_as_locked_content():
+    r = dict(_result("Clean", score=0), scan_status="locked",
+             incomplete_reasons=[{"member_path": "a.zip!/x.docx", "layer": "archive",
+                                  "reason": "encrypted member not opened", "status": "locked"}])
+    assert OB.incomplete_alert(r)["email"]["reason_codes"] == ["locked_content"]
+
+
+def test_a_layer_down_on_this_install_or_a_failed_scan_sends_no_incomplete_notice():
+    """A layer that is down for every file (no QR decoder) is in the report header,
+    not a notice per file; a failed scan has its own scan_failed notice."""
+    down = dict(_result("Clean", score=0), scan_status="partial",
+                incomplete_reasons=[{"member_path": "a.docx", "layer": "qr",
+                                     "reason": "layer unavailable (zbar not found)",
+                                     "status": "partial"}])
+    assert OB.incomplete_alert(down) is None
+    failed = dict(_result("Medium", score=50), scan_status="failed",
+                  incomplete_reasons=[{"member_path": "a.docx", "layer": "worker",
+                                       "reason": "timed out", "status": "failed"}])
+    assert OB.incomplete_alert(failed) is None
 
 
 def test_pages_over_the_member_limit_send_the_notice_too(scanner, chm, tmp_path, receiver):

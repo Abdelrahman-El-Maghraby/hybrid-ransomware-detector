@@ -20,6 +20,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -112,20 +113,34 @@ def _notice(result: Mapping[str, Any], kind: str, codes: List[str],
             "webhook": webhook, "email": email}
 
 
+_INSTALL_WIDE_GAP = "layer unavailable ("     # engine/completeness: a layer down for every file
+_MORE_NOT_LISTED = re.compile(r"\.\.\. \d+ more not listed")
+
+
 def incomplete_alert(result: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
-    """L-D7 (ii): a notice, not a detection, when CHM content was left unread: help
-    pages over the read limit, or pages not scanned because of the member limit (also
-    for a CHM inside an archive or e-mail). None otherwise."""
+    """A notice, not a detection, when part of a file was not inspected. L-D7 (ii)
+    sent it only for CHM content left unread; CR-16: every partial or locked scan
+    notifies, with its reasons. Not for a layer that is down on this install (it
+    applies to every file and is in the report header) and not for a failed scan,
+    which has its own scan_failed notice. None otherwise."""
     from detectors.embedded_content import CHM_MEMBER_LIMIT_MARK, CHM_READ_LIMIT_MARK
+    if result.get("scan_status") not in ("partial", "locked"):
+        return None
     gaps = [g for g in result.get("incomplete_reasons") or [] if isinstance(g, Mapping)
-            and any(m in str(g.get("reason", "")) for m in (CHM_READ_LIMIT_MARK,
-                                                           CHM_MEMBER_LIMIT_MARK))]
+            and not str(g.get("reason", "")).startswith(_INSTALL_WIDE_GAP)]
     if not gaps:
         return None
     texts = [str(g.get("reason", "")) for g in gaps]
     codes = [code for code, mark in (("chm_pages_not_read", CHM_READ_LIMIT_MARK),
                                      ("chm_members_not_scanned", CHM_MEMBER_LIMIT_MARK))
              if any(mark in x for x in texts)]
+    if any(g.get("status") == "locked" for g in gaps):
+        codes.append("locked_content")
+    other = [x for g, x in zip(gaps, texts) if g.get("status") != "locked"
+             and CHM_READ_LIMIT_MARK not in x and CHM_MEMBER_LIMIT_MARK not in x
+             and not _MORE_NOT_LISTED.search(x)]      # the tail line of a list above
+    if other:
+        codes.append("partial_scan")
     return _notice(result, "incomplete_scan", codes, gaps)
 
 

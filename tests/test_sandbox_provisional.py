@@ -312,7 +312,8 @@ def test_a_stall_the_worker_cannot_bound_keeps_the_static_verdict(
     assert OB.failed_alert(r) is None
     deliver([r], dict(cfg, webhook_url="https://siem.example.invalid/hook",
                       outbox_dir=str(tmp_path / "outbox"), jsonl_path=""))
-    assert [m["kind"] for m in receiver] == ["verdict"]     # once; no failure notice
+    # CR-16: the partial scan also sends its incomplete-scan notice
+    assert sorted(m["kind"] for m in receiver) == ["incomplete_scan", "verdict"]  # once; no failure notice
     if not extra.get("_hang_dns"):
         assert cape.wait_closed(1)                          # the stopped worker's sockets went
     key = "sandbox:" + __import__("hashlib").sha256(
