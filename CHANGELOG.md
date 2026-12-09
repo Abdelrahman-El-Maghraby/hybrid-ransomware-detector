@@ -158,6 +158,12 @@ section 39 (part 4.2); finding IDs: `docs/FINDINGS_REGISTER.md` section 7.
 
 ### Changed
 
+- `tools/profile_layers.py` keeps layer times to the microsecond and prints them
+  in milliseconds (CR-5). It rounded to 0.01 s before, so on a small corpus most
+  layers read `0.00 s`. The shares were also taken from the rounded values: on
+  the 60-file corpus prompt-guard showed 36.0 % instead of 32.2 %. The JSON
+  written by `--out` keeps seconds, with six decimals.
+
 - CI: GitHub sometimes finds no macOS arm64 runner for a queued job and cancels
   it after about 15 minutes, before any step ran ("The job was not acquired by
   Runner", on 2026-11-23, 2026-12-01 and twice on 2026-12-07). The new workflow
