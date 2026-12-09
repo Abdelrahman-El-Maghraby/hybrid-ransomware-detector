@@ -1,0 +1,120 @@
+name: lock-refresh
+
+# A6: the four locks are hash-pinned `uv pip compile` outputs, which Dependabot
+# cannot regenerate. Once a month (and on demand) this runs
+# tools/refresh_locks.py --upgrade, audits the result with pip-audit, installs the
+# refreshed requirements.lock and runs the test suite, then proposes the four
+# files as a pull request into main on the branch deps/lock-refresh. Nothing is
+# merged automatically: a person reviews the pin changes.
+#
+# The job that resolves, installs and tests has read access only. The job that
+# pushes the branch and opens the pull request runs no third-party code.
+#
+# A pull request opened with the workflow token starts no other workflow, so the
+# tests, quality and docker checks run once someone closes and reopens it (or
+# pushes to the branch). Opening it needs the repository setting "Allow GitHub
+# Actions to create and approve pull requests"; without it the branch is still
+# pushed and the run says so.
+
+on:
+  schedule:
+    - cron: "23 6 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lock-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      changed: ${{ steps.copy.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Resolve and audit the refreshed locks
+        run: |
+          python -m pip install --upgrade pip uv pip-audit
+          python tools/refresh_locks.py --upgrade --out "$RUNNER_TEMP/locks" | tee "$RUNNER_TEMP/changes.txt"
+      - name: Use them in this workspace
+        id: copy
+        run: |
+          for lock in requirements.lock requirements-server.lock requirements-build.lock requirements-sbom.lock; do
+            cp "$RUNNER_TEMP/locks/$lock" "$lock"
+          done
+          if git diff --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No pin changed." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            { echo '```'; cat "$RUNNER_TEMP/changes.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: zbar for the QR layer
+        if: steps.copy.outputs.changed == 'true'
+        run: sudo apt-get update && sudo apt-get install -y libzbar0
+      - name: The refreshed lock installs and the suite passes
+        if: steps.copy.outputs.changed == 'true'
+        env:
+          LLM_PROVIDER: none
+          PYTHONIOENCODING: utf-8
+        run: |
+          python -m pip install --require-hashes -r requirements.lock
+          python -m pip install pytest fastapi uvicorn python-multipart httpx hypothesis jsonschema qrcode setuptools
+          python -m pytest -q -rfs --tb=short
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: steps.copy.outputs.changed == 'true'
+        with:
+          name: refreshed-locks
+          path: |
+            requirements.lock
+            requirements-server.lock
+            requirements-build.lock
+            requirements-sbom.lock
+            ${{ runner.temp }}/changes.txt
+          retention-days: 7
+
+  propose:
+    needs: refresh
+    if: needs.refresh.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: refreshed-locks
+          path: ${{ runner.temp }}/refreshed
+      - name: Push deps/lock-refresh and open or update the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          src="$RUNNER_TEMP/refreshed"
+          changes="$(find "$src" -name changes.txt | head -1)"
+          git switch -C deps/lock-refresh
+          for lock in requirements.lock requirements-server.lock requirements-build.lock requirements-sbom.lock; do
+            cp "$src/$lock" "$lock"
+            git add -- "$lock"
+          done
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "deps: refresh the locks (tools/refresh_locks.py --upgrade)"
+          git push --force origin deps/lock-refresh
+          body="$(printf 'Refreshed by %s.\n\nResolved with `tools/refresh_locks.py --upgrade`, audited with pip-audit, and the refreshed `requirements.lock` installed with `--require-hashes` and passed the test suite on Python 3.12 in that run.\n\nThe tests, quality and docker checks do not start on a pull request opened by the workflow token: close and reopen this pull request to run them. Review the pin changes before merging.\n\n```\n%s\n```\n' "$RUN_URL" "$(cat "$changes")")"
+          open=$(gh pr list --head deps/lock-refresh --state open --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then
+            gh pr edit "$open" --body "$body"
+          elif ! gh pr create --base main --head deps/lock-refresh \
+                 --title "deps: refresh the locks" --body "$body"; then
+            echo "::warning::deps/lock-refresh was pushed, but the pull request could not be opened (is 'Allow GitHub Actions to create and approve pull requests' off?). Open it from the branch."
+          fi

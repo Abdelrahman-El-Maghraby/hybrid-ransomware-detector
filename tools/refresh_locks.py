@@ -1,8 +1,9 @@
 """Refresh the four hash-pinned lock files into a scratch folder (I-3, option A).
 
 Dependabot cannot regenerate these `uv pip compile --generate-hashes` outputs,
-so this is the manual step to run when the daily dependency audit opens an
-issue, or monthly. It runs the command written in each lock's header, in
+so this is the step to run when the daily dependency audit opens an issue. The
+monthly `lock-refresh` workflow runs it with --upgrade, tests the result and
+opens a pull request with it (A6); this tool itself still only writes files. It runs the command written in each lock's header, in
 dependency order (the server and build locks are constrained by the refreshed
 requirements.lock), keeps each header, audits every result with pip-audit and
 prints which pins changed.
