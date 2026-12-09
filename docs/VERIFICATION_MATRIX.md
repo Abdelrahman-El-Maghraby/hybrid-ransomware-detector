@@ -2279,3 +2279,30 @@ running"; the container and image were removed. Each of the two commits on its o
 home, LLM off): 2,474 passed, 10 skipped, 0 failed (pytest's summary line). bandit: clean.
 Pull request [#86](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/86),
 base `review/code-review-2026-12-07`, not merged.
+
+PR #85 CI: 11 of 11 checks green. PR #86 CI: the first run failed on Windows (16 tests of
+the proxy start script call `/bin/sh`, which the Windows runners do not have); `f1aee06`
+skips them on Windows, where the proxy never runs (it is a Linux container). PR #84: the
+macOS Python 3.12 job was cancelled three times because no runner took it (no step ran);
+it was re-run by hand.
+
+### Part 5.5: CI on Python 3.13 and 3.14; monthly lock-refresh pull request, A6 (branch `dev/5.5-ci-new-pythons`)
+
+Branch from the review branch at `08ecb3d`. The 8 tests of the new
+`tests/test_ci_new_pythons_and_lock_refresh.py` were written first; 6 failed before the
+change.
+
+| Check | Result |
+|---|---|
+| PyPI files of every pin in `requirements.lock`, Linux x86_64 | no wheel only for `python-tlsh` 4.5.0 (3.13, 3.14) and `yara-python` 4.5.4 (3.14); both have a source release |
+| `pip install --require-hashes -r requirements.lock` in Docker `python:3.13`, `linux/amd64` | exit 0 (3.13.18); `yara` 4.5.4 compiles a rule, `tlsh` imports |
+| The same in `python:3.14`, `linux/amd64` | exit 0 (3.14.11); same imports |
+| `tools/refresh_locks.py --upgrade` into a scratch folder | exit 0; 35 pins of `requirements.lock` would change; pip-audit: no known vulnerability; tracked locks unchanged |
+| The `propose` job's script against a local bare repository and a stand-in `gh` | pushed `deps/lock-refresh` changing only the four locks; a failing `gh pr create` gave the warning |
+| `lock-refresh` on GitHub | not run: `workflow_dispatch` starts only workflows on the default branch |
+
+Each of the two commits (`4d6e157`, `a4e5a7f`) on its own: `ruff check .` and `mypy` (70
+files) clean, and 2,460 tests collect. Full suite: 2,451 passed, 10 skipped, 0 failed
+(pytest's summary line). bandit: clean. Pull request
+[#87](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/87), base
+`review/code-review-2026-12-07`, not merged.

@@ -199,7 +199,7 @@ none is implemented.
 ## 4. Deferred improvements (not started on purpose)
 
 The other twelve I-1 file types; I-2 ordering for mail attachments; automatic lock updates
-(Dependabot, or a workflow that opens a PR); replacing `httpx` for the Starlette
+(Dependabot, or a workflow that opens a PR; done as the `lock-refresh` workflow in part 5.5, PR #87, not merged); replacing `httpx` for the Starlette
 test-client warning (a dependency change); shipping the placeholder fuzzy-signature
 sample in a wheel (it matches nothing). From the repository audit (RA-5, RA-6 in its
 [brief](tasks/repository-audit-2026-11-18.md); RA-9 and RA-10 are done as RV-12 and RV-3):

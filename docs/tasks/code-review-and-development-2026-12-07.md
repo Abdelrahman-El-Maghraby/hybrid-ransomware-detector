@@ -356,7 +356,7 @@ push, report, then wait for the owner's word to start the next one.
 | 5.2 | CR-5: finer times in `tools/profile_layers.py` | decision 6 | done: PR #84 (not merged); 2,444 passed, 10 skipped; before and after timings in VERIFICATION_MATRIX section 39 |
 | 5.3 | A5, outbox: permanent-error classes, caps, wall-clock expiry, leftover `.alert.*.tmp` files, `chmod 0700` on a chosen outbox folder | decision 6 | done: PR #85 (not merged); 2,468 passed, 10 skipped; corpus unchanged; cases before and after in VERIFICATION_MATRIX section 39 |
 | 5.4 | A5, API: refuse a non-ASCII API token at start-up; proxy cap from `AEGIS_API_MAX_UPLOAD_MB` | decision 6 | done: PR #86 (not merged); 2,474 passed, 10 skipped; proxy cap checked with a real image build |
-| 5.5 | A6: CI jobs for Python 3.13 and 3.14; automatic lock-update pull requests | decision 6 | |
+| 5.5 | A6: CI jobs for Python 3.13 and 3.14; automatic lock-update pull requests | decision 6 | done: PR #87 (not merged); 2,451 passed, 10 skipped; lock installs on Linux 3.13 and 3.14 checked in Docker; `lock-refresh` first runs on GitHub after it reaches main |
 | 5.6 | A2: type-check `aegis_gui`, `tools` and the CLI; `check_untyped_defs` one package at a time | decision 6 | |
 | 5.7 | A1: coverage inside worker processes in CI; tests for the weakest modules | decision 6 | |
 | 5.8 | A3: end-to-end tests from the Stage 2 drivers | decision 6 | |
@@ -609,6 +609,12 @@ Notes that are not findings:
   18 passed and 1 skipped (progress lines cut by a test server's log); corrected here, in
   VERIFICATION_MATRIX section 39 and in PRs #83 to #85. From part 5.4 on, the total is read
   from pytest's summary line.
+- Part 5.5 (2026-12-09): A6 done on `dev/5.5-ci-new-pythons`, PR #87. The new jobs are
+  Linux only: yara-python has no 3.14 wheel on macOS or Windows (macOS 3.14 is PR #81's
+  job). Lock updates are a workflow, not Dependabot, because Dependabot cannot
+  regenerate the hashed uv locks. Owner priority recorded the same day: after the end
+  merges nothing may break, so each part keeps away from lines other open PRs change,
+  and every merge is followed by the full suite.
 - Part 3.13: CR-1 to CR-35 written into the findings register (section 7)
   and grouped into five Stage 4 batches (section 12.1). Waiting for decision 5.
 - Part 4.1: done on `fix/4.1-missed-malicious`, PR #77 (base the review
