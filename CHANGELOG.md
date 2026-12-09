@@ -6,6 +6,27 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed (code review 2026-12-07, batch 4.4: services, settings and files)
+
+- CR-11: the setting `virustotal_api_url` was never read (every VirusTotal
+  call wrote the address in full); it is removed, and all calls use one
+  address, `engine.external.VT_API`.
+- CR-14: the quarantine vault and key folders are created 0700 on POSIX, and a
+  0755 folder from an older install is tightened on first use.
+- CR-19: `--background` handles SIGTERM (launchd, systemd stop) like Ctrl+C:
+  a "stopped" log line, and the folder monitor and job threads are stopped.
+- CR-21: `aegis-api` stops its spare workers in the app's shutdown hook, so
+  their `aegis_worker_*` folders no longer stay after SIGTERM.
+- CR-22: the intel client asks for the intel capabilities again after a call
+  that could not reach intel and after 5 minutes, so `/ready` no longer shows
+  a stopped intel service as up.
+- CR-30 (GUI): a number field holding `inf` or `1e400` is refused with a
+  message; only an `https://www.virustotal.com/` report link is opened; a
+  mailbox result has no "Show in folder"; importing a hash database creates
+  its folder.
+- CR-36: containment compares each holder's start time right before stopping
+  it and skips a process whose pid was reused.
+
 ### Changed
 
 - CI: GitHub sometimes finds no macOS arm64 runner for a queued job and cancels
