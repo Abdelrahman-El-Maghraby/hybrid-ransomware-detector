@@ -14,10 +14,16 @@ a label narrower than its text is listed as clipped. Clipping counts as a
 problem only when the window is at least the app's own minimum size. Exit 0 only when the scan
 finished with the expected verdicts, every page could be shown and no label is
 clipped.
+
+Screenshots are uploaded as CI evidence, so a screenshot is taken with the window
+held in front and kept only when it shows the app's own colours: an image of
+whatever else is on the screen is never saved (CR-23). The temporary folder is
+removed at the end.
 """
 
 import json
 import platform
+import shutil
 import sys
 import tempfile
 import time
@@ -27,14 +33,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-import customtkinter as ctk  # noqa: E402
 from PIL import ImageGrab  # noqa: E402
 
-import gui  # noqa: E402
-import RansomwareScanner as RS  # noqa: E402
-from tests.helpers import make_docx  # noqa: E402
-from tests.test_file_integrity import _pe_bytes  # noqa: E402
-from tests.test_mail_analyzer import make_eml  # noqa: E402
+# The app's background, panel and border colours (aegis_gui/common.py). Most of
+# every page is painted in them; another application's window is not.
+APP_COLOURS = ((0x0F, 0x12, 0x16), (0x15, 0x1A, 0x20), (0x1B, 0x21, 0x29),
+               (0x23, 0x2A, 0x33), (0x2F, 0x38, 0x43), (0x18, 0x23, 0x3A))
+COLOUR_TOLERANCE = 14        # per channel: display colour management shifts them a little
+APP_SHARE = 0.5              # the share of the image that must be in those colours
 
 
 def pump(app, seconds):
@@ -44,16 +50,40 @@ def pump(app, seconds):
         time.sleep(0.02)
 
 
-def shot(app, path):
-    app.update()
-    x, y = app.winfo_rootx(), app.winfo_rooty()
-    w, h = app.winfo_width(), app.winfo_height()
+def shows_the_app(image):
+    """True when most of the image is in the app's own colours."""
+    small = image.convert("RGB").resize((160, 100))
+    data = small.tobytes()
+    pixels = [data[i:i + 3] for i in range(0, len(data), 3)]
+    near = sum(1 for p in pixels if any(all(abs(a - b) <= COLOUR_TOLERANCE
+                                            for a, b in zip(p, c)) for c in APP_COLOURS))
+    return near >= APP_SHARE * len(pixels)
+
+
+def shot(window, path):
+    """Save a screenshot of the window, held in front while it is taken. Not saved
+    when the image does not show the app (another window was in front)."""
     try:
-        ImageGrab.grab(bbox=(x, y, x + w, y + h)).save(path)
-        return True
+        window.attributes("-topmost", True)
+        window.lift()
+        window.focus_force()
+        pump(window, 0.3)
+        x, y = window.winfo_rootx(), window.winfo_rooty()
+        w, h = window.winfo_width(), window.winfo_height()
+        image = ImageGrab.grab(bbox=(x, y, x + w, y + h))
     except Exception as e:                  # a screenshot is evidence, not a check
         print(f"screenshot {path.name}: {e}")
         return False
+    finally:
+        try:
+            window.attributes("-topmost", False)
+        except Exception:                   # nosec B110  # window gone
+            pass
+    if not shows_the_app(image):
+        print(f"screenshot {path.name} not saved: the image does not show the app window")
+        return False
+    image.save(path)
+    return True
 
 
 def clipped_labels(root):
@@ -93,6 +123,21 @@ def fit_to_screen(app):
 def main(out, scale=1.0):
     out.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="aegis_gui_tour_"))
+    try:
+        return _tour(out, scale, tmp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _tour(out, scale, tmp):
+    import customtkinter as ctk
+
+    import gui
+    import RansomwareScanner as RS
+    from tests.helpers import make_docx
+    from tests.test_file_integrity import _pe_bytes
+    from tests.test_mail_analyzer import make_eml
+
     downloads = tmp / "Downloads"
     downloads.mkdir()
     make_docx(downloads / "notes.docx")
@@ -156,13 +201,8 @@ def main(out, scale=1.0):
             if cut and not below_minimum:
                 clipped["detail"] = cut
                 problems.append(f"detail window: {len(cut)} clipped label(s)")
-            x, y = detail.winfo_rootx(), detail.winfo_rooty()
-            try:
-                ImageGrab.grab(bbox=(x, y, x + detail.winfo_width(), y + detail.winfo_height())).save(
-                    out / "10-detail-statement.png")
+            if shot(detail, out / "10-detail-statement.png"):
                 shots.append("10-detail-statement.png")
-            except Exception as e:
-                print(f"screenshot of the detail window: {e}")
             detail.destroy()
     finally:
         app.destroy()
