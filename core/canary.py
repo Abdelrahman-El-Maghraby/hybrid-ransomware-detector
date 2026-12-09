@@ -385,11 +385,17 @@ class CanaryManager:
 
     # -- remove ----------------------------------------------------------------
     def remove(self) -> int:
+        """Delete the deployed canaries; the number removed (see remove_report)."""
+        return self.remove_report().removed
+
+    def remove_report(self) -> CanaryRemoval:
         """Delete every registered canary file that is still the canary that was
         deployed, and clear the registry. FI-3: a file whose content changed (or a
-        link, or another file at that path) is kept and named in the log."""
+        link, or another file at that path) is kept. CR-15: kept files and canaries
+        renamed away (x.docx.lockbit) are named in the summary, not only the log;
+        neither is deleted, they may be evidence."""
         entries = self._load()
-        removed = 0
+        out = CanaryRemoval()
         for e in entries:
             path = Path(e["path"])
             try:
@@ -397,15 +403,40 @@ class CanaryManager:
                     logger.warning("Canary %s not removed: it is no longer the file that "
                                    "was deployed (changed or replaced); check it and delete "
                                    "it yourself if it is not yours.", path)
+                    out.kept.append(str(path))
                     continue
                 path.unlink()
-                removed += 1
+                out.removed += 1
             except FileNotFoundError:
-                pass
+                sibling = self._find_renamed(path)
+                if sibling is not None:
+                    logger.warning("Canary %s was renamed to %s; left in place.", path, sibling)
+                    out.renamed.append(str(sibling))
             except OSError as ex:
                 logger.error("Could not remove canary %s: %s", e["path"], ex)
+                out.kept.append(str(path))
         self._save([])
-        return removed
+        return out
+
+
+@dataclass
+class CanaryRemoval:
+    """What --remove-canaries did (CR-15)."""
+    removed: int = 0
+    kept: List[str] = field(default_factory=list)       # changed or not removable
+    renamed: List[str] = field(default_factory=list)    # a canary renamed away: left
+
+    def summary(self) -> str:
+        lines = [f"Removed {self.removed} canary file(s)."]
+        if self.kept:
+            lines.append(f"Kept {len(self.kept)} canary file(s) that changed or could not "
+                         "be removed; check each and delete it yourself if it is not yours:")
+            lines += [f"  - {p}" for p in self.kept]
+        if self.renamed:
+            lines.append(f"{len(self.renamed)} canary file(s) were renamed (as ransomware "
+                         "does) and left in place; check them:")
+            lines += [f"  - {p}" for p in self.renamed]
+        return "\n".join(lines)
 
 
 # Windows: a toast through the built-in WinRT API, from Windows PowerShell. The title

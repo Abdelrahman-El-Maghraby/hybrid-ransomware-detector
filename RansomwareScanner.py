@@ -835,7 +835,8 @@ def _protection_command(args, scanner) -> bool:
         sys.exit(2 if report.triggered else 0)
 
     if args.remove_canaries:
-        print(f"✅ Removed {scanner.remove_canaries()} canary file(s).")
+        removal = scanner.canaries.remove_report()      # CR-15: kept and renamed named
+        print(("✅ " if not (removal.kept or removal.renamed) else "⚠️  ") + removal.summary())
         return True
 
     if args.resume_pid or args.unlock_folders:

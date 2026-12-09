@@ -267,9 +267,11 @@ class ProtectionPage(BasePage):
     def _remove(self):
         if not messagebox.askyesno("Remove canaries", "Delete every canary file this tool planted?"):
             return
-        removed = self.app.scanner.remove_canaries()
+        removal = self.app.scanner.canaries.remove_report()
         self.app.last_canary_report = None
-        self.app.gui_log.info(f"Removed {removed} canary file(s) from GUI.")
+        self.app.gui_log.info(f"Removed {removal.removed} canary file(s) from GUI.")
+        if removal.kept or removal.renamed:      # CR-15: never only in the log
+            messagebox.showwarning("Canaries kept", removal.summary())
         self.app.refresh_protection_views()
         self.on_show()
 
