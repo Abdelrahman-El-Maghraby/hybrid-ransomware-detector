@@ -308,6 +308,7 @@ class MailHandler(ContainerHandler):
 
     def capture(self, view, ctx):
         ctx.text = view.body_text   # the prompt-guard and LLM layers read the body
+        ctx.mail_hidden = view.html_hidden   # CR-9: hidden HTML for the prompt guard
 
     FLAG_SOURCES = (("double_extension", "double_extension_attachments"),
                     ("rtlo_spoof", "rtlo_attachments"), ("executable", "executable_attachments"))

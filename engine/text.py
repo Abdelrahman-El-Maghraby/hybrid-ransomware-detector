@@ -216,6 +216,10 @@ class TextExtractionMixin:
                 if not text.strip() and allow_ocr:
                     logger.info("No text found in PDF. Using OCR fallback for %s", file_path)
                     text = self._extract_text_with_ocr_from_pdf(file_path, errors, cut)
+                    if not OCR_AVAILABLE and _pdf_page_count(file_path):
+                        # CR-12: page images that could not be read are not "no text"
+                        errors.append("no text layer and OCR is not available "
+                                      "(pytesseract, pdf2image, tesseract, pdftoppm)")
                 return text
             elif file_ext == ".docx":
                 return self._extract_text_from_word(file_path, cut) or \

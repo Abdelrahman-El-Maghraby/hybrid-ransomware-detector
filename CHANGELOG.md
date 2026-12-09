@@ -6,6 +6,48 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
+
+Indicator registry `2026.12.08-1`. Evidence: `docs/VERIFICATION_MATRIX.md`
+section 39 (part 4.1); finding IDs: `docs/FINDINGS_REGISTER.md` section 7.
+
+- CR-32: the folder monitor skipped any folder in the system temp folder whose
+  name started like one of the scanner's own (`hrd_`, `aegis_worker_`, ...), so
+  a payload in `<temp>/hrd_evil/` was never scanned. The scanner now records
+  the temporary folders it makes (`engine/own_temp.py`) and skips only those.
+  The record lives in `engine`, not `detectors`: importing it from `detectors`
+  loaded every detector into the scan process (about 200 MB instead of 30 MB).
+- CR-35: Python's e-mail parser stops near 1,000 nested multiparts, and such a
+  message read "not analysed" with its attachments unscanned. The analyzer now
+  reads every part flat, scans the attachments, and reports the lost nesting
+  as partial (`mail.structure_not_kept`).
+- CR-12: scanned PDFs are read by OCR whenever Tesseract is installed, not
+  only with an LLM; without OCR an image-only PDF is partial. The YARA rules
+  also read the extracted text of PDFs and Office files, judged as prose
+  (`file_ext` "txt"); rules only the text matched are in `yara.text_matches`.
+  `--capabilities` reports OCR under `ocr`.
+- CR-9: prompt injection hidden in HTML (inline `display:none`,
+  `visibility:hidden`, a zero or 1-unit font, `opacity:0`, `mso-hide:all`,
+  zero size, or the `hidden` attribute) in a web page or an e-mail HTML body
+  is a confirmed attempt. Hidden HTML without injection phrasing is not scored.
+  The hidden text is read by a linear tag reader, not the stdlib HTMLParser,
+  which is quadratic on unclosed tags before CPython 3.12.11 and 3.9.23
+  (1 MB of `<a` took about 17 minutes on 3.12.10).
+- CR-7: random bytes behind an Office name (a file encrypted by ransomware)
+  stay `encrypted_content` and now read complete: the macro parser's failure
+  on ciphertext or non-document content is not a gap.
+- CR-8: an unsigned program that imports the injection chain and also hides
+  its code (packed, writable code, run-time imports, appended program or
+  encrypted data) gets `pe_injection_corroborated` (20) and reaches High.
+- CR-6: TLSH on text measures its vocabulary and line shape, so documents
+  built on one template match closely. In a document (text, web page, XML,
+  RTF, MHT, PDF or Office file) a fuzzy match with no other hard evidence is
+  capped at `W_FUZZY_DOCUMENT_ALONE` (45, Medium); programs, and documents with
+  other hard evidence, keep `W_FUZZY` (72). `file_integrity.document` says
+  which applied.
+- CR-10: no change; a disc image with a program in it, attached to an e-mail,
+  already scores Critical 80. A test locks it.
+
 ### Changed
 
 - CI: GitHub sometimes finds no macOS arm64 runner for a queued job and cancels

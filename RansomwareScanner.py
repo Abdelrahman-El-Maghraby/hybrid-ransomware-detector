@@ -645,11 +645,13 @@ def _capabilities_command(args) -> bool:
         external_services,
         flavour_problems,
         layer_states,
+        ocr_state,
         production_problems,
     )
     states = layer_states(RansomwareScanner(CONFIG))
     report: Dict = {"engine_version": ENGINE_VERSION, "profile": CONFIG.get("profile", "standard"),
-                    "layers": states, "external_services": external_services(states),
+                    "layers": states, "ocr": ocr_state(),
+                    "external_services": external_services(states),
                     "production_problems": production_problems(states)}
     problems = flavour_problems(states, args.capabilities) if args.capabilities else []
     if args.capabilities:

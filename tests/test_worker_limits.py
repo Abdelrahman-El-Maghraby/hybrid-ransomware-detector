@@ -91,6 +91,18 @@ def test_job_object_off_windows():
             W._kernel32()
 
 
+def test_the_worker_module_does_not_load_every_detector():
+    """CR-32 follow-up: `from detectors import own_temp` ran detectors/__init__.py,
+    which imports every detector: the process held about 200 MB instead of about
+    30 MB before a worker started, and the Windows job-object test ran out of its
+    400 MB under the cap."""
+    code = (f"import sys; sys.path.insert(0, {ROOT!r})\n"
+            "import engine.workers\n"
+            "print(sorted(m for m in sys.modules if m.split('.')[0] == 'detectors'))\n")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert out.stdout.strip() == "[]", (out.stdout, out.stderr)
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="real Job Object")
 def test_job_object_really_caps_memory():
     code = (f"import sys; sys.path.insert(0, {ROOT!r})\n"

@@ -129,7 +129,10 @@ class YaraEngine:
             self._rules = None
             self._rules_count = 0
 
-    def scan_file(self, file_path: str, data: Optional[bytes] = None) -> YaraResult:
+    def scan_file(self, file_path: str, data: Optional[bytes] = None,
+                  ext: Optional[str] = None) -> YaraResult:
+        """`ext` overrides the `file_ext` external the rules see (extracted document
+        text is prose, scanned as "txt": CR-12)."""
         if not YARA_AVAILABLE:
             return YaraResult(available=False,
                               detail="YARA scanning skipped: install 'yara-python'.")
@@ -137,10 +140,11 @@ class YaraEngine:
             return YaraResult(available=True, rules_loaded=0,
                               detail="No YARA rules loaded.")
         try:
-            ext = {"file_ext": file_extension(file_path)}
-            raw_matches = (self._rules.match(data=data, timeout=60, externals=ext)
+            externals = {"file_ext": file_extension(file_path) if ext is None else ext}
+            raw_matches = (self._rules.match(data=data, timeout=60, externals=externals)
                            if data is not None
-                           else self._rules.match(filepath=file_path, timeout=60, externals=ext))
+                           else self._rules.match(filepath=file_path, timeout=60,
+                                                  externals=externals))
         except Exception as e:
             logger.error("YARA scan failed for %s: %s", file_path, e)
             return YaraResult(available=True, rules_loaded=self._rules_count,
