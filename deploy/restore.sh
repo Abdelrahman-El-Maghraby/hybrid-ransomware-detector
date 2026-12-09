@@ -23,6 +23,16 @@ if ! docker image inspect "$image" >/dev/null 2>&1; then
   echo "image $image not found: load or build it, or set AEGIS_VERSION" >&2
   exit 1
 fi
+# CR-31: every archive is read through before anything is stopped or replaced, so a
+# damaged backup changes nothing
+for archive in "$src/config.tar.gz" "$src/volumes/content.tar.gz" \
+               "$src/volumes/analysis-state.tar.gz" "$src/volumes/intel-state.tar.gz"; do
+  [ -f "$archive" ] || continue
+  if ! tar -tzf "$archive" >/dev/null; then
+    echo "backup archive $archive is damaged or incomplete: nothing was changed" >&2
+    exit 1
+  fi
+done
 
 if [ -f "$src/config.tar.gz" ]; then
   unpacked="$(mktemp -d)"
@@ -49,8 +59,13 @@ for vol in content analysis-state intel-state; do
   [ -f "$src/volumes/$vol.tar.gz" ] || continue
   name="$(docker volume ls -q --filter "label=com.docker.compose.project=$project" \
                               --filter "label=com.docker.compose.volume=$vol")"
+  # unpacked beside the old content first; the old content goes only once that worked
   docker run --rm --network none --user 0 --entrypoint sh -v "$name:/v" -v "$src/volumes:/b:ro" \
-    "$image" -c "find /v -mindepth 1 -delete && tar -xzf /b/$vol.tar.gz --numeric-owner -C /v"
+    "$image" -c 'set -e; new=/v/.aegis-restore; rm -rf "$new"; mkdir "$new"
+      if ! tar -xzf "/b/$1.tar.gz" --numeric-owner -C "$new"; then rm -rf "$new"; exit 1; fi
+      find /v -mindepth 1 -maxdepth 1 ! -name .aegis-restore -exec rm -rf {} +
+      find "$new" -mindepth 1 -maxdepth 1 -exec mv {} /v/ \;
+      rmdir "$new"' sh "$vol"
   echo "volume $vol restored"
 done
 docker compose up -d --wait

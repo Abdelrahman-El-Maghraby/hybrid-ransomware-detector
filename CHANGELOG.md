@@ -123,6 +123,25 @@ section 39 (part 4.2); finding IDs: `docs/FINDINGS_REGISTER.md` section 7.
 - CR-36: containment compares each holder's start time right before stopping
   it and skips a process whose pid was reused.
 
+### Fixed (code review 2026-12-07, part 4.5: deployment, tools and tests)
+
+- `deploy/restore.sh` reads every archive through before it stops anything, so
+  a damaged backup changes nothing; each volume is unpacked beside its old
+  content, which is removed only once that worked. `deploy/backup.sh` makes the
+  volume archives private inside the container. `deploy/isolation_check.py`
+  probes with its own file instead of appending to the real allowlist (CR-31).
+- The desktop Logs page shows the start of each line and the last lines when it
+  opens (CR-37).
+- The CI GUI tour holds its window in front for each screenshot and keeps only
+  images that show the app, and removes its temporary folder (CR-23).
+- The test session removes its temporary home folder (CR-20).
+- The API tests use `httpx2` on Python 3.11 and later, as Starlette asks
+  (CR-2).
+- README: building `yara-python` on macOS with Python 3.14 (against
+  `openssl@3`), checked by a new `quality` job (CR-25).
+- Tests for the untested paths of `engine/config.py`, `engine/logs.py`,
+  `core/tools.py` and `detectors/fuzzy_hash.py` (CR-3).
+
 ### Changed
 
 - CI: GitHub sometimes finds no macOS arm64 runner for a queued job and cancels

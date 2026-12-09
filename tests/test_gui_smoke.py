@@ -245,3 +245,22 @@ def test_wrapped_text_fits_a_narrow_window(app):
         app.show_page(key)
         _pump(app, 0.4)
         assert _clipped(app.pages[key]) == [], key
+
+
+def test_the_logs_page_opens_at_the_start_of_each_line(app, tmp_path, monkeypatch):
+    """CR-37: the Logs page scrolled to the end of the last (unwrapped) line, so
+    the start of every line was hidden. It stays at the bottom but at column 0."""
+    log = tmp_path / "scanner.log"
+    log.write_text("\n".join(f"2026-12-08 INFO line {n} " + "x" * 600 for n in range(50)),
+                   encoding="utf-8")
+    monkeypatch.setattr(RS, "LOG_FILE", str(log))
+    app.geometry("1024x700")
+    app.show_page("logs")
+    _pump(app, 0.5)
+    page = app.pages["logs"]
+    assert page.box.xview()[0] == 0.0
+    assert page.box._textbox.bbox("end-1c linestart") is not None   # last line shown
+    page.append("2026-12-08 INFO appended " + "y" * 600)
+    _pump(app, 0.3)
+    assert page.box.xview()[0] == 0.0
+    assert page.box._textbox.bbox("end-1c linestart") is not None

@@ -515,6 +515,21 @@ pip install -r requirements-ml.txt     # optional: train / load ML models
 `requirements.txt` is unpinned. The tested and audited set is `requirements.lock`
 (Python 3.12 and later): `pip install --require-hashes -r requirements.lock`.
 
+On macOS with Python 3.14, `yara-python` 4.5.4 has no prebuilt wheel and is built
+from source. That build fails against Homebrew's default OpenSSL 4
+(`incomplete definition of type 'ASN1_STRING'`); build it for your own
+architecture against `openssl@3` instead (CI checks this, `quality.yml`):
+
+```bash
+brew install openssl@3
+ssl="$(brew --prefix openssl@3)"
+ARCHFLAGS="-arch $(uname -m)" CFLAGS="-I$ssl/include" LDFLAGS="-L$ssl/lib" \
+  pip install --require-hashes -r requirements.lock
+```
+
+Without `yara-python` the scanner still runs, but `--capabilities` reports the
+YARA layer down.
+
 ---
 
 ## 📦 Standalone executables
@@ -808,7 +823,7 @@ pip install -e ".[dev]" bandit
 # Alternative on Python 3.12+: hash-check runtime dependencies, then add test/quality tools.
 # pip install --require-hashes -r requirements.lock
 # pip install -e . --no-deps
-# pip install pytest pytest-cov hypothesis qrcode httpx jsonschema ruff mypy bandit types-requests types-PyYAML
+# pip install pytest pytest-cov hypothesis qrcode httpx2 jsonschema ruff mypy bandit types-requests types-PyYAML
 python -m pytest                 # unit, end-to-end, CLI, fuzz, regression (+1 opt-in GUI test)
 python -m pytest --cov           # coverage report; CI fails under 85 %
 ruff check . && mypy             # lint (incl. complexity < 20, lazy logging) and types, also in CI

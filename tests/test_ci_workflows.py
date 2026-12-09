@@ -2,11 +2,14 @@
 workflows must keep. The runs themselves are the evidence; this stops a later
 edit from quietly removing a gate."""
 
+import sys
 from pathlib import Path
 
+import pytest
 import yaml
 
-WF = Path(__file__).resolve().parent.parent / ".github" / "workflows"
+ROOT = Path(__file__).resolve().parent.parent
+WF = ROOT / ".github" / "workflows"
 
 
 def _load(name):
@@ -94,3 +97,36 @@ def test_bandit_gate_covers_the_deployment_tooling():
                    "RansomwareScanner.py", "deploy"):
         assert target in args
     assert "-x" not in args and "--skip" not in args and "-s" not in args
+
+
+def test_the_api_test_client_runs_on_httpx2_where_python_allows():
+    """CR-2: Starlette's TestClient warns that `httpx` is deprecated in favour of
+    `httpx2`, which needs Python 3.11. The dev extras and the CI installs ask for
+    httpx2 from 3.11 and keep httpx for 3.9 and 3.10."""
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert "\"httpx2>=2.18; python_version >= '3.11'\"" in text
+    assert "\"httpx>=0.27; python_version < '3.11'\"" in text
+    install = _steps(_load("tests.yml")["jobs"]["pytest"])["Install dependencies"]["run"]
+    assert "httpx2; python_version >= '3.11'" in install
+    assert "httpx; python_version < '3.11'" in install
+    if sys.version_info >= (3, 11):
+        pytest.importorskip("fastapi")
+        import starlette.testclient
+        assert starlette.testclient.httpx.__name__ == "httpx2"
+
+
+def test_the_lock_is_installed_on_macos_with_the_newest_python():
+    """CR-25: yara-python 4.5.4 has no macOS wheel for Python 3.14 and its source
+    build fails against Homebrew's default OpenSSL 4. A CI job installs the lock
+    there with the documented build settings and checks that YARA loads; the
+    README says how."""
+    job = _load("quality.yml")["jobs"]["lock-install-macos-py314"]
+    assert job["runs-on"].startswith("macos")
+    setup = next(s for s in job["steps"] if "setup-python@" in s.get("uses", ""))
+    assert setup["with"]["python-version"] == "3.14"
+    run = "\n".join(s.get("run", "") for s in job["steps"])
+    for part in ("ARCHFLAGS", "openssl@3", "pip install --require-hashes -r requirements.lock",
+                 "import yara", "--capabilities"):
+        assert part in run, part
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "ARCHFLAGS" in readme and "openssl@3" in readme
