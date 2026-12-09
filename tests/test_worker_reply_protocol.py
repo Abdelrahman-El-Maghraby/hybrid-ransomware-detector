@@ -68,7 +68,10 @@ def test_an_oversized_message_is_refused_before_it_is_read(pipe, monkeypatch):
 @pytest.mark.parametrize("raw,why", [
     (b"\xff\xfe", "not JSON"),
     (b"not json", "not JSON"),
-    (b"[" * 100000 + b"]" * 100000, "not JSON"),                 # nesting past the stack
+    # nesting past the stack: refused either way. Some CPython versions stop with
+    # RecursionError ("not JSON"); 3.14.10 parses it, and the nested list is no
+    # [kind, payload] pair (seen on the 3.14 CI job, part 5.5).
+    (b"[" * 100000 + b"]" * 100000, "not JSON|pair"),
     (b'{"kind": "ok"}', "pair"),
     (b'["ok"]', "pair"),
     (b'["exec", "print(1)"]', "pair"),
