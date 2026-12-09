@@ -6,6 +6,20 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Archive inspection opens tar (`.tar`, `.tgz`, `.tar.gz`; plain, gzip, bzip2 or
+  xz compressed) and single-file gzip (`.gz`) (CR-4). Their members go through
+  every layer with the same limits and name checks as ZIP, 7z, RAR and ISO, so a
+  program wrapped in a tar or gzip file is no longer hidden from the archive
+  checks; before this such a file got only the generic layers (`unsupported`).
+  Members are read from the stream and never written by `tarfile`. A link that
+  points outside the archive is flagged like a ZIP path escape; links between
+  members are not followed and not flagged. A gzip that expands more than the
+  ratio limit, a declared size over the budget, and a tar header larger than
+  8 MB (tarfile reads one whole) stop the unpacking as a decompression bomb.
+  `.tar`, `.tgz` and `.gz` are now default scan types.
+
 ### Changed
 
 - CI: GitHub sometimes finds no macOS arm64 runner for a queued job and cancels
