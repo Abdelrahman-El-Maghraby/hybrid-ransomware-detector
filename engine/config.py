@@ -300,7 +300,6 @@ CONFIG = {
 
     # --- VirusTotal ---------------------------------------------------------
     "virustotal_api_key": _getenv("VIRUSTOTAL_API_KEY", ""),
-    "virustotal_api_url": "https://www.virustotal.com/api/v3/files",
     # Privacy: by default only the file's SHA-256 is looked up. Uploading an
     # unknown file shares its full content with VirusTotal (and, through it,
     # with VT Enterprise subscribers) - opt in explicitly if you accept that.
