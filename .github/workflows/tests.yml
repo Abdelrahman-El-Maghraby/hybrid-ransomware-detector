@@ -27,6 +27,12 @@ jobs:
         include:
           - os: ubuntu-24.04
             python: "3.9"
+          # A6: the newer interpreters on Linux. Both install the whole lock; pip
+          # builds python-tlsh (3.13, 3.14) and yara-python (3.14) from source there.
+          - os: ubuntu-latest
+            python: "3.13"
+          - os: ubuntu-latest
+            python: "3.14"
     defaults:
       run:
         shell: bash
@@ -59,6 +65,11 @@ jobs:
       - name: zbar for the QR layer (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libzbar0
+      # No Linux wheel: python-tlsh 4.5.0 on 3.13 and 3.14, yara-python 4.5.4 on
+      # 3.14. pip builds them; yara-python links against OpenSSL.
+      - name: Build headers for packages without a wheel (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y build-essential libssl-dev
 
       - name: Install dependencies
         # The shipped set first (PR-06, PR-12): the hash-pinned lock, as the release
