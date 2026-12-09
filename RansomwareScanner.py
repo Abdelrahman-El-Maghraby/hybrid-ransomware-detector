@@ -32,6 +32,7 @@ import json
 import os
 import platform
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -980,18 +981,40 @@ def _scan_or_schedule(args, scanner) -> None:
         if monitor is not None:
             monitor.start()
 
+        previous = _stop_on_sigterm()
         try:
             if not args.scan_now:
                 _guarded("scan", scanner.run_scan)()
             _run_background_loop()
         except KeyboardInterrupt:
             logger.info("Scanner stopped by user.")
+        except _ServiceStop:
+            logger.info("Scanner stopped by the service manager (SIGTERM).")
         finally:
+            if previous is not None:
+                signal.signal(signal.SIGTERM, previous)
             service_jobs.stop()
             canary_jobs.stop()
             watcher.stop()
             if monitor is not None:
                 monitor.stop()
+
+
+class _ServiceStop(Exception):
+    """SIGTERM from a service manager (launchd, systemd stop)."""
+
+
+def _stop_on_sigterm():
+    """CR-19: SIGTERM takes the Ctrl+C shutdown path (log line, threads stopped).
+    Returns the previous handler, or None where none can be set (Windows has no
+    service SIGTERM; a handler is only allowed in the main thread)."""
+    if sys.platform == "win32" or threading.current_thread() is not threading.main_thread():
+        return None
+
+    def stop(signum, frame):
+        raise _ServiceStop()
+
+    return signal.signal(signal.SIGTERM, stop)
 
 
 def _guarded(name: str, job):
