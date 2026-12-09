@@ -95,3 +95,11 @@ def test_the_refresh_proposes_only_the_four_locks():
                  "requirements-sbom.lock"):
         assert lock in run
     assert "git add -A" not in run and "git add ." not in run
+
+
+def test_lock_refresh_installs_the_same_api_test_client_as_ci():
+    """The lock-refresh suite asks for httpx2 from Python 3.11, as tests.yml does
+    (CR-2), so it does not run the API tests on the deprecated httpx client."""
+    text = (ROOT / ".github" / "workflows" / "lock-refresh.yml").read_text(encoding="utf-8")
+    assert "\"httpx2; python_version >= '3.11'\"" in text
+    assert "\"httpx; python_version < '3.11'\"" in text
