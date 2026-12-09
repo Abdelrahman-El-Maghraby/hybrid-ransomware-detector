@@ -1,7 +1,9 @@
 """Shared pytest setup: make the repo importable and keep runtime files in a
 temporary HOME so tests never touch the real ~/RansomwareScanner folder."""
 
+import atexit
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -13,6 +15,8 @@ if str(ROOT) not in sys.path:
 # RansomwareScanner.py creates ~/RansomwareScanner at import time; point HOME
 # somewhere disposable *before* any test imports it.
 _TEST_HOME = tempfile.mkdtemp(prefix="hrd_test_home_")
+# CR-20: removed when the session ends (one was left behind per run before).
+atexit.register(shutil.rmtree, _TEST_HOME, ignore_errors=True)
 os.environ["HOME"] = _TEST_HOME
 os.environ["USERPROFILE"] = _TEST_HOME          # Windows equivalent
 # L-T1: keys and service settings exported in the developer's shell never reach a
