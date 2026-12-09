@@ -8,6 +8,12 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- CI (A6): the test suite also runs on Python 3.13 and 3.14 (Linux), installing
+  the whole lock; pip builds python-tlsh and, on 3.14, yara-python from source
+  there. New monthly workflow `lock-refresh`: `tools/refresh_locks.py
+  --upgrade`, pip-audit, install of the refreshed lock and the test suite with
+  read-only access, then a separate job pushes `deps/lock-refresh` and opens or
+  updates a pull request into main. Nothing is merged automatically.
 - CI: GitHub sometimes finds no macOS arm64 runner for a queued job and cancels
   it after about 15 minutes, before any step ran ("The job was not acquired by
   Runner", on 2026-11-23, 2026-12-01 and twice on 2026-12-07). The new workflow
