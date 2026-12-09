@@ -8,6 +8,16 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Alert outbox (A5): a refusal a retry cannot change (a webhook 4xx other than
+  401, 403, 408, 409, 425 and 429; intel 403 "e-mail not configured" or 422)
+  removes that channel's part with an error (`alert_rejected`, metric
+  `<channel>_rejected`) instead of retrying it for 24 h. Intel's 429 waits the
+  short 30 s pause instead of a growing one. New `OUTBOX_MAX_PENDING` (10,000):
+  a new alert beyond it is not queued and is logged. A clock set back no
+  longer holds an alert or its retry past the maximum age. `.alert.*.tmp`
+  files a crash left are removed after an hour. An existing `OUTBOX_DIR` the
+  user chose keeps its permissions; `pending/` and `sent/` stay owner-only.
+  `flush()` counts gain `rejected`.
 - CI: GitHub sometimes finds no macOS arm64 runner for a queued job and cancels
   it after about 15 minutes, before any step ran ("The job was not acquired by
   Runner", on 2026-11-23, 2026-12-01 and twice on 2026-12-07). The new workflow
