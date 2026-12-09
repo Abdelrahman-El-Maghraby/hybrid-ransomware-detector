@@ -82,7 +82,7 @@ jobs:
             python -m pip install --require-hashes -r requirements.lock
             deps="requirements.lock (pinned with hashes, complete)"
           fi
-          python -m pip install fastapi uvicorn python-multipart httpx hypothesis jsonschema qrcode setuptools
+          python -m pip install fastapi uvicorn python-multipart "httpx2; python_version >= '3.11'" "httpx; python_version < '3.11'" hypothesis jsonschema qrcode setuptools
           echo "::notice title=Dependency set ($OS_PY)::$deps"
           echo "Dependency set: $deps"
           python -m pip freeze --all
