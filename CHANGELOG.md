@@ -173,6 +173,14 @@ section 39 (part 4.2); finding IDs: `docs/FINDINGS_REGISTER.md` section 7.
   files a crash left are removed after an hour. An existing `OUTBOX_DIR` the
   user chose keeps its permissions; `pending/` and `sent/` stay owner-only.
   `flush()` counts gain `rejected`.
+- API and intel (A5): a bearer token with a character outside visible ASCII
+  (non-ASCII, a space, a tab or a newline) is refused at start-up with a clear
+  message; HTTP clients cannot send such a token, so it never authenticated.
+- Proxy (A5): the bundled Caddy's request-body cap follows
+  `AEGIS_API_MAX_UPLOAD_MB` (1 MiB above it; 51 MiB by default) through the new
+  entrypoint `deploy/proxy-start.sh`, in Docker Compose and Kubernetes. Raising
+  the upload limit no longer needs a Caddyfile change and a proxy rebuild. A
+  value that is not a number above 0 stops the proxy with a message.
 - CI: GitHub sometimes finds no macOS arm64 runner for a queued job and cancels
   it after about 15 minutes, before any step ran ("The job was not acquired by
   Runner", on 2026-11-23, 2026-12-01 and twice on 2026-12-07). The new workflow

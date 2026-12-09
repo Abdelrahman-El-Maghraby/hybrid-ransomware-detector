@@ -26,7 +26,7 @@ macOS [[local]]; Windows and Linux [[pending]] at this baseline.
 
 | Container | Runs | User | Network | Holds | Mounts |
 |---|---|---|---|---|---|
-| `proxy` | Caddy, TLS on 8443 (the only published port), body cap 51 MiB, HSTS | 10003 | `edge` | TLS certificate (read-only) | `api-socket` |
+| `proxy` | Caddy, TLS on 8443 (the only published port), body cap 1 MiB above `AEGIS_API_MAX_UPLOAD_MB`, HSTS | 10003 | `edge` | TLS certificate (read-only) | `api-socket` |
 | `analysis` | `python -m api.server` and its scan workers | 10001 | **none** (`network_mode: none`) | `api_token`, `intel_token` only | `analysis-state` (rw), `content` (**read-only**), both sockets, `/tmp` tmpfs 2 GiB `noexec,nosuid,nodev` |
 | `intel` | `python -m api.intel`: the only component that reaches VirusTotal, the LLM, CAPE and SMTP | 10002 | `egress` | intel token, VirusTotal, OpenAI, sandbox and SMTP secrets | `intel-socket`, `intel-state`, `/tmp` tmpfs 256 MiB |
 | `content` | rule-pack installs on demand (`tools` profile) | 10001 | none | — | `content` (rw) |
