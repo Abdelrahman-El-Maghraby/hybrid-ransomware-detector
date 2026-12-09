@@ -39,11 +39,19 @@ class LogsPage(BasePage):
         self.box.configure(state="normal")
         self.box.delete("1.0", "end")
         self.box.insert("1.0", text)
-        self.box.see("end")
-        self.box.configure(state="disabled")
+        self._show_last_line()
 
     def append(self, line: str):
         self.box.configure(state="normal")
         self.box.insert("end", "\n" + line)
+        self._show_last_line()
+
+    def _show_last_line(self):
+        # CR-37: see("end") on an unwrapped box also scrolls to the end of the
+        # last line, hiding the start of every line; keep column 0 in view. The
+        # box is laid out first: on a page just shown it has no size yet, and
+        # see("end") then left the last lines below the visible area.
+        self.box.update_idletasks()
         self.box.see("end")
+        self.box.xview_moveto(0)
         self.box.configure(state="disabled")
