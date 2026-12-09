@@ -6,6 +6,26 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed (code review 2026-12-07, batch 4.3: reporting, notices and exit codes)
+
+- CR-1, CR-17: a one-off CLI scan (`--scan-now`, `--scan-file`) that did not
+  cover or deliver everything now exits **4** and lists why: a scan folder that
+  could not be read or does not exist (also in the report, as "Folders not
+  read"), a file whose scan failed, a JSON Lines file not written, or alerts
+  still in the outbox. Exit 3 keeps priority; background mode keeps running.
+  `--flush-alerts` delivers the outbox once (exit 4 while any alert is queued).
+- CR-13: an LLM request cut by the scan time limit says it did not answer in
+  time, not "unreachable"; an archive stopped by the depth, ratio or member
+  limit names that limit, not "the size limits (zip bomb)".
+- CR-15: `--remove-canaries` (and the GUI) names the canaries it kept because
+  they changed and the ones found renamed (`x.docx.lockbit`); neither is
+  deleted.
+- CR-16: every partial or locked scan sends an `incomplete_scan` notice with its
+  reasons (codes `partial_scan`, `locked_content`, besides the CHM codes), not
+  only a CHM gap. Not for a layer down on the whole install, nor a failed scan.
+- CR-18: mailbox results name attachments after the `imap://` path, not the
+  temporary folder the message was fetched into.
+
 ### Changed
 
 - CI: GitHub sometimes finds no macOS arm64 runner for a queued job and cancels
