@@ -266,6 +266,7 @@ CONFIG = {
     # The alert outbox (core/outbox.py): pending alerts, retried until delivered
     "outbox_dir": _getenv("OUTBOX_DIR", str(APP_DIR / "outbox")),
     "outbox_max_age_hours": _env_float("OUTBOX_MAX_AGE_HOURS", 24),
+    "outbox_max_pending": _env_int("OUTBOX_MAX_PENDING", 10_000),
     # Folder monitoring (core/folder_watch.py, desktop): scan files as they arrive
     "watch_dirs": _getenv("WATCH_DIRS", ""),
     "watch_settle_seconds": _env_float("WATCH_SETTLE_SECONDS", 2),

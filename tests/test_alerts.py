@@ -70,7 +70,7 @@ def test_an_alert_queued_while_the_receiver_is_down_arrives_once_it_is_back(tmp_
     alert = OB.verdict_alert(_result())
     assert box.enqueue(alert, ["webhook", "email"])
     assert box.flush({"webhook": hook, "email": mail}) == {"sent": 0, "retry": 2, "expired": 0,
-                                                          "waiting": 0}
+                                                          "waiting": 0, "rejected": 0}
     assert box.flush({"webhook": hook, "email": mail})["waiting"] == 2   # backoff: not yet
     hook.up = mail.up = True
     clock[0] += OB.FIRST_RETRY_SECONDS + 1
@@ -724,7 +724,8 @@ def test_a_flush_in_another_process_is_waited_for_not_duplicated(tmp_path, clock
     try:
         assert holder.stdout.readline().strip() == "locked"
         hook = Receiver(up=True)
-        assert box.flush({"webhook": hook}) == {"sent": 0, "retry": 0, "expired": 0, "waiting": 1}
+        assert box.flush({"webhook": hook}) == {"sent": 0, "retry": 0, "expired": 0, "waiting": 1,
+                                                  "rejected": 0}
         assert not hook.got
     finally:
         holder.stdin.close()

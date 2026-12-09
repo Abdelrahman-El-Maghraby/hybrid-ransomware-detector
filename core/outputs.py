@@ -70,6 +70,14 @@ def _failure(e: BaseException, url: str) -> str:
     return f"{type(e).__name__} from {urlsplit(url).hostname or 'the webhook'}"
 
 
+class WebhookError(RuntimeError):
+    """The webhook answered with a status other than 2xx (`status`)."""
+
+    def __init__(self, message: str, status: int = 0):
+        super().__init__(message)
+        self.status = status
+
+
 def post_alert(payload: Dict, url: str, secret: str = "", session=None,
                timeout: float = 10) -> None:
     """POST one alert payload, signed when there is a secret; raises when it was
@@ -88,7 +96,7 @@ def post_alert(payload: Dict, url: str, secret: str = "", session=None,
         raise RuntimeError(_failure(e, url)) from None
     status = getattr(resp, "status_code", 0)
     if not 200 <= status < 300:
-        raise RuntimeError(f"webhook answered HTTP {status}")
+        raise WebhookError(f"webhook answered HTTP {status}", status=status)
 
 
 def deliver(results: List[Dict], config: Dict, jsonl_path: Optional[str] = None) -> None:
