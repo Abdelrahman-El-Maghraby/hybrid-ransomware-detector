@@ -687,6 +687,10 @@ class _FileTime(ctypes.Structure):
     _fields_ = [("low", ctypes.c_uint32), ("high", ctypes.c_uint32)]
 
 
+def _filetime(t: _FileTime) -> int:
+    return (int(t.high) << 32) | int(t.low)
+
+
 def _windows_start(pid: int) -> Optional[str]:
     """The creation time of `pid` (GetProcessTimes), in the Restart Manager's form."""
     k32 = _win("kernel32")
@@ -700,7 +704,7 @@ def _windows_start(pid: int) -> Optional[str]:
         k32.GetProcessTimes.argtypes = [ctypes.c_void_p] + [ctypes.c_void_p] * 4
         if not k32.GetProcessTimes(handle, *[ctypes.byref(t) for t in times]):
             return None
-        return str((times[0].high << 32) | times[0].low)
+        return str(_filetime(times[0]))
     finally:
         k32.CloseHandle(handle)
 
@@ -710,7 +714,8 @@ def _windows_stop(pid: int, terminate: bool) -> None:
 
 
 class _RmUniqueProcess(ctypes.Structure):
-    _fields_ = [("dwProcessId", ctypes.c_uint32), ("ProcessStartTime", ctypes.c_uint64)]
+    # a FILETIME (two DWORDs, 4-byte aligned), not a 64-bit integer: 12 bytes in all
+    _fields_ = [("dwProcessId", ctypes.c_uint32), ("ProcessStartTime", _FileTime)]
 
 
 class _RmProcessInfo(ctypes.Structure):
@@ -749,7 +754,7 @@ def _restart_manager_holders(files: Sequence[str]) -> List[Holder]:
             pid = int(p.Process.dwProcessId)
             if pid != me:
                 out.append(Holder(pid, p.strAppName, critical=p.ApplicationType == RM_CRITICAL,
-                                  started=str(int(p.Process.ProcessStartTime))))
+                                  started=str(_filetime(p.Process.ProcessStartTime))))
         return out
     finally:
         rm.RmEndSession(session)

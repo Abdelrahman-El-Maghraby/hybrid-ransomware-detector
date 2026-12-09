@@ -588,3 +588,15 @@ def test_holders_carry_their_start_time(tmp_path, monkeypatch):
     monkeypatch.setattr(C, "_lsof_holders", lambda roots, runner: [Holder(9, "x")])
     monkeypatch.setattr(C, "process_start", lambda pid, system="", runner=None: "when")
     assert C.find_holders(["/d"], system="Darwin")[0].started == "when"
+
+
+def test_restart_manager_structures_match_the_windows_layout():
+    """RM_UNIQUE_PROCESS is a DWORD and a FILETIME (two DWORDs): 12 bytes, so the
+    application name starts at byte 12. A c_uint64 start time made it 16, read the
+    start time from the wrong place (every real holder looked reused, CR-36) and cut
+    the first two characters of every name ("python.exe" read "thon.exe")."""
+    assert C.ctypes.sizeof(C._RmUniqueProcess) == 12
+    assert C._RmProcessInfo.strAppName.offset == 12
+    p = C._RmUniqueProcess()
+    p.ProcessStartTime.low, p.ProcessStartTime.high = 5, 1
+    assert C._filetime(p.ProcessStartTime) == (1 << 32) | 5
