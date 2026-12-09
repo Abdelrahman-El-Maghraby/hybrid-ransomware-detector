@@ -2062,3 +2062,28 @@ Commits on `fix/4.1-missed-malicious`: `0c89183` (linear tag reader), `2e7ebfe` 
 `2e7ebfe` alone does not import; the branch head is correct and the history was not rewritten.
 An earlier run's macOS jobs were cancelled without starting (no hosted macOS runner available).
 
+### Part 4.3: reporting, notices and exit codes (branch `fix/4.3-reporting`)
+
+Branch from the review branch at `2e411a7`, independent of parts 4.1 and 4.2. Each fix began
+with a test that failed on the code before it:
+
+| Finding | Commit | Before | After |
+|---|---|---|---|
+| CR-1, CR-17 | `41891f5` | an unreadable or missing scan folder: a log warning, and "No files scanned." when nothing was read; a failed file scan, a JSON Lines file not written and alerts left in the outbox: exit 0 with log lines only; no flush command | the report lists "Folders not read: N" with each path and reason; `deliver()` returns `jsonl_error` and `alerts_undelivered`; `--scan-now` and `--scan-file` print each gap and exit 4 (`EXIT_INCOMPLETE`; exit 3 keeps priority; `--background` keeps running); `--flush-alerts` delivers the outbox once, exit 4 while any alert is queued (9 tests failed before) |
+| CR-13 | `a6955f8` | an Ollama or OpenAI read timeout read "unreachable" or "analysis failed"; a too-deep ZIP read "unpacking stopped at the size limits (zip bomb)" | "did not answer within the time limit"; "unpacking stopped: archives nested deeper than 3 levels" (the archive's own `zip_bomb_reason`) (2 tests failed before) |
+| CR-15 | `3d15be4` | "Removed N canary file(s)"; a changed canary kept and a renamed one (`.lockbit`) only in the log | `remove_report()`: the CLI and the GUI name the kept and renamed files; neither is deleted (2 tests failed before) |
+| CR-16 | `35f9a67` | only a CHM gap sent `incomplete_scan` | every `partial` or `locked` scan notifies, codes `partial_scan`, `locked_content` next to the CHM codes; not for a "layer unavailable" gap (install-wide, in the report header) nor a failed scan (its own `scan_failed`) (3 tests failed before) |
+| CR-18 | `0f03706` | `attachment_results[].name` held `.../hrd_imap_<random>/102.eml!/Remittance.pdf` | every text in the result uses `imap://me@example@imap.example/INBOX;UID=102`; both spellings of the temporary path (`/var`, `/private/var`) (1 test failed before) |
+
+Changed expectations, by design: `test_cli_scan_file_goes_through_a_worker` (a timed-out
+scan now exits 4); `test_other_partial_scans_send_the_notice_too` (was "send no notice", the
+CHM-only rule of L-D7 ii); three stalled-layer tests (`test_sandbox_provisional`,
+`test_slow_layer_deadline`, `test_external_deadline`) now also receive the incomplete-scan
+notice. Corpus of 60 inert files scanned at `2e411a7` and at `0f03706`: identical output
+(scores and statuses). Each of the five commits on its own: `ruff check .` and `mypy` (70
+files) clean, tests collect. Full suite at `0f03706` (temporary home, LLM off): 2,459
+passed, 10 skipped, 0 failed in 10 min 40 s. bandit as in the quality workflow: clean.
+CHANGELOG `2be797d`. Pull request
+[#79](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/79), base
+`review/code-review-2026-12-07`, not merged: all 12 CI checks passed (Linux, macOS and Windows,
+Python 3.9 and 3.12, coverage, lint and types, deployment, dependency audit, corpus).

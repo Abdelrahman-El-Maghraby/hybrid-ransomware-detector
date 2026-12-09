@@ -280,12 +280,12 @@ works wrongly; on 2026-12-08 the owner said to continue with the batches below (
 | CR-33 | weakness | worker reply number checks: huge integers, score range | 4.2, fixed in PR #78 (not merged) |
 | CR-34 | weakness | header-only hash import empties the hash layer; CLI and start-up entry gaps | 4.2, fixed in PR #78 (not merged) |
 | CR-24 | defect | measurement tools accept missing folders and bad labels | 4.2, fixed in PR #78 (not merged) |
-| CR-1 | defect | an unreadable scan folder still reads as a full scan | 4.3 |
-| CR-13 | defect | two incomplete reasons name the wrong cause | 4.3 |
-| CR-15 | weakness | `--remove-canaries` summary hides kept canaries | 4.3 |
-| CR-16 | weakness | only a CHM gap sends an incomplete-scan notice | 4.3 |
-| CR-17 | defect | output failures do not change the exit code | 4.3 |
-| CR-18 | defect | mailbox attachment names hold a temporary folder | 4.3 |
+| CR-1 | defect | an unreadable scan folder still reads as a full scan | 4.3, fixed in PR #79 (not merged) |
+| CR-13 | defect | two incomplete reasons name the wrong cause | 4.3, fixed in PR #79 (not merged) |
+| CR-15 | weakness | `--remove-canaries` summary hides kept canaries | 4.3, fixed in PR #79 (not merged) |
+| CR-16 | weakness | only a CHM gap sends an incomplete-scan notice | 4.3, fixed in PR #79 (not merged) |
+| CR-17 | defect | output failures do not change the exit code | 4.3, fixed in PR #79 (not merged) |
+| CR-18 | defect | mailbox attachment names hold a temporary folder | 4.3, fixed in PR #79 (not merged) |
 | CR-11 | defect | `virustotal_api_url` is not used | 4.4 |
 | CR-14 | weakness | `keystore` and `quarantine` folders are 0755 | 4.4 |
 | CR-19 | defect | `--background` has no SIGTERM handler | 4.4 |

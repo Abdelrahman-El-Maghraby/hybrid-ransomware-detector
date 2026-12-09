@@ -349,7 +349,8 @@ push, report, then wait for the owner's word to start the next one.
 | 3.13 | Findings into the register; the fix list for approval | decision 5 | done; waits for decision 5 |
 | 4.1 | Missed malicious and scoring: CR-6 to CR-10, CR-12, CR-32, CR-35 | decision 5 | done: PR #77 (not merged); 2,478 passed, 10 skipped after the CI fixes (CR-9 linear tag reader, CR-32 `own_temp` in `engine`; VERIFICATION_MATRIX section 39) |
 | 4.2 | Wrong results from bad values: CR-24, CR-26 to CR-29, CR-33, CR-34 | decision 5 | done: PR #78 (not merged); 2,514 passed, 10 skipped; CI green |
-| 4.3 to 4.5 | One part per approved fix batch | decision 5 | |
+| 4.3 | Reporting, notices and exit codes: CR-1, CR-13, CR-15 to CR-18 | decision 5 | done: PR #79 (not merged, CI green); 2,459 passed, 10 skipped; exit code 4 and `--flush-alerts` added |
+| 4.4 to 4.5 | One part per approved fix batch | decision 5 | |
 | 5.x | One part per chosen development item | decision 6 | |
 
 ## 12. Findings so far
