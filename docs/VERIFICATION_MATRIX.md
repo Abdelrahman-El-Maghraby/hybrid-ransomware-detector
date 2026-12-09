@@ -2221,3 +2221,29 @@ two commits (`f24126e` code and test, `10beafb` changelog) on its own: `ruff che
 LLM off): 2,427 passed, 9 skipped, 0 failed. bandit as in the quality workflow: clean. Pull
 request [#84](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/84),
 base `review/code-review-2026-12-07`, not merged.
+
+PR #84 CI: 10 of 11 checks green when part 5.3 was recorded; macOS Python 3.12 still running.
+
+### Part 5.3: alert outbox hardening, A5 (branch `dev/5.3-outbox-hardening`)
+
+Branch from the review branch at `e9af370`. The outbox items of register section 4. The
+25 tests of the new `tests/test_outbox_hardening.py` were written first; 14 failed on the
+old code, and 11 lock what must stay (temporary failures are still retried).
+
+| Case | `e9af370` | `0307df3` |
+|---|---|---|
+| Webhook 400, 404, 410, 413 | retried for 24 h | that part removed, ERROR `alert_rejected`, metric `webhook_rejected` |
+| Intel 403 (no e-mail settings), 422 | retried for 24 h | that part removed, metric `email_rejected` |
+| Webhook 401, 403, 408, 409, 425, 429, 5xx; intel 401, 5xx, unreachable | retried | retried (unchanged) |
+| Intel 429 | growing pause, up to 1 h | 30 s each time |
+| Waiting alerts | no limit | `OUTBOX_MAX_PENDING` 10,000; beyond it not queued, logged, metric `<channel>_not_queued` |
+| Clock set back 12 h after a failed send | retry due in 12 h | due at once |
+| Clock set back more than the maximum age | kept until the clock catches up | expired |
+| `.alert.*.tmp` 2 h old / fresh | both kept | old one removed, fresh one kept |
+| Existing `OUTBOX_DIR` at 0755 | changed to 0700 | stays 0755; `pending/` and `sent/` 0700 |
+
+Corpus of 60 inert files at `e9af370` and at `ecc33d9`: identical. Each of the two commits
+on its own: `ruff check .` and `mypy` (70 files) clean, and 2,477 tests collect. Full suite
+(temporary home, LLM off): 2,450 passed, 9 skipped, 0 failed. bandit: clean. Pull request
+[#85](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/85), base
+`review/code-review-2026-12-07`, not merged.
