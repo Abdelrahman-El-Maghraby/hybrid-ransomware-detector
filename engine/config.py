@@ -181,6 +181,7 @@ def split_extension_list(raw: str) -> List[str]:
 SUPPORTED_EXTENSIONS = [".pdf", ".docx", ".doc", ".docm", ".dotm", ".xlsx", ".xlsm",
                         ".xls", ".pptx", ".pptm", ".ppt", ".rtf",
                         ".dot", ".xlsb", ".xltm", ".xlam", ".xlm", ".potm", ".ppam", ".ppsm", ".zip", ".7z", ".rar", ".iso", ".img", ".pkg", ".mpkg", ".dmg",
+                        ".tar", ".tgz", ".gz",
                         ".eml", ".msg", ".html", ".htm", ".svg",
                         ".js", ".jse", ".vbs", ".vbe", ".wsf", ".hta", ".ps1", ".bat", ".cmd",
                         ".one", ".chm", ".msi", ".xll",

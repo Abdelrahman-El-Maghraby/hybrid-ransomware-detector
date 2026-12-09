@@ -257,13 +257,13 @@ fails, and what it cannot see. "Partial" means the layer's gap makes the file's
 | | |
 |---|---|
 | Code | `ContainerLayer(ArchiveHandler)`; `detectors/container_extractor.py`, `detectors/macos_packages.py` |
-| Applies to | ZIP, 7z, RAR, ISO 9660, macOS `.pkg` and `.dmg` (extension and magic) |
+| Applies to | ZIP, 7z, RAR, ISO 9660, tar (`.tar`, `.tgz`, `.tar.gz`), single-file gzip (`.gz`), macOS `.pkg` and `.dmg` (extension and magic) |
 | Mechanism | opens into a private temp folder; refuses and flags path traversal, absolute paths, drive letters, links and Windows device names; detects decompression bombs (ratio, entries, total size, depth); tries passwords (from the message, common ones, the file stem); external tools stream one member at a time (`7z e -so`, `unrar p`) and never write files; risky members get the scan budget first |
 | Produces | `archive` (members, flags, member summaries); `ArchiveSignal` with `.worst` |
 | Scoring | `archive_zip_slip` 80, `archive_zip_bomb` 60, `archive_double_extension` 60, `archive_rtlo_spoof` 60, `archive_executable` 35, `archive_encrypted` 20, `archive_partially_scanned` 10; plus `archive_member:` + the worst member's contributions |
 | Limits | chapter 2 (depth {{fact:archive_max_depth}}, {{fact:archive_max_total_mb}} MB, {{fact:archive_max_members}} entries, ratio 100x, {{fact:archive_scan_members}} members scanned) |
 | Failure | an exception adds a "(rest of archive)" entry, "could not be parsed completely" (`partial`); an encrypted member not opened is `locked` |
-| Limitation | tar, gzip, bzip2, xz, zstd and cab are not unpacked (`unsupported`) |
+| Limitation | `.bz2`, `.xz`, `.zst` and cab files are not unpacked (`unsupported`); tar links are never followed, and only a link pointing outside the archive is flagged |
 | Example | a ZIP containing `../../startup/run.bat` (zip-slip) and `invoice.pdf.exe` |
 
 ### web (container)
