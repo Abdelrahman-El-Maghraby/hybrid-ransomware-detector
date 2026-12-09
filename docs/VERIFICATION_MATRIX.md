@@ -2189,3 +2189,35 @@ coverage with `--cov=.` was 89.23 %. That figure counts the tests themselves and
 93 % project figure. bandit as in the quality workflow: clean. Pull request
 [#83](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/83), base
 `review/code-review-2026-12-07`, not merged.
+
+PR #83 CI: 11 of 11 checks green.
+
+### Part 5.2: profiler time precision, CR-5 (branch `dev/5.2-profile-precision`)
+
+Branch from the review branch at `9d1031a`. The new test
+`test_short_layer_times_are_not_rounded_away` in `tests/test_profile_tool.py` uses a fake
+0.4 ms clock. It failed before the change (every layer was 0.0) and passes after.
+`tools/profile_layers.py` now keeps times to the microsecond in its result and prints layer
+and file times in milliseconds. Shares are computed from the unrounded values. No detection
+code changed.
+
+Before and after, the 60-file inert corpus, one run each on the same machine (LLM off):
+
+| | `9d1031a` | `f24126e` |
+|---|---|---|
+| Total | 0.32 s | 0.301 s |
+| Layers shown as `0.00 s` | 15 of 22 | 0 of 22 |
+| prompt-guard | 0.10 s, 37.0 % | 93.0 ms, 32.7 % |
+| yara | 0.07 s, 25.9 % | 66.4 ms, 23.4 % |
+| ml | 0.04 s, 14.8 % | 42.5 ms, 15.0 % |
+| relationships | 0.01 s, 3.7 % | 4.5 ms, 1.6 % |
+| fuzzy | 0.00 s, 0.0 % | 4.4 ms, 1.5 % |
+| sandbox (smallest) | 0.00 s | 0.1 ms |
+| Slowest file | 0.03 s | 28.5 ms |
+
+Timings vary a little between runs (an earlier run had 16 layers at `0.00 s`). Each of the
+two commits (`f24126e` code and test, `10beafb` changelog) on its own: `ruff check .` and
+`mypy` (70 files) clean, and 2,453 tests collect. Full suite at `10beafb` (temporary home,
+LLM off): 2,427 passed, 9 skipped, 0 failed. bandit as in the quality workflow: clean. Pull
+request [#84](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/84),
+base `review/code-review-2026-12-07`, not merged.

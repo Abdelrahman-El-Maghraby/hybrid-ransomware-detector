@@ -352,8 +352,8 @@ push, report, then wait for the owner's word to start the next one.
 | 4.3 | Reporting, notices and exit codes: CR-1, CR-13, CR-15 to CR-18 | decision 5 | done: PR #79 (not merged, CI green); 2,459 passed, 10 skipped; exit code 4 and `--flush-alerts` added |
 | 4.4 | Services, settings and files: CR-11, CR-14, CR-19, CR-21, CR-22, CR-30, CR-36 | decision 5 | done: PR #80 (not merged, CI green at `cb86ea2`); 2,464 passed, 10 skipped; also fixed the Restart Manager structure layout (names lost 2 characters) |
 | 4.5 | Deployment, tools and tests: CR-2, CR-3, CR-20, CR-23, CR-25, CR-31, CR-37 | decision 5 | done: PR #81 (not merged, CI green at `53d4a43`, 13 checks); 2,484 passed, 11 skipped, coverage 93.12 %; CR-31 checked with real Docker |
-| 5.1 | CR-4: unpack `.tar`, `.tgz`, `.tar.gz` and `.gz` | decision 6 | done: PR #83 (not merged); 2,446 passed, 9 skipped; corpus unchanged; tar and gzip samples before and after in VERIFICATION_MATRIX section 39 |
-| 5.2 | CR-5: finer times in `tools/profile_layers.py` | decision 6 | |
+| 5.1 | CR-4: unpack `.tar`, `.tgz`, `.tar.gz` and `.gz` | decision 6 | done: PR #83 (not merged, CI green, 11 checks); 2,446 passed, 9 skipped; corpus unchanged; tar and gzip samples before and after in VERIFICATION_MATRIX section 39 |
+| 5.2 | CR-5: finer times in `tools/profile_layers.py` | decision 6 | done: PR #84 (not merged); 2,427 passed, 9 skipped; before and after timings in VERIFICATION_MATRIX section 39 |
 | 5.x | One part per further development item (section 9) | decision 6 | |
 
 ## 12. Findings so far
@@ -373,7 +373,7 @@ before and after.
 | CR-2 | 1.2 | The API tests use Starlette's `TestClient` on `httpx`, which warns it is deprecated in favour of `httpx2` | Stage 4 on approval (decision 5); check Python 3.9 support first |
 | CR-3 | 1.4 | Least-covered modules: `engine/config.py` 81%, `core/containment.py` 82%, `detectors/fuzzy_hash.py` 83%, `core/tools.py` and `engine/logs.py` 84% | part 3.12, tests in Stage 4 on approval |
 | CR-4 | 2.1 | `.tar` and `.gz` are not unpacked; a wrapper hides its members from archive checks (documented scope) | done in part 5.1, PR #83 (not merged) |
-| CR-5 | 1.5 | `tools/profile_layers.py` rounds to 0.01 s, too coarse for small corpora | F13 note, Stage 5 candidate |
+| CR-5 | 1.5 | `tools/profile_layers.py` rounds to 0.01 s, too coarse for small corpora | done in part 5.2, PR #84 (not merged) |
 | CR-6 | 2.3 | One fuzzy (TLSH) match alone scores `High` 72, also on text documents. Texts with the same vocabulary and line shape match at distance 16. A signature taken from a document built on a common template could flag clean documents built on it. Suspicion, not a defect | Stage 3 review; any change touches detection and needs the owner's approval |
 | CR-7 | 2.4 | A file whose content is random bytes (`encrypted.docx`, corpus `budget.xlsx`) is flagged `encrypted_content` but reads `partial`, because olevba cannot open it and the macro layer reports an error. Office cannot open such a file either, so no macro can run from it. Same class (part 2.7): a password-protected `.docx` gets `text_extraction` error `BadZipFile` from its encrypted wrapper, even when the embedded layer decrypts and scans the content | Owner approved a fix on 2026-12-08 (Stage 4). The fix is designed in Stage 3, with the before and after corpus table, since it changes `scan_status` |
 | CR-8 | 2.5 | A PE that imports the full injection chain (`VirtualAllocEx`, `WriteProcessMemory`, `CreateRemoteThread`) scores only `pe_injection_imports` 20 (`Low`) on its own. Debuggers, overlays, security tools and installers import the same chain, so any raise needs benign data: for example, more weight when the program is also unsigned, packed or has other markers | Owner approved on 2026-12-08 revising weights where the logic supports it (Stage 4), with a before and after table of the corpus and the false-positive examples |
@@ -580,6 +580,9 @@ Notes that are not findings:
   the same change. Links between tar members are skipped and not flagged, because
   software archives often have them; only a link that leaves the archive counts as a
   path escape (weight 80).
+- Part 5.2 (2026-12-09): CR-5 done on `dev/5.2-profile-precision`, PR #84. Display and
+  result precision only; no detection change. Parts 5.1 and 5.2 finish what decision 6
+  approved. The other Stage 5 items (section 9, tracks A to D) wait for the owner's choice.
 - Part 3.13: CR-1 to CR-35 written into the findings register (section 7)
   and grouped into five Stage 4 batches (section 12.1). Waiting for decision 5.
 - Part 4.1: done on `fix/4.1-missed-malicious`, PR #77 (base the review
