@@ -137,3 +137,45 @@ def test_key_backup_export_and_import(tmp_path):
     assert GI.import_key_backup(other, backup, "long passphrase", replace=True).startswith(
         "Key replaced")
     assert other.key_fingerprint() == vault.key_fingerprint()
+
+
+# CR-30: GUI input and links that were not checked
+@pytest.mark.parametrize("value", ["inf", "1e400", "-inf", "nan"])
+def test_a_number_field_that_is_not_a_finite_number_is_refused(tmp_path, value):
+    """`"inf"` or `"1e400"` raised OverflowError out of the save handler (no message)."""
+    cfg = _config(tmp_path)
+    errors, _ = GI.apply_settings(cfg, {"SCAN_INTERVAL_HOURS": value})
+    assert errors == ["a number field holds something that is not a number"]
+
+
+@pytest.mark.parametrize("link,ok", [
+    ("https://www.virustotal.com/gui/file/" + "a" * 64 + "/detection", True),
+    ("https://www.virustotal.com.evil.example/gui/file/x", False),
+    ("http://www.virustotal.com/gui/file/x", False),
+    ("file:///etc/passwd", False),
+    ("x-apple.systempreferences:", False),
+    ("", False), (None, False), (42, False)])
+def test_only_a_virustotal_https_report_link_is_opened(link, ok):
+    """A saved report file's `permalink` reached webbrowser.open unchecked; on macOS
+    that goes through `open`, which starts other URL schemes too."""
+    from aegis_gui.formatting import virustotal_link
+    assert virustotal_link(link) == (link if ok else None)
+
+
+def test_show_in_folder_has_no_folder_for_a_mailbox_result(tmp_path):
+    """`imap://...` gave Path(...).parent `imap:/...`, a mail URL, not a folder."""
+    from aegis_gui.formatting import local_folder
+    assert local_folder("imap://me@example@imap.example/INBOX;UID=102") is None
+    assert local_folder("") is None
+    f = tmp_path / "a.pdf"
+    assert local_folder(str(f)) == tmp_path
+
+
+def test_importing_a_hash_database_creates_its_folder(tmp_path):
+    """Called directly on a fresh home it failed: No such file or directory ...tmp."""
+    import RansomwareScanner as RS
+    src = tmp_path / "hashes.csv"
+    src.write_text("FileName,md5Hash,Benign\nx.exe," + "a" * 32 + ",0\n")
+    dest = tmp_path / "new" / "data" / "data_file.csv"
+    summary = RS.import_hash_database(str(src), str(dest))
+    assert summary["entries"] == 1 and dest.exists(), summary

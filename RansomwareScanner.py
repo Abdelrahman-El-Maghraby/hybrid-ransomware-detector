@@ -393,6 +393,7 @@ def import_hash_database(source_path: str, destination_path: str = None) -> Dict
                                   "the current database was kept")
             return outcome
         tmp = f"{destination_path}.tmp"
+        os.makedirs(os.path.dirname(os.path.abspath(destination_path)), exist_ok=True)   # CR-30
         try:
             shutil.copy2(source_path, tmp)
             os.replace(tmp, destination_path)
