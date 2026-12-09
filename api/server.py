@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import asyncio
 import atexit
+import contextlib
 import hmac
 import logging
 import os
@@ -419,8 +420,16 @@ def create_app(config: Optional[Dict] = None, token: Optional[str] = None,
     else:
         logger.warning("Not ready (%s profile): %s", start["profile"], "; ".join(start["problems"]),
                        extra={"event": "not_ready", "problems": start["problems"]})
+    @contextlib.asynccontextmanager
+    async def lifespan(app: FastAPI):
+        # CR-21: uvicorn re-raises SIGTERM after its shutdown, so atexit never runs;
+        # the spare workers (and their folders) are stopped here. app.state.service,
+        # not the local name, so tooling and tests that replace it are honoured.
+        yield
+        app.state.service.close()
+
     app = FastAPI(title="Aegis Sentinel API", version=ENGINE_VERSION,
-                  docs_url=None, redoc_url=None, openapi_url=None)
+                  docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.service = service                  # for operators' tooling and the tests
     limit = int(MAX_UPLOAD_MB * 1024 * 1024)
     slots = ScanSlots(concurrent)
