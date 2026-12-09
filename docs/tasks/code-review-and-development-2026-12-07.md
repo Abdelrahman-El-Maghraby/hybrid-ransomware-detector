@@ -351,7 +351,7 @@ push, report, then wait for the owner's word to start the next one.
 | 4.2 | Wrong results from bad values: CR-24, CR-26 to CR-29, CR-33, CR-34 | decision 5 | done: PR #78 (not merged); 2,514 passed, 10 skipped; CI green |
 | 4.3 | Reporting, notices and exit codes: CR-1, CR-13, CR-15 to CR-18 | decision 5 | done: PR #79 (not merged, CI green); 2,459 passed, 10 skipped; exit code 4 and `--flush-alerts` added |
 | 4.4 | Services, settings and files: CR-11, CR-14, CR-19, CR-21, CR-22, CR-30, CR-36 | decision 5 | done: PR #80 (not merged, CI green at `cb86ea2`); 2,464 passed, 10 skipped; also fixed the Restart Manager structure layout (names lost 2 characters) |
-| 4.5 | Deployment, tools and tests: CR-2, CR-3, CR-20, CR-23, CR-25, CR-31, CR-37 | decision 5 | done: PR #81 (not merged); 2,484 passed, 11 skipped, coverage 93.12 %; CR-31 checked with real Docker |
+| 4.5 | Deployment, tools and tests: CR-2, CR-3, CR-20, CR-23, CR-25, CR-31, CR-37 | decision 5 | done: PR #81 (not merged, CI green at `53d4a43`, 13 checks); 2,484 passed, 11 skipped, coverage 93.12 %; CR-31 checked with real Docker |
 | 5.x | One part per chosen development item | decision 6 | |
 
 ## 12. Findings so far

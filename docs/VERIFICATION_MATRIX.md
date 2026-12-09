@@ -2151,4 +2151,7 @@ at `6d69845` (temporary home, LLM off, `httpx2` installed in the project venv): 
 11 skipped (the new opt-in GUI tour test), 0 failed; coverage 93.12 %. bandit as in the quality
 workflow: clean. CHANGELOG `53d4a43`. Pull request
 [#81](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/81), base
-`review/code-review-2026-12-07`, not merged.
+`review/code-review-2026-12-07`, not merged: at `53d4a43` all 13 CI checks passed (Linux, macOS and
+Windows, Python 3.9 and 3.12, coverage, lint and types, deployment, dependency audit, corpus, and the
+new `lock-install-macos-py314`, where `yara-python` 4.5.4 built from source on Python 3.14 and the
+YARA layer read `up` with 5 rule files).
