@@ -127,6 +127,14 @@ def _os_user() -> str:
         return "unknown user"
 
 
+def _private_dir(path: Path) -> None:
+    """Create the vault or key folder owner-only (CR-14); an older 0755 one is
+    tightened. Windows keeps its inherited ACLs."""
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if os.name != "nt" and stat.S_IMODE(path.stat().st_mode) & 0o077:
+        os.chmod(path, 0o700)
+
+
 class QuarantineVault:
     """AES-256-GCM chunked quarantine vault (see module docstring)."""
 
@@ -147,7 +155,7 @@ class QuarantineVault:
     @property
     def _master_key(self) -> bytes:
         if self._key is None:
-            self.keystore_dir.mkdir(parents=True, exist_ok=True)
+            _private_dir(self.keystore_dir)
             self._key = self._load_or_create_master_key()
         return self._key
 
@@ -241,7 +249,7 @@ class QuarantineVault:
         quarantine.key.bak-<timestamp> next to it.
         """
         key = self.read_key_backup(source, passphrase)
-        self.keystore_dir.mkdir(parents=True, exist_ok=True)
+        _private_dir(self.keystore_dir)
         key_path = self.keystore_dir / KEY_FILE_NAME
         status = "installed"
         if key_path.exists():
@@ -322,7 +330,7 @@ class QuarantineVault:
         if expected_sha256 and original_sha256 != expected_sha256.lower():
             raise QuarantineError("The file changed after it was scanned; it was not "
                                   "quarantined (scan it again).")
-        self.vault_dir.mkdir(parents=True, exist_ok=True)
+        _private_dir(self.vault_dir)
         item_id = uuid.uuid4().hex[:12]
         vault_file = self._vault_path(item_id)
         meta: Dict[str, Any] = {
