@@ -90,6 +90,9 @@ def build_messages(combined_content: str):
     ]
 
 
+_TIMED_OUT = "{name} did not answer within the time limit; semantic layer skipped."
+
+
 def _empty_analysis(detail: str, error: bool = False) -> Dict:
     """No opinion. `error` marks a failure (the scan is then partial), as opposed
     to a layer that is off or had nothing to read."""
@@ -248,6 +251,9 @@ class OpenAIBackend(LLMBackend):
                 return _parse_analysis(content)
             logger.error("OpenAI API error: %s - %s", resp.status_code, resp.text[:200])
             return _empty_analysis(f"OpenAI API error {resp.status_code}.", error=True)
+        except requests.exceptions.ReadTimeout as e:
+            logger.error("OpenAI analysis timed out: %s", e)
+            return _empty_analysis(_TIMED_OUT.format(name="OpenAI"), error=True)
         except Exception as e:
             logger.error("OpenAI analysis failed: %s", e)
             return _empty_analysis("OpenAI analysis failed.", error=True)
@@ -289,6 +295,10 @@ class OllamaBackend(LLMBackend):
                 return _parse_analysis(content)
             logger.error("Ollama API error: %s - %s", resp.status_code, resp.text[:200])
             return _empty_analysis(f"Ollama API error {resp.status_code}.", error=True)
+        except requests.exceptions.ReadTimeout as e:
+            # CR-13: connected, but no answer before the scan's time limit
+            logger.error("Ollama analysis timed out: %s", e)
+            return _empty_analysis(_TIMED_OUT.format(name="Local LLM (Ollama)"), error=True)
         except Exception as e:
             logger.error("Ollama analysis failed (is the daemon running?): %s", e)
             return _empty_analysis("Local LLM (Ollama) unreachable; semantic layer skipped.", error=True)

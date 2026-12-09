@@ -18,6 +18,20 @@ from .logs import printable
 logger = logging.getLogger("RansomwareScanner")
 
 
+def _folders_not_read_section(impact: Optional[Dict]) -> str:
+    """CR-1: scan folders that could not be read or do not exist, so a scan that
+    skipped them does not read as a full scan."""
+    folders = (impact or {}).get("folders_not_read") or []
+    if not folders:
+        return ""
+    out = f"\nFolders not read: {len(folders)} (their files were not scanned)\n"
+    out += "".join(f"  - {printable(f.get('path'))} ({printable(f.get('reason'))})\n"
+                   for f in folders[:20])
+    if len(folders) > 20:
+        out += f"  ... and {len(folders) - 20} more (see the log)\n"
+    return out
+
+
 class ReportMixin:
     """Builds the human-readable report and writes the JSON evidence trail."""
 
@@ -38,7 +52,7 @@ class ReportMixin:
         dicts, and the legacy fields (md5_hash, severity_score) are still shown.
         """
         if not results:
-            return "No files scanned."
+            return "No files scanned." + _folders_not_read_section(impact)
 
         # Create a timestamp for the report file
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -82,6 +96,7 @@ LLM posture:            {self._llm_posture_label()}
         if canary_report is not None:
             report_text += f"Canary tripwires:       {canary_report.summary()}\n"
 
+        report_text += _folders_not_read_section(impact)
         report_text += self._impact_section(results, impact)
         allowed = [r for r in results
                    if (r.get("scan_results", {}).get("allowlist") or {}).get("allowlisted")]

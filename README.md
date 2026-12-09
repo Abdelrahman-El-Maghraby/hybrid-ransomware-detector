@@ -152,6 +152,11 @@ See [operations](docs/OPERATIONS.md), [data policy](docs/DATA_POLICY.md) and
 not start and files were not scanned. API callers receive 503 in this case.
 Exit code **1** means a missing input: `--scan-file` was given a path that does not
 exist, or `--import-database` did not import (the current database is kept).
+Exit code **4** means the scan ran but did not cover or deliver everything: a scan
+folder could not be read or does not exist, a file's scan failed, the JSON Lines
+file was not written, or alerts are still waiting in the outbox. The lines above
+the exit list each one; `--flush-alerts` delivers the waiting alerts (exit 4
+while any is still queued).
 
 ### 4.7
 
@@ -213,7 +218,7 @@ The on-prem production edition (`docs/RELEASE_SCOPE.md`).
 - **Encoded scripts.** `.vbe` / `.jse` (Windows Script Encoder) are decoded and the real source is analysed.
 - **Fuzzy database builder.** `python tools/build_fuzzy_db.py SAMPLES_DIR --out fuzzy_signatures.json --benign BENIGN_DIR`, run inside the analysis VM, turns confirmed samples into TLSH/ssdeep signatures, drops near-duplicates and any signature that matches a benign file. Only digests leave the VM.
 - **Layered obfuscation.** Scripts are unwound up to five nested encodings (base64 inside a Chr() chain inside a reversed string ...), and every layer is analysed.
-- **OneNote, CHM, MSI, XLL, password-protected Office.** The files these carry are carved out or decrypted and scanned like attachments; XLL add-ins and CHM command objects are flagged. A CHM help file is read up to its first 1,000 pages (one 7-Zip run each); a larger one is reported as a partial scan that names the pages not read, since a command object on those pages is not seen. A help file with content over that limit or over the 25-member limit also sends a separate **incomplete-scan notice** (`kind: incomplete_scan`, not a detection) to the configured webhook and e-mail, whatever the verdict; the score, verdict and scan status do not change. Locked Office documents are opened with the password from the e-mail when there is one (`pip install msoffcrypto-tool`).
+- **OneNote, CHM, MSI, XLL, password-protected Office.** The files these carry are carved out or decrypted and scanned like attachments; XLL add-ins and CHM command objects are flagged. A CHM help file is read up to its first 1,000 pages (one 7-Zip run each); a larger one is reported as a partial scan that names the pages not read, since a command object on those pages is not seen. Such a help file, and any other partial or locked scan (an archive or member limit, a stopped layer, an encrypted member), also sends a separate **incomplete-scan notice** (`kind: incomplete_scan`, not a detection, with its reasons) to the configured webhook and e-mail, whatever the verdict; the score, verdict and scan status do not change. A layer that is down on the whole install (for example no QR decoder) is shown in the report header, not notified per file. Locked Office documents are opened with the password from the e-mail when there is one (`pip install msoffcrypto-tool`).
 - **Allowlist.** `python RansomwareScanner.py --allow vendor_setup.ps1 --note "checked"` adds a known-good SHA-256; the file is still scanned and reported but not scored.
 - **Optional sandbox.** Point `SANDBOX_URL` at your own [CAPEv2](https://github.com/kevoreilly/CAPEv2) server and suspicious top-level files are detonated there; behaviour signatures (shadow-copy deletion, encryption, injection ...) are scored in a new *dynamic* category. Nothing is sent anywhere else, and it is off by default.
 - **Calibration.** `python tools/calibrate_weights.py --malicious DIR --benign DIR --out calib` proposes scoring weights from labelled data, with cross-validated detection and false-alarm rates, for review.

@@ -79,7 +79,8 @@ Status: [[impl]]; [[local]] with stand-ins only (no real process was suspended i
 - **What is queued.** For each result: a verdict alert, queued for a channel only if the
   verdict reaches that channel's minimum ({{fact:webhook_min_verdict}} by default); a
   `scan_failed` notice for a time-out, crash or memory failure (not for files never opened);
-  an `incomplete_scan` notice when CHM content was left unread. Canary trips go to every
+  an `incomplete_scan` notice for a partial or locked scan (not for a layer down on the
+  whole install). Canary trips go to every
   configured channel. Notices are marked `detection: false`; they never change the result.
 - **Persistence.** Each alert is written atomically as one owner-only JSON file of metadata
   (never file content or secrets) **before** any send, then delivered on each channel and

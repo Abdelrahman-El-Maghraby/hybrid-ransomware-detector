@@ -168,7 +168,10 @@ def _archive_gaps(sr: Dict, ctx: ScanContext, out: List[Reason]) -> None:
                           f"{arc['skipped_members']} member(s) over the member limit: names "
                           "checked, content not unpacked"))
     if arc.get("zip_bomb"):
+        # CR-13: the limit that stopped it (depth, size, entries), not always "size"
+        why = str(arc.get("zip_bomb_reason") or "").strip().rstrip(".")
         out.append(reason(PARTIAL, ctx.display, "archive",
+                          f"unpacking stopped: {why[:1].lower() + why[1:]}" if why else
                           "unpacking stopped at the size limits (zip bomb)"))
     # Members that were not extracted are listed above; anything else counted as
     # unreadable is an archive (or nested archive) that could not be opened at all.
@@ -346,3 +349,18 @@ def verdict_label(result: Dict) -> str:
     verdict = str(result.get("verdict") or "Clean")
     status = str(result.get("scan_status") or COMPLETE)
     return verdict if status == COMPLETE else f"{verdict} ({status} scan)"
+
+
+def scan_outcome(results: List[Dict[str, Any]], impact: Optional[Dict[str, Any]],
+                 delivered: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """CR-1 and CR-17: what a scan did not cover or deliver. Folders that could not
+    be read, files whose scan failed, a JSON Lines file not written and alerts
+    still in the outbox. All empty or zero for a full, delivered scan."""
+    delivered = delivered or {}
+    return {
+        "folders_not_read": [str(f.get("path", "")) for f in
+                             (impact or {}).get("folders_not_read") or []],
+        "failed_scans": sum(1 for r in results if r.get("scan_status") == FAILED),
+        "jsonl_error": str(delivered.get("jsonl_error") or ""),
+        "alerts_undelivered": int(delivered.get("alerts_undelivered") or 0),
+    }

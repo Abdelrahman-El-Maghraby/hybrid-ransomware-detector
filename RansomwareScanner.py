@@ -625,6 +625,9 @@ def _build_parser() -> argparse.ArgumentParser:
                         help="Check every canary file now (exit code 2 if tripped)")
     parser.add_argument("--remove-canaries", action="store_true",
                         help="Delete all canary files this tool planted")
+    parser.add_argument("--flush-alerts", action="store_true",
+                        help="Deliver the alerts waiting in the outbox now (exit code 4 "
+                             "while any is still queued)")
     parser.add_argument("--resume-pid", metavar="PID[,PID...]|all", type=_pid_list,
                         help="Resume processes the stop_writers response suspended "
                              "(after you checked they are not ransomware); others are refused")
@@ -705,6 +708,9 @@ def _standalone_command(args) -> bool:
     if args.allow:
         _allow_file(args.allow, args.note, CONFIG["allowlist_path"])
         return True
+
+    if args.flush_alerts:
+        sys.exit(flush_alerts(CONFIG))
 
     if args.update_rules:
         from core.rulepack import RulePackError, install_pack
@@ -878,7 +884,8 @@ def _protection_command(args, scanner) -> bool:
         sys.exit(2 if report.triggered else 0)
 
     if args.remove_canaries:
-        print(f"✅ Removed {scanner.remove_canaries()} canary file(s).")
+        removal = scanner.canaries.remove_report()      # CR-15: kept and renamed named
+        print(("✅ " if not (removal.kept or removal.renamed) else "⚠️  ") + removal.summary())
         return True
 
     if args.resume_pid or args.unlock_folders:
@@ -953,6 +960,49 @@ def _mailbox_command(args, scanner) -> bool:
 
 EXIT_INPUT_ERROR = 1            # L-C2: a missing file or a database that was not imported
 EXIT_ISOLATION_UNAVAILABLE = 3
+EXIT_INCOMPLETE = 4             # CR-1, CR-17: not everything scanned or delivered
+
+
+def _outcome_problems(outcome) -> list:
+    """CR-1 and CR-17: what the scan did not cover or deliver, one line each."""
+    outcome = outcome or {}
+    lines = []
+    folders = outcome.get("folders_not_read") or []
+    if folders:
+        lines.append(f"{len(folders)} folder(s) could not be read; their files were not "
+                     "scanned (listed in the report)")
+    if outcome.get("failed_scans"):
+        lines.append(f"{outcome['failed_scans']} file scan(s) failed; their findings were "
+                     "not assessed (listed in the report)")
+    if outcome.get("jsonl_error"):
+        lines.append(f"the JSON Lines output was not written ({outcome['jsonl_error']})")
+    if outcome.get("alerts_undelivered"):
+        lines.append(f"{outcome['alerts_undelivered']} alert(s) not delivered yet; the "
+                     "background service, the next scan or --flush-alerts retries them")
+    return lines
+
+
+def _report_outcome(outcome) -> bool:
+    """Print what was not covered or delivered; True when anything was."""
+    problems = _outcome_problems(outcome)
+    if problems:
+        print(f"⚠️  The scan was not complete or not fully delivered (exit code "
+              f"{EXIT_INCOMPLETE}):", file=sys.stderr)
+        for line in problems:
+            print(f"   - {line}", file=sys.stderr)
+    return bool(problems)
+
+
+def flush_alerts(config) -> int:
+    """--flush-alerts (CR-17): deliver what the outbox holds, once. 0 when nothing
+    is left, EXIT_INCOMPLETE while any alert is still queued or one expired."""
+    from core.outbox import outbox_for, senders_for
+    box = outbox_for(config)
+    counts = box.flush(senders_for(config))
+    left = int(box.status().get("pending", 0))
+    print(f"Alert outbox: {counts.get('sent', 0)} alert(s) sent, {left} alert(s) still "
+          f"queued, {counts.get('expired', 0)} expired (not delivered within the maximum age).")
+    return EXIT_INCOMPLETE if left or counts.get("expired") else 0
 
 
 def _isolation_error(count: int) -> None:
@@ -985,13 +1035,16 @@ def _scan_or_schedule(args, scanner) -> None:
             sys.exit(EXIT_INPUT_ERROR)
         result = scanner.scan_one(args.scan_file)
         from core.outputs import deliver
+        from engine.completeness import scan_outcome
         try:
             print(scanner.generate_report([result]))
         finally:              # M17: alerts and the exit status even when the report fails
-            deliver([result], CONFIG)
+            delivered = deliver([result], getattr(scanner, "config", None) or CONFIG)
             if scanner.last_not_scanned:
                 _isolation_error(scanner.last_not_scanned)
                 sys.exit(EXIT_ISOLATION_UNAVAILABLE)
+            if _report_outcome(scan_outcome([result], None, delivered)):
+                sys.exit(EXIT_INCOMPLETE)
         return
 
     if args.scan_now:
@@ -1004,10 +1057,13 @@ def _scan_or_schedule(args, scanner) -> None:
         unscanned = scanner.last_not_scanned
         if unscanned:
             _isolation_error(unscanned)
+        incomplete = _report_outcome(getattr(scanner, "last_outcome", None))
         if not args.background:
             _pause("\nPress Enter to exit...")
             if unscanned:
                 sys.exit(EXIT_ISOLATION_UNAVAILABLE)
+            if incomplete:
+                sys.exit(EXIT_INCOMPLETE)
 
     if args.background or not args.scan_now:
         if not os.path.exists(CONFIG['kaggle_database_path']):
