@@ -52,7 +52,7 @@ scan was partial reads "Clean (partial scan)".
 | Worker log records per file | 200 (+50 kept from the end) | fixed | `_WorkerLogBuffer` |
 | Container recursion, archive and mail limits | chapter 2 | partly (`archive_*`, `max_nesting`, `mail_*`) | extractor and `scan_container` |
 | API concurrent scans | 2 in Docker and Kubernetes | `AEGIS_API_MAX_CONCURRENT_SCANS` | `ScanSlots` (503) |
-| API upload size | 50 MiB in Docker and Kubernetes (+64 KiB form overhead) | `AEGIS_API_MAX_UPLOAD_MB` | `BodyLimit` (413), the proxy's 51 MiB cap |
+| API upload size | 50 MiB in Docker and Kubernetes (+64 KiB form overhead) | `AEGIS_API_MAX_UPLOAD_MB` | `BodyLimit` (413), the proxy's cap 1 MiB above it |
 | API upload deadline | 600 s | `AEGIS_API_UPLOAD_SECONDS` | `asyncio.wait_for` (408) |
 | Intel reply size | {{fact:intel_reply_mib}} MiB, identity encoding only | fixed | `core/intel_client.read_reply` |
 | Intel request size | 100 MiB | `AEGIS_INTEL_MAX_UPLOAD_MB` | intel `BodyLimit`; the intel proxy's 101 MiB cap |

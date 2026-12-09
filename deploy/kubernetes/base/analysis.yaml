@@ -161,11 +161,16 @@ spec:
           image: aegis-sentinel-proxy
           imagePullPolicy: IfNotPresent
           # deploy/Caddyfile, baked into the image: TLS on 8443 with the files in
-          # /etc/caddy/tls, request bodies up to 51 MiB, reverse proxy to api.sock.
+          # /etc/caddy/tls, reverse proxy to api.sock. Request bodies up to
+          # AEGIS_API_MAX_UPLOAD_MB plus 1 MiB (deploy/proxy-start.sh; 51 MiB by default).
           securityContext:
             <<: *hardened
             runAsUser: 10003
             runAsGroup: 10003
+          env:
+            - name: AEGIS_API_MAX_UPLOAD_MB
+              valueFrom:
+                configMapKeyRef: {name: aegis-analysis-config, key: AEGIS_API_MAX_UPLOAD_MB}
           ports:
             - {name: https, containerPort: 8443, protocol: TCP}
           resources:

@@ -26,6 +26,9 @@ FROM ${CADDY} AS proxy
 # capability is dropped. It listens on 8443 and needs none.
 RUN setcap -r /usr/bin/caddy
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
+# Sets the request-body cap from AEGIS_API_MAX_UPLOAD_MB, then runs Caddy
+COPY deploy/proxy-start.sh /usr/local/bin/aegis-proxy-start
+ENTRYPOINT ["/bin/sh", "/usr/local/bin/aegis-proxy-start"]
 
 # ---------------------------------------------------------------- the services
 FROM ${PYTHON} AS server

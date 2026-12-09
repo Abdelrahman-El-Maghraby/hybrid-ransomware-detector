@@ -55,7 +55,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 from api.limits import SAFE_EXT as _SAFE_EXT
-from api.limits import BodyLimit, TokenBuckets
+from api.limits import BodyLimit, TokenBuckets, check_token_characters
 from api.limits import env_number as _env_number
 from core.http import RateLimiter, build_session, origin
 from engine.external import ExternalLookupsMixin
@@ -346,6 +346,7 @@ def create_intel_app(config: Optional[Dict] = None, token: Optional[str] = None,
     if not token or len(token) < 32:
         raise RuntimeError("Set AEGIS_INTEL_TOKEN (or AEGIS_INTEL_TOKEN_FILE) to a random "
                            "value of at least 32 characters.")
+    check_token_characters("AEGIS_INTEL_TOKEN", token)
     service = service or IntelService(config or CONFIG)
     max_upload = int(_env_number("AEGIS_INTEL_MAX_UPLOAD_MB", 100, positive=True) * 1024 * 1024)
     buckets = TokenBuckets(_env_number("AEGIS_INTEL_RATE_PER_MINUTE", 120),
