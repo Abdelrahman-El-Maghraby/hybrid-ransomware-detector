@@ -70,8 +70,9 @@ class Metrics:
                 self.failures[kind] += 1
 
     def alert(self, channel: str, outcome: str) -> None:
-        """An outbox delivery attempt: sent, failed (retried later), expired, or not_queued
-        (the alert could not be saved, so it was not delivered)."""
+        """An outbox delivery attempt: sent, failed (retried later), expired, rejected
+        (refused for good by the receiver), disabled, or not_queued (the alert could not
+        be saved, or the outbox was full, so it was not delivered)."""
         with self._lock:
             self.alerts[(channel, outcome)] += 1
 

@@ -58,6 +58,7 @@ NUMBERS: Dict[str, Tuple[str, Optional[float], Optional[float]]] = {
     "alert_email_per_hour": ("ALERT_EMAIL_PER_HOUR", 1, 10_000),
     "alert_email_per_day": ("ALERT_EMAIL_PER_DAY", 1, 100_000),
     "outbox_max_age_hours": ("OUTBOX_MAX_AGE_HOURS", 1, 720),
+    "outbox_max_pending": ("OUTBOX_MAX_PENDING", 10, 1_000_000),
     "watch_settle_seconds": ("WATCH_SETTLE_SECONDS", 0.2, 3_600),
     "watch_max_queue": ("WATCH_MAX_QUEUE", 1, 1_000_000),
     "watch_retry_minutes": ("WATCH_RETRY_MINUTES", 0.1, 1_440),

@@ -237,7 +237,13 @@ sent ids is lost when it restarts. The in-memory delivery record is kept for
 intel service states that it has no e-mail settings (Docker), e-mail alerts are
 not queued, and e-mail already queued is removed with a warning naming each
 alert (metric `email_disabled`); a connection failure or time-out keeps them
-queued.
+queued. A refusal a retry cannot change removes that channel's part with an
+error (event `alert_rejected`, metric `<channel>_rejected`): a webhook 4xx other
+than 401, 403, 408, 409, 425 and 429, or intel 403 (no e-mail settings) or 422.
+Intel's 429 is retried after 30 s, like the local hourly and daily caps. At most
+`OUTBOX_MAX_PENDING` (10,000) alerts wait; a new one beyond that is not queued
+and is logged (metric `<channel>_not_queued`). An existing `OUTBOX_DIR` keeps its
+permissions; the `pending/` and `sent/` folders inside it are always owner-only.
 
 **Quarantine keys:** use the key export/import controls on **Protection**, or
 the CLI commands in section 6. Keep the encrypted backup apart from the vault;

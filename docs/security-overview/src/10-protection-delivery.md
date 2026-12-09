@@ -99,9 +99,12 @@ Status: [[impl]]; [[local]] with stand-ins only (no real process was suspended i
   answers, authenticated, that it has no SMTP settings: nothing new is queued and queued
   e-mail parts are removed with an error instead of waiting for expiry (RV-15). When intel is
   unreachable or its answer is unknown, e-mail stays queued and is retried.
-- **Not yet done** (deferred, `FINDINGS_REGISTER` section 4): permanent-error classification
-  (intel 403/422 and webhook 4xx are retried for the full 24 h), outbox size caps, and
-  `fsync` before rename (RV-S5, not reproduced).
+- **Final refusals and limits.** A refusal a retry cannot change (a webhook 4xx other than
+  401, 403, 408, 409, 425 and 429; intel 403 or 422) removes that channel's part with an
+  error. At most `OUTBOX_MAX_PENDING` alerts wait; a new one beyond is refused and logged.
+  A clock set back cannot hold an alert or its retry past the maximum age, and temporary
+  files a crash left behind are removed after an hour.
+- **Not yet done:** `fsync` before rename (RV-S5, not reproduced).
 
 ## Outputs for SIEM and SOAR
 
