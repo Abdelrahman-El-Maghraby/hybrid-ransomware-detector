@@ -351,7 +351,7 @@ push, report, then wait for the owner's word to start the next one.
 | 4.2 | Wrong results from bad values: CR-24, CR-26 to CR-29, CR-33, CR-34 | decision 5 | done: PR #78 (not merged); 2,514 passed, 10 skipped; CI green |
 | 4.3 | Reporting, notices and exit codes: CR-1, CR-13, CR-15 to CR-18 | decision 5 | done: PR #79 (not merged, CI green); 2,459 passed, 10 skipped; exit code 4 and `--flush-alerts` added |
 | 4.4 | Services, settings and files: CR-11, CR-14, CR-19, CR-21, CR-22, CR-30, CR-36 | decision 5 | done: PR #80 (not merged, CI green at `cb86ea2`); 2,464 passed, 10 skipped; also fixed the Restart Manager structure layout (names lost 2 characters) |
-| 4.5 | One part per approved fix batch | decision 5 | |
+| 4.5 | Deployment, tools and tests: CR-2, CR-3, CR-20, CR-23, CR-25, CR-31, CR-37 | decision 5 | done: PR #81 (not merged); 2,484 passed, 11 skipped, coverage 93.12 %; CR-31 checked with real Docker |
 | 5.x | One part per chosen development item | decision 6 | |
 
 ## 12. Findings so far
@@ -418,7 +418,7 @@ corpus and false-positive examples before and after.
 | 4.2 | Wrong results from bad values | CR-24, CR-26, CR-27, CR-28, CR-29, CR-33, CR-34 | CR-29 changes an ML feature: no shipped model, retraining needed for any local one |
 | 4.3 | Reporting, notices and exit codes | CR-1, CR-13, CR-15, CR-16, CR-17, CR-18 | CR-1 and CR-17 share the exit-code change |
 | 4.4 | Services, settings and files | CR-11, CR-14, CR-19, CR-21, CR-22, CR-30, CR-36 | |
-| 4.5 | Deployment, tools and tests | CR-2, CR-3, CR-20, CR-23, CR-25, CR-31, CR-37 | Docker Desktop available since 2026-12-08 (decision 3) |
+| 4.5 | Deployment, tools and tests | CR-2, CR-3, CR-20, CR-23, CR-25, CR-31, CR-37 | Docker Desktop available since 2026-12-08 (decision 3); done, PR #81 |
 | Stage 5 | Development candidates | CR-4, CR-5 | with decision 6 |
 
 Notes that are not findings:
@@ -565,6 +565,11 @@ Notes that are not findings:
   Windows-only or error paths; no new finding.
   On 2026-12-08 the pid-reuse residual in `core/containment.py` was
   reclassified as CR-36 (batch 4.4), since it can stop the wrong process.
+- Part 4.5 (2026-12-09): `httpx2` requires Python 3.11, so CR-2 keeps `httpx` for 3.9 and
+  3.10 with environment markers; `httpx2` was installed in the project venv (package
+  list before it kept in the session scratchpad). `yara-python` 4.5.4 is still the latest
+  release and has no Python 3.14 wheels (CR-25). Stage 4 batches are all done; the owner
+  merges them at the end (PRs #77 to #81, in that order).
 - Part 3.13: CR-1 to CR-35 written into the findings register (section 7)
   and grouped into five Stage 4 batches (section 12.1). Waiting for decision 5.
 - Part 4.1: done on `fix/4.1-missed-malicious`, PR #77 (base the review

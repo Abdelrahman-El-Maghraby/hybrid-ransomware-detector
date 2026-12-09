@@ -293,12 +293,12 @@ works wrongly; on 2026-12-08 the owner said to continue with the batches below (
 | CR-22 | defect | intel capabilities are kept for the life of the process | 4.4, fixed in PR #80 (not merged) |
 | CR-30 | weakness | GUI: unchecked VirusTotal link, `OverflowError` in settings, `imap:` "Open folder" | 4.4, fixed in PR #80 (not merged) |
 | CR-36 | weakness | containment can stop a reused pid (start time not compared) | 4.4, fixed in PR #80 (not merged) |
-| CR-31 | weakness | `restore.sh` deletes before it validates; backup archive modes; write probe | 4.5 |
-| CR-23 | defect | `gui_tour.py` captures other windows on macOS | 4.5 |
-| CR-37 | defect | GUI Logs page opens scrolled sideways; the start of each line is hidden | 4.5 |
-| CR-25 | gap | documented install fails on macOS with Python 3.14 (yara-python build) | 4.5 |
-| CR-20 | improvement | test homes are never removed | 4.5 |
-| CR-2 | improvement | Starlette test client deprecation (`httpx`) | 4.5 |
-| CR-3 | improvement | tests for the least-covered modules | 4.5 |
+| CR-31 | weakness | `restore.sh` deletes before it validates; backup archive modes; write probe | 4.5, fixed in PR #81 (not merged) |
+| CR-23 | defect | `gui_tour.py` captures other windows on macOS | 4.5, fixed in PR #81 (not merged) |
+| CR-37 | defect | GUI Logs page opens scrolled sideways; the start of each line is hidden | 4.5, fixed in PR #81 (not merged) |
+| CR-25 | gap | documented install fails on macOS with Python 3.14 (yara-python build) | 4.5, fixed in PR #81 (not merged) |
+| CR-20 | improvement | test homes are never removed | 4.5, fixed in PR #81 (not merged) |
+| CR-2 | improvement | Starlette test client deprecation (`httpx`) | 4.5, fixed in PR #81 (not merged) |
+| CR-3 | improvement | tests for the least-covered modules | 4.5, fixed in PR #81 (not merged) |
 | CR-4 | improvement | `.tar` and `.gz` are not unpacked | Stage 5 candidate |
 | CR-5 | improvement | `profile_layers.py` rounds to 0.01 s | Stage 5 candidate |

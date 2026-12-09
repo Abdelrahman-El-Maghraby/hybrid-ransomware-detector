@@ -2121,3 +2121,34 @@ as in the quality workflow: clean. The Windows `GetProcessTimes` path was not ru
 `review/code-review-2026-12-07`, not merged: at `cb86ea2` all 12 CI checks passed (Linux, macOS and
 Windows, Python 3.9 and 3.12, coverage, lint and types, deployment, dependency audit, corpus); the
 Windows jobs ran the real Restart Manager tests with the start-time check.
+
+### Part 4.5: deployment, tools and tests (branch `fix/4.5-deploy-tools-tests`)
+
+Branch from the review branch at `c72f09c`, independent of parts 4.1 to 4.4. Each fix began
+with a test that failed on the code before it (CR-3 adds tests only):
+
+| Finding | Commit | Before | After |
+|---|---|---|---|
+| CR-20 | `a533b71` | one `hrd_test_home_*` folder left per run (280 here; one more after a run of the old code) | removed at process exit; the count stayed 280 after a full run |
+| CR-37 | `65bb6f3` | Logs page opened with the horizontal view at 0.80 and the last lines below the view | horizontal view at 0, last line visible, also after a new line is appended (opt-in GUI test) |
+| CR-31 | `d51e4d6` | stand-in docker: a damaged `analysis-state` archive left that volume empty; volume archives mode 0644; `isolation_check.py` appended `x` to the real `allowlist.txt` when it could | every archive read with `tar -tzf` before anything is stopped (exit 1, "nothing was changed"); each volume unpacked beside its old content, which is removed only once that worked; archives 0600; the write probe is its own file, removed again |
+| CR-23 | `c2cc268` | on macOS the tour captured the screen area of the window with another application in front; each run left an `aegis_gui_tour_*` folder | the window held in front (`-topmost`) for each shot; an image is saved only when at least half of it is in the app's colours; the folder removed; the app imported only when the tour runs |
+| CR-2 | `fd2718d` | `StarletteDeprecationWarning`: `httpx` with the test client is deprecated | `httpx2` (Python 3.11 and later only, checked on PyPI: 2.18.1 requires >=3.11) in the dev extras and CI installs, `httpx` kept for 3.9 and 3.10; no warning on 3.14 |
+| CR-25 | `449347c` | `yara-python` 4.5.4 (still the latest release, no Python 3.14 wheels) fails to build on macOS against OpenSSL 4; undocumented | README gives the build for this architecture against `openssl@3`; new `quality` job `lock-install-macos-py314` installs the lock that way and requires the YARA layer up |
+| CR-3 | `6d69845` | `engine/config.py` 81 %, `engine/logs.py` 84 %, `core/tools.py` 84 %, `detectors/fuzzy_hash.py` 83 % | 99 %, 100 %, 97 %, 100 % (the left lines: one Windows branch, one `.env` migration). `core/containment.py` stays 82 %: the rest is Windows code, run by the Windows CI jobs |
+
+Real checks: CR-31 with Docker Desktop on a throwaway compose project (`cr31probe`, the
+`aegis-sentinel:4.9.0` image, volumes removed afterwards): backup archives `-rw-------`; a
+good backup restored the old content after a change; a truncated `content.tar.gz` stopped
+the restore with exit 1 before the stack was touched and the volumes unchanged. CR-23: a
+local tour saved 10 screenshots, each of the app window (the macOS Dock shows at the bottom
+edge of a full-height window), and left no folder. CR-25: the README command built
+`yara-python` 4.5.4 in a fresh Python 3.14.2 venv, linked to `openssl@3`, and a rule compiled.
+
+Corpus of 60 inert files scanned at `c72f09c` and at `6d69845`: identical output. Each of the
+seven commits on its own: `ruff check .` and `mypy` (70 files) clean, tests collect. Full suite
+at `6d69845` (temporary home, LLM off, `httpx2` installed in the project venv): 2,484 passed,
+11 skipped (the new opt-in GUI tour test), 0 failed; coverage 93.12 %. bandit as in the quality
+workflow: clean. CHANGELOG `53d4a43`. Pull request
+[#81](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/81), base
+`review/code-review-2026-12-07`, not merged.
