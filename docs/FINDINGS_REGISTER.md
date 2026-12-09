@@ -300,5 +300,5 @@ works wrongly; on 2026-12-08 the owner said to continue with the batches below (
 | CR-20 | improvement | test homes are never removed | 4.5, fixed in PR #81 (not merged) |
 | CR-2 | improvement | Starlette test client deprecation (`httpx`) | 4.5, fixed in PR #81 (not merged) |
 | CR-3 | improvement | tests for the least-covered modules | 4.5, fixed in PR #81 (not merged) |
-| CR-4 | improvement | `.tar` and `.gz` are not unpacked | Stage 5 candidate |
+| CR-4 | improvement | `.tar` and `.gz` are not unpacked | 5.1, done in PR #83 (not merged) |
 | CR-5 | improvement | `profile_layers.py` rounds to 0.01 s | Stage 5 candidate |

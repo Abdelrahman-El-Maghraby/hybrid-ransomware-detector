@@ -2155,3 +2155,37 @@ workflow: clean. CHANGELOG `53d4a43`. Pull request
 Windows, Python 3.9 and 3.12, coverage, lint and types, deployment, dependency audit, corpus, and the
 new `lock-install-macos-py314`, where `yara-python` 4.5.4 built from source on Python 3.14 and the
 YARA layer read `up` with 5 rule files).
+
+### Part 5.1: tar and gzip unpacking, CR-4 (branch `dev/5.1-tar-gz-unpack`)
+
+Branch from the review branch at `e3c51fb`, independent of the Stage 4 pull requests. The
+22 tests of the new `tests/test_tar_gz_archives.py` were written first and failed on the code
+before the change. The `.tar`, `.tgz`, `.tar.gz` and `.gz` formats were added to the archive
+layer, with the same limits and name checks as the other formats. One gap was found while
+writing it and fixed in the same commit. `tarfile` reads a PAX or GNU long-name header whole,
+at its declared size, so every read is capped at 8 MB, and reads and seeks are capped at the
+budget plus header room. An entry of an unknown type counts against the budget.
+
+Before and after, inert samples scanned in-process (LLM off), risk score and `scan_status`:
+
+| Sample | `e3c51fb` | `48b128e` |
+|---|---|---|
+| clean-docs.tar | 0 complete | 0 complete |
+| clean-docs.tgz | 0 unsupported | 0 complete |
+| notes.txt.gz | 0 unsupported | 0 complete |
+| disguised-pe.tar.gz (a PE named `invoice.pdf`) | 0 unsupported | 100 complete |
+| double-ext.tar (`invoice.pdf.exe`) | 0 unsupported | 100 complete |
+| report.pdf.gz (a gzipped PE) | 0 unsupported | 100 complete |
+| escaping-link.tar (a link to `/etc/passwd`) | 0 unsupported | 80 partial |
+| slip.tar (`../../run.sh`) | 0 unsupported | 80 partial |
+| zeros.bin.gz (8 MB of zeros) | 0 unsupported | 60 partial (bomb) |
+| internal-link.tar (an ELF library and a link to it) | 0 unsupported | 35 complete (program in an archive, as for ZIP; the link is not flagged) |
+| zip-in-tgz.tgz (a script in a ZIP in a tgz) | 0 unsupported | 35 complete |
+
+Corpus of 60 inert files scanned at `e3c51fb` and at `48b128e`: identical output. Each of the
+two commits on its own: `ruff check .` and `mypy` (70 files) clean, and 2,473 tests collect.
+Full suite at `48b128e` (temporary home, LLM off): 2,446 passed, 9 skipped, 0 failed. Total
+coverage with `--cov=.` was 89.23 %. That figure counts the tests themselves and is not the
+93 % project figure. bandit as in the quality workflow: clean. Pull request
+[#83](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/83), base
+`review/code-review-2026-12-07`, not merged.

@@ -352,7 +352,9 @@ push, report, then wait for the owner's word to start the next one.
 | 4.3 | Reporting, notices and exit codes: CR-1, CR-13, CR-15 to CR-18 | decision 5 | done: PR #79 (not merged, CI green); 2,459 passed, 10 skipped; exit code 4 and `--flush-alerts` added |
 | 4.4 | Services, settings and files: CR-11, CR-14, CR-19, CR-21, CR-22, CR-30, CR-36 | decision 5 | done: PR #80 (not merged, CI green at `cb86ea2`); 2,464 passed, 10 skipped; also fixed the Restart Manager structure layout (names lost 2 characters) |
 | 4.5 | Deployment, tools and tests: CR-2, CR-3, CR-20, CR-23, CR-25, CR-31, CR-37 | decision 5 | done: PR #81 (not merged, CI green at `53d4a43`, 13 checks); 2,484 passed, 11 skipped, coverage 93.12 %; CR-31 checked with real Docker |
-| 5.x | One part per chosen development item | decision 6 | |
+| 5.1 | CR-4: unpack `.tar`, `.tgz`, `.tar.gz` and `.gz` | decision 6 | done: PR #83 (not merged); 2,446 passed, 9 skipped; corpus unchanged; tar and gzip samples before and after in VERIFICATION_MATRIX section 39 |
+| 5.2 | CR-5: finer times in `tools/profile_layers.py` | decision 6 | |
+| 5.x | One part per further development item (section 9) | decision 6 | |
 
 ## 12. Findings so far
 
@@ -370,7 +372,7 @@ before and after.
 | CR-1 | 2.2 | A folder in `SCAN_DIRECTORIES` that cannot be read is only a log warning: the report, the JSON Lines and the exit status (0) read as a full scan. Same class (part 2.10): `--scan-now` exits 0 when a file's scan `failed` because its worker died; the report shows it | Stage 3 review, Stage 4 fix on approval |
 | CR-2 | 1.2 | The API tests use Starlette's `TestClient` on `httpx`, which warns it is deprecated in favour of `httpx2` | Stage 4 on approval (decision 5); check Python 3.9 support first |
 | CR-3 | 1.4 | Least-covered modules: `engine/config.py` 81%, `core/containment.py` 82%, `detectors/fuzzy_hash.py` 83%, `core/tools.py` and `engine/logs.py` 84% | part 3.12, tests in Stage 4 on approval |
-| CR-4 | 2.1 | `.tar` and `.gz` are not unpacked; a wrapper hides its members from archive checks (documented scope) | Stage 5 candidate |
+| CR-4 | 2.1 | `.tar` and `.gz` are not unpacked; a wrapper hides its members from archive checks (documented scope) | done in part 5.1, PR #83 (not merged) |
 | CR-5 | 1.5 | `tools/profile_layers.py` rounds to 0.01 s, too coarse for small corpora | F13 note, Stage 5 candidate |
 | CR-6 | 2.3 | One fuzzy (TLSH) match alone scores `High` 72, also on text documents. Texts with the same vocabulary and line shape match at distance 16. A signature taken from a document built on a common template could flag clean documents built on it. Suspicion, not a defect | Stage 3 review; any change touches detection and needs the owner's approval |
 | CR-7 | 2.4 | A file whose content is random bytes (`encrypted.docx`, corpus `budget.xlsx`) is flagged `encrypted_content` but reads `partial`, because olevba cannot open it and the macro layer reports an error. Office cannot open such a file either, so no macro can run from it. Same class (part 2.7): a password-protected `.docx` gets `text_extraction` error `BadZipFile` from its encrypted wrapper, even when the embedded layer decrypts and scans the content | Owner approved a fix on 2026-12-08 (Stage 4). The fix is designed in Stage 3, with the before and after corpus table, since it changes `scan_status` |
@@ -570,6 +572,14 @@ Notes that are not findings:
   list before it kept in the session scratchpad). `yara-python` 4.5.4 is still the latest
   release and has no Python 3.14 wheels (CR-25). Stage 4 batches are all done; the owner
   merges them at the end (PRs #77 to #81, in that order).
+- Decision 6 (2026-12-09): the owner answered "continue" to Stage 5 as proposed,
+  with CR-4 and then CR-5. That answer covers parts 5.1 and 5.2 only. The items of
+  section 9 (tracks A to D) still wait for the owner's choice.
+- Part 5.1 (2026-12-09): CR-4 done on `dev/5.1-tar-gz-unpack`, PR #83. A tar header
+  that is too large (PAX or GNU long-name, which `tarfile` reads whole) was capped in
+  the same change. Links between tar members are skipped and not flagged, because
+  software archives often have them; only a link that leaves the archive counts as a
+  path escape (weight 80).
 - Part 3.13: CR-1 to CR-35 written into the findings register (section 7)
   and grouped into five Stage 4 batches (section 12.1). Waiting for decision 5.
 - Part 4.1: done on `fix/4.1-missed-malicious`, PR #77 (base the review
