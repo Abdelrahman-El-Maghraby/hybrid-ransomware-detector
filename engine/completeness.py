@@ -333,3 +333,18 @@ def verdict_label(result: Dict) -> str:
     verdict = str(result.get("verdict") or "Clean")
     status = str(result.get("scan_status") or COMPLETE)
     return verdict if status == COMPLETE else f"{verdict} ({status} scan)"
+
+
+def scan_outcome(results: List[Dict[str, Any]], impact: Optional[Dict[str, Any]],
+                 delivered: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """CR-1 and CR-17: what a scan did not cover or deliver. Folders that could not
+    be read, files whose scan failed, a JSON Lines file not written and alerts
+    still in the outbox. All empty or zero for a full, delivered scan."""
+    delivered = delivered or {}
+    return {
+        "folders_not_read": [str(f.get("path", "")) for f in
+                             (impact or {}).get("folders_not_read") or []],
+        "failed_scans": sum(1 for r in results if r.get("scan_status") == FAILED),
+        "jsonl_error": str(delivered.get("jsonl_error") or ""),
+        "alerts_undelivered": int(delivered.get("alerts_undelivered") or 0),
+    }

@@ -152,6 +152,11 @@ See [operations](docs/OPERATIONS.md), [data policy](docs/DATA_POLICY.md) and
 not start and files were not scanned. API callers receive 503 in this case.
 Exit code **1** means a missing input: `--scan-file` was given a path that does not
 exist, or `--import-database` did not import (the current database is kept).
+Exit code **4** means the scan ran but did not cover or deliver everything: a scan
+folder could not be read or does not exist, a file's scan failed, the JSON Lines
+file was not written, or alerts are still waiting in the outbox. The lines above
+the exit list each one; `--flush-alerts` delivers the waiting alerts (exit 4
+while any is still queued).
 
 ### 4.7
 
