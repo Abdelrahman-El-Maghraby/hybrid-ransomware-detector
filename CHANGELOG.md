@@ -48,6 +48,40 @@ section 39 (part 4.1); finding IDs: `docs/FINDINGS_REGISTER.md` section 7.
 - CR-10: no change; a disc image with a program in it, attached to an e-mail,
   already scores Critical 80. A test locks it.
 
+### Fixed (code review 2026-12-07, batch 4.2: wrong results from bad values)
+
+Detection weights, thresholds and YARA rules are unchanged; the 60-file inert
+corpus scores the same before and after. Evidence: `docs/VERIFICATION_MATRIX.md`
+section 39 (part 4.2); finding IDs: `docs/FINDINGS_REGISTER.md` section 7.
+
+- CR-26: a weight override file with a value that is not a finite number of 0
+  or more, or with a missing or unknown table key, is refused (`ValueError`;
+  start-up reports `WEIGHTS_OVERRIDE`). A NaN contribution counts at its
+  category cap, and the risk score is always within 0 to 100.
+- CR-27: a CAPE signature severity is read leniently (a number, a numeric
+  string, or low/medium/high/critical; otherwise 1), and a bad `malscore` reads
+  as 0, so one odd field no longer loses the whole sandbox report.
+- CR-28: the LLM verdict counts only as a JSON boolean or the strings
+  `true`/`false` ("false" used to read as suspicious); any other verdict, and a
+  NaN or infinite confidence, is no opinion with an error. The explanation is
+  a string of at most 2,000 characters, and Ollama requests set `num_predict`.
+- CR-29: the ML feature `entropy_tail` reads the file's real last 4 KiB, also
+  past the 8 MiB sample. No model ships; a locally trained one needs
+  retraining. The rule engine does not use this feature.
+- CR-33: a worker reply with an integer too large for a float, a risk score
+  outside 0 to 100, or contribution points outside 0 to 1,000 is an invalid
+  reply (the file still fails closed), not an `OverflowError`.
+- CR-34: `--import-database` refuses a file with no valid `md5Hash` row and
+  reports refused rows (the current database is kept); `--resume-pid abc` is a
+  usage error (exit 2); `%` in install paths is escaped in the systemd unit,
+  the `.desktop` launcher and the cron line.
+- CR-24: `evaluate.py` and `calibrate_weights.py` refuse a missing folder,
+  labels file or features file (exit 2) instead of reporting "0 malicious";
+  `tools/splits.load_families` reads both `sha256,family` and
+  `sha256,type,family` and warns when no label was read; a non-JSON
+  `build_fuzzy_db.py --merge` file is a clear error; a non-finite fitted
+  coefficient never proposes a weight (it used to become 100).
+
 ### Changed
 
 - CI: GitHub sometimes finds no macOS arm64 runner for a queued job and cancels

@@ -31,6 +31,7 @@ import csv
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -115,6 +116,24 @@ def _q(script_path: str) -> str:
     return f' "{script_path}"' if script_path else ""
 
 
+def _systemd_exec(python_exe: str, script_path: str) -> str:
+    """The unit's ExecStart line; systemd expands % specifiers, so % is doubled (CR-34)."""
+    line = f'"{python_exe}"{_q(script_path)}'.replace("%", "%%")
+    return f"ExecStart={line} --background"
+
+
+def _desktop_exec(python_exe: str, script_path: str) -> str:
+    """A .desktop Exec line; % starts a field code there, so it is doubled (CR-34)."""
+    line = f'"{python_exe}"{_q(script_path)}'.replace("%", "%%")
+    return f"Exec={line} --scan-now"
+
+
+def _cron_line(python_exe: str, script_path: str) -> str:
+    """The @reboot crontab line; cron turns an unescaped % into a newline (CR-34)."""
+    line = f'"{python_exe}"{_q(script_path)}'.replace("%", "\\%")
+    return f"@reboot {line} --background  {CRON_MARKER}"
+
+
 def setup_windows_autostart() -> bool:
     """Register the scanner to run at login via the Windows registry (HKCU\\...\\Run)."""
     if winreg is None or os.name != "nt":
@@ -181,7 +200,7 @@ After=network-online.target
 
 [Service]
 Type=simple
-ExecStart="{python_exe}"{_q(script_path)} --background
+{_systemd_exec(python_exe, script_path)}
 Restart=on-failure
 
 [Install]
@@ -208,7 +227,7 @@ def _setup_cron_autostart(python_exe: str, script_path: str) -> bool:
     if not shutil.which("crontab"):
         return False
     try:
-        cron_line = f'@reboot "{python_exe}"{_q(script_path)} --background  {CRON_MARKER}'
+        cron_line = _cron_line(python_exe, script_path)
         existing = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
         current = existing.stdout if existing.returncode == 0 else ""
         if CRON_MARKER in current:
@@ -340,7 +359,7 @@ def create_desktop_shortcut() -> bool:
                 "[Desktop Entry]\n"
                 "Type=Application\n"
                 "Name=Ransomware Scanner\n"
-                f'Exec="{python_exe}"{_q(script_path)} --scan-now\n'
+                f"{_desktop_exec(python_exe, script_path)}\n"
                 "Terminal=true\n"
                 "Categories=Utility;Security;\n"
             )
@@ -355,6 +374,9 @@ def create_desktop_shortcut() -> bool:
     return False
 
 
+_MD5_RE = re.compile(r"[0-9a-fA-F]{32}")
+
+
 def import_hash_database(source_path: str, destination_path: str = None) -> Dict:
     """Copy a malware-hash CSV into the app data directory and validate its format.
 
@@ -366,10 +388,12 @@ def import_hash_database(source_path: str, destination_path: str = None) -> Dict
         destination      final path of the database
         entries          number of data rows found
         missing_columns  required columns absent from the header
+        refused_rows     data rows without a valid md5Hash (not counted in entries)
     """
     destination_path = destination_path or CONFIG["kaggle_database_path"]
     outcome = {"ok": False, "error_kind": None, "message": "",
-               "destination": destination_path, "entries": 0, "missing_columns": []}
+               "destination": destination_path, "entries": 0, "missing_columns": [],
+               "refused_rows": 0}
 
     if not os.path.exists(source_path):
         outcome["error_kind"] = "missing_source"
@@ -382,7 +406,13 @@ def import_hash_database(source_path: str, destination_path: str = None) -> Dict
         with open(source_path, encoding="utf-8", newline="") as f:
             reader = csv.DictReader(f)
             header = reader.fieldnames or []
-            outcome["entries"] = sum(1 for _ in reader)
+            valid = refused = 0
+            for row in reader:
+                if _MD5_RE.fullmatch((row.get("md5Hash") or "").strip()):
+                    valid += 1
+                else:
+                    refused += 1
+        outcome["entries"], outcome["refused_rows"] = valid, refused
 
         required_columns = ['FileName', 'md5Hash', 'Benign']
         outcome["missing_columns"] = [col for col in required_columns if col not in header]
@@ -390,6 +420,11 @@ def import_hash_database(source_path: str, destination_path: str = None) -> Dict
             outcome["message"] = (f"Missing required columns: "
                                   f"{', '.join(outcome['missing_columns'])}; "
                                   "the current database was kept")
+            return outcome
+        if not valid:
+            # CR-34: a header-only file, or one with no hash, would empty layer 1
+            outcome["message"] = (f"The file has no valid md5Hash row ({refused} row(s) "
+                                  "refused); the current database was kept")
             return outcome
         tmp = f"{destination_path}.tmp"
         try:
@@ -399,7 +434,8 @@ def import_hash_database(source_path: str, destination_path: str = None) -> Dict
             if os.path.exists(tmp):
                 os.remove(tmp)
         outcome["ok"] = True
-        outcome["message"] = f"Database format validated. Found {outcome['entries']} entries."
+        note = f" {refused} row(s) refused (no valid md5Hash)." if refused else ""
+        outcome["message"] = f"Database format validated. Found {valid} entries.{note}"
         logger.info(f"Hash database imported from {source_path} -> {destination_path} "
                     f"({outcome['entries']} entries)")
         return outcome
@@ -589,7 +625,7 @@ def _build_parser() -> argparse.ArgumentParser:
                         help="Check every canary file now (exit code 2 if tripped)")
     parser.add_argument("--remove-canaries", action="store_true",
                         help="Delete all canary files this tool planted")
-    parser.add_argument("--resume-pid", metavar="PID[,PID...]|all",
+    parser.add_argument("--resume-pid", metavar="PID[,PID...]|all", type=_pid_list,
                         help="Resume processes the stop_writers response suspended "
                              "(after you checked they are not ransomware); others are refused")
     parser.add_argument("--unlock-folders", action="store_true",
@@ -773,6 +809,17 @@ def _setup_command(args) -> bool:
         print(f"✅ Database format validated. Found {outcome['entries']} entries.")
         return True
     return False
+
+
+def _pid_list(text: str) -> str:
+    """argparse type for --resume-pid: "all" or comma-separated numbers (CR-34)."""
+    raw = text.strip()
+    if raw.lower() != "all":
+        parts = [p.strip() for p in raw.split(",") if p.strip()]
+        if not parts or not all(p.isascii() and p.isdigit() for p in parts):
+            raise argparse.ArgumentTypeError(
+                f"expected PID[,PID...] or all, got {text!r}")
+    return raw
 
 
 def _release_containment(args) -> None:

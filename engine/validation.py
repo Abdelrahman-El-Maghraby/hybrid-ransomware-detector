@@ -276,6 +276,13 @@ def _paths(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> No
     override = str(cfg.get("weights_override") or "")
     if override and not Path(override).is_file():
         errors.append(f"WEIGHTS_OVERRIDE={override} does not exist")
+    elif override:
+        # CR-26: a bad weight would score silently wrong; refuse it at start-up
+        from detectors.registry import REGISTRY, load_overrides
+        try:
+            REGISTRY.with_overrides(load_overrides(override))
+        except Exception as e:              # YAML, shape or value
+            errors.append(f"WEIGHTS_OVERRIDE={override}: {type(e).__name__}: {e}"[:300])
     for key, env in (("jsonl_path", "JSONL_PATH"),):
         value = str(cfg.get(key) or "")
         if value and Path(value).exists() and Path(value).is_dir():

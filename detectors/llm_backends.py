@@ -40,6 +40,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 from abc import ABC, abstractmethod
 from typing import Dict, Optional
 
@@ -131,20 +132,51 @@ def _parse_analysis(content: str) -> Dict:
     if "is_suspicious" not in data:
         # RV-L1: "{}" or a reply without the verdict is no opinion, not "clean"
         return _empty_analysis("LLM response had no is_suspicious verdict.", error=True)
-    try:
-        confidence = float(data.get("confidence_score", 0) or 0)
-    except (TypeError, ValueError):
-        confidence = 0.0
+    verdict = _verdict(data.get("is_suspicious"))
+    if verdict is None:
+        # CR-28: bool("false") is True; only a JSON boolean or "true"/"false" counts
+        return _empty_analysis("LLM verdict is_suspicious was not true or false.", error=True)
+    confidence = _confidence(data.get("confidence_score", 0))
+    if confidence is None:
+        return _empty_analysis("LLM confidence_score was not a finite number.", error=True)
     elements = data.get("suspicious_elements", []) or []
     if not isinstance(elements, list):
         elements = [str(elements)]
+    explanation = data.get("explanation", "No explanation provided")
+    if not isinstance(explanation, str):
+        explanation = json.dumps(explanation, default=str)
     return {
-        "is_malicious": bool(data.get("is_suspicious", False)),
+        "is_malicious": verdict,
         "confidence": max(0.0, min(1.0, confidence)),
-        "details": data.get("explanation", "No explanation provided"),
-        "suspicious_elements": [str(e) for e in elements][:20],
+        "details": explanation[:MAX_EXPLANATION],
+        "suspicious_elements": [str(e)[:200] for e in elements][:20],
         "analyzed": True,
     }
+
+
+MAX_EXPLANATION = 2000
+MAX_OUTPUT_TOKENS = 1000
+
+
+def _verdict(value) -> Optional[bool]:
+    """A JSON boolean, or the strings "true"/"false" in any case; else None."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.strip().lower() in ("true", "false"):
+        return value.strip().lower() == "true"
+    return None
+
+
+def _confidence(value) -> Optional[float]:
+    """A finite confidence. A missing value or one that is not a number counts as 0
+    (no weight, as before); NaN or infinity gives None (refused, CR-28)."""
+    if isinstance(value, bool):
+        return 0.0
+    try:
+        number = float(value or 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+    return number if math.isfinite(number) else None
 
 
 def _capped(own: float, limit: Optional[float]) -> float:
@@ -206,7 +238,7 @@ class OpenAIBackend(LLMBackend):
             "model": self.model,
             "messages": build_messages(combined_content),
             "temperature": 0.0,
-            "max_tokens": 1000,
+            "max_tokens": MAX_OUTPUT_TOKENS,
         }
         try:
             resp = self.http.post(self.api_url, headers=headers, json=payload,
@@ -248,7 +280,7 @@ class OllamaBackend(LLMBackend):
             "messages": build_messages(combined_content),
             "stream": False,
             "format": "json",                 # ask Ollama to constrain output to JSON
-            "options": {"temperature": 0.0},
+            "options": {"temperature": 0.0, "num_predict": MAX_OUTPUT_TOKENS},
         }
         try:
             resp = self.http.post(url, json=payload, timeout=_capped(self.timeout, timeout))

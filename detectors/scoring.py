@@ -60,6 +60,7 @@ Two scores are produced:
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple, Union
 
@@ -197,7 +198,9 @@ class ScoringMatrix:
         if any(c.category == "dynamic" for c in contribs):
             raw_totals["dynamic"] = 0.0
         for c in contribs:
-            raw_totals[c.category] = raw_totals.get(c.category, 0.0) + c.points
+            # CR-26: a NaN weight fired with unknown strength: count it as the cap
+            points = caps.get(c.category, MAX_RAW) if math.isnan(c.points) else c.points
+            raw_totals[c.category] = raw_totals.get(c.category, 0.0) + points
         category_totals = {cat: min(total, caps.get(cat, total))
                            for cat, total in raw_totals.items()}
 
@@ -221,6 +224,7 @@ class ScoringMatrix:
                    if contribs else "no findings."))]
             category_totals = {k: 0.0 for k in category_totals}
 
+        raw_score = min(MAX_RAW, max(0.0, raw_score))      # CR-26: never outside 0-100
         risk_score = int(round(raw_score))
         # A file is "malicious" if any layer fired. (Mirrors the original
         # OR-of-layers behaviour; the score then expresses *how* malicious.)

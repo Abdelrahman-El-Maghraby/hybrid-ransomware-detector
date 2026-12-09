@@ -197,3 +197,27 @@ def test_scanner_records_sandbox_result_and_report_line(tmp_path):
     report = s.generate_report([r])
     assert "[Sandbox]" in report and "203.0.113[.]9" in report
     json.dumps(r)                                  # result stays serialisable
+
+
+@pytest.mark.parametrize("severity, expected", [
+    ("high", 3), ("medium", 2), ("low", 1), ("2.5", 2), ("3", 3), (2.9, 2),
+    ("critical", 3), ("bogus", 1), (None, 1), ([], 1), (float("nan"), 1), (10**400, 3),
+])
+def test_cr27_severity_is_read_leniently(severity, expected):
+    """CR-27: a non-numeric severity must not lose the whole report."""
+    report = {"malscore": 4, "signatures": [
+        {"name": "odd_severity", "severity": severity},
+        {"name": "deletes_shadow_copies", "severity": 3, "categories": ["ransomware"]}]}
+    res = SandboxResult()
+    summarise_report(report, res)
+    sevs = {s["name"]: s["severity"] for s in res.signatures}
+    assert sevs == {"odd_severity": expected, "deletes_shadow_copies": 3}
+    assert res.ransomware == ["deletes_shadow_copies"]
+
+
+@pytest.mark.parametrize("malscore", ["high", "nan", float("inf"), None, {}])
+def test_cr27_bad_malscore_keeps_the_signatures(malscore):
+    res = SandboxResult()
+    summarise_report({"malscore": malscore, "signatures": REPORT["signatures"]}, res)
+    assert res.malscore == 0.0
+    assert len(res.signatures) == 3

@@ -232,18 +232,23 @@ def pe_features(data: bytes) -> Dict[str, float]:
 
 
 def extract_features(file_path: PathLike) -> Dict[str, float]:
-    """Return the 15 named features for a file (reads at most 8 MiB)."""
+    """Return the 15 named features for a file (reads at most 8 MiB and its last 4 KiB)."""
     path = Path(file_path)
     size = path.stat().st_size
     with open(path, "rb") as fh:
         data = fh.read(SAMPLE_BYTES)
+        tail = data[-4096:]
+        if size > len(data):
+            # CR-29: the file's real last 4 KiB, not the end of the 8 MiB sample
+            fh.seek(max(size - 4096, len(data)))
+            tail = (data + fh.read(4096))[-4096:]
     n = max(len(data), 1)
     ext = path.suffix.lower()
     feats = {
         "entropy_full": shannon_entropy(data),
         "high_entropy_window_ratio": _window_ratio(data),
         "entropy_head": shannon_entropy(data[:4096]),
-        "entropy_tail": shannon_entropy(data[-4096:]),
+        "entropy_tail": shannon_entropy(tail),
     }
     feats.update(pe_features(data))
     feats.update({

@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import re
+import sys
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple
 
@@ -33,15 +35,39 @@ def sha256_file(path: str, chunk: int = 1024 * 1024) -> str:
     return h.hexdigest()
 
 
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
 def load_families(path: Optional[str]) -> Dict[str, str]:
-    """sha256 -> family from a labels CSV (sha256 first, family third: the
-    MalwareBazaar export); {} without a file."""
+    """sha256 -> family from a labels CSV; {} without a file. Both layouts are read
+    (CR-24): a header naming `sha256` and `family` columns (build_fuzzy_db.py's
+    `sha256,family`), or no header with sha256 first and the family third (the
+    MalwareBazaar export) or second (a two-column file). A file that gives no
+    label at all is reported on stderr, so a grouped split is never lost silently."""
     fam: Dict[str, str] = {}
-    if path and Path(path).expanduser().exists():
-        with open(Path(path).expanduser(), newline="") as f:
-            for row in csv.reader(f):
-                if len(row) >= 3 and len(row[0]) == 64:
-                    fam[row[0].lower()] = row[2]
+    if not path or not Path(path).expanduser().exists():
+        return fam
+    with open(Path(path).expanduser(), newline="", encoding="utf-8") as f:
+        rows = [r for r in csv.reader(f) if r]
+    sha_col = fam_col = None
+    if rows:
+        head = [c.strip().lower() for c in rows[0]]
+        if "sha256" in head and "family" in head:
+            sha_col, fam_col = head.index("sha256"), head.index("family")
+            rows = rows[1:]
+    for row in rows:
+        if sha_col is not None and fam_col is not None:
+            sha, family = (row[sha_col] if len(row) > sha_col else ""), \
+                (row[fam_col] if len(row) > fam_col else "")
+        else:
+            sha = row[0]
+            family = row[2] if len(row) >= 3 else row[1] if len(row) == 2 else ""
+        sha, family = sha.strip().lower(), family.strip()
+        if _SHA256.fullmatch(sha) and family:
+            fam[sha] = family
+    if not fam:
+        print(f"warning: {path}: no family label read (expected sha256,family or "
+              "sha256,type,family rows); the split is grouped by file only", file=sys.stderr)
     return fam
 
 

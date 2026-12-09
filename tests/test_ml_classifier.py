@@ -280,3 +280,25 @@ def test_pdf_with_compressed_streams_is_not_random_but_header_only_pdf_is(tmp_pa
     locked = tmp_path / "locked.pdf"
     locked.write_bytes(b"%PDF-1.7\n" + bytes(rng.getrandbits(8) for _ in range(200_000)))
     assert rule_score(extract_features(locked))[0] >= 0.5
+
+
+def test_cr29_entropy_tail_reads_the_real_end_of_a_large_file(tmp_path):
+    """CR-29: past 8 MiB the tail feature must still see the file's last 4 KiB."""
+    import os
+
+    from detectors import ml_classifier as mc
+    big = tmp_path / "big.bin"
+    with open(big, "wb") as fh:
+        fh.write(b"\x00" * (mc.SAMPLE_BYTES + 64 * 1024))
+        fh.write(os.urandom(4096))          # an encrypted-looking tail past the sample
+    feats = mc.extract_features(big)
+    assert feats["entropy_tail"] > 7.5
+    assert feats["entropy_head"] == 0.0
+
+
+def test_cr29_small_file_tail_unchanged(tmp_path):
+    from detectors import ml_classifier as mc
+    small = tmp_path / "small.txt"
+    small.write_bytes(b"A" * 100 + bytes(range(256)) * 20)
+    data = small.read_bytes()
+    assert mc.extract_features(small)["entropy_tail"] == mc.shannon_entropy(data[-4096:])
