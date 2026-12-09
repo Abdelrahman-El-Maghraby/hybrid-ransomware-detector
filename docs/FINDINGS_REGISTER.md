@@ -207,7 +207,7 @@ three screenshots no document references, two unused GUI helpers kept for `gui`'
 surface. From the repair pass: TX-1 was approved and fixed (section 1); the printable-strings limits it left out are reported since TX-2 (section 1). From the second pass (outbox items done in part 5.3, PR #85, not merged): outbox caps and permanent-error classification (intel
 403/422, webhook 4xx are retried for 24 h; intel's 429 gets exponential backoff), wall-clock
 expiry, leftover `.alert.*.tmp` files, `chmod 0700` on a user-chosen outbox folder; refusing a
-non-ASCII API token at start-up; deriving the proxy cap from `AEGIS_API_MAX_UPLOAD_MB`.
+non-ASCII API token at start-up; deriving the proxy cap from `AEGIS_API_MAX_UPLOAD_MB` (the last two done in part 5.4, PR #86, not merged).
 
 ## 5. Verification that needs another platform or service
 

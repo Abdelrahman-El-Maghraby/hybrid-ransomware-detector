@@ -2184,7 +2184,7 @@ Before and after, inert samples scanned in-process (LLM off), risk score and `sc
 
 Corpus of 60 inert files scanned at `e3c51fb` and at `48b128e`: identical output. Each of the
 two commits on its own: `ruff check .` and `mypy` (70 files) clean, and 2,473 tests collect.
-Full suite at `48b128e` (temporary home, LLM off): 2,446 passed, 9 skipped, 0 failed. Total
+Full suite at `48b128e` (temporary home, LLM off): 2,464 passed, 10 skipped, 0 failed. Total
 coverage with `--cov=.` was 89.23 %. That figure counts the tests themselves and is not the
 93 % project figure. bandit as in the quality workflow: clean. Pull request
 [#83](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/83), base
@@ -2218,7 +2218,7 @@ Before and after, the 60-file inert corpus, one run each on the same machine (LL
 Timings vary a little between runs (an earlier run had 16 layers at `0.00 s`). Each of the
 two commits (`f24126e` code and test, `10beafb` changelog) on its own: `ruff check .` and
 `mypy` (70 files) clean, and 2,453 tests collect. Full suite at `10beafb` (temporary home,
-LLM off): 2,427 passed, 9 skipped, 0 failed. bandit as in the quality workflow: clean. Pull
+LLM off): 2,444 passed, 10 skipped, 0 failed. bandit as in the quality workflow: clean. Pull
 request [#84](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/84),
 base `review/code-review-2026-12-07`, not merged.
 
@@ -2244,6 +2244,38 @@ old code, and 11 lock what must stay (temporary failures are still retried).
 
 Corpus of 60 inert files at `e9af370` and at `ecc33d9`: identical. Each of the two commits
 on its own: `ruff check .` and `mypy` (70 files) clean, and 2,477 tests collect. Full suite
-(temporary home, LLM off): 2,450 passed, 9 skipped, 0 failed. bandit: clean. Pull request
+(temporary home, LLM off): 2,468 passed, 10 skipped, 0 failed. bandit: clean. Pull request
 [#85](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/85), base
 `review/code-review-2026-12-07`, not merged.
+
+Count correction (2026-12-09): the full-suite figures first written for parts 5.1, 5.2 and
+5.3 (2,446, 2,427 and 2,450 passed, 9 skipped) were counted from pytest's progress lines.
+One test's local HTTP server prints a log into that output and cuts some progress lines, so
+those counts missed 18 passed tests and 1 skip. Counted again including the cut lines, and
+checked against pytest's own summary line where it was printed (5.3): 5.1 2,464 passed,
+5.2 2,444 passed, 5.3 2,468 passed, each with 10 skipped and 0 failed (exit code 0 in every
+run). The figures above are corrected, and so are the pull request texts.
+
+### Part 5.4: unsendable API tokens; proxy cap from the upload limit, A5 (branch `dev/5.4-api-token-proxy-cap`)
+
+Branch from the review branch at `bf2d1b2`. The 31 tests of the new
+`tests/test_api_token_proxy_cap.py` were written first; 24 failed on the old code. A real
+build of the proxy image then showed that `.dockerignore` left the new script out of the
+build context; that was fixed and one more test (it fails without the fix) added.
+
+| Case | `bf2d1b2` | `6bb2a85` |
+|---|---|---|
+| `AEGIS_API_TOKEN` or `AEGIS_INTEL_TOKEN` with a non-ASCII letter, a space, a tab or a newline | service starts, every request 401 | refused at start-up, naming the characters |
+| Proxy cap, `AEGIS_API_MAX_UPLOAD_MB` unset | 51 MiB | 51 MiB (53,477,376 bytes from `caddy adapt`) |
+| `AEGIS_API_MAX_UPLOAD_MB=100` | proxy 413 at 51 MiB, not counted by the API | 101 MiB (105,906,176 bytes) |
+| `AEGIS_API_MAX_UPLOAD_MB=10.5` | 51 MiB | 11 MiB (11,534,336 bytes) |
+| `AEGIS_API_MAX_UPLOAD_MB=fifty` | n/a | proxy stops, message, exit 64 |
+| Kubernetes proxy container | no copy of the setting | `configMapKeyRef` to `aegis-analysis-config`; `kubectl kustomize` resolves the hashed name |
+
+Docker 29.9.3: the proxy image built from this branch ran as user 10003 with a read-only
+root, all capabilities dropped and a throwaway self-signed certificate, and logged "server
+running"; the container and image were removed. Each of the two commits on its own:
+`ruff check .` and `mypy` (70 files) clean, and 2,483 tests collect. Full suite (temporary
+home, LLM off): 2,474 passed, 10 skipped, 0 failed (pytest's summary line). bandit: clean.
+Pull request [#86](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/86),
+base `review/code-review-2026-12-07`, not merged.
