@@ -68,7 +68,8 @@ def _start(tmp_path, mb):
                           timeout=10)
 
 
-@pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX shell")
+@pytest.mark.skipif(os.name == "nt" or shutil.which("sh") is None,
+                    reason="the proxy runs in a Linux container; needs /bin/sh")
 @pytest.mark.parametrize("mb, cap", [(None, 51), ("", 51), ("50", 51), ("100", 101),
                                      ("10.5", 11), ("1", 2), (".5", 1), ("50.", 51)])
 def test_the_proxy_cap_follows_the_api_upload_limit(tmp_path, mb, cap):
@@ -81,7 +82,8 @@ def test_the_proxy_cap_follows_the_api_upload_limit(tmp_path, mb, cap):
     assert api_limit <= cap * MIB <= api_limit + 2 * MIB         # above, and still tight
 
 
-@pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX shell")
+@pytest.mark.skipif(os.name == "nt" or shutil.which("sh") is None,
+                    reason="the proxy runs in a Linux container; needs /bin/sh")
 @pytest.mark.parametrize("mb", ["fifty", "-5", "5MB", "1.2.3", "0", "0.0", ".", "50 ; id"])
 def test_a_bad_upload_limit_stops_the_proxy_with_a_message(tmp_path, mb):
     out = _start(tmp_path, mb)
