@@ -55,6 +55,18 @@ def env_number(name: str, default: float, positive: bool = False) -> float:
                            f"remove it to use the default ({default:g})")
     return number
 
+def check_token_characters(name: str, token: str) -> None:
+    """Refuse at start-up a bearer token no client can send: HTTP header values are
+    read as Latin-1, so a non-ASCII token sent as UTF-8 never matches, and clients
+    trim or reject spaces and control characters. Visible ASCII only (! to ~)."""
+    bad = sorted({c for c in token if not "!" <= c <= "~"})
+    if bad:
+        shown = ", ".join(repr(c) for c in bad[:5])
+        raise RuntimeError(f"{name} may hold only visible ASCII characters (letters, digits "
+                           f"and punctuation, no spaces); it has {shown}. Use for example "
+                           f"python -c \"import secrets;print(secrets.token_urlsafe(32))\"")
+
+
 Scope = Dict[str, Any]
 Message = Dict[str, Any]
 Receive = Callable[[], Awaitable[Message]]

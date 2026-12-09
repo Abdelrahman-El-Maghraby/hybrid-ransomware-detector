@@ -28,3 +28,25 @@ def test_layer_totals_do_not_exceed_the_wall_time_and_the_folder_is_removed(tmp_
     assert result["rows"][0].get("verdict")
     assert sum(result["layers"].values()) <= result["seconds"]
     assert not Path(work).exists()
+
+
+def test_short_layer_times_are_not_rounded_away(tmp_path, monkeypatch, capsys):
+    """CR-5: times were rounded to 0.01 s, so on a small corpus most layers read
+    0.00 s and the shares could not be compared. Each clock read here is 0.4 ms."""
+    from types import SimpleNamespace
+    folder = tmp_path / "in"
+    folder.mkdir()
+    (folder / "a.txt").write_text("hello world " * 50)
+    ticks = iter(range(1_000_000))
+    monkeypatch.setattr(P, "time", SimpleNamespace(
+        perf_counter=lambda: next(ticks) * 0.0004))
+    out = tmp_path / "p.json"
+    assert P.main([str(folder), "--out", str(out)]) == 0
+    import json
+    res = json.loads(out.read_text())
+    assert res["layers"] and all(v > 0 for v in res["layers"].values())
+    assert res["seconds"] > 0
+    printed = capsys.readouterr().out
+    layer_lines = [ln for ln in printed.splitlines() if ln.startswith("  ") and "%" in ln]
+    assert layer_lines and all("0.4 ms" in ln for ln in layer_lines), printed
+    assert "0.00 s" not in printed

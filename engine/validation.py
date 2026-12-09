@@ -58,6 +58,7 @@ NUMBERS: Dict[str, Tuple[str, Optional[float], Optional[float]]] = {
     "alert_email_per_hour": ("ALERT_EMAIL_PER_HOUR", 1, 10_000),
     "alert_email_per_day": ("ALERT_EMAIL_PER_DAY", 1, 100_000),
     "outbox_max_age_hours": ("OUTBOX_MAX_AGE_HOURS", 1, 720),
+    "outbox_max_pending": ("OUTBOX_MAX_PENDING", 10, 1_000_000),
     "watch_settle_seconds": ("WATCH_SETTLE_SECONDS", 0.2, 3_600),
     "watch_max_queue": ("WATCH_MAX_QUEUE", 1, 1_000_000),
     "watch_retry_minutes": ("WATCH_RETRY_MINUTES", 0.1, 1_440),
@@ -276,6 +277,13 @@ def _paths(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> No
     override = str(cfg.get("weights_override") or "")
     if override and not Path(override).is_file():
         errors.append(f"WEIGHTS_OVERRIDE={override} does not exist")
+    elif override:
+        # CR-26: a bad weight would score silently wrong; refuse it at start-up
+        from detectors.registry import REGISTRY, load_overrides
+        try:
+            REGISTRY.with_overrides(load_overrides(override))
+        except Exception as e:              # YAML, shape or value
+            errors.append(f"WEIGHTS_OVERRIDE={override}: {type(e).__name__}: {e}"[:300])
     for key, env in (("jsonl_path", "JSONL_PATH"),):
         value = str(cfg.get(key) or "")
         if value and Path(value).exists() and Path(value).is_dir():

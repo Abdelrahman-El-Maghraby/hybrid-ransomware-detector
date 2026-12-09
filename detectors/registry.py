@@ -4,6 +4,7 @@ of every indicator, from one file (see that file's header)."""
 from __future__ import annotations
 
 import copy
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Optional, Union
@@ -28,15 +29,37 @@ class Registry:
         return entry.get("label") or base.replace("_", " ")
 
     def with_overrides(self, overrides: Optional[Dict[str, Any]]) -> Registry:
-        """A copy with some weights replaced (e.g. a reviewed calibration result)."""
+        """A copy with some weights replaced (e.g. a reviewed calibration result).
+        CR-26: every value must be a finite number of 0 or more, and a table must
+        name exactly the keys of the default."""
         reg = copy.deepcopy(self)
         for name, value in (overrides or {}).items():
             if name not in reg.weights:
                 raise KeyError(f"unknown weight {name!r} in override")
-            if isinstance(reg.weights[name], dict) != isinstance(value, dict):
+            default = reg.weights[name]
+            if isinstance(default, dict) != isinstance(value, dict):
                 raise TypeError(f"weight {name!r} must keep its shape")
-            reg.weights[name] = value
+            if isinstance(value, dict):
+                missing = sorted(set(default) - set(value))
+                unknown = sorted(set(value) - set(default))
+                if missing or unknown:
+                    raise ValueError(f"weight {name!r}: missing keys {missing}, "
+                                     f"unknown keys {unknown}")
+                reg.weights[name] = {k: _weight(f"{name}.{k}", v) for k, v in value.items()}
+            else:
+                reg.weights[name] = _weight(name, value)
         return reg
+
+
+def _weight(name: str, value: Any) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"weight {name!r} must be a number, not {type(value).__name__}")
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f"weight {name!r} must be finite")
+    if number < 0:
+        raise ValueError(f"weight {name!r} must be 0 or more")
+    return number
 
 
 def load_registry(path: Union[str, Path] = REGISTRY_PATH) -> Registry:

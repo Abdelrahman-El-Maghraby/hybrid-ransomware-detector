@@ -43,3 +43,16 @@ def test_conftest_clears_every_stored_secret():
     from engine.secret_store import SECRET_NAMES
     from tests import conftest
     assert set(SECRET_NAMES) <= set(conftest._SECRET_NAMES)
+
+
+def test_the_temporary_test_home_is_removed_when_the_session_ends(tmp_path):
+    """CR-20: conftest made a hrd_test_home_* folder per run and never removed it
+    (113 had built up on one machine). It is removed when the process exits."""
+    probe = tmp_path / "home.txt"
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); from tests import conftest; "
+            "open(sys.argv[2], 'w').write(conftest._TEST_HOME)")
+    subprocess.run([sys.executable, "-c", code, str(ROOT), str(probe)], check=True,
+                   cwd=ROOT, timeout=120)
+    home = Path(probe.read_text())
+    assert home.name.startswith("hrd_test_home_")
+    assert not home.exists()

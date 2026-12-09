@@ -72,9 +72,12 @@ def test_cli_scan_file_goes_through_a_worker(tmp_path, monkeypatch, capsys):
     delivered = []
     monkeypatch.setattr("core.outputs.deliver", lambda results, cfg: delivered.extend(results))
     args = SimpleNamespace(scan_file=hang, scan_now=False, background=False)
-    RS._scan_or_schedule(args, s)
+    with pytest.raises(SystemExit) as info:          # CR-1: a failed scan is not exit 0
+        RS._scan_or_schedule(args, s)
+    assert info.value.code == RS.EXIT_INCOMPLETE
     out = capsys.readouterr()
     assert "timed out" in out.out and "Isolated scan workers" not in out.err
+    assert "1 file scan(s) failed" in out.err
     assert delivered[0]["provenance"]["isolation"] == "worker"
 
 

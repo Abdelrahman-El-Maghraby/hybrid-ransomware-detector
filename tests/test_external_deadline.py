@@ -194,4 +194,5 @@ def test_a_slow_report_keeps_the_static_verdict(tmp_path, slow_cape, receiver):
     assert OB.failed_alert(r) is None
     deliver([r], dict(cfg, webhook_url="https://siem.example.invalid/hook",
                       outbox_dir=str(tmp_path / "outbox"), jsonl_path=""))
-    assert [m["kind"] for m in receiver] == ["verdict"]      # the detection, no failure notice
+    # CR-16: the partial scan also sends its incomplete-scan notice
+    assert sorted(m["kind"] for m in receiver) == ["incomplete_scan", "verdict"]  # the detection, no failure notice

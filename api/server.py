@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import asyncio
 import atexit
+import contextlib
 import hmac
 import logging
 import os
@@ -62,7 +63,16 @@ from starlette.datastructures import UploadFile as FormFile
 
 from api import SCHEMA_VERSION, load_schema
 from api.limits import SAFE_EXT as _SAFE_EXT
-from api.limits import AuthGuard, BodyLimit, RateLimit, ScanSlots, TokenBuckets, client_ip, client_key
+from api.limits import (
+    AuthGuard,
+    BodyLimit,
+    RateLimit,
+    ScanSlots,
+    TokenBuckets,
+    check_token_characters,
+    client_ip,
+    client_key,
+)
 from api.limits import env_number as _env_number
 from engine.metrics import METRICS
 from engine.readiness import readiness
@@ -408,6 +418,7 @@ def create_app(config: Optional[Dict] = None, token: Optional[str] = None,
         token = token or os.getenv("AEGIS_API_TOKEN", "")
     if not token or len(token) < 16:
         raise RuntimeError("Set AEGIS_API_TOKEN to a random value of at least 16 characters.")
+    check_token_characters("AEGIS_API_TOKEN", token)
     concurrent = int(_env_number("AEGIS_API_MAX_CONCURRENT_SCANS", 2))
     service = _ScanService(config or CONFIG, isolate=isolate,
                            spares=int(_env_number("AEGIS_API_SPARE_WORKERS", concurrent)))
@@ -419,8 +430,16 @@ def create_app(config: Optional[Dict] = None, token: Optional[str] = None,
     else:
         logger.warning("Not ready (%s profile): %s", start["profile"], "; ".join(start["problems"]),
                        extra={"event": "not_ready", "problems": start["problems"]})
+    @contextlib.asynccontextmanager
+    async def lifespan(app: FastAPI):
+        # CR-21: uvicorn re-raises SIGTERM after its shutdown, so atexit never runs;
+        # the spare workers (and their folders) are stopped here. app.state.service,
+        # not the local name, so tooling and tests that replace it are honoured.
+        yield
+        app.state.service.close()
+
     app = FastAPI(title="Aegis Sentinel API", version=ENGINE_VERSION,
-                  docs_url=None, redoc_url=None, openapi_url=None)
+                  docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.service = service                  # for operators' tooling and the tests
     limit = int(MAX_UPLOAD_MB * 1024 * 1024)
     slots = ScanSlots(concurrent)

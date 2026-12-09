@@ -6,7 +6,7 @@
 # Change a weight here, run the test suite and the regression corpus, and bump
 # `version` - reports record which registry version scored a file.
 
-version: "2026.10.23-1"
+version: "2026.12.08-1"
 
 caps:            # each category's total is capped, then the total is clamped to max_raw
   technical: 100.0
@@ -26,6 +26,7 @@ weights:         # points when an indicator fires fully
     low: 18.0
   W_YARA_EXTRA: 8.0   # each additional rule beyond the top one
   W_FUZZY: 72.0   # scaled by structural similarity confidence
+  W_FUZZY_DOCUMENT_ALONE: 45.0   # CR-6: cap for a document whose only hard evidence is a fuzzy match
   W_MACRO_AUTOEXEC: 22.0   # an auto-run trigger exists
   W_MACRO_CRITICAL: 40.0   # first exec/download primitive (Shell, etc.)
   W_MACRO_CRITICAL_EXTRA: 8.0   # each additional critical primitive
@@ -91,6 +92,7 @@ weights:         # points when an indicator fires fully
   W_ELF_NO_SECTIONS: 10.0   # runnable ELF with its section table removed
   W_PE_RECOVERY_INHIBITION: 60.0   # Windows program deletes shadow copies / backups (T1490)
   W_PE_INJECTION: 20.0   # imports alloc + write + thread in another process (T1055)
+  W_PE_INJECTION_CORROBORATED: 20.0   # CR-8: the chain in an unsigned program that hides its code
   W_PE_RANSOM_APIS: 15.0   # unsigned: encrypt API + directory walk + file write
   W_PE_PACKED: 20.0   # packer section names or a near-random code section
   W_PE_WX_SECTION: 10.0   # writable+executable section in an unpacked program
@@ -176,6 +178,7 @@ indicators:      # name -> category, the weight it uses, label in the app
   elf_no_section_table: {category: technical, weight: W_ELF_NO_SECTIONS, label: "stripped Linux program"}
   pe_recovery_inhibition: {category: technical, weight: W_PE_RECOVERY_INHIBITION, label: "program deletes backups"}
   pe_injection_imports: {category: technical, weight: W_PE_INJECTION, label: "process-injection imports"}
+  pe_injection_corroborated: {category: technical, weight: W_PE_INJECTION_CORROBORATED, label: "injection in hidden code"}
   pe_ransomware_imports: {category: technical, weight: W_PE_RANSOM_APIS, label: "encrypt-and-rewrite imports"}
   pe_packed: {category: technical, weight: W_PE_PACKED, label: "packed Windows program"}
   pe_writable_code: {category: technical, weight: W_PE_WX_SECTION, label: "writable code section"}

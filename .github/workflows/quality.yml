@@ -53,7 +53,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install --require-hashes -r requirements.lock
           python -m pip install -e ".[dev]" --no-deps
-          python -m pip install pytest pytest-cov hypothesis qrcode httpx jsonschema setuptools
+          python -m pip install pytest pytest-cov hypothesis qrcode "httpx2; python_version >= '3.11'" "httpx; python_version < '3.11'" jsonschema setuptools
       - name: Tests with coverage gate (fail under 85 %)
         env:
           LLM_PROVIDER: none
@@ -96,6 +96,34 @@ jobs:
           for lock in requirements.lock requirements-server.lock requirements-build.lock requirements-sbom.lock; do
             pip-audit --require-hashes -r "$lock" --progress-spinner off
           done
+
+  # CR-25: yara-python 4.5.4 has no macOS wheel for Python 3.14, and its source build
+  # fails against Homebrew's default OpenSSL (4.x, ASN1_STRING opaque). The lock is
+  # installed here as the README says, and the YARA layer must load.
+  lock-install-macos-py314:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install the lock (yara-python built for this architecture against openssl@3)
+        run: |
+          brew list openssl@3 >/dev/null 2>&1 || brew install openssl@3
+          ssl="$(brew --prefix openssl@3)"
+          export ARCHFLAGS="-arch $(uname -m)" CFLAGS="-I$ssl/include" LDFLAGS="-L$ssl/lib"
+          python -m pip install --upgrade pip
+          python -m pip install --require-hashes -r requirements.lock
+      - name: YARA loads and every production layer is up
+        env:
+          LLM_PROVIDER: none
+        run: |
+          python -c "import yara; yara.compile(source='rule t { condition: true }'); print('yara', yara.__version__)"
+          python RansomwareScanner.py --capabilities cli > capabilities.json
+          python -c "import json; c = json.load(open('capabilities.json')); \
+          print(c['layers']['yara']); \
+          assert c['layers']['yara']['state'] == 'up', c['layers']['yara']"
 
   regression-corpus:
     runs-on: ubuntu-latest

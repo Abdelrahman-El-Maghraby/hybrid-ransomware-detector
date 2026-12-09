@@ -48,7 +48,7 @@ The container image must therefore carry the system tools those layers need.
 | `web`, `embedded` (containers) | Required | `msoffcrypto-tool` | HTML smuggling, OneNote / CHM / MSI / XLL, password-protected Office. |
 | `qr` | Required | `pyzbar` + `libzbar0` | Quishing in images, PDFs and Office files. |
 | `ml` | Required, **rule-engine mode** | `numpy` (`scikit-learn` only to load a model) | No model ships (A3: an unvalidated model is not shipped). The transparent rule engine runs instead. |
-| `llm` | Optional, **off** by default | Local Ollama, or a cloud key; OCR (`tesseract`, `poppler`) only with it | Sends document text to a model. Enabling it is explicit, logged at start-up and recorded in each result's provenance. |
+| `llm` | Optional, **off** by default | Local Ollama, or a cloud key. OCR (`tesseract`, `poppler`) no longer depends on it (CR-12) | Sends document text to a model. Enabling it is explicit, logged at start-up and recorded in each result's provenance. |
 | `virustotal` | Optional, **off** by default (**Decision D4**) | API key | Even a hash look-up tells a third party what the customer is scanning. Upload stays a second, separate opt-in. |
 | `sandbox` | Optional, **off** by default | The customer's own CAPEv2 server | Submits files to another system. |
 | `emulation` | **Not supported** in the production profile | box-js / Node | It executes attacker JavaScript; it is an analysis-VM feature. If enabled, the configuration is reported as outside the production profile. |

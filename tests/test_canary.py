@@ -182,3 +182,28 @@ def test_a_folder_reached_through_a_link_keeps_its_canaries_excluded(tmp_path, c
     (real / "user.pdf").write_bytes(b"%PDF-1.4 user file")
     s.file_extensions = [".pdf", ".docx", ".csv"]
     assert [os.path.basename(p) for p in s._collect_target_files(str(link))] == ["user.pdf"]
+
+
+def test_remove_names_kept_and_renamed_canaries(setup, capsys):
+    """CR-15: a changed canary is kept (FI-3) and a renamed one is left in place;
+    both used to show only in a log line, under "Removed N canary file(s)"."""
+    mgr, d1, *_ = setup
+    changed = _canary(d1, ".docx")
+    changed.write_bytes(b"changed by someone")
+    moved = _canary(d1, ".pdf")
+    locked = moved.with_name(moved.name + ".lockbit")
+    moved.rename(locked)
+    out = mgr.remove_report()
+    assert out.removed == 4
+    assert out.kept == [str(changed)] and out.renamed == [str(locked)]
+    assert changed.exists() and locked.exists()            # evidence is never deleted
+    assert "Kept 1 canary file(s)" in out.summary() and str(changed) in out.summary()
+    assert "1 canary file(s) were renamed" in out.summary() and str(locked) in out.summary()
+    assert mgr.entries() == []
+
+
+def test_remove_summary_of_a_clean_removal_names_nothing_else(setup):
+    mgr, *_ = setup
+    out = mgr.remove_report()
+    assert out.removed == 6 and out.kept == [] and out.renamed == []
+    assert out.summary() == "Removed 6 canary file(s)."

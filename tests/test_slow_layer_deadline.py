@@ -89,7 +89,8 @@ def test_a_stalled_service_keeps_the_static_verdict(tmp_path, receiver, flag, la
     assert OB.failed_alert(r) is None
     deliver([r], dict(cfg, webhook_url="https://siem.example.invalid/hook",
                       outbox_dir=str(tmp_path / "outbox"), jsonl_path=""))
-    assert [m["kind"] for m in receiver] == ["verdict"]     # once, no failure notice
+    # CR-16: the partial scan also sends its incomplete-scan notice
+    assert sorted(m["kind"] for m in receiver) == ["incomplete_scan", "verdict"]  # once, no failure notice
 
 
 def test_each_stopped_worker_is_replaced_and_results_are_not_duplicated(tmp_path):

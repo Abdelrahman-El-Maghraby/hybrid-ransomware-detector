@@ -8,6 +8,8 @@ the time spent in each pipeline layer, the slowest files and the verdicts.
 
 For detection / false-alarm rates use tools/evaluate.py; this tool is about
 speed. LLM, VirusTotal and the result cache are off so only local work is timed.
+Layer times are kept to the microsecond and printed in milliseconds, so a small
+corpus, where a layer takes well under 10 ms in all, still shows its share.
 """
 
 from __future__ import annotations
@@ -78,7 +80,7 @@ def profile(paths: List[str]) -> Dict:
             except Exception as e:                  # the scanner guards layers; be safe
                 rows.append({"path": p, "error": f"{type(e).__name__}: {e}"})
                 continue
-            rows.append({"path": p, "ms": round((time.perf_counter() - t) * 1000, 1),
+            rows.append({"path": p, "ms": round((time.perf_counter() - t) * 1000, 3),
                          "verdict": r["verdict"], "risk": r["risk_score"]})
     finally:
         scanner_mod.RansomwareScanner._run_layer = original  # type: ignore[method-assign]
@@ -87,8 +89,8 @@ def profile(paths: List[str]) -> Dict:
         if cache is not None:
             cache.close()
         shutil.rmtree(work, ignore_errors=True)           # I-B4: the hrd-profile- folder
-    return {"files": len(paths), "seconds": round(time.perf_counter() - started, 2),
-            "layers": {k: round(v, 2) for k, v in sorted(layer_time.items(),
+    return {"files": len(paths), "seconds": round(time.perf_counter() - started, 6),
+            "layers": {k: round(v, 6) for k, v in sorted(layer_time.items(),
                                                          key=lambda kv: -kv[1])},
             "rows": rows}
 
@@ -107,14 +109,14 @@ def main(argv=None) -> int:
         ap.error("no files: give folders and/or --list")
     res = profile(paths)
     total = sum(res["layers"].values()) or 1.0
-    print(f"{res['files']} files in {res['seconds']} s "
+    print(f"{res['files']} files in {res['seconds']:.3f} s "
           f"({res['files'] / max(res['seconds'], 1e-9):.1f} files/s, in-process)\n")
     for name, sec in res["layers"].items():
-        print(f"  {name:15s} {sec:8.2f} s  {sec / total:6.1%}")
+        print(f"  {name:15s} {sec * 1000:10.1f} ms  {sec / total:6.1%}")
     ok = [r for r in res["rows"] if "ms" in r]
     print("\nslowest files:")
     for r in sorted(ok, key=lambda r: -r["ms"])[:a.top]:
-        print(f"  {r['ms'] / 1000:7.2f} s  {r['path']}")
+        print(f"  {r['ms']:10.1f} ms  {r['path']}")
     print("\nverdicts:", dict(collections.Counter(r["verdict"] for r in ok)))
     errors = [r for r in res["rows"] if "error" in r]
     if errors:

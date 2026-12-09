@@ -42,10 +42,11 @@ import contextlib
 import logging
 import re
 import shutil
-import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple, Union
+
+from engine import own_temp
 
 from .file_integrity import detect_format
 from .mail_analyzer import _strip_script_style, _strip_tags  # H2: the same patterns, linear
@@ -306,7 +307,7 @@ class WebContentAnalyzer:
     def open(self, file_path: PathLike, extract: bool = True) -> Iterator[WebResult]:
         path = Path(file_path)
         res = WebResult(kind="svg" if path.suffix.lower() in SVG_EXTENSIONS else "html")
-        sandbox = Path(tempfile.mkdtemp(prefix="hrd_web_")) if extract else None
+        sandbox = own_temp.make("hrd_web_") if extract else None
         try:
             try:
                 with open(path, "rb") as fh:

@@ -555,3 +555,48 @@ def test_a_walk_cut_by_the_entry_cap_is_reported(tmp_path, monkeypatch):
     locked, problems = C.lock_folders([str(docs)], tmp_path / "state.json", system="Linux")
     assert locked == [str(docs)] and any("entries" in p and "writable" in p for p in problems)
     C.unlock_folders(tmp_path / "state.json", system="Linux")
+
+
+# CR-36: a pid reused between finding a holder and stopping it
+def test_a_holder_whose_pid_was_reused_is_skipped_not_stopped(monkeypatch):
+    monkeypatch.setattr(C, "find_holders", lambda *a: [Holder(100, "evil", started="t1"),
+                                                       Holder(300, "other", started="t3")])
+    monkeypatch.setattr(C, "process_table", lambda s: {**TABLE, 300: (1, "other")})
+    monkeypatch.setattr(C.os, "getpid", lambda: 60)
+    now = {100: "t1", 300: "t3-new"}              # 300 ended; a new process has its pid
+    monkeypatch.setattr(C, "process_start", lambda pid, system="", runner=None: now.get(pid))
+    sent = []
+    monkeypatch.setattr(C, "signal_processes", lambda pids, t, s: sent.append(list(pids)) or [])
+    res = contain(["/docs"], terminate=True, system="Linux")
+    assert sent == [[100, 101, 102]]
+    assert res.pids == [100, 101, 102]
+    assert res.skipped == ["other (pid 300): its pid now belongs to another process "
+                           "(start time changed); not stopped"]
+
+
+def test_holders_carry_their_start_time(tmp_path, monkeypatch):
+    proc = tmp_path / "proc" / "300"
+    proc.mkdir(parents=True)
+    fields = ["S", "1"] + ["0"] * 17 + ["987654"] + ["0"] * 10   # field 22 is starttime
+    (proc / "stat").write_text("300 (a (b) c) " + " ".join(fields) + "\n")
+    assert C.process_start(300, "Linux", proc=str(tmp_path / "proc")) == "987654"
+    assert C.process_start(301, "Linux", proc=str(tmp_path / "proc")) is None
+    rec = Recorder(stdout="Tue Dec  8 21:14:03 2026\n")
+    assert C.process_start(9, "Darwin", runner=rec) == "Tue Dec  8 21:14:03 2026"
+    assert rec.calls[-1][-4:] == ["-o", "lstart=", "-p", "9"]
+    assert C.process_start(9, "Darwin", runner=Recorder(stdout="")) is None
+    monkeypatch.setattr(C, "_lsof_holders", lambda roots, runner: [Holder(9, "x")])
+    monkeypatch.setattr(C, "process_start", lambda pid, system="", runner=None: "when")
+    assert C.find_holders(["/d"], system="Darwin")[0].started == "when"
+
+
+def test_restart_manager_structures_match_the_windows_layout():
+    """RM_UNIQUE_PROCESS is a DWORD and a FILETIME (two DWORDs): 12 bytes, so the
+    application name starts at byte 12. A c_uint64 start time made it 16, read the
+    start time from the wrong place (every real holder looked reused, CR-36) and cut
+    the first two characters of every name ("python.exe" read "thon.exe")."""
+    assert C.ctypes.sizeof(C._RmUniqueProcess) == 12
+    assert C._RmProcessInfo.strAppName.offset == 12
+    p = C._RmUniqueProcess()
+    p.ProcessStartTime.low, p.ProcessStartTime.high = 5, 1
+    assert C._filetime(p.ProcessStartTime) == (1 << 32) | 5

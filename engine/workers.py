@@ -56,6 +56,7 @@ import time
 from collections import deque
 from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 
+from engine import own_temp
 from engine.completeness import PRECEDENCE
 from engine.helper_processes import track_descendants
 from engine.metrics import METRICS, VERDICTS
@@ -454,6 +455,23 @@ def _check_provisional(payload: Dict[str, Any]) -> None:
         raise InvalidReply("a provisional result whose sandbox already submitted")
 
 
+# A contribution's points are a weight: 0 or more (CR-26), and no weight comes
+# near ten times the maximum score, so anything above is a broken or hostile reply.
+MAX_CONTRIBUTION_POINTS = 1000
+
+
+def _within(value: Any, low: float, high: float) -> bool:
+    """`value` is a real number (not a bool) from `low` to `high` (CR-33): an
+    integer too large for a float is out of range, not an OverflowError."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        number = float(value)
+    except OverflowError:
+        return False
+    return math.isfinite(number) and low <= number <= high
+
+
 def _check_contributions(result: Dict[str, Any]) -> None:
     """A member's contributions are scored again in the parent (H6 b)."""
     contribs = (result.get("score_breakdown") or {}).get("contributions", [])
@@ -463,12 +481,8 @@ def _check_contributions(result: Dict[str, Any]) -> None:
         if not (isinstance(c, dict) and isinstance(c.get("indicator"), str)
                 and isinstance(c.get("category", "technical"), str)
                 and isinstance(c.get("detail", ""), str)
-                and isinstance(c.get("points", 0), (int, float))
-                and not isinstance(c.get("points", 0), bool)
-                and math.isfinite(c.get("points", 0))):
+                and _within(c.get("points", 0), 0, MAX_CONTRIBUTION_POINTS)):
             raise InvalidReply("a member contribution that is not plain")
-    if not math.isfinite(result["risk_score"]):
-        raise InvalidReply("a member risk score that is not finite")
 
 
 def _signal_class(container: str):
@@ -517,6 +531,8 @@ def _check_result(result: Any) -> None:
             raise InvalidReply(f"a result whose {name} is a {type(value).__name__}")
         if isinstance(value, float) and not math.isfinite(value):
             raise InvalidReply(f"a result whose {name} is not finite")
+    if not _within(result["risk_score"], 0, 100):
+        raise InvalidReply("a result whose risk_score is outside 0 to 100")
     for name in _SCAN_RESULT_OBJECTS:
         if not isinstance(result["scan_results"].get(name, {}), dict):
             raise InvalidReply(f"a result whose scan_results.{name} is not an object")
@@ -820,7 +836,7 @@ class _Worker:
             _SWEPT = True
             sweep_stale_worker_dirs()
         self.parent, child = ctx.Pipe()
-        self.temp_dir = tempfile.mkdtemp(prefix=f"{WORKER_TEMP_PREFIX}{os.getpid()}_")
+        self.temp_dir = str(own_temp.make(f"{WORKER_TEMP_PREFIX}{os.getpid()}_"))
         level = logging.getLogger("RansomwareScanner").getEffectiveLevel()
         self.proc = ctx.Process(target=_worker_main,
                                 args=(config, memory_mb, child, self.temp_dir, level),

@@ -146,12 +146,18 @@ def analysis():
 
     content = "/var/lib/aegis/RansomwareScanner/data"
     check("detection content read-only", "ro" in mount_options(content), content)
+    # CR-31: its own file, removed again, never the real allowlist (as isolation_gate.py)
+    probe = os.path.join(content, ".aegis-check-write-test")
     try:
-        with open(os.path.join(content, "allowlist.txt"), "a") as fh:
+        with open(probe, "w", encoding="utf-8") as fh:
             fh.write("x")
-        check("cannot write the allowlist", False, "written")
+        try:
+            os.remove(probe)
+        except OSError:
+            pass
+        check("cannot write the detection content", False, "written")
     except OSError as e:
-        check("cannot write the allowlist", True, e.strerror)
+        check("cannot write the detection content", True, e.strerror)
     check("containment code absent", importlib.util.find_spec("core.containment") is None
           and importlib.util.find_spec("core.response") is None)
 

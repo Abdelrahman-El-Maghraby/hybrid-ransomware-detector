@@ -301,3 +301,19 @@ def test_a_zero_lockout_setting_stops_the_server_with_its_message(monkeypatch):
         srv.main()
     assert str(stop.value) == ("aegis-api: AEGIS_API_AUTH_LOCKOUT_SECONDS='0' must be a finite "
                                "number above 0; remove it to use the default (900)")
+
+
+def test_the_server_shutdown_closes_the_scan_service(tmp_path):
+    """CR-21: uvicorn re-raises SIGTERM after its shutdown, so the atexit call to
+    service.close never ran and the spare workers' folders stayed. The app's own
+    shutdown (lifespan) now closes the service."""
+    from fastapi.testclient import TestClient
+
+    from api.server import create_app
+    app = create_app(_config(tmp_path), token=TOKEN, isolate=False)
+    closed = []
+    app.state.service.close = lambda: closed.append(1)
+    with TestClient(app) as client:              # startup ... shutdown, as uvicorn does
+        assert client.get("/health").status_code == 200
+        assert closed == []
+    assert closed == [1]

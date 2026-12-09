@@ -51,6 +51,8 @@ MAX_REASONS = 100
 ARCHIVE_FORMATS = frozenset({"zip", "7z", "rar"})
 UNSUPPORTED_FORMATS = frozenset({"unknown", "macho", "gzip", "bzip2", "xz", "zstd", "zlib",
                                  "cab", "lnk"})
+# content no Office parser can read: the macro parser's failure on it is not a gap
+_NOT_DOCUMENT = frozenset({"unknown", "pe", "elf", "macho"})
 _OOXML = frozenset({".docx", ".docm", ".dotx", ".dotm", ".xlsx", ".xlsm", ".xltx", ".xltm",
                     ".xlam", ".pptx", ".pptm", ".potx", ".potm", ".ppsx", ".ppsm", ".ppam"})
 # result key of each external / opt-in layer, for failures reported as data
@@ -115,8 +117,15 @@ def _layer_gaps(scanner: RansomwareScanner, ctx: ScanContext, out: List[Reason])
         test = APPLIES.get(name)
         if st["state"] == DOWN and test is not None and test(scanner, ctx):
             out.append(reason(PARTIAL, ctx.display, name, f"layer unavailable ({st['detail']})"))
+    integrity = sr.get("file_integrity") or {}
+    not_a_document = (bool(integrity.get("encrypted_likely"))
+                      or str(integrity.get("detected_format") or "") in _NOT_DOCUMENT)
     for layer, key in _ANALYSIS_RESULTS:
         entry = sr.get(key)
+        if layer == "macro" and not_a_document:
+            # CR-7: ciphertext or a program behind an Office name: no Office parser
+            # can open it (nor Office), and it is analysed as what it is
+            entry = None
         if isinstance(entry, dict) and entry.get("error"):
             out.append(reason(PARTIAL, ctx.display, layer, f"{layer} could not analyse the file: "
                                                           f"{entry['error']}"))
@@ -159,7 +168,10 @@ def _archive_gaps(sr: Dict, ctx: ScanContext, out: List[Reason]) -> None:
                           f"{arc['skipped_members']} member(s) over the member limit: names "
                           "checked, content not unpacked"))
     if arc.get("zip_bomb"):
+        # CR-13: the limit that stopped it (depth, size, entries), not always "size"
+        why = str(arc.get("zip_bomb_reason") or "").strip().rstrip(".")
         out.append(reason(PARTIAL, ctx.display, "archive",
+                          f"unpacking stopped: {why[:1].lower() + why[1:]}" if why else
                           "unpacking stopped at the size limits (zip bomb)"))
     # Members that were not extracted are listed above; anything else counted as
     # unreadable is an archive (or nested archive) that could not be opened at all.
@@ -245,6 +257,8 @@ def _budget_gaps(scanner: RansomwareScanner, sr: Dict, ctx: ScanContext,
                           f"message not analysed: {sr['mail']['error']}"))
     if (sr.get("mail") or {}).get("body_not_checked"):
         out.append(reason(PARTIAL, ctx.display, "mail", str(sr["mail"]["body_not_checked"])))
+    if (sr.get("mail") or {}).get("structure_not_kept"):
+        out.append(reason(PARTIAL, ctx.display, "mail", str(sr["mail"]["structure_not_kept"])))
     if (sr.get("mail") or {}).get("attachments_skipped"):
         out.append(reason(PARTIAL, ctx.display, "mail",
                           f"{sr['mail']['attachments_skipped']} attachment(s) not unpacked"))
@@ -295,7 +309,9 @@ def _format_gaps(ctx: ScanContext, out: List[Reason]) -> None:
         out.append(reason(PARTIAL, ctx.display, "archive",
                           f"{fmt} content was not opened (damaged, truncated, or not a "
                           "supported container): members not inspected"))
-    if fmt in UNSUPPORTED_FORMATS and not opened:
+    encrypted = bool((sr.get("file_integrity") or {}).get("encrypted_likely"))
+    if fmt in UNSUPPORTED_FORMATS and not opened and not encrypted:
+        # CR-7: content judged encrypted is ciphertext; no format analysis applies
         out.append(reason(UNSUPPORTED, ctx.display, "integrity",
                           f"no type-specific analysis for {fmt} content; only the generic "
                           "layers ran"))
@@ -333,3 +349,18 @@ def verdict_label(result: Dict) -> str:
     verdict = str(result.get("verdict") or "Clean")
     status = str(result.get("scan_status") or COMPLETE)
     return verdict if status == COMPLETE else f"{verdict} ({status} scan)"
+
+
+def scan_outcome(results: List[Dict[str, Any]], impact: Optional[Dict[str, Any]],
+                 delivered: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """CR-1 and CR-17: what a scan did not cover or deliver. Folders that could not
+    be read, files whose scan failed, a JSON Lines file not written and alerts
+    still in the outbox. All empty or zero for a full, delivered scan."""
+    delivered = delivered or {}
+    return {
+        "folders_not_read": [str(f.get("path", "")) for f in
+                             (impact or {}).get("folders_not_read") or []],
+        "failed_scans": sum(1 for r in results if r.get("scan_status") == FAILED),
+        "jsonl_error": str(delivered.get("jsonl_error") or ""),
+        "alerts_undelivered": int(delivered.get("alerts_undelivered") or 0),
+    }

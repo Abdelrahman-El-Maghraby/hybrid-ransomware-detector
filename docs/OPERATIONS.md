@@ -61,7 +61,7 @@ you are likely to change:
 | `AEGIS_ANALYSIS_MEMORY`, `AEGIS_ANALYSIS_CPUS` | 6g, 2 | limits of the analysis service |
 | `AEGIS_TMP_SIZE` | 2g | extraction sandbox (tmpfs; counts against the memory limit) |
 | `AEGIS_API_MAX_CONCURRENT_SCANS`, `AEGIS_API_SPARE_WORKERS` | 2, 2 | parallel scans; workers started ahead |
-| `AEGIS_API_MAX_UPLOAD_MB`, `SCAN_TIMEOUT_SECONDS`, `WORKER_MEMORY_MB` | 50, 300, 2048 | per-upload limits; the bundled proxy also stops bodies at 51 MiB (`deploy/Caddyfile`) |
+| `AEGIS_API_MAX_UPLOAD_MB`, `SCAN_TIMEOUT_SECONDS`, `WORKER_MEMORY_MB` | 50, 300, 2048 | per-upload limits; the bundled proxy stops bodies 1 MiB above the upload limit (`deploy/proxy-start.sh`) |
 | `VT_UPLOAD_UNKNOWN`, `LLM_PROVIDER`, `OLLAMA_HOST`, `SANDBOX_URL` | false, none, -, - | external services (intel only; `docs/DATA_POLICY.md`) |
 | `LOG_FORMAT` | text | `json` for one JSON object per log line |
 
@@ -168,7 +168,11 @@ deploy/restore.sh /var/backups/aegis-2026-11-02    # replaces the volumes, start
 
 The backup holds the API and intel tokens and any service keys: store it
 encrypted and offline. The script runs with `umask 077`: the folders and files it
-creates are readable by their owner only. Restore keeps an existing `.env` and secrets folder and
+creates are readable by their owner only, the volume archives included (they are
+written inside a container and made private there). Restore reads every archive
+through before it stops anything: a damaged or incomplete backup stops it with
+nothing changed. Each volume is unpacked beside its old content, which is removed
+only once the unpacking worked. Restore keeps an existing `.env` and secrets folder and
 fills in only what is missing. Tested end to end: data written to the content
 volume survived backup, `docker compose down -v` and restore, with its owner,
 and `/ready` answered 200 afterwards.
@@ -233,7 +237,13 @@ sent ids is lost when it restarts. The in-memory delivery record is kept for
 intel service states that it has no e-mail settings (Docker), e-mail alerts are
 not queued, and e-mail already queued is removed with a warning naming each
 alert (metric `email_disabled`); a connection failure or time-out keeps them
-queued.
+queued. A refusal a retry cannot change removes that channel's part with an
+error (event `alert_rejected`, metric `<channel>_rejected`): a webhook 4xx other
+than 401, 403, 408, 409, 425 and 429, or intel 403 (no e-mail settings) or 422.
+Intel's 429 is retried after 30 s, like the local hourly and daily caps. At most
+`OUTBOX_MAX_PENDING` (10,000) alerts wait; a new one beyond that is not queued
+and is logged (metric `<channel>_not_queued`). An existing `OUTBOX_DIR` keeps its
+permissions; the `pending/` and `sent/` folders inside it are always owner-only.
 
 **Quarantine keys:** use the key export/import controls on **Protection**, or
 the CLI commands in section 6. Keep the encrypted backup apart from the vault;

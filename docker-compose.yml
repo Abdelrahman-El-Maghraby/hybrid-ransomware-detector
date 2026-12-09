@@ -136,6 +136,9 @@ services:
     group_add: ["10020"]                  # may connect to the API socket
     networks: [edge]
     ports: ["${AEGIS_HTTPS_PORT:-8443}:8443"]
+    environment:
+      # the same value as the analysis service: the proxy's body cap is derived from it
+      AEGIS_API_MAX_UPLOAD_MB: ${AEGIS_API_MAX_UPLOAD_MB:-50}
     volumes:
       - ${AEGIS_TLS_DIR:-./deploy/tls}:/etc/caddy/tls:ro
       - api-socket:/run/aegis/api

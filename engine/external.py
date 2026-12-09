@@ -9,6 +9,7 @@ from .text import extract_suspicious_strings
 
 logger = logging.getLogger("RansomwareScanner")
 
+VT_API = "https://www.virustotal.com/api/v3"   # every VirusTotal call (CR-11)
 VT_POLL_SECONDS = 15.0          # between status checks of an uploaded file
 MIN_CALL_SECONDS = 1.0          # I-6: in a worker, no call starts with less time left
 VT_POLLS = 10
@@ -221,7 +222,7 @@ class ExternalLookupsMixin:
                     return cached
 
             headers = {"x-apikey": self.config["virustotal_api_key"]}
-            check_url = f"https://www.virustotal.com/api/v3/files/{file_hash}"
+            check_url = f"{VT_API}/files/{file_hash}"
             end = self._vt_end()
             pace = getattr(self.vt_limiter, "delay", None) if end is not None else None
             if self._no_time_for_a_call(end, pace() if callable(pace) else 0.0):
@@ -367,11 +368,11 @@ class ExternalLookupsMixin:
         # VirusTotal: files < 32 MB use the standard /files endpoint;
         # larger files require a dedicated one-time upload URL.
         file_size = os.path.getsize(file_path)
-        upload_url = "https://www.virustotal.com/api/v3/files"
+        upload_url = f"{VT_API}/files"
         if file_size >= 32 * 1024 * 1024:
             logger.info("File >= 32 MB; requesting a dedicated upload URL...")
             self.vt_limiter.wait()
-            r = http.get("https://www.virustotal.com/api/v3/files/upload_url",
+            r = http.get(f"{VT_API}/files/upload_url",
                               headers=headers, timeout=self._call_timeout(self.http_timeout, end))
             if r.status_code != 200:
                 logger.error("Error getting VirusTotal upload URL: %s", r.status_code)
@@ -387,7 +388,7 @@ class ExternalLookupsMixin:
             return None
         analysis_id = upload.json().get("data", {}).get("id", "")
         logger.info("File uploaded to VirusTotal. Analysis ID: %s. Waiting for results...", analysis_id)
-        analysis_url = f"https://www.virustotal.com/api/v3/analyses/{analysis_id}"
+        analysis_url = f"{VT_API}/analyses/{analysis_id}"
         for _attempt in range(VT_POLLS):
             if self._vt_no_time(end):
                 return _VT_CUT

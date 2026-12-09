@@ -70,6 +70,14 @@ def _failure(e: BaseException, url: str) -> str:
     return f"{type(e).__name__} from {urlsplit(url).hostname or 'the webhook'}"
 
 
+class WebhookError(RuntimeError):
+    """The webhook answered with a status other than 2xx (`status`)."""
+
+    def __init__(self, message: str, status: int = 0):
+        super().__init__(message)
+        self.status = status
+
+
 def post_alert(payload: Dict, url: str, secret: str = "", session=None,
                timeout: float = 10) -> None:
     """POST one alert payload, signed when there is a secret; raises when it was
@@ -88,15 +96,19 @@ def post_alert(payload: Dict, url: str, secret: str = "", session=None,
         raise RuntimeError(_failure(e, url)) from None
     status = getattr(resp, "status_code", 0)
     if not 200 <= status < 300:
-        raise RuntimeError(f"webhook answered HTTP {status}")
+        raise WebhookError(f"webhook answered HTTP {status}", status=status)
 
 
-def deliver(results: List[Dict], config: Dict, jsonl_path: Optional[str] = None) -> None:
+def deliver(results: List[Dict], config: Dict, jsonl_path: Optional[str] = None) -> Dict:
     """Send results to every configured output: the JSON Lines file, and an alert
     per qualifying result through the outbox (webhook, e-mail).
 
     M17: a JSON Lines file that cannot be written (a directory, a full disk, a
-    read-only mount) is logged and does not stop the alerts."""
+    read-only mount) is logged and does not stop the alerts.
+    CR-17: returns what was not delivered, so a one-off CLI scan can say so in its
+    exit code: {"jsonl_error": the write error or "", "alerts_undelivered": alerts
+    still in the outbox after this delivery run}."""
+    outcome: Dict = {"jsonl_error": "", "alerts_undelivered": 0}
     path = jsonl_path or config.get("jsonl_path")
     if path:
         try:
@@ -104,8 +116,14 @@ def deliver(results: List[Dict], config: Dict, jsonl_path: Optional[str] = None)
         except Exception as e:
             logger.error("JSON Lines output %s could not be written: %s", path, e,
                          extra={"event": "jsonl_error"})
+            outcome["jsonl_error"] = f"{type(e).__name__}: {e}"[:300]
     from .intel_client import intel_configured
     from .mailer import email_configured
-    from .outbox import queue_and_send, results_alerts
+    from .outbox import outbox_for, queue_and_send, results_alerts
     if config.get("webhook_url") or email_configured(config) or intel_configured(config):
         queue_and_send(results_alerts(results), config)
+        try:
+            outcome["alerts_undelivered"] = int(outbox_for(config).status()["pending"])
+        except Exception:  # pragma: no cover - status only reads the outbox folder
+            pass
+    return outcome

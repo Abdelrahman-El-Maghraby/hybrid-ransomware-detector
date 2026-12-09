@@ -60,6 +60,7 @@ Two scores are produced:
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple, Union
 
@@ -164,7 +165,24 @@ class ScoringMatrix:
     def score(self, signals: Union[Signals, Dict[str, Any]]) -> ScoreResult:
         s = as_signals(signals)
         contribs = [c for scorer in SCORERS for c in scorer(self, s)]
-        return self._aggregate(contribs, s)
+        return self._aggregate(self._cap_document_fuzzy(contribs, s), s)
+
+    def _cap_document_fuzzy(self, contribs: List[Contribution], s: Signals) -> List[Contribution]:
+        """CR-6: in a document, TLSH matches the shape of the text (a shared template
+        matches closely), so a fuzzy match with no other hard evidence is capped at
+        W_FUZZY_DOCUMENT_ALONE (Medium). Programs, and documents with other hard
+        evidence, keep the full weight."""
+        if s.integrity is None or not s.integrity.document:
+            return contribs
+        cap = float(self.W_FUZZY_DOCUMENT_ALONE)
+        fuzzy = [c for c in contribs if c.indicator == "fuzzy_family_match" and c.points > cap]
+        hard = [c for c in contribs if c.indicator != "fuzzy_family_match" and c.points > 0
+                and c.category in ("technical", "reputation", "dynamic")]
+        if not fuzzy or hard:
+            return contribs
+        return [C(c.indicator, c.category, cap,
+                  c.detail + " Capped: a document with no other hard evidence.")
+                if c in fuzzy else c for c in contribs]
 
     def _aggregate(self, contribs: List[Contribution], s: Signals) -> ScoreResult:
         """Per-category caps, the semantic-only clamp, the allowlist, the bands."""
@@ -180,7 +198,9 @@ class ScoringMatrix:
         if any(c.category == "dynamic" for c in contribs):
             raw_totals["dynamic"] = 0.0
         for c in contribs:
-            raw_totals[c.category] = raw_totals.get(c.category, 0.0) + c.points
+            # CR-26: a NaN weight fired with unknown strength: count it as the cap
+            points = caps.get(c.category, MAX_RAW) if math.isnan(c.points) else c.points
+            raw_totals[c.category] = raw_totals.get(c.category, 0.0) + points
         category_totals = {cat: min(total, caps.get(cat, total))
                            for cat, total in raw_totals.items()}
 
@@ -204,6 +224,7 @@ class ScoringMatrix:
                    if contribs else "no findings."))]
             category_totals = {k: 0.0 for k in category_totals}
 
+        raw_score = min(MAX_RAW, max(0.0, raw_score))      # CR-26: never outside 0-100
         risk_score = int(round(raw_score))
         # A file is "malicious" if any layer fired. (Mirrors the original
         # OR-of-layers behaviour; the score then expresses *how* malicious.)
@@ -523,6 +544,17 @@ def _pe(m: ScoringMatrix, s: Signals) -> List[Contribution]:
         out.append(C("pe_injection_imports", "technical", m.W_PE_INJECTION,
                      "Imports the process-injection chain (T1055): "
                      + " + ".join(pe.injection) + "."))
+        hiding = [what for what, present in (
+            ("packed", pe.packed), ("writable code", bool(pe.wx_sections)),
+            ("run-time imports", pe.runtime_imports_only),
+            ("appended program", pe.overlay_executable),
+            ("encrypted appended data", pe.overlay_encrypted)) if present]
+        if hiding and not pe.signature_present:
+            # CR-8: debuggers and installers import the chain too, but rarely
+            # unsigned and hiding their code
+            out.append(C("pe_injection_corroborated", "technical", m.W_PE_INJECTION_CORROBORATED,
+                         "Unsigned program with the injection chain also hides its code ("
+                         + ", ".join(hiding) + ")."))
     if pe.ransomware_apis:
         out.append(C("pe_ransomware_imports", "technical", m.W_PE_RANSOM_APIS,
                      "Unsigned program imports encryption, directory walking and file writing: "

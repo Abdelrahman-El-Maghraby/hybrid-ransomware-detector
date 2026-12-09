@@ -215,3 +215,34 @@ def test_an_unchanged_file_of_a_failed_scan_keeps_its_hash(tmp_path):
     [r] = s.scan_all_directories()
     assert r["scan_status"] == "failed"
     assert r["sha256_hash"] == s.calculate_hashes(str(target))["sha256"]
+
+
+def _member_result(points=10, risk=40):
+    return {"file_path": "/x/a.txt", "verdict": "Low", "risk_score": risk,
+            "scan_status": "complete", "scan_results": {},
+            "score_breakdown": {"contributions": [
+                {"indicator": "yara_match", "category": "technical", "points": points}]}}
+
+
+@pytest.mark.parametrize("points", [10**400, -1, -10**30, 1001, 10**30])
+def test_cr33_member_points_out_of_range_is_an_invalid_reply(points):
+    """CR-33: a huge integer must be InvalidReply, not OverflowError; points have bounds."""
+    from engine import workers as W
+    with pytest.raises(W.InvalidReply):
+        W.check_reply(["member", {"container": "archive", "result": _member_result(points)}])
+
+
+@pytest.mark.parametrize("risk", [10**400, -1, 100.5, -10**30, 10**30])
+def test_cr33_risk_score_outside_0_to_100_is_an_invalid_reply(risk):
+    from engine import workers as W
+    with pytest.raises(W.InvalidReply):
+        W.check_reply(["ok", _member_result(risk=risk)])
+    with pytest.raises(W.InvalidReply):
+        W.check_reply(["member", {"container": "archive", "result": _member_result(risk=risk)}])
+
+
+def test_cr33_in_range_values_still_pass():
+    from engine import workers as W
+    assert W.check_reply(["member", {"container": "archive",
+                                     "result": _member_result(0, 100)}])[0] == "member"
+    assert W.check_reply(["ok", _member_result(1000, 0)])[0] == "ok"

@@ -375,6 +375,12 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     if not args.malicious and not args.benign:
         ap.error("give --malicious and/or --benign")
+    # CR-24: a mistyped path must not become "0 malicious, detection 0.0 %"
+    for folder in [*args.malicious, *args.benign]:
+        if not Path(folder).expanduser().is_dir():
+            ap.error(f"not a folder: {folder}")
+    if args.labels and not Path(args.labels).expanduser().is_file():
+        ap.error(f"labels file not found: {args.labels}")
 
     sys.path.insert(0, str(ROOT))
     from engine.config import SUPPORTED_EXTENSIONS

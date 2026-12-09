@@ -6,8 +6,187 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
+
+Indicator registry `2026.12.08-1`. Evidence: `docs/VERIFICATION_MATRIX.md`
+section 39 (part 4.1); finding IDs: `docs/FINDINGS_REGISTER.md` section 7.
+
+- CR-32: the folder monitor skipped any folder in the system temp folder whose
+  name started like one of the scanner's own (`hrd_`, `aegis_worker_`, ...), so
+  a payload in `<temp>/hrd_evil/` was never scanned. The scanner now records
+  the temporary folders it makes (`engine/own_temp.py`) and skips only those.
+  The record lives in `engine`, not `detectors`: importing it from `detectors`
+  loaded every detector into the scan process (about 200 MB instead of 30 MB).
+- CR-35: Python's e-mail parser stops near 1,000 nested multiparts, and such a
+  message read "not analysed" with its attachments unscanned. The analyzer now
+  reads every part flat, scans the attachments, and reports the lost nesting
+  as partial (`mail.structure_not_kept`).
+- CR-12: scanned PDFs are read by OCR whenever Tesseract is installed, not
+  only with an LLM; without OCR an image-only PDF is partial. The YARA rules
+  also read the extracted text of PDFs and Office files, judged as prose
+  (`file_ext` "txt"); rules only the text matched are in `yara.text_matches`.
+  `--capabilities` reports OCR under `ocr`.
+- CR-9: prompt injection hidden in HTML (inline `display:none`,
+  `visibility:hidden`, a zero or 1-unit font, `opacity:0`, `mso-hide:all`,
+  zero size, or the `hidden` attribute) in a web page or an e-mail HTML body
+  is a confirmed attempt. Hidden HTML without injection phrasing is not scored.
+  The hidden text is read by a linear tag reader, not the stdlib HTMLParser,
+  which is quadratic on unclosed tags before CPython 3.12.11 and 3.9.23
+  (1 MB of `<a` took about 17 minutes on 3.12.10).
+- CR-7: random bytes behind an Office name (a file encrypted by ransomware)
+  stay `encrypted_content` and now read complete: the macro parser's failure
+  on ciphertext or non-document content is not a gap.
+- CR-8: an unsigned program that imports the injection chain and also hides
+  its code (packed, writable code, run-time imports, appended program or
+  encrypted data) gets `pe_injection_corroborated` (20) and reaches High.
+- CR-6: TLSH on text measures its vocabulary and line shape, so documents
+  built on one template match closely. In a document (text, web page, XML,
+  RTF, MHT, PDF or Office file) a fuzzy match with no other hard evidence is
+  capped at `W_FUZZY_DOCUMENT_ALONE` (45, Medium); programs, and documents with
+  other hard evidence, keep `W_FUZZY` (72). `file_integrity.document` says
+  which applied.
+- CR-10: no change; a disc image with a program in it, attached to an e-mail,
+  already scores Critical 80. A test locks it.
+
+### Fixed (code review 2026-12-07, batch 4.2: wrong results from bad values)
+
+Detection weights, thresholds and YARA rules are unchanged; the 60-file inert
+corpus scores the same before and after. Evidence: `docs/VERIFICATION_MATRIX.md`
+section 39 (part 4.2); finding IDs: `docs/FINDINGS_REGISTER.md` section 7.
+
+- CR-26: a weight override file with a value that is not a finite number of 0
+  or more, or with a missing or unknown table key, is refused (`ValueError`;
+  start-up reports `WEIGHTS_OVERRIDE`). A NaN contribution counts at its
+  category cap, and the risk score is always within 0 to 100.
+- CR-27: a CAPE signature severity is read leniently (a number, a numeric
+  string, or low/medium/high/critical; otherwise 1), and a bad `malscore` reads
+  as 0, so one odd field no longer loses the whole sandbox report.
+- CR-28: the LLM verdict counts only as a JSON boolean or the strings
+  `true`/`false` ("false" used to read as suspicious); any other verdict, and a
+  NaN or infinite confidence, is no opinion with an error. The explanation is
+  a string of at most 2,000 characters, and Ollama requests set `num_predict`.
+- CR-29: the ML feature `entropy_tail` reads the file's real last 4 KiB, also
+  past the 8 MiB sample. No model ships; a locally trained one needs
+  retraining. The rule engine does not use this feature.
+- CR-33: a worker reply with an integer too large for a float, a risk score
+  outside 0 to 100, or contribution points outside 0 to 1,000 is an invalid
+  reply (the file still fails closed), not an `OverflowError`.
+- CR-34: `--import-database` refuses a file with no valid `md5Hash` row and
+  reports refused rows (the current database is kept); `--resume-pid abc` is a
+  usage error (exit 2); `%` in install paths is escaped in the systemd unit,
+  the `.desktop` launcher and the cron line.
+- CR-24: `evaluate.py` and `calibrate_weights.py` refuse a missing folder,
+  labels file or features file (exit 2) instead of reporting "0 malicious";
+  `tools/splits.load_families` reads both `sha256,family` and
+  `sha256,type,family` and warns when no label was read; a non-JSON
+  `build_fuzzy_db.py --merge` file is a clear error; a non-finite fitted
+  coefficient never proposes a weight (it used to become 100).
+
+### Fixed (code review 2026-12-07, batch 4.3: reporting, notices and exit codes)
+
+- CR-1, CR-17: a one-off CLI scan (`--scan-now`, `--scan-file`) that did not
+  cover or deliver everything now exits **4** and lists why: a scan folder that
+  could not be read or does not exist (also in the report, as "Folders not
+  read"), a file whose scan failed, a JSON Lines file not written, or alerts
+  still in the outbox. Exit 3 keeps priority; background mode keeps running.
+  `--flush-alerts` delivers the outbox once (exit 4 while any alert is queued).
+- CR-13: an LLM request cut by the scan time limit says it did not answer in
+  time, not "unreachable"; an archive stopped by the depth, ratio or member
+  limit names that limit, not "the size limits (zip bomb)".
+- CR-15: `--remove-canaries` (and the GUI) names the canaries it kept because
+  they changed and the ones found renamed (`x.docx.lockbit`); neither is
+  deleted.
+- CR-16: every partial or locked scan sends an `incomplete_scan` notice with its
+  reasons (codes `partial_scan`, `locked_content`, besides the CHM codes), not
+  only a CHM gap. Not for a layer down on the whole install, nor a failed scan.
+- CR-18: mailbox results name attachments after the `imap://` path, not the
+  temporary folder the message was fetched into.
+
+### Fixed (code review 2026-12-07, batch 4.4: services, settings and files)
+
+- CR-11: the setting `virustotal_api_url` was never read (every VirusTotal
+  call wrote the address in full); it is removed, and all calls use one
+  address, `engine.external.VT_API`.
+- CR-14: the quarantine vault and key folders are created 0700 on POSIX, and a
+  0755 folder from an older install is tightened on first use.
+- CR-19: `--background` handles SIGTERM (launchd, systemd stop) like Ctrl+C:
+  a "stopped" log line, and the folder monitor and job threads are stopped.
+- CR-21: `aegis-api` stops its spare workers in the app's shutdown hook, so
+  their `aegis_worker_*` folders no longer stay after SIGTERM.
+- CR-22: the intel client asks for the intel capabilities again after a call
+  that could not reach intel and after 5 minutes, so `/ready` no longer shows
+  a stopped intel service as up.
+- CR-30 (GUI): a number field holding `inf` or `1e400` is refused with a
+  message; only an `https://www.virustotal.com/` report link is opened; a
+  mailbox result has no "Show in folder"; importing a hash database creates
+  its folder.
+- CR-36: containment compares each holder's start time right before stopping
+  it and skips a process whose pid was reused.
+
+### Fixed (code review 2026-12-07, part 4.5: deployment, tools and tests)
+
+- `deploy/restore.sh` reads every archive through before it stops anything, so
+  a damaged backup changes nothing; each volume is unpacked beside its old
+  content, which is removed only once that worked. `deploy/backup.sh` makes the
+  volume archives private inside the container. `deploy/isolation_check.py`
+  probes with its own file instead of appending to the real allowlist (CR-31).
+- The desktop Logs page shows the start of each line and the last lines when it
+  opens (CR-37).
+- The CI GUI tour holds its window in front for each screenshot and keeps only
+  images that show the app, and removes its temporary folder (CR-23).
+- The test session removes its temporary home folder (CR-20).
+- The API tests use `httpx2` on Python 3.11 and later, as Starlette asks
+  (CR-2).
+- README: building `yara-python` on macOS with Python 3.14 (against
+  `openssl@3`), checked by a new `quality` job (CR-25).
+- Tests for the untested paths of `engine/config.py`, `engine/logs.py`,
+  `core/tools.py` and `detectors/fuzzy_hash.py` (CR-3).
+
+### Added
+
+- Archive inspection opens tar (`.tar`, `.tgz`, `.tar.gz`; plain, gzip, bzip2 or
+  xz compressed) and single-file gzip (`.gz`) (CR-4). Their members go through
+  every layer with the same limits and name checks as ZIP, 7z, RAR and ISO, so a
+  program wrapped in a tar or gzip file is no longer hidden from the archive
+  checks; before this such a file got only the generic layers (`unsupported`).
+  Members are read from the stream and never written by `tarfile`. A link that
+  points outside the archive is flagged like a ZIP path escape; links between
+  members are not followed and not flagged. A gzip that expands more than the
+  ratio limit, a declared size over the budget, and a tar header larger than
+  8 MB (tarfile reads one whole) stop the unpacking as a decompression bomb.
+  `.tar`, `.tgz` and `.gz` are now default scan types.
+
 ### Changed
 
+- `tools/profile_layers.py` keeps layer times to the microsecond and prints them
+  in milliseconds (CR-5). It rounded to 0.01 s before, so on a small corpus most
+  layers read `0.00 s`. The shares were also taken from the rounded values: on
+  the 60-file corpus prompt-guard showed 36.0 % instead of 32.2 %. The JSON
+  written by `--out` keeps seconds, with six decimals.
+- Alert outbox (A5): a refusal a retry cannot change (a webhook 4xx other than
+  401, 403, 408, 409, 425 and 429; intel 403 "e-mail not configured" or 422)
+  removes that channel's part with an error (`alert_rejected`, metric
+  `<channel>_rejected`) instead of retrying it for 24 h. Intel's 429 waits the
+  short 30 s pause instead of a growing one. New `OUTBOX_MAX_PENDING` (10,000):
+  a new alert beyond it is not queued and is logged. A clock set back no
+  longer holds an alert or its retry past the maximum age. `.alert.*.tmp`
+  files a crash left are removed after an hour. An existing `OUTBOX_DIR` the
+  user chose keeps its permissions; `pending/` and `sent/` stay owner-only.
+  `flush()` counts gain `rejected`.
+- API and intel (A5): a bearer token with a character outside visible ASCII
+  (non-ASCII, a space, a tab or a newline) is refused at start-up with a clear
+  message; HTTP clients cannot send such a token, so it never authenticated.
+- Proxy (A5): the bundled Caddy's request-body cap follows
+  `AEGIS_API_MAX_UPLOAD_MB` (1 MiB above it; 51 MiB by default) through the new
+  entrypoint `deploy/proxy-start.sh`, in Docker Compose and Kubernetes. Raising
+  the upload limit no longer needs a Caddyfile change and a proxy rebuild. A
+  value that is not a number above 0 stops the proxy with a message.
+- CI (A6): the test suite also runs on Python 3.13 and 3.14 (Linux), installing
+  the whole lock; pip builds python-tlsh and, on 3.14, yara-python from source
+  there. New monthly workflow `lock-refresh`: `tools/refresh_locks.py
+  --upgrade`, pip-audit, install of the refreshed lock and the test suite with
+  read-only access, then a separate job pushes `deps/lock-refresh` and opens or
+  updates a pull request into main. Nothing is merged automatically.
 - CI: GitHub sometimes finds no macOS arm64 runner for a queued job and cancels
   it after about 15 minutes, before any step ran ("The job was not acquired by
   Runner", on 2026-11-23, 2026-12-01 and twice on 2026-12-07). The new workflow

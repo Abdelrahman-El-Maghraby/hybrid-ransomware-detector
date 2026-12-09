@@ -181,6 +181,7 @@ def split_extension_list(raw: str) -> List[str]:
 SUPPORTED_EXTENSIONS = [".pdf", ".docx", ".doc", ".docm", ".dotm", ".xlsx", ".xlsm",
                         ".xls", ".pptx", ".pptm", ".ppt", ".rtf",
                         ".dot", ".xlsb", ".xltm", ".xlam", ".xlm", ".potm", ".ppam", ".ppsm", ".zip", ".7z", ".rar", ".iso", ".img", ".pkg", ".mpkg", ".dmg",
+                        ".tar", ".tgz", ".gz",
                         ".eml", ".msg", ".html", ".htm", ".svg",
                         ".js", ".jse", ".vbs", ".vbe", ".wsf", ".hta", ".ps1", ".bat", ".cmd",
                         ".one", ".chm", ".msi", ".xll",
@@ -266,6 +267,7 @@ CONFIG = {
     # The alert outbox (core/outbox.py): pending alerts, retried until delivered
     "outbox_dir": _getenv("OUTBOX_DIR", str(APP_DIR / "outbox")),
     "outbox_max_age_hours": _env_float("OUTBOX_MAX_AGE_HOURS", 24),
+    "outbox_max_pending": _env_int("OUTBOX_MAX_PENDING", 10_000),
     # Folder monitoring (core/folder_watch.py, desktop): scan files as they arrive
     "watch_dirs": _getenv("WATCH_DIRS", ""),
     "watch_settle_seconds": _env_float("WATCH_SETTLE_SECONDS", 2),
@@ -300,7 +302,6 @@ CONFIG = {
 
     # --- VirusTotal ---------------------------------------------------------
     "virustotal_api_key": _getenv("VIRUSTOTAL_API_KEY", ""),
-    "virustotal_api_url": "https://www.virustotal.com/api/v3/files",
     # Privacy: by default only the file's SHA-256 is looked up. Uploading an
     # unknown file shares its full content with VirusTotal (and, through it,
     # with VT Enterprise subscribers) - opt in explicitly if you accept that.

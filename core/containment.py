@@ -84,6 +84,7 @@ class Holder:
     files: List[str] = field(default_factory=list)
     uid: Optional[int] = None
     critical: bool = False
+    started: Optional[str] = None     # CR-36: when the process started, as found
 
     def label(self) -> str:
         return f"{self.name or '?'} (pid {self.pid})"
@@ -190,13 +191,39 @@ def find_holders(dirs: Sequence[str], files: Sequence[str] = (), system: str = "
         return []
     try:
         if system == "Linux":
-            return _linux_holders(roots)
-        if system == "Windows":
-            return _restart_manager_holders(_candidate_files(roots, files))
-        return _lsof_holders(roots, runner)
+            holders = _linux_holders(roots)
+        elif system == "Windows":
+            holders = _restart_manager_holders(_candidate_files(roots, files))
+        else:
+            holders = _lsof_holders(roots, runner)
     except Exception as e:
         logger.warning("Could not look up processes holding canary files: %s", e)
         return []
+    for h in holders:                     # CR-36: compared again right before a signal
+        if h.started is None:
+            h.started = process_start(h.pid, system, runner)
+    return holders
+
+
+def process_start(pid: int, system: str = "", runner: Runner = subprocess.run,
+                  proc: str = "/proc") -> Optional[str]:
+    """When `pid` started, as text that changes when the pid is reused (CR-36); None
+    when it cannot be read (gone). Linux: /proc start time in ticks; Windows: the
+    creation FILETIME (the Restart Manager's ProcessStartTime); others: ps lstart."""
+    system = system or platform.system()
+    try:
+        if system == "Linux":
+            raw = _read(f"{proc}/{pid}/stat")
+            rest = raw[raw.rfind(")") + 2:].split()
+            return rest[19] if len(rest) > 19 else None
+        if system == "Windows":
+            return _windows_start(pid)
+        ps = trusted_which("ps") or "/bin/ps"
+        out = runner([ps, "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
+                     timeout=TIMEOUT, check=False).stdout or ""
+        return out.strip() or None
+    except Exception:
+        return None
 
 
 def _under(path: str, roots: Sequence[str]) -> bool:
@@ -383,6 +410,10 @@ def contain(dirs: Sequence[str], files: Sequence[str] = (), terminate: bool = Fa
         why = protection_reason(h, keep, extra_protected)
         if why:
             res.skipped.append(f"{h.label()}: {why}")
+            continue
+        if h.started is not None and process_start(h.pid, system, runner) != h.started:
+            res.skipped.append(f"{h.label()}: its pid now belongs to another process "
+                               "(start time changed); not stopped")
             continue
         tree = [p for p in descendants(h.pid, table) if p not in keep] or [h.pid]
         failed = signal_processes(tree, terminate, system)
@@ -652,12 +683,39 @@ def _windows_call(pid: int, fn: str) -> None:
         k32.CloseHandle(handle)
 
 
+class _FileTime(ctypes.Structure):
+    _fields_ = [("low", ctypes.c_uint32), ("high", ctypes.c_uint32)]
+
+
+def _filetime(t: _FileTime) -> int:
+    return (int(t.high) << 32) | int(t.low)
+
+
+def _windows_start(pid: int) -> Optional[str]:
+    """The creation time of `pid` (GetProcessTimes), in the Restart Manager's form."""
+    k32 = _win("kernel32")
+    k32.OpenProcess.restype = ctypes.c_void_p
+    k32.CloseHandle.argtypes = [ctypes.c_void_p]
+    handle = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return None
+    try:
+        times = [_FileTime() for _ in range(4)]
+        k32.GetProcessTimes.argtypes = [ctypes.c_void_p] + [ctypes.c_void_p] * 4
+        if not k32.GetProcessTimes(handle, *[ctypes.byref(t) for t in times]):
+            return None
+        return str(_filetime(times[0]))
+    finally:
+        k32.CloseHandle(handle)
+
+
 def _windows_stop(pid: int, terminate: bool) -> None:
     _windows_call(pid, "TerminateProcess" if terminate else "NtSuspendProcess")
 
 
 class _RmUniqueProcess(ctypes.Structure):
-    _fields_ = [("dwProcessId", ctypes.c_uint32), ("ProcessStartTime", ctypes.c_uint64)]
+    # a FILETIME (two DWORDs, 4-byte aligned), not a 64-bit integer: 12 bytes in all
+    _fields_ = [("dwProcessId", ctypes.c_uint32), ("ProcessStartTime", _FileTime)]
 
 
 class _RmProcessInfo(ctypes.Structure):
@@ -695,7 +753,8 @@ def _restart_manager_holders(files: Sequence[str]) -> List[Holder]:
             p = info[i]
             pid = int(p.Process.dwProcessId)
             if pid != me:
-                out.append(Holder(pid, p.strAppName, critical=p.ApplicationType == RM_CRITICAL))
+                out.append(Holder(pid, p.strAppName, critical=p.ApplicationType == RM_CRITICAL,
+                                  started=str(_filetime(p.Process.ProcessStartTime))))
         return out
     finally:
         rm.RmEndSession(session)

@@ -246,3 +246,18 @@ def test_a_message_cut_at_the_limit_is_partial_and_keeps_its_findings(setup):
     full = {r["mailbox"]["uid"]: r for r in whole.results}[102]
     assert full["scan_status"] != "partial"
     assert cut["risk_score"] > 0                          # what was read still counts
+
+
+def test_no_part_of_a_mailbox_result_names_the_temporary_folder(setup):
+    """CR-18: attachment names (scan_results.mail.attachment_results[].name) held the
+    work folder the message was fetched into (.../hrd_imap_<random>/102.eml!/...),
+    in the JSON Lines record and the report; the rest used the imap:// path."""
+    scanner, settings, tmp_path = setup
+    run = MailboxScanner(scanner, settings, connect=lambda s: FakeImap(_messages(tmp_path))).run()
+    bad = {r["mailbox"]["uid"]: r for r in run.results}[102]
+    label = "imap://me@example@imap.example/INBOX;UID=102"
+    names = [a["name"] for a in bad["scan_results"]["mail"]["attachment_results"]]
+    assert names and all(n.startswith(label + "!/") for n in names), names
+    text = json.dumps(run.results)
+    assert "hrd_imap_" not in text and ".eml!/" not in text
+    assert "hrd_imap_" not in scanner.generate_report(run.results)

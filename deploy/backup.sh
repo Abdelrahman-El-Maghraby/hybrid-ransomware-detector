@@ -33,8 +33,10 @@ for vol in content analysis-state intel-state; do
   name="$(docker volume ls -q --filter "label=com.docker.compose.project=$project" \
                               --filter "label=com.docker.compose.volume=$vol")"
   if [ -z "$name" ]; then echo "skip $vol (no such volume in project $project)"; continue; fi
-  docker run --rm --network none --user 0 --entrypoint tar -v "$name:/v:ro" -v "$dest/volumes:/b" \
-    "$image" -czf "/b/$vol.tar.gz" --numeric-owner -C /v .
+  # CR-31: private inside the container too (its umask is not this script's)
+  docker run --rm --network none --user 0 --entrypoint sh -v "$name:/v:ro" -v "$dest/volumes:/b" \
+    "$image" -c 'umask 077; tar -czf "/b/$1.tar.gz" --numeric-owner -C /v . && chmod 600 "/b/$1.tar.gz"' \
+    sh "$vol"
   echo "volume $vol -> volumes/$vol.tar.gz"
 done
 

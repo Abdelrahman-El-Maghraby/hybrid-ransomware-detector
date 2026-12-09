@@ -27,11 +27,12 @@ import os
 import re
 import shutil
 import ssl
-import tempfile
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Set, Tuple
+
+from engine import own_temp
 
 logger = logging.getLogger("RansomwareScanner.mailbox")
 
@@ -103,6 +104,27 @@ def _default_connect(s: ImapSettings):
     return imaplib.IMAP4_SSL(s.host, s.port, ssl_context=context, timeout=s.timeout)
 
 
+def _relabel(value: Any, temp_paths: Tuple[str, ...], label: str) -> Any:
+    """Replace the temporary file path with the imap:// label in every text of a
+    result, in place (CR-18). Longest spelling first (/private/var before /var)."""
+    olds = sorted({p for p in temp_paths if p}, key=len, reverse=True)
+
+    def fix(v: Any) -> Any:
+        if isinstance(v, str):
+            for old in olds:
+                if old in v:
+                    v = v.replace(old, label)
+            return v
+        if isinstance(v, dict):
+            for k in v:
+                v[k] = fix(v[k])
+        elif isinstance(v, list):
+            v[:] = [fix(x) for x in v]
+        return v
+
+    return fix(value)
+
+
 class MailboxScanner:
     """Fetch new messages from one IMAP folder and scan them with the engine."""
 
@@ -136,7 +158,7 @@ class MailboxScanner:
             conn = self.connect(s)
         except (OSError, imaplib.IMAP4.error, ssl.SSLError) as e:
             raise MailboxError(f"cannot connect to {s.host}:{s.port}: {e}") from e
-        workdir = Path(tempfile.mkdtemp(prefix="hrd_imap_"))      # mode 700
+        workdir = own_temp.make("hrd_imap_")      # mode 700
         try:
             try:
                 conn.login(s.user, s.password)
@@ -177,8 +199,11 @@ class MailboxScanner:
             unscanned: Set[int] = set()
             if paths:
                 for result in self.scanner._scan_targets(paths):
-                    uid, label = labels.get(result.get("file_path", ""), (0, ""))
+                    fetched = str(result.get("file_path", ""))
+                    uid, label = labels.get(fetched, (0, ""))
                     if label:
+                        # CR-18: no nested name (attachments, gaps) keeps the work folder
+                        _relabel(result, (fetched, os.path.realpath(fetched)), label)
                         result["file_path"] = label
                         result["file_name"] = f"{s.folder} UID {uid}"
                         result["mailbox"] = {"host": s.host, "user": s.user,

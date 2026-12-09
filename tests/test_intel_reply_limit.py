@@ -380,3 +380,32 @@ def test_a_refused_reply_closes_the_connection_at_once():
     finally:
         server.close()
         shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_capabilities_are_asked_again_after_a_failure_and_after_a_time_limit(monkeypatch):
+    """CR-22: the first capabilities answer was kept for the life of the process, so
+    with intel stopped /ready still read `llm: up ... via intel`, and a service intel
+    enabled or disabled later was not seen until a restart."""
+    now = [0.0]
+    state = {"up": True, "llm": True}
+
+    def request(path, method, url, body, headers, timeout):
+        if not state["up"]:
+            raise OSError("connection refused")
+        if url == "/v1/capabilities":
+            return 200, json.dumps({"llm": {"enabled": state["llm"]}}).encode()
+        return 200, b"{}"
+
+    monkeypatch.setattr(IC, "unix_request", request)
+    client = IC.IntelClient("/nowhere.sock", "t" * 32, clock=lambda: now[0])
+    assert client.service("llm")["enabled"] is True
+    state["up"] = False                                # intel stops
+    with pytest.raises(IntelError):
+        client.call("POST", "/v1/llm/analyze", payload={})
+    assert client.service("llm") == {"enabled": False, "unreachable": True}
+    state.update(up=True, llm=False)                   # back, with the LLM turned off
+    now[0] += IC.RETRY_CAPABILITIES_SECONDS + 1
+    assert client.service("llm")["enabled"] is False
+    state["llm"] = True                                # changed while intel stays up
+    now[0] += IC.CAPABILITIES_MAX_AGE_SECONDS + 1
+    assert client.service("llm")["enabled"] is True

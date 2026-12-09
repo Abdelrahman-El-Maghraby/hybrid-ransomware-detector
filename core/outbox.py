@@ -5,7 +5,10 @@ Each alert is saved as one JSON file of metadata in OUTBOX_DIR (the app-data
 folder on the desktop, the analysis-state volume in Docker) before anything is
 sent, then delivered on every configured channel - the webhook, e-mail - and
 retried with exponential backoff until it is delivered or older than
-OUTBOX_MAX_AGE_HOURS. An alert's id is derived from what it reports, so the same
+OUTBOX_MAX_AGE_HOURS. A refusal that a retry cannot change (a webhook 4xx other than
+401, 403, 408, 409, 425 and 429; intel 403, e-mail not configured, or 422) removes
+that channel's part with an error instead. At most OUTBOX_MAX_PENDING alerts wait;
+a new alert beyond that is refused and reported. An alert's id is derived from what it reports, so the same
 alert queued twice is delivered once (a `sent/` marker remembers it for the
 maximum age). Files are written atomically and readable by the owner only.
 
@@ -20,6 +23,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -36,6 +40,13 @@ RANK = {"Clean": 0, "Low": 1, "Medium": 2, "High": 3, "Critical": 4}
 FIRST_RETRY_SECONDS = 30.0
 MAX_RETRY_SECONDS = 3_600.0
 FLUSH_WAIT_SECONDS = 30.0          # how long a flush waits for another one to finish
+MAX_PENDING = 10_000               # OUTBOX_MAX_PENDING default
+TMP_MAX_AGE_SECONDS = 3_600.0      # a `.alert.*.tmp` older than this was left by a crash
+# Webhook 4xx answers a retry may change: auth (a secret or token being fixed),
+# a time-out, a conflict, "too early" and rate limiting. Any other 4xx is final.
+WEBHOOK_TEMPORARY_4XX = frozenset({401, 403, 408, 409, 425, 429})
+# Intel /v1/alert/email: 403 = e-mail not configured there, 422 = fields refused.
+INTEL_FINAL = frozenset({403, 422})
 Sender = Callable[[Dict[str, Any]], None]
 
 
@@ -112,20 +123,34 @@ def _notice(result: Mapping[str, Any], kind: str, codes: List[str],
             "webhook": webhook, "email": email}
 
 
+_INSTALL_WIDE_GAP = "layer unavailable ("     # engine/completeness: a layer down for every file
+_MORE_NOT_LISTED = re.compile(r"\.\.\. \d+ more not listed")
+
+
 def incomplete_alert(result: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
-    """L-D7 (ii): a notice, not a detection, when CHM content was left unread: help
-    pages over the read limit, or pages not scanned because of the member limit (also
-    for a CHM inside an archive or e-mail). None otherwise."""
+    """A notice, not a detection, when part of a file was not inspected. L-D7 (ii)
+    sent it only for CHM content left unread; CR-16: every partial or locked scan
+    notifies, with its reasons. Not for a layer that is down on this install (it
+    applies to every file and is in the report header) and not for a failed scan,
+    which has its own scan_failed notice. None otherwise."""
     from detectors.embedded_content import CHM_MEMBER_LIMIT_MARK, CHM_READ_LIMIT_MARK
+    if result.get("scan_status") not in ("partial", "locked"):
+        return None
     gaps = [g for g in result.get("incomplete_reasons") or [] if isinstance(g, Mapping)
-            and any(m in str(g.get("reason", "")) for m in (CHM_READ_LIMIT_MARK,
-                                                           CHM_MEMBER_LIMIT_MARK))]
+            and not str(g.get("reason", "")).startswith(_INSTALL_WIDE_GAP)]
     if not gaps:
         return None
     texts = [str(g.get("reason", "")) for g in gaps]
     codes = [code for code, mark in (("chm_pages_not_read", CHM_READ_LIMIT_MARK),
                                      ("chm_members_not_scanned", CHM_MEMBER_LIMIT_MARK))
              if any(mark in x for x in texts)]
+    if any(g.get("status") == "locked" for g in gaps):
+        codes.append("locked_content")
+    other = [x for g, x in zip(gaps, texts) if g.get("status") != "locked"
+             and CHM_READ_LIMIT_MARK not in x and CHM_MEMBER_LIMIT_MARK not in x
+             and not _MORE_NOT_LISTED.search(x)]      # the tail line of a list above
+    if other:
+        codes.append("partial_scan")
     return _notice(result, "incomplete_scan", codes, gaps)
 
 
@@ -281,17 +306,24 @@ class Outbox:
 
     def __init__(self, folder: str, max_age_hours: float = 24,
                  clock: Callable[[], float] = time.time,
-                 flush_wait: float = FLUSH_WAIT_SECONDS):
+                 flush_wait: float = FLUSH_WAIT_SECONDS,
+                 max_pending: int = MAX_PENDING):
         self.root = Path(folder)
         self.pending = self.root / "pending"
         self.sent = self.root / "sent"
         self.max_age = float(max_age_hours) * 3600
         self.flush_wait = float(flush_wait)
+        self.max_pending = int(max_pending)
         self._clock = clock
         self._lock = _folder_lock(self.root, "enqueue")
 
     def _ensure(self) -> None:
+        # A folder the user chose that already exists keeps its permissions (it may
+        # be shared on purpose); the alerts live in pending/ and sent/, always 0700.
+        made_root = not self.root.is_dir()
         for d in (self.root, self.pending, self.sent):
+            if d is self.root and not made_root:
+                continue
             d.mkdir(parents=True, exist_ok=True)
             try:
                 os.chmod(d, 0o700)
@@ -320,6 +352,10 @@ class Outbox:
             target = self.pending / f"{alert['id']}.json"
             if target.exists() or (self.sent / alert["id"]).exists():
                 return False
+            waiting = sum(1 for _ in self.pending.glob("*.json"))
+            if waiting >= self.max_pending:
+                raise OutboxFull(f"the alert outbox is full ({waiting} alerts waiting, "
+                                 f"OUTBOX_MAX_PENDING {self.max_pending})")
             entry = {"id": alert["id"], "kind": alert["kind"], "created": self._clock(),
                      "channels": {c: {"attempts": 0, "next": 0.0, "error": ""} for c in wanted},
                      **{c: alert[c] for c in wanted}}
@@ -330,8 +366,9 @@ class Outbox:
 
     def flush(self, senders: Mapping[str, Optional[Sender]]) -> Dict[str, int]:
         """Try every due channel of every pending alert once. Returns counts:
-        sent, retry (failed, will be retried), expired, waiting."""
-        counts = {"sent": 0, "retry": 0, "expired": 0, "waiting": 0}
+        sent, retry (failed, will be retried), expired, waiting, rejected (refused
+        for good by the receiver; that part was removed)."""
+        counts = _counts()
         if not self.pending.is_dir():
             return counts
         with _FlushLock(self.root, self.flush_wait) as lock:
@@ -342,6 +379,7 @@ class Outbox:
                 return counts
             self._ensure()                 # RV-O2: a deleted sent/ stopped every run
             self._prune_sent()
+            self._prune_tmp()
             for path in sorted(self.pending.glob("*.json")):
                 try:
                     self._flush_one(path, senders, counts)
@@ -385,7 +423,9 @@ class Outbox:
             logger.error("Unreadable alert file %s (%s): removed.", path.name, type(e).__name__)
             path.unlink(missing_ok=True)
             return
-        if now - float(entry.get("created", now)) > self.max_age:
+        # abs(): a clock set back leaves "created" in the future; an alert dated more
+        # than the maximum age ahead is dropped rather than kept until then
+        if abs(now - float(entry.get("created", now))) > self.max_age:
             logger.error("Alert %s was not delivered within %.0f h (%s): dropped.",
                          entry.get("id"), self.max_age / 3600,
                          "; ".join(f"{c}: {s.get('error') or 'not tried'}"
@@ -402,6 +442,8 @@ class Outbox:
                 del entry["channels"][channel]    # sent before; only its record failed
                 continue
             send = senders.get(channel)
+            if state["next"] > now + MAX_RETRY_SECONDS:
+                state["next"] = now        # set in the future of a clock set back since
             if send is None or state["next"] > now:
                 counts["waiting"] += 1
                 continue
@@ -419,8 +461,21 @@ class Outbox:
                 del entry["channels"][channel]
                 continue
             except Exception as e:
+                status = _final_status(channel, e)
+                if status:
+                    logger.error("Alert %s (%s): the %s receiver refused it (HTTP %d: %s); "
+                                 "a retry cannot change that, so its %s part was removed "
+                                 "from the outbox.", entry["id"], entry.get("kind"), channel,
+                                 status, clean_text(str(e), 200), channel,
+                                 extra={"event": "alert_rejected", "alert_id": entry["id"],
+                                        "channel": channel})
+                    from engine.metrics import METRICS
+                    METRICS.alert(channel, "rejected")
+                    del entry["channels"][channel]
+                    counts["rejected"] += 1
+                    continue
                 state["attempts"] += 1
-                pause = (FIRST_RETRY_SECONDS if isinstance(e, RateLimited) else
+                pause = (FIRST_RETRY_SECONDS if _rate_limited(e) else
                          min(MAX_RETRY_SECONDS, FIRST_RETRY_SECONDS * 2 ** (state["attempts"] - 1)))
                 state["next"] = now + pause
                 state["error"] = clean_text(f"{type(e).__name__}: {e}", 200)
@@ -460,6 +515,17 @@ class Outbox:
             logger.warning("Alert %s: %s delivery could not be recorded (%s); another "
                            "process may send it again.", alert_id, channel, type(e).__name__,
                            extra={"event": "alert_record_failed", "alert_id": alert_id})
+
+    def _prune_tmp(self) -> None:
+        """Remove `.alert.*.tmp` files a crash left in the middle of a write. A
+        young one may be a write in progress (another process), so it stays."""
+        limit = time.time() - TMP_MAX_AGE_SECONDS
+        for tmp in self.pending.glob(".alert.*.tmp"):
+            try:
+                if tmp.stat().st_mtime < limit:
+                    tmp.unlink()
+            except OSError:
+                continue
 
     def _prune_sent(self) -> None:
         now = self._clock()
@@ -518,6 +584,36 @@ def channels_for(alert: Mapping[str, Any], config: Mapping[str, Any],
 _DELIVERED: Dict[str, Dict[Tuple[str, str], float]] = {}     # -> when it was delivered
 
 
+class OutboxFull(OSError):
+    """OUTBOX_MAX_PENDING alerts are already waiting."""
+
+
+def _counts() -> Dict[str, int]:
+    return {"sent": 0, "retry": 0, "expired": 0, "waiting": 0, "rejected": 0}
+
+
+def _final_status(channel: str, e: BaseException) -> int:
+    """The HTTP status of a refusal a retry cannot change, else 0."""
+    status = getattr(e, "status", None)
+    if not isinstance(status, int):
+        return 0
+    from .intel_client import IntelError
+    if isinstance(e, IntelError):
+        return status if status in INTEL_FINAL else 0
+    from .outputs import WebhookError
+    if channel == "webhook" and isinstance(e, WebhookError):
+        return status if 400 <= status < 500 and status not in WEBHOOK_TEMPORARY_4XX else 0
+    return 0
+
+
+def _rate_limited(e: BaseException) -> bool:
+    """The receiver asked to slow down: the short fixed pause, not a growing one."""
+    if isinstance(e, RateLimited):
+        return True
+    from .intel_client import IntelError
+    return isinstance(e, IntelError) and e.status == 429
+
+
 def _well_formed(entry: Any) -> bool:
     """The shape enqueue() writes; anything else is treated like corrupt JSON."""
     if not (isinstance(entry, dict) and isinstance(entry.get("id"), str)
@@ -533,7 +629,8 @@ def _well_formed(entry: Any) -> bool:
 def outbox_for(config: Mapping[str, Any]) -> Outbox:
     from engine.config import APP_DIR
     return Outbox(str(config.get("outbox_dir") or APP_DIR / "outbox"),
-                  float(config.get("outbox_max_age_hours") or 24))
+                  float(config.get("outbox_max_age_hours") or 24),
+                  max_pending=int(config.get("outbox_max_pending") or MAX_PENDING))
 
 
 _MAILERS: Dict[tuple, Any] = {}
@@ -618,7 +715,7 @@ def queue_and_send(alerts: Iterable[Dict[str, Any]], config: Mapping[str, Any]) 
     except Exception as e:
         logger.error("Alert outbox: %s: %s", type(e).__name__, e,
                      extra={"event": "alert_outbox_error"})
-        return {"sent": 0, "retry": 0, "expired": 0, "waiting": 0}
+        return _counts()
 
 
 def flush_pending(config: Mapping[str, Any]) -> Dict[str, int]:

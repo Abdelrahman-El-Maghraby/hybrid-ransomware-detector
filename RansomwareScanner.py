@@ -31,7 +31,9 @@ import csv
 import json
 import os
 import platform
+import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -115,6 +117,24 @@ def _q(script_path: str) -> str:
     return f' "{script_path}"' if script_path else ""
 
 
+def _systemd_exec(python_exe: str, script_path: str) -> str:
+    """The unit's ExecStart line; systemd expands % specifiers, so % is doubled (CR-34)."""
+    line = f'"{python_exe}"{_q(script_path)}'.replace("%", "%%")
+    return f"ExecStart={line} --background"
+
+
+def _desktop_exec(python_exe: str, script_path: str) -> str:
+    """A .desktop Exec line; % starts a field code there, so it is doubled (CR-34)."""
+    line = f'"{python_exe}"{_q(script_path)}'.replace("%", "%%")
+    return f"Exec={line} --scan-now"
+
+
+def _cron_line(python_exe: str, script_path: str) -> str:
+    """The @reboot crontab line; cron turns an unescaped % into a newline (CR-34)."""
+    line = f'"{python_exe}"{_q(script_path)}'.replace("%", "\\%")
+    return f"@reboot {line} --background  {CRON_MARKER}"
+
+
 def setup_windows_autostart() -> bool:
     """Register the scanner to run at login via the Windows registry (HKCU\\...\\Run)."""
     if winreg is None or os.name != "nt":
@@ -181,7 +201,7 @@ After=network-online.target
 
 [Service]
 Type=simple
-ExecStart="{python_exe}"{_q(script_path)} --background
+{_systemd_exec(python_exe, script_path)}
 Restart=on-failure
 
 [Install]
@@ -208,7 +228,7 @@ def _setup_cron_autostart(python_exe: str, script_path: str) -> bool:
     if not shutil.which("crontab"):
         return False
     try:
-        cron_line = f'@reboot "{python_exe}"{_q(script_path)} --background  {CRON_MARKER}'
+        cron_line = _cron_line(python_exe, script_path)
         existing = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
         current = existing.stdout if existing.returncode == 0 else ""
         if CRON_MARKER in current:
@@ -340,7 +360,7 @@ def create_desktop_shortcut() -> bool:
                 "[Desktop Entry]\n"
                 "Type=Application\n"
                 "Name=Ransomware Scanner\n"
-                f'Exec="{python_exe}"{_q(script_path)} --scan-now\n'
+                f"{_desktop_exec(python_exe, script_path)}\n"
                 "Terminal=true\n"
                 "Categories=Utility;Security;\n"
             )
@@ -355,6 +375,9 @@ def create_desktop_shortcut() -> bool:
     return False
 
 
+_MD5_RE = re.compile(r"[0-9a-fA-F]{32}")
+
+
 def import_hash_database(source_path: str, destination_path: str = None) -> Dict:
     """Copy a malware-hash CSV into the app data directory and validate its format.
 
@@ -366,10 +389,12 @@ def import_hash_database(source_path: str, destination_path: str = None) -> Dict
         destination      final path of the database
         entries          number of data rows found
         missing_columns  required columns absent from the header
+        refused_rows     data rows without a valid md5Hash (not counted in entries)
     """
     destination_path = destination_path or CONFIG["kaggle_database_path"]
     outcome = {"ok": False, "error_kind": None, "message": "",
-               "destination": destination_path, "entries": 0, "missing_columns": []}
+               "destination": destination_path, "entries": 0, "missing_columns": [],
+               "refused_rows": 0}
 
     if not os.path.exists(source_path):
         outcome["error_kind"] = "missing_source"
@@ -382,7 +407,13 @@ def import_hash_database(source_path: str, destination_path: str = None) -> Dict
         with open(source_path, encoding="utf-8", newline="") as f:
             reader = csv.DictReader(f)
             header = reader.fieldnames or []
-            outcome["entries"] = sum(1 for _ in reader)
+            valid = refused = 0
+            for row in reader:
+                if _MD5_RE.fullmatch((row.get("md5Hash") or "").strip()):
+                    valid += 1
+                else:
+                    refused += 1
+        outcome["entries"], outcome["refused_rows"] = valid, refused
 
         required_columns = ['FileName', 'md5Hash', 'Benign']
         outcome["missing_columns"] = [col for col in required_columns if col not in header]
@@ -391,7 +422,13 @@ def import_hash_database(source_path: str, destination_path: str = None) -> Dict
                                   f"{', '.join(outcome['missing_columns'])}; "
                                   "the current database was kept")
             return outcome
+        if not valid:
+            # CR-34: a header-only file, or one with no hash, would empty layer 1
+            outcome["message"] = (f"The file has no valid md5Hash row ({refused} row(s) "
+                                  "refused); the current database was kept")
+            return outcome
         tmp = f"{destination_path}.tmp"
+        os.makedirs(os.path.dirname(os.path.abspath(destination_path)), exist_ok=True)   # CR-30
         try:
             shutil.copy2(source_path, tmp)
             os.replace(tmp, destination_path)
@@ -399,7 +436,8 @@ def import_hash_database(source_path: str, destination_path: str = None) -> Dict
             if os.path.exists(tmp):
                 os.remove(tmp)
         outcome["ok"] = True
-        outcome["message"] = f"Database format validated. Found {outcome['entries']} entries."
+        note = f" {refused} row(s) refused (no valid md5Hash)." if refused else ""
+        outcome["message"] = f"Database format validated. Found {valid} entries.{note}"
         logger.info(f"Hash database imported from {source_path} -> {destination_path} "
                     f"({outcome['entries']} entries)")
         return outcome
@@ -589,7 +627,10 @@ def _build_parser() -> argparse.ArgumentParser:
                         help="Check every canary file now (exit code 2 if tripped)")
     parser.add_argument("--remove-canaries", action="store_true",
                         help="Delete all canary files this tool planted")
-    parser.add_argument("--resume-pid", metavar="PID[,PID...]|all",
+    parser.add_argument("--flush-alerts", action="store_true",
+                        help="Deliver the alerts waiting in the outbox now (exit code 4 "
+                             "while any is still queued)")
+    parser.add_argument("--resume-pid", metavar="PID[,PID...]|all", type=_pid_list,
                         help="Resume processes the stop_writers response suspended "
                              "(after you checked they are not ransomware); others are refused")
     parser.add_argument("--unlock-folders", action="store_true",
@@ -645,11 +686,13 @@ def _capabilities_command(args) -> bool:
         external_services,
         flavour_problems,
         layer_states,
+        ocr_state,
         production_problems,
     )
     states = layer_states(RansomwareScanner(CONFIG))
     report: Dict = {"engine_version": ENGINE_VERSION, "profile": CONFIG.get("profile", "standard"),
-                    "layers": states, "external_services": external_services(states),
+                    "layers": states, "ocr": ocr_state(),
+                    "external_services": external_services(states),
                     "production_problems": production_problems(states)}
     problems = flavour_problems(states, args.capabilities) if args.capabilities else []
     if args.capabilities:
@@ -667,6 +710,9 @@ def _standalone_command(args) -> bool:
     if args.allow:
         _allow_file(args.allow, args.note, CONFIG["allowlist_path"])
         return True
+
+    if args.flush_alerts:
+        sys.exit(flush_alerts(CONFIG))
 
     if args.update_rules:
         from core.rulepack import RulePackError, install_pack
@@ -773,6 +819,17 @@ def _setup_command(args) -> bool:
     return False
 
 
+def _pid_list(text: str) -> str:
+    """argparse type for --resume-pid: "all" or comma-separated numbers (CR-34)."""
+    raw = text.strip()
+    if raw.lower() != "all":
+        parts = [p.strip() for p in raw.split(",") if p.strip()]
+        if not parts or not all(p.isascii() and p.isdigit() for p in parts):
+            raise argparse.ArgumentTypeError(
+                f"expected PID[,PID...] or all, got {text!r}")
+    return raw
+
+
 def _release_containment(args) -> None:
     """--resume-pid / --unlock-folders: undo the canary containment actions."""
     import getpass
@@ -829,7 +886,8 @@ def _protection_command(args, scanner) -> bool:
         sys.exit(2 if report.triggered else 0)
 
     if args.remove_canaries:
-        print(f"✅ Removed {scanner.remove_canaries()} canary file(s).")
+        removal = scanner.canaries.remove_report()      # CR-15: kept and renamed named
+        print(("✅ " if not (removal.kept or removal.renamed) else "⚠️  ") + removal.summary())
         return True
 
     if args.resume_pid or args.unlock_folders:
@@ -904,6 +962,49 @@ def _mailbox_command(args, scanner) -> bool:
 
 EXIT_INPUT_ERROR = 1            # L-C2: a missing file or a database that was not imported
 EXIT_ISOLATION_UNAVAILABLE = 3
+EXIT_INCOMPLETE = 4             # CR-1, CR-17: not everything scanned or delivered
+
+
+def _outcome_problems(outcome) -> list:
+    """CR-1 and CR-17: what the scan did not cover or deliver, one line each."""
+    outcome = outcome or {}
+    lines = []
+    folders = outcome.get("folders_not_read") or []
+    if folders:
+        lines.append(f"{len(folders)} folder(s) could not be read; their files were not "
+                     "scanned (listed in the report)")
+    if outcome.get("failed_scans"):
+        lines.append(f"{outcome['failed_scans']} file scan(s) failed; their findings were "
+                     "not assessed (listed in the report)")
+    if outcome.get("jsonl_error"):
+        lines.append(f"the JSON Lines output was not written ({outcome['jsonl_error']})")
+    if outcome.get("alerts_undelivered"):
+        lines.append(f"{outcome['alerts_undelivered']} alert(s) not delivered yet; the "
+                     "background service, the next scan or --flush-alerts retries them")
+    return lines
+
+
+def _report_outcome(outcome) -> bool:
+    """Print what was not covered or delivered; True when anything was."""
+    problems = _outcome_problems(outcome)
+    if problems:
+        print(f"⚠️  The scan was not complete or not fully delivered (exit code "
+              f"{EXIT_INCOMPLETE}):", file=sys.stderr)
+        for line in problems:
+            print(f"   - {line}", file=sys.stderr)
+    return bool(problems)
+
+
+def flush_alerts(config) -> int:
+    """--flush-alerts (CR-17): deliver what the outbox holds, once. 0 when nothing
+    is left, EXIT_INCOMPLETE while any alert is still queued or one expired."""
+    from core.outbox import outbox_for, senders_for
+    box = outbox_for(config)
+    counts = box.flush(senders_for(config))
+    left = int(box.status().get("pending", 0))
+    print(f"Alert outbox: {counts.get('sent', 0)} alert(s) sent, {left} alert(s) still "
+          f"queued, {counts.get('expired', 0)} expired (not delivered within the maximum age).")
+    return EXIT_INCOMPLETE if left or counts.get("expired") else 0
 
 
 def _isolation_error(count: int) -> None:
@@ -936,13 +1037,16 @@ def _scan_or_schedule(args, scanner) -> None:
             sys.exit(EXIT_INPUT_ERROR)
         result = scanner.scan_one(args.scan_file)
         from core.outputs import deliver
+        from engine.completeness import scan_outcome
         try:
             print(scanner.generate_report([result]))
         finally:              # M17: alerts and the exit status even when the report fails
-            deliver([result], CONFIG)
+            delivered = deliver([result], getattr(scanner, "config", None) or CONFIG)
             if scanner.last_not_scanned:
                 _isolation_error(scanner.last_not_scanned)
                 sys.exit(EXIT_ISOLATION_UNAVAILABLE)
+            if _report_outcome(scan_outcome([result], None, delivered)):
+                sys.exit(EXIT_INCOMPLETE)
         return
 
     if args.scan_now:
@@ -955,10 +1059,13 @@ def _scan_or_schedule(args, scanner) -> None:
         unscanned = scanner.last_not_scanned
         if unscanned:
             _isolation_error(unscanned)
+        incomplete = _report_outcome(getattr(scanner, "last_outcome", None))
         if not args.background:
             _pause("\nPress Enter to exit...")
             if unscanned:
                 sys.exit(EXIT_ISOLATION_UNAVAILABLE)
+            if incomplete:
+                sys.exit(EXIT_INCOMPLETE)
 
     if args.background or not args.scan_now:
         if not os.path.exists(CONFIG['kaggle_database_path']):
@@ -980,18 +1087,40 @@ def _scan_or_schedule(args, scanner) -> None:
         if monitor is not None:
             monitor.start()
 
+        previous = _stop_on_sigterm()
         try:
             if not args.scan_now:
                 _guarded("scan", scanner.run_scan)()
             _run_background_loop()
         except KeyboardInterrupt:
             logger.info("Scanner stopped by user.")
+        except _ServiceStop:
+            logger.info("Scanner stopped by the service manager (SIGTERM).")
         finally:
+            if previous is not None:
+                signal.signal(signal.SIGTERM, previous)
             service_jobs.stop()
             canary_jobs.stop()
             watcher.stop()
             if monitor is not None:
                 monitor.stop()
+
+
+class _ServiceStop(Exception):
+    """SIGTERM from a service manager (launchd, systemd stop)."""
+
+
+def _stop_on_sigterm():
+    """CR-19: SIGTERM takes the Ctrl+C shutdown path (log line, threads stopped).
+    Returns the previous handler, or None where none can be set (Windows has no
+    service SIGTERM; a handler is only allowed in the main thread)."""
+    if sys.platform == "win32" or threading.current_thread() is not threading.main_thread():
+        return None
+
+    def stop(signum, frame):
+        raise _ServiceStop()
+
+    return signal.signal(signal.SIGTERM, stop)
 
 
 def _guarded(name: str, job):

@@ -64,7 +64,7 @@ REQUIRED = ("requests", "dotenv", "pypdf", "docx", "yaml", "PIL", "defusedxml", 
             "keyring")           # API keys in the OS keyring instead of .env
 # Optional: bundled when installed, their features are off otherwise.
 OPTIONAL = ("tlsh",              # the built-in port gives identical digests
-            "pytesseract", "pdf2image",   # OCR, only used with an LLM
+            "pytesseract", "pdf2image",   # OCR of scanned PDFs (CR-12)
             "watchdog")          # real-time canary watching (desktop)
 
 

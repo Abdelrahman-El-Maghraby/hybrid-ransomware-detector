@@ -2,7 +2,12 @@
 does not end the background service, a file whose in-process scan raises is
 reported as failed instead of being dropped, and the docs match the code."""
 
+import argparse
 import logging
+import os
+import signal
+import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -173,3 +178,52 @@ def test_public_docs_name_no_local_download_paths():
     hits = [p.name for p in (ROOT / "docs").glob("*.md")
             if p.name != "PROJECT_REVIEW.md" and "~/Downloads" in p.read_text(encoding="utf-8")]
     assert hits == []
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGTERM") or sys.platform == "win32",
+                    reason="POSIX service stop")
+def test_sigterm_takes_the_same_shutdown_path_as_ctrl_c(monkeypatch, caplog):
+    """CR-19: a service manager's stop (launchd, systemd) sends SIGTERM; it ended
+    --background with no log line and without stopping the monitor and job threads."""
+    stopped = []
+
+    class Part:
+        def __init__(self, *a, **k):
+            self.name = k.get("name", type(self).__name__)
+
+        def start(self):
+            pass
+
+        def stop(self):
+            stopped.append(self.name)
+
+        def take_touched(self):
+            return []
+
+    def loop():
+        os.kill(os.getpid(), signal.SIGTERM)
+        for _ in range(500):                     # the handler interrupts this
+            time.sleep(0.01)
+        raise AssertionError("SIGTERM did not stop the loop")
+
+    import core.folder_watch as FW
+    monkeypatch.setattr(RS, "CanaryWatcher", Part)
+    monkeypatch.setattr(RS, "_ServiceJobThread", Part)
+    monkeypatch.setattr(RS, "_schedule_background_jobs", lambda *a: None)
+    monkeypatch.setattr(RS, "_run_background_loop", loop)
+    monkeypatch.setattr(FW, "monitor_from_config", lambda *a: None)
+    unhandled = []                       # stands in for the default (kill pytest)
+    placeholder = lambda *a: unhandled.append(1)
+    before = signal.signal(signal.SIGTERM, placeholder)
+    scanner = type("S", (), {"canaries": None, "run_scan": lambda self: None})()
+    args = argparse.Namespace(background=True, scan_now=False, scan_file=None)
+    with caplog.at_level(logging.INFO, logger="RansomwareScanner"):
+        try:
+            RS._scan_or_schedule(args, scanner)
+            restored = signal.getsignal(signal.SIGTERM)
+        finally:
+            signal.signal(signal.SIGTERM, before)
+    assert not unhandled
+    assert sorted(stopped) == ["Part", "Part", "aegis-canary-jobs"]
+    assert "stopped by the service manager (SIGTERM)" in caplog.text
+    assert restored is placeholder                # the previous handler is back

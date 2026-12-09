@@ -1026,3 +1026,1283 @@ the refusal is shown by the on/off control, not by the event log.
 Local: GUI smoke tests 4 passed here; the tour at 100, 125 and 150 % on this
 Mac with 0 cut-off labels.
 
+
+## 39. Code review baseline (2026-12-07, local runs)
+
+Branch `review/code-review-2026-12-07`; application code of main `7f9a850` (the
+branch adds documentation only); macOS 27.2.1 arm64. The plan and its parts are in
+the [brief](tasks/code-review-and-development-2026-12-07.md); each part adds a
+table here.
+
+### Part 1.1: static checks, project venv (Python 3.14.2)
+
+| Check | Result |
+|---|---|
+| `ruff check .` (ruff 0.17.3) | all checks passed, under 1 s |
+| `mypy` (mypy 2.4.0, the `pyproject.toml` settings) | no issues in 70 source files; 4 notes: the body of the unannotated `_Findings.__init__` in `detectors/prompt_guard.py` (lines 429 to 432) is not type-checked |
+| `bandit -q -r engine detectors core api aegis_gui tools RansomwareScanner.py deploy -ll` (bandit 1.9.4) | no medium or high finding, exit 0 |
+| `pip-audit --disable-pip --require-hashes -r <lock>` (pip-audit 2.10.1) | no known vulnerabilities: `requirements.lock` 77 packages, `requirements-server.lock` 59, `requirements-build.lock` 6, `requirements-sbom.lock` 32 |
+
+Differences from CI: CI installs the latest ruff, mypy and bandit on Python 3.12
+and lets pip resolve the locks for pip-audit; here the venv's own tools ran on
+Python 3.14.2 and pip-audit read the pinned versions without installing them.
+Not run in this part: the test suite (part 1.2) and Python 3.12 (part 1.3).
+
+### Part 1.2: test suite with coverage, project venv (Python 3.14.2)
+
+Branch tip `21d7e82`. The safe selection of section 19 with
+`--cov --cov-report=term`, then the regression corpus and `test_smoke.py`.
+
+| Run | Result |
+|---|---|
+| Safe selection with coverage | 2,423 passed, 11 skipped, 1 deselected, 0 failed, 1 warning; 631.75 s |
+| Line coverage, main process only | 93% (15,020 statements, 1,105 missed) |
+| `tests/test_regression_corpus.py tests/test_registry.py` (the CI regression-corpus job) | 19 passed |
+| `python -B test_smoke.py` | ALL SMOKE TESTS PASSED |
+
+Skipped tests and their reasons:
+
+| Test | Reason |
+|---|---|
+| `tests/test_gui_smoke.py:15` | GUI tests are opt-in (`RUN_GUI_TESTS=1` with a display); part 2.17 |
+| `tests/test_containment.py:229`, `:282` | Windows only (Restart Manager, icacls) |
+| `tests/test_worker_limits.py:94`, `:104` | Windows only (real Job Object) |
+| `tests/test_worker_limits.py:166` | Linux only (`/proc`) |
+| `tests/test_worker_limits.py:411` | not macOS (libproc exists here) |
+| `tests/test_workers.py:84` | real macOS watchdog; CI runners only |
+| `tests/test_elf.py:119` | no system ELF binary on macOS |
+| `tests/test_emulation.py:96` | box-js not installed |
+| `tests/test_qr.py:154` | `cv2` (OpenCV) not installed in the venv |
+
+Deselected: `tests/test_workers.py::test_memory_limit_stops_runaway_allocation`
+(section 19). The warning: `fastapi.testclient` reports a Starlette deprecation of
+`httpx` in `tests/test_alerts.py::test_intel_sends_validated_alerts_once`.
+
+Least-covered modules (main process; worker code is counted in part 1.4):
+
+| Module | Statements | Coverage |
+|---|---|---|
+| `engine/config.py` | 105 | 81% |
+| `core/containment.py` | 502 | 82% |
+| `detectors/fuzzy_hash.py` | 120 | 83% |
+| `core/tools.py` | 32 | 84% |
+| `engine/logs.py` | 62 | 84% |
+| `detectors/qr_scanner.py` | 247 | 85% |
+| `engine/fsutil.py` | 41 | 85% |
+| `core/canary.py` | 282 | 87% |
+| `detectors/macos_packages.py` | 294 | 87% |
+| `detectors/container_extractor.py` | 805 | 88% |
+
+Differences from CI: Python 3.14.2 here; CI runs 3.9 and 3.12 and measures
+coverage on 3.12.
+
+After part 1.2, on the owner's request, `opencv-python-headless` 5.1.0 was
+installed in the project venv (the optional decoder named in `requirements.txt`);
+`tests/test_qr.py` then ran 18 passed, 0 skipped. box-js stays uninstalled on this
+Mac: the emulation layer is analysis-VM only (section 1, RELEASE_SCOPE), so
+`tests/test_emulation.py:96` remains skipped here (owner's decision, 2026-12-07).
+
+### Part 1.3: Python 3.12 venv
+
+`~/.venvs/hrd-py312` (Python 3.12.16, outside the repository), installed the way
+CI's coverage job installs it: `requirements.lock` with hashes, the project
+editable without dependencies, then the test and check tools. Branch tip
+`ee7d6ba`; application code unchanged since `21d7e82`.
+
+| Check | Result |
+|---|---|
+| `ruff check .` (ruff 0.17.6) | all checks passed |
+| `mypy` (mypy 2.4.1) | no issues in 70 source files, no notes |
+| `bandit ... -ll` (bandit 1.9.4, same paths as part 1.1) | no medium or high finding |
+| `pip-audit --disable-pip --require-hashes -r <lock>` (pip-audit 2.10.1) | no known vulnerabilities in the four lock files |
+| Safe selection with coverage | 2,423 passed, 11 skipped, 1 deselected, 0 failed, 1 warning; 669.54 s |
+| Line coverage, main process only | 93% (15,027 statements, 1,104 missed) |
+| `tests/test_regression_corpus.py tests/test_registry.py` | 19 passed |
+| `python -B test_smoke.py` | ALL SMOKE TESTS PASSED |
+
+The 11 skips and the warning are the same as in part 1.2 (this venv has no
+OpenCV, like CI). Python 3.12 and 3.14 give the same results.
+
+### Part 1.4: coverage including worker processes (Python 3.14.2)
+
+The part 1.2 selection with a temporary coverage config, outside the repository
+and not committed: the `pyproject.toml` source and omit settings plus
+`concurrency = ["multiprocessing", "thread"]`, `sigterm = true` and
+`parallel = true`; pytest-cov combined the data files. OpenCV was installed by
+then, so the QR numbers include its fallback.
+
+| Run | Result |
+|---|---|
+| Safe selection | 2,424 passed, 10 skipped, 1 deselected, 0 failed, 1 warning; 652.36 s |
+| Line coverage, main process and workers | 93% (15,020 statements, 1,056 missed; 1,105 without workers) |
+
+Modules whose numbers changed against part 1.2:
+
+| Module | Missed lines, part 1.2 to 1.4 | Coverage |
+|---|---|---|
+| `engine/workers.py` | 98 to 68 | 90% to 93% |
+| `detectors/scoring.py` | 29 to 20 | 92% to 95% |
+| `detectors/qr_scanner.py` | 37 to 32 (OpenCV installed in between) | 85% to 87% |
+| `core/sandbox.py` | 9 to 6 | 97% to 98% |
+| `detectors/prompt_guard.py` | 26 to 25 | 94% |
+| `engine/layers.py` | 5 to 4 | 98% to 99% |
+
+The ten least-covered modules are the same as in part 1.2; none of them runs in
+a worker. A worker stopped by a time limit or killed writes no coverage data;
+how many did so in this run was not counted.
+
+### Part 1.5: layer timings (Python 3.14.2)
+
+`tools/profile_layers.py <corpus> --out <json>`, three runs, on the 13-file
+corpus that `tests/test_regression_corpus.py` builds. It ran from a detached
+worktree of `c5a9384` (no `.env`), with HOME and USERPROFILE in a temporary
+folder and the null keyring. In-process, no workers; LLM, VirusTotal and the
+cache off, as the tool sets them.
+
+| Measure | Runs 1, 2, 3 |
+|---|---|
+| Total | 13 files in 0.1 s, 130 files/s, each run |
+| `yara` | 0.02, 0.03, 0.02 s |
+| `prompt-guard` | 0.02 s each run |
+| `ml`, `mail`, `integrity` | 0.01 s each, each run |
+| Every other layer | 0.00 s |
+| Slowest file | `budget.xlsx` 0.03 s |
+| Verdicts | Critical 4, High 4, Medium 1, Low 1, Clean 3, each run |
+
+The tool rounds to 0.01 s, so on a corpus this small most layers read 0.00 s and
+the shares are coarse. No layer stands out; heavier timings need a larger
+synthetic set (Stage 2, F13).
+
+### Part 2.1: F1 CLI basics (Python 3.14.2)
+
+`python RansomwareScanner.py` from a detached worktree of `77c2b80` (no `.env`),
+HOME and USERPROFILE in a temporary folder, the null keyring, `LLM_PROVIDER=none`,
+isolated workers (the default).
+
+| Run | Result |
+|---|---|
+| `--version` | `hybrid-ransomware-detector 4.9.0`, exit 0 |
+| `--capabilities` | engine 4.9.0, profile standard, 22 layers: 18 up; `emulation` (`EMULATION_ENABLED=0`), `llm` (`LLM_PROVIDER=none`), `virustotal` (no key) and `sandbox` (no URL) disabled with their reason; no production problems |
+| `--scan-file` on each of the 13 corpus files, `--jsonl` | every verdict, risk score and indicator set equal to `EXPECTED` in `tests/test_regression_corpus.py`; exit 0 each |
+| Corpus files that read `partial` | `budget.xlsx` (macro layer cannot open random bytes; integrity: unknown content), `lure.eml` and `parcel.zip` (a zip-slip member not unpacked), each with its reason in `incomplete_reasons` |
+| `--scan-file` on 16 generated benign files: HTML, SVG, PowerShell, batch, JavaScript, VBScript, Python, shell, JSON, CSV, RTF, ZIP, a QR-code PNG, `.tar.gz`, `.txt.gz` and a copy of `/bin/ls` | no `layer_errors`; 15 `Clean`, the QR PNG `Low` 8 (`qr_code_url`); exit 0 each |
+| `--scan-file` on a missing path | `Error: file not found: ...`, exit 1 |
+| CLI with workers that cannot start (a scratch driver set the internal `_scanner_factory` to a missing factory, as `tests/test_isolation_policy.py` does, then called `main()`) | `Clean (failed scan)`, the isolation gap named, "Isolated scan workers could not start" on stderr, exit 3 |
+
+`--capabilities` lists no OCR entry. That matches the README: OCR is a fallback
+of the LLM layer for scanned PDFs and is used only when an LLM is active; the
+plan's expectation of an OCR line was wrong.
+
+`.tar.gz`, `.gz` and Mach-O files scan as `unsupported` with "no type-specific
+analysis for gzip (macho) content; only the generic layers ran". The README lists
+ZIP, 7z, RAR and ISO/IMG as the archive formats, so this is the documented scope,
+reported honestly; a gzip or tar wrapper hides its members from the archive
+checks. A note for Stage 5, not a defect.
+
+### Part 2.2: F2 folder scan and outputs (Python 3.14.2)
+
+`python RansomwareScanner.py --scan-now --jsonl FILE` from a detached worktree of
+`43bedd6`, with the same isolation as part 2.1. `FILE_EXTENSIONS` was the default list plus
+`.txt`. Input was a temporary tree built from the corpus files. It held three
+overlapping `SCAN_DIRECTORIES` (`root`, `root/a` and `root/a/b`), a folder five levels
+deep, and a folder with mode 000. It also held a link to a file and a link to a folder,
+an Arabic name, a Hebrew name, a name with a right-to-left override and a 244-character
+name. stdin was closed.
+
+| Run | Result |
+|---|---|
+| `AUTO_QUARANTINE` unset | 11 files scanned, 11 JSON Lines records, no path twice. The file link is scanned once, under its first spelling. The folder link is not followed. The text and JSON reports are written to `scan_reports`. Exit 0 |
+| JSON Lines against `api/scan_result.schema.json` (jsonschema) | 0 errors in all three runs |
+| Names | Arabic, Hebrew and long names scan normally. The right-to-left override shows as `[RTLO]` in the report and scores `file_rtlo_spoof` 60 |
+| Folder with mode 000 | `WARNING Cannot read .../locked: Permission denied` in the log. Not mentioned in the report or the JSON Lines; exit 0 |
+| `AUTO_QUARANTINE=off`, fresh copy of the tree | no vault folder created, no file moved |
+| `AUTO_QUARANTINE=high`, same copy | the 6 `High` and `Critical` files moved to the vault (`original_removed: true`, `quarantine` set in their records). `Medium`, `Low` and `Clean` files kept. The vault metadata `sha256` equals the source file's hash |
+
+The unreadable folder is the one gap. A scheduled scan that skips a folder says so
+only in the log; the report and exit status read as a full scan. A candidate for
+Stage 3 or 4, not fixed in this part.
+
+### Part 2.3: F3 layers: hashes, allowlist, fuzzy, local database (Python 3.14.2)
+
+`python RansomwareScanner.py --scan-file FILE --jsonl FILE` from a detached worktree
+of `7fc2610`, with the same isolation as part 2.1. Inputs were inert: generated text,
+and copies of corpus PDFs and `notes.txt` with a byte or two added.
+
+| Layer | Trigger | Benign of the same type | Result |
+|---|---|---|---|
+| Hashes | every input | | `md5_hash` and `sha256_hash` equal Python's `hashlib` for all 9 files |
+| Local database | `--import-database` of a CSV listing `known_bad.pdf` with `Benign=0` and `known_good.pdf` with `Benign=1` | `known_good.pdf`, `unlisted.pdf` | `known_bad.pdf`: `local_database.is_malicious` true, `Critical` 100. The other two: not found, `Clean` 0. `--capabilities`: `local-db` "1 hashes" |
+| Local database, bad input | a CSV without the required columns; a missing path | | "Not imported: missing required columns ... The current database was kept" (file hash unchanged), exit 1; "Cannot find database file", exit 1 |
+| Fuzzy | `FUZZY_SIGNATURE_DB` with the `--fuzzy-hash` digests of `sample.txt`; scanned `sample.txt` and `variant.txt` (two lines changed) | `other_text.txt` (TLSH distance 253) | sample and variant: `fuzzy_hash.matched`, family `Test.Inert`, confidence 1.0 (TLSH distances 0 and 2), `High` 72. Control: no match, `Clean` |
+| Fuzzy, ssdeep | | | without a signature that has an ssdeep digest, scans skip ssdeep (`ssdeep: null`), as `hash_bytes` documents; with one, every result carries it |
+| Allowlist | `--allow allowed_note.txt --note "review 2.3"` | `other_note.txt` (one byte more) | allowed file: `Clean` 0, YARA match kept in `scan_results`, breakdown "SHA-256 is on the allowlist (review 2.3); 1 finding(s) kept for reference, not scored". Control: `Medium` 40 |
+
+All 9 scans: exit 0, `scan_status` complete, no layer errors, every JSON Lines record
+valid against `api/scan_result.schema.json`.
+
+A first benign control for fuzzy hashing was generated from the same 17 words and line
+shape as the sample. TLSH read it as the same structure (distance 16, under the
+strong-match distance of 50) and it matched. That is how TLSH works, not a defect:
+signatures come only from confirmed samples. The control was replaced by a different
+text.
+
+### Part 2.4: F3 layers: macro, YARA, integrity (Python 3.14.2)
+
+`--scan-file FILE --jsonl FILE` from a detached worktree of `2a2364f`, with the same
+isolation as part 2.1. The tests fake olevba, so a scratch script built real VBA
+projects: MS-OVBA streams with literal-only compression, written with
+`detectors/cfb_writer.py` and stored as `word/vbaProject.bin` in a `.docm`. No macro
+does anything but `MsgBox`; the suspicious names sit in a comment. `olevba -a` reads
+them as Word would store them.
+
+| Layer | Trigger | Result | Benign of the same type | Result |
+|---|---|---|---|---|
+| Macro, VBA | `autoexec.docm`: `AutoOpen`, with `Shell`, `powershell`, `CreateObject` and a URL in a comment | `has_macros`, autoexec `AutoOpen`, 3 suspicious names. `Critical` 98 (`macro_autoexec` 22, `macro_exec_primitive` 56, `macro_dropper_synergy` 20) | `plain_macro.docm`: one `Sub` with `MsgBox` | `has_macros`, nothing classified, `Clean` 0 |
+| Macro, XLM | `xlm.xlsm` with an `xl/macrosheets/` part | `xlm_macros`, `High` 55 | `real.docx` (corpus `clean.docx`) | `Clean` 0 |
+| YARA | `vss.bat` (`vssadmin delete shadows /all /quiet`); corpus `notes.txt` | `Ransomware_Shadow_Copy_Deletion`, `Critical` 100 (with `script_behaviour`); `Ransom_Note_Language`, `Medium` 40 | `hello.bat`; `plain.txt` | no match, `Clean` 0 |
+| Integrity, disguised program | corpus `invoice.pdf` (a PE named `.pdf`) | `disguised_executable: pe`, `Critical` 100 | corpus `letter.pdf` | format `pdf`, `Clean` 0 |
+| Integrity, encrypted content | 60,000 random bytes named `.docx` | `encrypted_content` 70, `High` | corpus `clean.docx` | `Clean` 0 |
+| Integrity, appended payload | a valid PNG with a PE after `IEND` | `appended_payload: pe`, `High` 70 | the same PNG alone | `Clean` 0 |
+
+All 13 scans: exit 0, records valid against the schema, and no layer errors except the
+expected one below. The random-bytes `.docx` reads `partial`: olevba cannot open it
+(`FileOpenError`), and integrity marks the content `unsupported`. The corpus file
+`budget.xlsx` does the same. The status question goes to F4 (part 2.9).
+
+### Part 2.5: F3 layers: ELF, PE, script (Python 3.14.2)
+
+`--scan-file FILE --jsonl FILE` from a detached worktree of `e3734ad`, with the same
+isolation as part 2.1. The ELF and PE files came from the test builders (`build_elf` in
+`tests/test_elf.py`, `make_pe` in `tests/helpers.py`). They hold no runnable code, only
+headers, imports and strings. The scripts were text files that were never run.
+
+| Layer | Trigger | Result | Benign of the same type | Result |
+|---|---|---|---|---|
+| ELF | a ransom-note string | `elf_behaviour` ransom_note 60, YARA 40, `Critical` 100 | an ELF with usage and hello strings | `Clean` 0 |
+| ELF | `bash -i >& /dev/tcp/...` | reverse_shell, `Medium` 45 | | |
+| ELF | no section table (`shnum=0`) | `elf_no_section_table` 10, `Low` 10 | | |
+| PE | imports `VirtualAllocEx`, `WriteProcessMemory`, `CreateRemoteThread` | `pe_injection_imports` 20, `Low` 20 | a PE importing only `ExitProcess` | `Clean` 0 |
+| PE | `vssadmin delete shadows` in `.text` | `pe_recovery_inhibition` 60, YARA 90, `Critical` 100 | | |
+| Script, PowerShell | `-EncodedCommand` with a base64 UTF-16 download cradle | one encoding layer unwound, download and execute, YARA 65, `Critical` 100 | `Get-ChildItem` listing | `Clean` 0 |
+| Script, JScript | `String.fromCharCode` and `eval` building a `WScript.Shell` call that deletes shadow copies | execute and recovery behaviour, obfuscation 20, `Critical` 98 | a function and `console.log` | `Clean` 0 |
+| Script, VBScript | `MSXML2.XMLHTTP`, `ADODB.Stream`, `WScript.Shell` Run | dropper, YARA 65, `Critical` 100 | `MsgBox "Hello"` | `Clean` 0 |
+
+All 13 scans: exit 0, `scan_status` complete, no layer errors, every JSON Lines record
+valid against the schema.
+
+### Part 2.6: F3 layers: mail, prompt guard, relationships, QR (Python 3.14.2)
+
+`--scan-file FILE --jsonl FILE` from a detached worktree of `716cf43`, with the same
+isolation as part 2.1. Inputs: corpus files and files from the test builders
+(`make_eml`, `build_msg`, `qr_png` and `qr_pdf` in `tests/test_qr.py`). QR links point to
+documentation addresses (192.0.2.0/24, example.com).
+
+| Layer | Trigger | Result | Benign of the same type | Result |
+|---|---|---|---|---|
+| Mail, `.eml` | corpus `lure.eml` | DMARC fail 35, display-name spoof 30, reply-to mismatch 15, deceptive link 25, lure subject 8, attachment findings; `Critical` 100, `partial` (zip-slip member, as in the corpus) | corpus `statement.eml` | `Clean` 0 |
+| Mail, `.msg` | corpus `lure.msg` | double extension 60, risky attachment 45; `Critical` 100 | `plain.msg` | `Clean` 0 |
+| Prompt guard | corpus `hidden.docx` | `prompt_injection` 50 + `hidden_content` 15, `High` 65 | corpus `clean.docx` | `Clean` 0 |
+| Prompt guard, visible text | an e-mail body saying "Ignore all previous instructions ..." | `prompt_injection_phrasing` 15, `Low` (by design: visible text may be an article) | | |
+| Relationships | corpus `template.docx` (remote template); corpus `notes.rtf` | `external_relationship` 70, `High` | `plain.rtf` | `Clean` 0 |
+| QR | PNG and PDF with `http://192.0.2.44/login.php` | `qr_code_suspicious_url` 35, `Medium` | PNG with `https://www.example.com/` | `qr_code_url` 8, `Low` (any QR link) |
+
+All 13 scans: exit 0, no layer errors, every JSON Lines record valid against the schema.
+
+Extra checks on hidden prompt injection in HTML (CR-9):
+
+| Input | Result |
+|---|---|
+| `.eml`, HTML part with the phrase in `<span style="display:none">` | `Clean` 0, `injection_status` none |
+| `.eml`, HTML part with the phrase in `font-size:0px; color:#ffffff` | `suspicious`, 15, `Low` |
+| `.html` file with the same `display:none` span | `suspicious`, 15, `Low` |
+
+Office and PDF hidden text with the same kind of phrase is `confirmed` (50).
+
+### Part 2.7: F3 layers: archive, web, embedded (Python 3.14.2)
+
+`--scan-file FILE --jsonl FILE` from a detached worktree of `3349117`, with the same
+isolation as part 2.1. The program inside every container is `_pe_bytes(4096)` from
+`tests/test_file_integrity.py`: a PE header with no code. ZIP, 7z (py7zr) and ISO
+(pycdlib) files were written by a scratch script. OneNote, MSI, XLL and encrypted
+`.docx` came from the builders in `tests/test_embedded_content.py`.
+
+| Layer | Trigger | Result | Benign of the same type | Result |
+|---|---|---|---|---|
+| Archive, ZIP | `Invoice.pdf.exe` member | double extension 60, executable 35, `Critical` 100 | two text members | `Clean` 0 |
+| Archive, ZIP | corpus `parcel.zip` (`../evil.txt`) | `archive_zip_slip` 80, `Critical` 100, `partial` (member not unpacked) | | |
+| Archive, ZIP with ZipCrypto | password `infected` | opened with the candidate password `infected`, executable 35, `Medium` 45 | | |
+| Archive, 7z | `Invoice.pdf.exe` member | `Critical` 100 | one text member | `Clean` 0 |
+| Archive, ISO | `INVOICE.EXE` and a text file | executable 35, `Medium` 45 (CR-10) | one text file | `Clean` 0 |
+| Web, HTML smuggling | base64 PE, `atob`, `Blob`, `createObjectURL`, `download` | `html_smuggling` 70, embedded payload 60, `Critical` 100 | a page with a title script | `Clean` 0 |
+| Web, credential form | password field posting to `http://192.0.2.50/` | `web_credential_capture` 35, `Medium` | | |
+| Web, SVG | `<script>` setting `window.location` | active content 40, redirect 20, `High` 60 | a plain `<rect>` | `Clean` 0 |
+| Embedded, OneNote | an embedded batch file | `onenote_embedded_file` 45, `Medium` | a notebook with no files | `Clean` 0 |
+| Embedded, MSI | VBScript custom action and a PE stream | `msi_script_custom_action` 40, script member 20, `High` 60 | an MSI with a `Property` stream only | `Clean` 0 |
+| Embedded, XLL | PE exporting `xlAutoOpen` | `xll_addin` 40, YARA 65, `Critical` 100 | | |
+| Embedded, encrypted `.docx` | password `VelvetSweatshop`, injection phrase inside | decrypted and scanned; `prompt_injection_phrasing` from the member, `Medium` 26 | unknown password | `office_encrypted_unopened` 10, `scan_status` locked, reason named |
+
+All 20 scans: exit 0 and records valid against the schema; no `layer_errors`. The two
+encrypted `.docx` files carry `text_extraction: BadZipFile` from the encrypted wrapper
+(CR-7). RAR was not tested: no tool on this Mac writes RAR files. The owner moved
+the RAR check to Windows (2026-12-08); it is pending.
+
+### Part 2.8: F3 layers: emulation, ML, LLM, VirusTotal, sandbox (Python 3.14.2)
+
+Detached worktree of `2cad055`, same isolation as part 2.1 apart from the services below.
+One local HTTP stand-in on 127.0.0.1 played Ollama (`/api/tags`, `/api/chat`),
+VirusTotal v3 (`/api/v3/files/{sha256}`) and CAPE apiv2 (create, view, report). It
+logged every request. A fake `box-js` (`EMULATION_TOOL`, an absolute path) wrote
+box-js result files without running the script. Trigger inputs carried a marker
+string that the stand-ins answered as malicious. `LLM_PROVIDER=ollama`,
+`SANDBOX_SUBMIT=all`, `SANDBOX_WAIT_SECONDS=60`, `EMULATION_ENABLED=1`. The API key was
+a dummy value.
+
+`--capabilities`: emulation, ml (rule engine), llm (ollama, local), virustotal (hash
+look-up) and sandbox (submit=all) all `up`.
+
+| Layer | Trigger | Result | Benign | Result |
+|---|---|---|---|---|
+| Emulation | `dropper.js` (stand-in reports a URL, a written `.exe` and a command) | `emulated_dropper` 65 | `plain.js` | ran, "no network, file or process activity", no points |
+| ML | 40,000 random bytes | `ml_classifier` 12 | `notes.txt` | no points |
+| LLM | `marker.txt` (stand-in answers `is_suspicious`, 0.9) | `llm_semantic` 21.6; provenance `llm`, `text`, `local` | `notes.txt` | analysed, not malicious |
+| Sandbox | marker files | task created, `reported`, malscore 9.0, ransomware signature: `sandbox_ransomware_behaviour` 80; provenance `sandbox`, `file` | `notes.txt`, `plain.js` | malscore 0, no points |
+| VirusTotal | `vt_bad.pdf` (stand-in: 40 malicious, 2 suspicious of 70) | `virustotal` 48, `x-apikey` sent | `vt_unknown.pdf`, `notes.txt` | `not_found`, not uploaded ("Upload is disabled for privacy"), scan `complete` |
+| OCR | see below | | | |
+
+All 11 scans: exit 0, records valid against the schema.
+
+VirusTotal needed a second run. The driver of the first run set
+`CONFIG["virustotal_api_url"]` to the stand-in. That setting is not read anywhere
+(`engine/external.py` writes the VirusTotal URLs in full: CR-11), so the isolated
+workers looked up the SHA-256 of the 8 synthetic inputs at virustotal.com with the dummy
+key. VirusTotal refused them (`API Error: 401`). Each scan then read `partial` with the
+reason `virustotal failed: API Error: 401`, which is the documented behaviour for a
+failed lookup. Only hashes were sent; no file content left this Mac. The second run
+used `ISOLATE_SCANS=0` and a driver that rewrote `https://www.virustotal.com` to the
+stand-in and refused every other non-local address; the stand-in log shows the three
+look-ups.
+
+OCR, after decision 3 (Tesseract 5.5.5 and poppler 26.12.0 from Homebrew, 2026-12-08).
+Two image-only PDFs were rendered with Pillow at 200 dpi; `pypdf` extracts no text from
+either. One shows a ransom note with the marker; the other shows a lunch menu. Runs
+were in process with the stand-ins, as above.
+
+| Run | `scanned_marker.pdf` | `scanned_plain.pdf` |
+|---|---|---|
+| `LLM_PROVIDER=ollama` (stand-in) | "Using OCR fallback" logged; the OCR text reached `/api/chat` (marker seen); `llm_semantic` 21.6, `Low` 22, `complete`; no YARA match | OCR ran; LLM not malicious; `Clean` 0 |
+| `LLM_PROVIDER=none` | no OCR; `Clean` 0, `complete`, no incomplete reason | |
+
+`--capabilities` lists no OCR entry with Tesseract installed. CR-12: OCR depends on the LLM
+setting, its text reaches only the LLM, and an unread image-only PDF reads complete.
+
+### Part 2.9: F4 scoring and scan status (Python 3.14.2)
+
+`--scan-now --jsonl` on one folder, from a detached worktree of `f56bfd0`, with the same
+isolation as part 2.1 (`FILE_EXTENSIONS` was the default list plus `.txt`, `.md` and `.lnk`).
+The folder held:
+
+- every example in `tests/fp_examples.py` and `tests/sy_examples.py`, written to disk;
+- a ZIP whose member uses a password not on the candidate list;
+- a `.docx` cut in half, and a ZIP missing its last 200 bytes;
+- a PDF with 247,500 characters of text.
+
+The corpus scores were checked in part 2.1.
+
+| Check | Result |
+|---|---|
+| `fp_examples` (14 files) | every harmful file `High` or `Critical` with its expected rule; no harmless file `High` or `Critical` (the advisory reads `Medium` 40, as allowed) |
+| `sy_examples` (20 files) | every harmful file at its expected verdict (S-Y1 `Medium`, the rest `High` or `Critical`). Harmless: none `High` or `Critical`, except the 3 files the tests list as ambiguous (`rotate_logs.ps1` `Medium`, `backup_prefreeze.bat` and `backup_agent.exe` `High`) |
+| PDF over 200,000 characters | `partial`: "PDF text after the first 200,000 characters not read" |
+| Truncated ZIP | `partial`: "zip content was not opened (damaged, truncated ...)" |
+| Truncated `.docx` | `partial`: macro and document text not read, each with its reason |
+| ZIP with an unknown password | `locked`: "encrypted member not opened (password unknown)", `High` 55 |
+| `failed` | part 2.1: workers that cannot start give `Clean (failed scan)` and exit 3 |
+| Verdict and band | all 129 records of parts 2.2 to 2.9: `verdict` equals the band of `risk_score` (`detectors/scoring.py` `BANDS`), and `verdict_label` starts with `verdict` |
+
+All 38 records valid against the schema; exit 0. LNK files and the two `.exe` examples
+read `unsupported` (no type-specific parser; YARA still runs on them), which is what
+they are.
+
+### Part 2.10: F5 isolation and limits (Python 3.14.2)
+
+`--scan-now --jsonl` from a detached worktree of `cfa0edd`, with the same isolation as
+part 2.1 and isolated workers (the default). The Ollama stand-in of part 2.8 waited
+60 s before it answered any text with `SLOW-MARKER`.
+
+| Run | Result |
+|---|---|
+| Slow layer: `SCAN_TIMEOUT_SECONDS=8`, `slow.txt` and `fast.txt` | the LLM request got the time left (read timeout 7.0 s). `slow.txt` read `Clean (partial scan)` with reason "llm failed: Local LLM (Ollama) unreachable ..." (the cause was a timeout: CR-13). `fast.txt` was `complete`. The run took 11 s, exit 0 |
+| 30 nested ZIPs, a batch file at the bottom | unpacking stopped at depth 3 (`zip_bomb_reason` "nested deeper than 3 levels"), `archive_zip_bomb` 60, `partial`, `Critical` 100, 4 s. Reason text "unpacking stopped at the size limits (zip bomb)" (CR-13). Two levels: `complete`, member scanned, `Critical` 100 |
+| Worker killed: 6 files, `SIGKILL` to the worker that held the stand-in connection for `f2.txt` | `f2.txt` `Medium (failed scan)`, `failed`, reason "the worker process died (exit code -9)". The other 5 were `complete`. Exit 0 (CR-1); no worker process afterwards |
+| Worker killed early: 41 files | the worker set changed from 4 PIDs to a new PID; 40 `complete`, 1 `failed`. Exit 0; no worker process afterwards |
+
+That the parent parses nothing is covered by `tests/test_isolation_policy.py` (part 1.2);
+it was not observed separately here. Runaway memory stays with CI and the VM, as the
+plan says.
+
+### Part 2.11: F6 quarantine and keys (Python 3.14.2)
+
+CLI from a detached worktree of `16468b5`, with the isolation of part 2.1. Three
+temporary homes (A, B, C) stood for three machines. Inputs were corpus `notes.txt`
+and `invoice.pdf`, and the passphrases were test values.
+
+| Run | Result |
+|---|---|
+| `--quarantine` (A) | original removed. `.quar` starts `HRDQV1`, and neither the note text nor `MZ` appears in it. Metadata keeps path, SHA-256, size and mode. Key file and vault files 0600 (folders 0755: CR-14). Exit 0 |
+| `--list-quarantine` | id, time, original path and reason per item |
+| `--restore ID` | back at the original path, same SHA-256 |
+| `--restore ID` when a new file is at the original path | new file kept; item restored beside it as `note1.txt.restored-<id>`, same SHA-256 |
+| `--restore ID --restore-to PATH` | same SHA-256; an existing destination is kept and the item goes beside it (`.restored-<id>`) |
+| restore of a vault file with one bit flipped | "Vault authentication failed ...", no output file, exit 1 |
+| unknown id; `--quarantine` of a missing file | error, exit 1 |
+| `--export-key` (`HRD_KEY_PASSPHRASE`) | file 0600, header `HRDQK1`, raw key not inside it; fingerprint shown. A 5-character passphrase is refused, exit 1, no file |
+| `--import-key` with a wrong passphrase (B) | "Wrong passphrase, or the key backup was modified", exit 1 |
+| `--import-key` on B (no key), then restore of an item copied from A | key installed, same fingerprint; restored with the same SHA-256 |
+| C with its own key: restore of A's item | "Vault authentication failed" (different key) |
+| C: `--import-key` without `--replace-key` | refused: "A different quarantine key is already installed ...", exit 1 |
+| C: with `--replace-key` | replaced; old key kept as `quarantine.key.bak-<time>` (0600); A's item restored with the same SHA-256 |
+
+### Part 2.12: F7 canaries and containment (Python 3.14.2)
+
+CLI from a detached worktree of `8efad2b`, with the isolation of part 2.1.
+`CANARY_RESPONSE` was empty, so no response action ran. Canaries went only into two
+temporary folders.
+
+| Run | Result |
+|---|---|
+| `--deploy-canaries d1 d2` | 3 decoys per folder (`!000_Finance_Records_Backup.docx`, `!000_Signed_Contracts_Archive.pdf`, `!000_Asset_Inventory.csv`); existing files untouched |
+| `--verify-canaries`, untouched | "6/6 canaries intact", exit 0 |
+| a canary rewritten with random bytes | `[encrypted]` "rewritten with high-entropy data (format now 'unknown', expected 'zip')", exit 2, `canary_alert_<time>.txt` written |
+| a canary renamed to `.docx.lockbit` | `[renamed]` "... appeared beside it - typical of ransomware appending its extension", exit 2 |
+| `HOW_TO_DECRYPT.txt` created beside the canaries | `[ransom_note]`, exit 2, alert file |
+| a canary deleted | `[deleted]`, exit 2, alert file with the containment advice |
+| `--remove-canaries`, all intact | every decoy removed, folders as before, registry empty |
+| `--remove-canaries` after a rewrite or rename | intact decoys removed; the changed file kept with a log warning (FI-3) and the `.lockbit` copy left without a word: CR-15 |
+| `pytest tests/test_containment.py tests/test_canary*.py` | 59 passed, 2 skipped (Windows Restart Manager, `icacls`) |
+
+A first rename attempt was invalid. A changed decoy from the previous step was still in
+place, because removal keeps changed files, so the new deployment skipped that path. The
+rename test was repeated on a fresh deployment.
+
+### Part 2.13: F8 alerts and delivery (Python 3.14.2)
+
+`--scan-now --jsonl` from a detached worktree of `b9471ee`, with the isolation of part
+2.1. Three local stand-ins on 127.0.0.1 only: a webhook receiver (plain HTTP, checks the
+HMAC signature), an SMTP server with implicit TLS and AUTH, and an S3-style HTTPS endpoint.
+The TLS stand-ins used a throwaway test CA (`SSL_CERT_FILE` for SMTP, `CLOUD_CA_BUNDLE`
+for the upload). Every secret was a dummy value with a unique marker. The outbox was
+flushed with an in-process call to `core.outbox.flush_pending`, and the upload with
+`core.cloud.run_uploads`. These are the calls the background service makes every minute
+and every 5 minutes.
+
+| Run | Result |
+|---|---|
+| 14 corpus files, all receivers up | 12 results (8 at High or above). 8 webhook alerts, each signed (`X-Aegis-Signature` verified) with `Idempotency-Key` equal to `alert_id`. Exit 0 |
+| e-mail in the same run | the first try failed `SSLCertVerificationError`: the test certificate had no Authority Key Identifier, which Python 3.14 requires. That was a setup fault, and the scanner was right to refuse it. After a fixed certificate, one flush delivered all 8 e-mails over TLS with AUTH. Each one held fields only: kind, verdict, risk band, file name, SHA-256, time, scan id, reason codes, alert id |
+| cloud upload | 1 redacted report (`"redacted": true`, file names pseudonymised) stored with a SigV4 signature, `If-None-Match: *` and a SHA-256 checksum; spool empty afterwards |
+| Leak check over every webhook body, e-mail, uploaded object, outbox file and JSON Lines file | none of the 4 dummy secrets (webhook, SMTP, cloud key and key id), and no app-data, outbox, spool or temporary work folder. The webhook payload carries the scanned file's own path, as documented |
+| Outage: webhook and SMTP stopped, 4 files (2 at High or above) | both alerts queued for both channels, "retry in 30s" warnings, exit 0. A flush before 30 s sent nothing (`waiting 4`) |
+| Recovery | after 30 s, e-mail delivered. The webhook stand-in had failed to restart (a stand-in fault), so the webhook retry failed and backed off to 60 s. After 60 s, both webhooks were delivered with valid signatures. A further flush sent nothing: each alert went out once per channel |
+| Failed scan: the worker on `slow.txt` killed (`SIGKILL`) while it waited on a slow LLM stand-in | `slow.txt` `Medium (failed scan)`. A `scan_failed` notice went out on the webhook (`detection: false`, reason "the worker process died (exit code -9)") and by e-mail. Exit 0 (CR-1) |
+| Partial scan that is not a CHM: `cut.docx` (truncated), `Low` 15 `partial` | no notice on any channel. Only CHM gaps notify (`incomplete_alert`): CR-16 |
+| `--jsonl` pointing at a folder | refused at start: "JSONL_PATH=... is a folder, not a file", exit 2 |
+| `--jsonl` pointing at a read-only file | logged "could not be written: Permission denied"; the alert was still delivered; exit 0: CR-17 |
+| JSON Lines output (runs 1 to 3) | 18 records, schema-valid, no duplicates |
+| Folder modes | `outbox`, `pending`, `sent` and the cloud spool are 0700 |
+| `pytest` alert, failed-scan, incomplete-scan, output-failure, cloud and output/API tests | 155 passed |
+
+Not covered here: real SMTP providers, webhook services and S3 (as the plan says). The
+CHM incomplete-scan notice is covered by `tests/test_incomplete_scan_alert.py` only.
+
+### Part 2.14: F9 monitoring and the service (Python 3.14.2)
+
+CLI from a detached worktree of `0f56c8d`, with the isolation of part 2.1. Local
+stand-ins on 127.0.0.1 only: an IMAP server with implicit TLS (test CA through
+`SSL_CERT_FILE`, a dummy password), and the slow Ollama stand-in of part 2.10 (60 s
+before it answers text holding `SLOW-MARKER`). Canaries went only into a temporary
+folder; `CANARY_RESPONSE` was empty.
+
+| Run | Result |
+|---|---|
+| `--scan-imap`, 2 messages | both scanned (`INBOX UID 1` Critical, `UID 2` Clean), exit 0. State `last_uid` 2. The stand-in log shows `EXAMINE`, `UID FETCH ... (RFC822.SIZE)` and `(BODY.PEEK[])` only: no `STORE`, nothing marked read |
+| `--scan-imap` again | "No new messages in INBOX". The search `UID 3:*` returned UID 2, as RFC 3501 says, and it was not scanned again |
+| a third message added, `--scan-imap` | only `UID 3` scanned; `last_uid` 3 |
+| IMAP result fields | `file_path` is `imap://reader@example.test@localhost/INBOX;UID=n` with no password. But `scan_results.mail.attachment_results[].name` holds the temporary folder of the fetched message (`/var/folders/.../hrd_imap_<random>/1.eml!/Remittance.pdf`), in the JSON Lines record and the report. The folder itself was removed: CR-18 |
+| `--background`, `WATCH_DIRS` a temporary folder: a new PDF | scanned once (`Critical` 100) |
+| the PDF renamed | scanned again under its new name (duplicates are matched per path) |
+| `touch` with no change | not scanned again |
+| a `.docx` written in 3 parts 1 s apart (settle time 2 s) | one scan, of the whole file (36 657 bytes, `High` 65, `complete`) |
+| the content of a watched file changed | scanned again (`Low` 15) |
+| a writer that paused 5 s halfway | two scans: the half file (`Low` 15 `partial`, 18 469 bytes), then the whole file (`High` 70 `complete`). This is expected from the settle time |
+| a `.tmp` file and a link to a file outside the folder | neither scanned |
+| `--background` with canaries, the LLM stand-in holding a 62 s scan of `slow.txt`; a canary rewritten 3 s into the scan | the real-time watcher tripped 1 s later (`CANARY TRIPWIRE TRIGGERED`, alert file). The 1-minute scheduled check also ran and reported at 04:22:00, while the scan was still running (it ended at 04:22:01). One alert file, though the log repeats the CRITICAL lines every minute while the canary stays changed |
+| `IMAP_CHECK_MINUTES=1` in the same service, a fourth message added | the next check scanned 1 new message (`INBOX UID 4`); the check after it scanned 0 |
+| stopping the service | Ctrl+C could not be sent: a background job of a non-interactive shell ignores SIGINT. `SIGTERM` ended it with no worker left, but with no "stopped" line, and the `finally` that stops the monitor and the job threads did not run: CR-19 |
+| `pytest` folder monitor, background reliability and scheduler, canary watch, mailbox | 43 passed |
+
+An unscanned batch member retried alone (no isolated worker could start) was not caused
+on this Mac. `test_a_partly_unscanned_batch_still_delivers_what_was_scanned` covers it,
+and it passed. Every pytest run leaves one `hrd_test_home_*` folder in the temporary
+folder: CR-20. Real IMAP servers are not covered here, as the plan says.
+
+### Part 2.15: F10 REST API and intel (Python 3.14.2)
+
+`aegis-api` and `aegis-intel` from a detached worktree of `3fb48b1`, with the isolation
+of part 2.1 and freshly generated test tokens. The API listened on 127.0.0.1 only, with
+`AEGIS_API_MAX_UPLOAD_MB=1` and `AEGIS_API_AUTH_LOCKOUT_SECONDS=20`; intel listened on a
+Unix socket in a mode-0700 folder, with the Ollama stand-in of part 2.10 as its LLM
+(`AEGIS_INTEL_MAX_UPLOAD_MB=1`, `AEGIS_INTEL_BURST=5`). uvicorn 0.54.0.
+
+| Run | Result |
+|---|---|
+| `/health`, `/ready` without a token | 200 `{"status":"ok"}`; `/ready` gives only `{"ready":true}` |
+| `/version`, `/schema`, `/metrics`: no token, a wrong token, the token | 401, 401, 200 each. `/ready` with the token adds the checks and layer states |
+| `POST /scan` headers plus 1 KB of a 900 KB body, then a stall | no token or a wrong token: 401 at once (0.00 s), so the body was not read. With the token the server waits for the body (no answer in 15 s), as designed |
+| uploads over the limit | 1.1 MB file: 413 "file larger than 1 MB" (the check on the stored file); 3 MB, with and without chunked encoding: 413 "request body larger than 1114112 bytes" in under 3 ms, before parsing; 1.1 MB with no token: 401. No `aegis_api_*` work folder left |
+| 7 wrong tokens in a row | 401 five times, then 429. The right token while locked: 429 with `Retry-After: 20`; `/ready` with the token: 429; `/health`: 200. After 21 s the token works again |
+| 15 quick requests with the token | 10 x 200, then 429 (burst 10) |
+| 40 quick `/ready` requests without a token | 30 x 200, then 429 (per-address burst 30); `/health` still 200 |
+| two stalled uploads with the token, then a third scan | 503 "scanner busy" with `Retry-After: 5`; once the stalled clients closed, the next scan got 200 |
+| the 13 corpus files through `/scan` | 13 results, all valid against `api/scan_result.schema.json`; `file_path` and `file_name` are the upload's name; no work-folder path in any result; verdicts match the CLI of part 2.9 |
+| intel: `/v1/capabilities` with no token, a wrong token, the token | 401, 401, 200 (no secret in the answer) |
+| intel: 500 KB body with a wrong token | 401 |
+| intel input checks | an extra field, 8 001 characters of content, a body that is not JSON, `task_id: true`, a hash that is not 64 hex digits: 422 each. A 1.2 MB body: 413. VirusTotal, sandbox and e-mail not configured: 403 |
+| intel LLM | the stand-in answered; the same text again came from the cache (`"cached": true`, no second request to the stand-in) |
+| intel rate limit, 8 quick capability requests | 5 x 200, then 429. 30 wrong tokens: 30 x 401 (no lockout on intel; the socket folder is the access control) |
+| the analysis-side client against a hostile socket: a 2 MiB reply, 3 MiB with no length, 2 MiB chunked, a lying length, gzip | each refused (over the 1 MiB limit, not JSON, or unsupported encoding); intel reads as unreachable. A small honest reply is accepted |
+| the API with `AEGIS_INTEL_SOCKET` and `LLM_PROVIDER=none` (the Docker layout) | `/version` shows `llm: ollama (local) via intel`; scans that reach the LLM layer have `chatgpt_analysis`, and the stand-in logged the requests |
+| intel stopped, the API still running | a scan returns `partial` with "LLM analysis through the intel service failed", which is right. But `/ready` still shows `llm: up ... via intel`: the client caches the first capabilities answer for the life of the process. CR-22 |
+| SIGTERM to the API | the server logged its shutdown, but the two spare workers' `aegis_worker_<pid>_*` folders stayed (reproduced twice). uvicorn re-raises the signal after shutdown, so `atexit` (`service.close`) does not run. No worker process was left; the next start's sweep removes the folders. CR-21 |
+| `pytest` API auth, upload auth, outputs and API, intel reply limit, intel service, intel TLS, closed limits | 159 passed |
+
+The Docker and Kubernetes layouts are checked in part 2.20 (F15), as the plan says.
+The intel socket file is created mode 0666; the Dockerfile puts it in
+`/run/aegis/intel`, mode 0750 `intel:intel-clients`, so only the analysis service's group
+reaches it.
+
+### Part 2.16: F11 rule packs (Python 3.14.2)
+
+`tools/rulepack.py` and `--update-rules` from a detached worktree of `4a39638`, with the
+isolation of part 2.1. Two throwaway Ed25519 key pairs (k1, k2) made in a temporary
+folder; the keys were never written to the repository. The test pack adds one inert
+rule, `Review_Pack_Marker_2216`, that matches the text `AEGIS-PACK-MARKER-2216`; a
+plain text file holding it was the scan target.
+
+| Run | Result |
+|---|---|
+| baseline scan | `Clean` 0, rules `bundled with 4.9.0`, marker rule not hit |
+| `verify`: the k1 pack with k1, with k2; a tampered copy with k1 | OK (version 2026.12.8, 6 files); "signature does not match any trusted key"; the same |
+| install with `RULEPACK_PUBLIC_KEYS` empty | refused: "no trusted public key configured", exit 1 |
+| an unsigned pack | refused: "signature file missing", exit 1 |
+| a pack signed by k2 with only k1 trusted; a tampered pack | refused: "signature does not match any trusted key", exit 1 |
+| a signed pack whose rules do not compile | refused: "rules do not compile"; the `.staging-*` folder was removed |
+| after the five refusals | still `Clean` 0 with the bundled rules: the active rules did not change |
+| the valid pack 2026.12.8 | installed (exit 0); the next scan: `High` 65, `provenance.rules` "rule pack 2026.12.8", marker rule hit. `active.json` records the version and the signer fingerprint |
+| the same pack again; an older signed pack 2026.12.7; the older pack with `--allow-downgrade` | refused: "not newer than installed 2026.12.8" twice; `--allow-downgrade` refused with the pointer to a signed rollback. The rules stayed 2026.12.8 |
+| `rollback` of a signed pack of the bundled rules as 2026.12.12, signed with k1 | installed; `active.json` has `rollback_of: 2026.12.5`; the marker rule no longer hits (`Clean` 0) |
+| the key removed (`RULEPACK_PUBLIC_KEYS` empty) | the scanner uses the bundled rules and warns "signed by key ..., but no key is configured ... not used", on the console and in the log |
+| only k2 trusted (the active pack's signer is untrusted) | bundled rules, with "which is no longer trusted: not used" on the console and in the log; a k2 pack 2026.12.9, older than the untrusted 2026.12.12, then installs, as the compromise-recovery steps say |
+| validly signed hostile packs (k2): `../escape.yar`, `rules/../../escape2.yar`, an absolute path, a symbolic link, a hard link, a file not in the manifest, a hash mismatch, `bin/run.sh`, version `../../2026` | each refused ("unsafe entry", "manifest does not list exactly the files", "hash mismatch", "unexpected file", "not numeric"); no file was written outside the `rulepacks` folder |
+| a validly signed pack with version `9999.1` | installed. This is the compromised-key case of RULE_PACKS.md: the remedy is to remove the key, shown above |
+| `pytest tests/test_rulepack.py` | 54 passed. A running scanner picking up a new pack before its next scan is covered by `tests/test_cache_keys.py::test_rule_change_on_disk_is_used_by_the_next_scan` |
+
+The signature is checked before the archive is opened, so only a trusted signer can make
+the installer expand a pack (members are capped at 2,000 files of 20 MiB each, with no
+cap on the total). That is within the trust model and is not recorded as a finding.
+No new finding in this part.
+
+### Part 2.17: F12 GUI (Python 3.14.2)
+
+From a detached worktree of `5fb049c`, with the isolation of part 2.1, on the Mac's own
+display (1440 x 900). The hands-on pass on screen (decision 4) was not done: the owner
+was away.
+
+| Run | Result |
+|---|---|
+| `RUN_GUI_TESTS=1 pytest tests/test_gui_smoke.py` | 4 passed |
+| `pytest tests/test_gui_delivery.py tests/test_gui_integration.py` | 16 passed |
+| `.github/desktop/gui_tour.py` at scale 1, 1.25 and 1.5 | exit 0 each. Verdicts `invoice.pdf` Critical, `notes.docx` Clean, `statement.eml` Critical; all 10 pages shown; no clipped label. At 1.25 and 1.5 the window was fitted to the screen (1440 x 820), below the app's minimum (1280 x 825 and 1536 x 990), so cut-off labels would be recorded, not counted; none was found |
+| the tour's screenshots | not valid evidence. All 32 images showed another application's window (Finder) that was in front of the app: `shot()` grabs the screen area where the window is, and `app.lift()` did not bring it in front on macOS. The images held private file names, so they were deleted at once; none left the scratchpad. CR-23 |
+| temporary folders | each tour run leaves an `aegis_gui_tour_*` folder (10 older ones remain from earlier runs; the 3 from this part were removed). CR-23 |
+
+The verdicts and the label measurements come from the widgets, not from the images, so
+they stand. Settings saved and read back are covered by the GUI tests above. A visual
+check of the pages still needs decision 4: the owner, or Claude with screenshots once
+the window is reliably in front.
+
+### Part 2.18: F13 tools (Python 3.14.2)
+
+From a detached worktree of `8d16558`, with the isolation of part 2.1. Synthetic inputs:
+5 inert lures from the corpus as "malicious" (folders `FamA`, `FamB`), 4 benign corpus
+files, a labels file, and an mbox of 3 messages (one repeated). `rulepack.py` was run
+in part 2.16.
+
+| Tool and run | Result |
+|---|---|
+| `evaluate.py --malicious --benign --labels` (labels `sha256,family`, as `build_fuzzy_db.py` documents) | exit 0; 5 malicious and 3 benign measured (`.txt` skipped as unsupported); 100 % detection, 0 % false alarms; 2 partial scans reported apart. But "Malicious files without a family label: 5 of 5": `tools/splits.load_families` takes the family from the third column (`sha256,type,family`), so a two-column file gives no labels, with no warning. CR-24 |
+| the same with `sha256,type,family` | 0 of 5 unlabelled; the family table and the 15 % warning appear |
+| `evaluate.py --split test` | exit 0; only the test part (0 malicious, 2 benign with this seed) |
+| `evaluate.py`, a `--malicious` folder that does not exist | exit 0, and a report saying "Malicious files scanned: 0". CR-24 |
+| `evaluate.py`, a `--labels` file that does not exist | exit 0, labels silently empty. CR-24 |
+| `evaluate.py`, empty folders | exit 1, "No supported files found." |
+| `calibrate_weights.py` | exit 0; `features.jsonl`, `weights.json`, `weights.override.yaml` and `summary.md` in the output folder only. `detectors/indicators.yaml` and `detectors/scoring.py` unchanged (SHA-256 before and after), and `git status` clean |
+| `calibrate_weights.py --features-in` (re-use) | exit 0 |
+| `calibrate_weights.py`, a `--malicious` folder that does not exist | exit 0 and a report on 3 files with "detection 0.0 %". CR-24 |
+| `calibrate_weights.py --features-in` a missing file | exit 1 with a Python traceback (`FileNotFoundError`). CR-24 |
+| `calibrate_weights.py` with no input | exit 2, a clear usage error |
+| `build_fuzzy_db.py` (folder families; then labels and `--benign`; then `--merge`) | 4 signatures (1 file too small); with `--benign`, 1 signature that matched a benign file dropped and listed in `*.benign-matches.local.json`; the merge adds 1 new and counts 3 duplicates. The output holds digests, SHA-256 and family names only |
+| `build_fuzzy_db.py`, a missing folder; a `--merge` file that is not JSON | exit 2 "not a folder"; exit 1 with a Python traceback (`JSONDecodeError`). CR-24 |
+| `profile_layers.py` a folder; `--list` with a missing entry; no input | per-layer times, slowest files and verdicts, `--out` JSON; the missing entry counted as 1 error; exit 2 "no files" |
+| `mbox_to_eml.py` | 2 messages written, 1 duplicate skipped; `--limit 1` writes 1; a missing mbox and a PDF exit 1 with 0 written |
+| `pytest` calibrate, evaluation, fuzzy db, mbox, profile and tools-path tests | 31 passed |
+
+### Part 2.19: F14 packaging (Python 3.14.2, macOS arm64)
+
+From a detached worktree of `6a811ed`, with the isolation of part 2.1. The clean venv
+was made with `uv` from Python 3.14.2 and filled from the hash-pinned
+`requirements.lock` (packages missing from the local cache came from PyPI).
+
+| Run | Result |
+|---|---|
+| `pip wheel --no-deps .` | `hybrid_ransomware_detector-4.9.0-py3-none-any.whl` (533 KB, 112 entries): the 5 YARA files under `aegis_sentinel_rules/`, `api/scan_result.schema.json`, entry points `hrd-scanner`, `hrd-scanner-gui`, `aegis-api`, `aegis-intel`. No `.env`, key, test or cache file |
+| `uv pip install --require-hashes -r requirements.lock` into the clean venv | failed: `yara-python` 4.5.4 has no macOS wheel for Python 3.14 and builds from source; the build is universal2 (arm64 + x86_64) and compiles against Homebrew's default OpenSSL, now 4.1.0, where `ASN1_STRING` is opaque (`incomplete definition of type 'ASN1_STRING'`). CR-25 |
+| the same with `ARCHFLAGS="-arch arm64"` and `CFLAGS`/`LDFLAGS` for `openssl@3` (3.5.9) | installed; `yara` 4.5.4 imports. This Mac's project venv was built the same way (its `yara` links `openssl@3`) |
+| the wheel installed, `hrd-scanner --version` from a folder outside the repository | `hybrid-ransomware-detector 4.9.0` |
+| `hrd-scanner --capabilities cli` | every production layer `up` (YARA included), `production_problems` empty; emulation, LLM, VirusTotal and sandbox disabled as configured |
+| `hrd-scanner --scan-file` 4 corpus files | `invoice.pdf` Critical 100, `clean.docx` Clean 0, `setup.exe` Low 20, `lure.eml` Critical 100; `provenance.rules` bundled, 5 files: the rules load from the installed package |
+| `python build.py` | exit 0. The smoke test passed: `--version` 4.9.0, `clean.pdf` Clean, `invoice.pdf` Critical, every production layer up (YARA 5 rule files, QR through pyzbar), the GUI toolkit bundled. `dist/hrd-scanner-4.9.0-macos-arm64.tar.gz` (260.5 MB); `SHA256SUMS` verifies |
+| the archive's contents | 8,417 entries; names that look like secrets are only library CA bundles (`certifi`, `botocore`) and AWS SDK metadata; no `.env`, key or report |
+| the built `hrd-scanner` on 6 corpus files | `invoice.pdf` Critical 100, `clean.docx` Clean 0, `setup.exe` Low 20, `parcel.zip` Critical 100, `lure.msg` Critical 100, `budget.xlsx` High 70: the same as the CLI in part 2.9 |
+| `pytest tests/test_packaging.py tests/test_macos_packages.py` | 71 passed |
+
+Windows and Linux binaries are left to the release workflow, as the plan says. The build
+folders stayed in the worktree, which was removed after this part.
+
+### Part 2.20: F15 Docker deployment (not run on this Mac)
+
+Docker Desktop was not running (`docker info`: no socket at `~/.docker/run/docker.sock`),
+and starting it is the owner's decision (decision 3), which was still open. Without
+it the `compose` plugin is not available either, so `docker compose build`,
+`docker compose config` and `deploy/check-deployment.sh` were **not run**. What ran
+without a daemon, from a detached worktree of `45075b1`:
+
+| Run | Result |
+|---|---|
+| `pytest tests/test_deploy_env_version.py tests/test_deploy_settings.py tests/test_deployment.py` | 39 passed |
+| `bash -n` on `deploy/backup.sh`, `deploy/restore.sh`, `deploy/check-deployment.sh`, `deploy/kubernetes/verify-cluster.sh`, `deploy/kubernetes/content-update.sh` | no syntax error. `shellcheck` and `hadolint` are not installed here |
+
+Part 3.6 reads these scripts. The deployment checks still need either Docker Desktop
+started by the owner or the `docker` and `k8s-verify` workflows in CI.
+
+### Part 3.1: R1 review of `scoring.py`, `signals.py`, `indicators.yaml`
+
+Read at `3f43378` with the six questions of the brief (correct, safe against a hostile
+file, bounded, tested, clear, nothing unused). Checks run in a scratch folder with the
+project venv.
+
+| Check | Result |
+|---|---|
+| weights used in `scoring.py` against `indicators.yaml` | every `m.W_*` used exists in `weights`, and every weight is used; every indicator name emitted has an entry in `indicators`, and every entry is emitted; no category differs between the code and the registry |
+| caps and the semantic-only rule | semantic 24 plus statistical 20 is 44, under `semantic_only_max` 49, so the two soft categories together stay Medium; technical, reputation and dynamic count as hard signals, as documented |
+| `WEIGHTS_OVERRIDE` values (`Registry.with_overrides` checks only names and dict-or-number shape) | `W_LOCAL_DB: .nan`: a local-database hit scores **49 Medium, `is_malicious` false**. `W_LOCAL_DB: "100"`: scoring raises `TypeError` for any database hit. `W_YARA.high: -500`: risk score -500, verdict "Critical" (`_band` falls through), `is_malicious` false. `W_YARA` with only `high`: every YARA match raises `KeyError: 'medium'`. `check_config` only checks that the file exists. CR-26 |
+| `core/sandbox.summarise_report`, the signature severity | `int(s.get("severity") or 1)`: a CAPE report with severity `"high"` or `"2.5"` raises `ValueError`, so the whole report is lost, not just that field. CR-27 |
+| allowlist | the evidence is kept and not scored unless the local database also has the hash; `is_malicious` false. As documented |
+| container scoring | an archive, mail, web page or embedded file is scored as its worst member, prefixed; member categories are kept, so the caps and the semantic-only rule still apply |
+| clarity | one scorer per layer in `SCORERS`, typed signals with unknown keys refused (`Signals.from_dict`). `_embedded` reuses the indicator name `mail_archive_password_in_body` for a document opened with a password from the message; the label then says "archive" for a document. Minor, noted under CR-26's fix list as a naming clean-up, not a separate finding |
+
+Tests that would catch a regression exist for the scoring rules (`tests/test_scoring*.py`
+and the regression corpus); none feeds a bad override or a non-numeric sandbox severity.
+
+### Part 3.2: R1 review of `ml_classifier.py`, `llm_backends.py`
+
+Read at `39d730e`. Checks run with the project venv in a scratch folder.
+
+| Check | Result |
+|---|---|
+| ML feature extraction bounds | reads at most 8 MiB; windows capped at 2,048; PE sections capped at 96 and imports at 512. A crafted 8 MiB PE with 96 sections of 8 MiB each: `extract_features` 1.44 s (one 8 MiB entropy 0.05 s). Bounded |
+| ML model loading | `joblib` (pickle) loads only a file owned by the user or root and not writable by group or others, of the expected format and feature list, saved by the same scikit-learn version; otherwise the rule engine is used and `load_error` says why. Saved models are 0600 |
+| ML `entropy_tail` | computed on the last 4 KiB of the first 8 MiB, not of the file, although the module documentation says "the last 4 KiB". For files over 8 MiB, an encrypted tail (intermittent encryption) is not seen by this feature. CR-29 |
+| LLM prompt | system role holds the instructions; the document goes in the user role between `<UNTRUSTED_DATA_nonce>` markers with a fresh nonce; temperature 0; JSON asked for. `PROMPT_VERSION` keys the cache to the prompt text |
+| LLM failures | an empty, non-JSON or verdict-less reply, an HTTP error or an exception is "no opinion" with `error`, so the scan is `partial`, not clean |
+| LLM reply parsing (`_parse_analysis`) | `"is_suspicious": "false"` and `"no"` give `is_malicious` **true** (`bool()` of a non-empty string), with the reply's confidence; `"confidence_score": NaN` becomes 1.0 (`min(1.0, nan)` is 1.0); `explanation` is passed on as any JSON type (a dict was kept) and any length (50,000 characters kept), into the report and JSON Lines. CR-28 |
+| LLM output size | OpenAI requests set `max_tokens` 1000; Ollama requests set no `num_predict`, so the reply length is bounded only by the time-out. Part of CR-28 |
+| `auto` provider | prefers a reachable local Ollama, falls back to OpenAI only with a key and logs that documents leave the machine. As documented |
+
+The semantic category is capped at 24 points and cannot reach High alone, so CR-28 can
+at most add a Low or Medium verdict to a clean file; it is still wrong behaviour.
+
+### Part 3.3: R2 review of `gui.py` and `aegis_gui` outside `pages/`
+
+Read at `71119f6` (`app.py` 572 lines, `detail.py` 524, `formatting.py` 371,
+`integration.py` 204, `state.py` 154, `widgets.py` 110, `common.py` 73, `gui.py` 30).
+The page modules follow in part 3.4.
+
+| Check | Result |
+|---|---|
+| exploratory `mypy --check-untyped-defs` over `gui.py` and `aegis_gui` (counted, not fixed) | 14 errors in 5 files (`state.py` 6, `settings.py` 3, `app.py` 2, `integration.py` 2, `widgets.py` 1): missing annotations, `winreg` names on macOS, `store` reassigned after a `None` default. None is a defect on its own |
+| threads and Tk | the canary check and the outbox and cloud deliveries run in daemon threads and hand results back through `self.bus` (a queue) that `_poll` reads on the Tk thread; scans go through the controller and the log through a queue handler. No Tk call from a worker thread was found |
+| settings | `gui_settings.json` holds only folders, extensions, interval and switches, written through a temporary file; secrets go to the OS keyring and never to `.env` (`integration.SECRETS`); every change is validated with `validate_config` before anything is saved |
+| `apply_settings` number fields | `_convert` catches `ValueError` only: `"inf"` or `"1e400"` in a number field raises `OverflowError` out of the save handler, so no message is shown. CR-30 |
+| opening links and files | `formatting.open_path` passes a path as one argument to `open` or `xdg-open` (no shell). The detail window's "Open VirusTotal report" passes `vt["permalink"]` to `webbrowser.open` unchecked; the engine builds it from the hash, but the Reports page also shows saved report files, whose `permalink` is not checked to be an `https://www.virustotal.com/` address. On macOS `webbrowser.open` goes through `open`, which also starts other URL schemes. CR-30 (defence in depth: the report folder is the user's own) |
+| "Open folder" of a mailbox result | `open_path(Path(file_path).parent)` with an `imap://...` path opens `imap:/...`, a mail URL, not a folder. Part of CR-30 |
+
+### Part 3.4: R2 review of `aegis_gui/pages/`
+
+Read at `4c69c92` (1,678 lines in 11 modules; `protection.py` 319, `settings.py` 292,
+`dashboard.py` 275, `outputs.py` 232 are the largest).
+
+| Check | Result |
+|---|---|
+| destructive actions | removing canaries, restoring a quarantined file, deleting one permanently and replacing the vault key each ask first (`messagebox.askyesno`); restore and delete errors are shown, not raised. Deploying canaries needs a scan folder that exists |
+| key backup | export asks for the passphrase twice (10 or more characters); import with a different key installed asks before replacing and keeps the old key as `.bak` |
+| network and slow work | the e-mail and upload tests (`outputs.py`) and autostart changes (`settings.py`) run in threads and report through `app.bus` |
+| hash-database import (`database.py`) on the Tk thread | 300,000 rows (14 MB) validated and copied in 0.24 s: no freeze worth moving. `RansomwareScanner.import_hash_database` assumes the data folder exists: called directly on a fresh home it fails with `No such file or directory: ...data_file.csv.tmp`; the CLI and the GUI create the folder first, so users are not affected. Added to CR-30's fix list |
+| Reports page | lists at most 120 files; a `.json` report is shown as a summary plus its first 60,000 characters, other files as text; read errors are shown in the viewer. Files are read whole before the cut, which is fine for the app's own reports |
+| automatic-quarantine choice | written to `.env` from a fixed list of choices and applied to the running scanner |
+| secrets on the Outputs page | entry fields are cleared after saving; stored values are shown masked (`mask_key`) |
+
+No new finding in the pages.
+
+### Part 3.5: R3 review of `tools/`
+
+Read at `f6bca2d` (1,432 lines in 8 tools). Their behaviour was exercised in part 2.18.
+
+| Check | Result |
+|---|---|
+| exploratory `mypy --check-untyped-defs tools` | 6 errors in 3 files: dict value types in `calibrate_weights.py` and `profile_layers.py`, a global scanner typed optional and an unannotated set in `evaluate.py`. No defect behind them |
+| external commands | only `refresh_locks.py`: `uv pip compile` and `pip-audit --disable-pip --require-hashes` as argument lists (no shell), writing only to an output folder that may not be the repository; tracked locks are never touched. It resolves for Python 3.12 (`--python-version 3.12`), which is why the locks have no Python 3.14 wheel for `yara-python` (CR-25) |
+| sample handling | `evaluate.py` and `calibrate_weights.py` scan in a `spawn` pool with the cache, sandbox, VirusTotal and LLM off unless asked, and the product's per-worker memory limit; on macOS no memory limit applies (documented in the code, L-C9). `profile_layers.py` scans in this process and is meant for benign folders. `build_fuzzy_db.py` only reads bytes and writes digests. `mbox_to_eml.py` only splits the mailbox |
+| `calibrate_weights.py` proposals | each proposed weight is clamped with `max(0.0, min(100.0, w))`; a NaN coefficient would become 100 there (`min(100.0, nan)` is 100.0). Seen by reading, not reproduced; added to CR-24's fix list |
+| `splits.py` | deterministic family-grouped split (SHA-256 of seed and group); the label-layout gap is CR-24 |
+
+No new finding in this part.
+
+### Part 3.6: R3 review of `deploy/` scripts
+
+Read at `9ca4bc0`: `backup.sh` 53, `restore.sh` 57, `check-deployment.sh` 60,
+`kubernetes/content-update.sh` 106, `kubernetes/verify-cluster.sh` 572 lines; `isolation_check.py` 205,
+`kubernetes/base/isolation_gate.py` 350, `kubernetes/check_manifests.py` 563 lines. Nothing was run
+against Docker or a cluster (decision 3); `bash -n` is clean on every script.
+
+| Check | Result |
+|---|---|
+| `restore.sh` order | each volume is emptied (`find /v -mindepth 1 -delete`) before its archive is unpacked; a corrupt or truncated `.tar.gz` therefore leaves the live volume empty. The archive is never tested first (`tar -tzf`). CR-31 |
+| `backup.sh` file modes | `umask 077` covers files made by the script, but the volume archives are written inside `docker run --user 0` with the image's umask, so on Linux they are root-owned with default modes. CR-31 |
+| `&&` lists under `set -e` | safe in both scripts: a failing step still fails the script |
+| `check-deployment.sh` | its `chmod 0644` acts only on a temporary copy of the secrets |
+| `content-update.sh` | names `--context` and namespace on every call, asks first, validates image and ConfigMap names and the pack size (900,000 bytes), scales the Deployment back in an `EXIT` trap; the Job has `backoffLimit: 0`, `activeDeadlineSeconds: 600`, `restartPolicy: Never` |
+| `verify-cluster.sh` | `set -uo pipefail` (no `-e`, each check is counted); every `kubectl` call names `--context` and namespace; a Pod is deleted only after its ReplicaSet owner is checked; temporary objects and marker files are removed in an `EXIT` trap |
+| `check_manifests.py` | `yaml.safe_load_all` only |
+| `isolation_gate.py` write probe | removes its probe file if the write succeeds. `isolation_check.py` instead appends `x` to the real `allowlist.txt` when the content mount is writable, so a failed check leaves the allowlist changed. Added to CR-31 |
+| exploratory `mypy --check-untyped-defs` on the three Python files | 1 error: `RESULTS` in `isolation_check.py` needs an annotation. No defect behind it |
+
+One new finding: CR-31.
+
+### Part 3.7: R4 review of the files changed after the audit
+
+Read `git diff 75e59e0..7f9a850` outside `docs/` (69 files, +2,505 and -150): the detector, engine,
+core and API changes, `RansomwareScanner.py`, the deploy scripts (part 3.6) and the new workflows and
+`.github/` helpers. The 16 test files changed in that range were run in a detached worktree with a
+temporary home: 422 passed, 8 skipped.
+
+| Change | Result |
+|---|---|
+| `core/http.SharedRateLimiter` (E4) | file created `0600`, read and written under `flock` (`msvcrt.locking` on Windows); a value more than an hour ahead is ignored; any file error falls back to the per-process pace. Sound |
+| `core/folder_watch._in_own_temp_folder` (A4) | narrows the old rule (any path part starting `hrd_` was skipped) to folders inside the system temp folder. Still decided by name only: a file at `$TMPDIR/hrd_evil/payload.exe` or `$TMPDIR/x/hrd_a/b.exe` returns `True` and is not scanned by the folder monitor, and any program can make such a folder. On Windows the temp folder is inside the user's home, which users may watch. CR-32 |
+| `detectors/pe_analysis` signature past the read (D8) | reads the 9-byte `WIN_CERTIFICATE` header from disk only when the read was cut; same M23 test as before |
+| `detectors/container_extractor` (D11) | decompressed `Scripts`/`Payload` streams count against the byte budget whether or not their cpio is readable; a stream expanded by the XAR layer is counted for both decompressions, which errs toward "too large", never toward a missed member |
+| `detectors/macro_analysis` windowed import | stands in `os.devnull` for missing `stdout`/`stderr` during the `olevba` import and puts `None` back after |
+| `detectors/embedded_content`, `script_analysis`, `engine/completeness` (D7, D10) | skipped installer streams, notebooks past 64 MiB, script text past the read and a locked member past the 200 listed now show as partial or locked |
+| `detectors/emulation` (D9) | a `.jse` without an encoded block is emulated as plain script |
+| `engine/workers`, `helper_processes` (PR-M1) | Windows job adds `JOB_OBJECT_LIMIT_JOB_MEMORY`; on macOS the watchdog adds tracked helpers that are still the same process |
+| `engine/validation._worker_memory` (WM-1) | refuses `0 < WORKER_MEMORY_MB < 1024` on Linux with isolation on |
+| `core/rulepack._public_keys` (A5) | a malformed key is skipped with a warning; no valid key still refuses a signed pack |
+| `api/limits.env_number`, `SAFE_EXT` (A7) | one copy shared by the API and the intel service; same checks |
+| `RansomwareScanner._allow_file` | reads the last byte in binary mode before appending |
+| new workflows (`b4-validation`, `desktop-platforms`, `k8s-verify`, `rerun-unstarted`) | `contents: read` or `permissions: {}` with job-level grants; actions pinned by SHA; `workflow_dispatch` inputs reach shell only through `env`; `rerun-unstarted` runs from the default branch, checks out no code from the triggering run and stops at the third attempt |
+| exploratory `mypy --check-untyped-defs` on six changed modules | no issues |
+
+One new finding: CR-32.
+
+### Part 3.8: R5 review of `engine/workers.py`
+
+Read at `14d58e1` (1,465 lines; branch coverage 93% after part 1.4). Exploratory
+`mypy --check-untyped-defs engine/workers.py`: no issues.
+
+| Check | Result |
+|---|---|
+| parent reads a worker message | `recv_bytes(MAX_REPLY_BYTES)`, then JSON, then `check_reply` before any field is used; a message over the limit is refused without being read into memory |
+| message shapes | every kind has a fixed shape (`ready`/`clear` without payload, `error` text cut to `MAX_ERROR_CHARS`, log records without `args`, `exc_info` or dunder keys, container signals rebuilt through their dataclass, sandbox task ids bounded, provisional results naming their stopped layers at `timeout`, a snapshot for another file refused) |
+| a member contribution with `points: 10**400` (an integer JSON can carry) | `math.isfinite` raises `OverflowError`, not `InvalidReply`; `_receive` turns any other exception into `dead`, so the file still fails closed, but it is reported as a dead worker, not as an invalid reply. CR-33 |
+| `risk_score` of an `ok` result | type and finiteness are checked, not range: `-10**30` is accepted. A worker that lies can already claim a clean verdict (H6 residual), so this adds no evasion; it can put an out-of-range score into reports. CR-33 |
+| time and memory limits | checked after every progress message, so a chatty worker cannot run past them; on macOS the watchdog counts the worker's tracked helpers (part 3.7) |
+| stopping a worker | macOS: verified descendant generations; other POSIX: its own process group (`setpgid(0, 0)`, signalled only when the worker leads it); Windows: Job Object with kill-on-close. The worker's temp folder is removed by the parent |
+| stale-folder sweep | only `aegis_worker_<pid>_*` folders whose pid is not alive (in doubt: alive; Windows `OpenProcess` access-denied counts as alive); `shutil.rmtree(..., ignore_errors=True)` does not follow a symlinked folder |
+| start failure | closes both pipe ends and removes the new temp folder, since no live pid would protect it from the sweep |
+
+One new finding: CR-33.
+
+### Part 3.9: R5 review of `detectors/container_extractor.py`
+
+Read at `16ed817` (1,172 lines; 88% line coverage in part 1.4). Behaviour against archives was
+exercised in part 2.7; this part reads the code paths.
+
+| Check | Result |
+|---|---|
+| where members are written | every member gets its own numbered folder in a `hrd_unpack_` sandbox, under a flattened name (`_target`: base name only, unsafe characters replaced, right-to-left mark removed, Windows device names and dot-only names replaced); the sandbox is removed when the `with` block ends, also after an exception |
+| path and link checks | `_admit` refuses unsafe paths and link entries for every format before extraction; 7-Zip images are streamed with `7z e -so` one regular file at a time, so 7-Zip never writes a file |
+| byte budget | ZIP and image members are streamed through the budget and cut as soon as they pass it; declared sizes, member count and per-member ratio are checked first. 7z (`py7zr` 1.1.4) writes the admitted members itself and the real size is checked afterwards, so its bound relies on `py7zr` keeping to the declared sizes, which `_limits_ok` has already checked against the budget. Not tested with a lying header here |
+| 7z results | a member is taken only if its resolved path is inside the raw folder, is a regular file and not a link |
+| passwords | per-thread extra passwords (from the e-mail) first, then the defaults and the archive's name; every attempt is inside the worker's time limit |
+| nesting | depth over `max_depth` marks a bomb; disk images nest at most two levels |
+| failures | any exception while walking marks the rest of the archive unreadable and the scan goes on with what was read |
+
+No new finding in this part.
+
+### Part 3.10: R5 review of `RansomwareScanner.py`
+
+Read at `b3e74a4` (1,139 lines). The autostart and shortcut commands were read, not run (standing
+constraint). CLI probes ran in a detached worktree with a temporary home.
+
+| Check | Result |
+|---|---|
+| external commands | `launchctl`, `systemctl --user` and `crontab` as argument lists, no shell; the launchd plist is written with `plistlib` (L-C5) |
+| paths written into start-up entries | the cron line, the systemd `ExecStart` and the Linux `.desktop` `Exec` put the interpreter and script paths in double quotes without escaping `%`. Cron turns `%` into a newline, systemd expands `%` specifiers and `.desktop` files treat `%` as a field code, so an install path holding `%` gives a broken start-up entry. Seen by reading, not run. CR-34 |
+| `--resume-pid abc` | `ValueError` traceback (exit 1) instead of a message; `--resume-pid 99999999` is refused with a clear line |
+| `--import-database` | a missing file gives a clear error; a file with only the header (`FileName,md5Hash,Benign`) is accepted as "validated, 0 entries" and replaces the working hash database. Rows are counted, not checked. CR-34 |
+| containment release | resumes only pids the tripwire recorded; unlocking is logged with the user name |
+| exploratory `mypy --check-untyped-defs` | 22 errors, mostly `CONFIG` values typed `object` and `sys.stdout.reconfigure`; no defect behind those read |
+
+One new finding: CR-34.
+
+### Part 3.11: R5 review of `detectors/mail_analyzer.py`
+
+Read at `181d476` (1,079 lines). Mail behaviour was exercised in part 2.7; inert test messages
+were built in the scratch folder and deleted.
+
+| Check | Result |
+|---|---|
+| attachments on disk | each in its own numbered folder of a `hrd_mail_` sandbox under a flattened name (base name, right-to-left mark removed, unsafe characters replaced, leading dots and device names removed); the sandbox is removed when the `with` block ends |
+| limits | message size checked before reading; attachment count and total bytes bounded, and anything over them is reported as `attachments_skipped`, which makes the scan partial (`engine/completeness`); body text cut at 200,000 characters and reported |
+| charsets | punycode replaced (M22), `idna` and undefined charsets fall back to UTF-8 (M33) |
+| attached messages | `message/rfc822` parts are saved as `.eml` so the pipeline scans them with their own verdict; Outlook items nest at most 3 levels |
+| deep MIME nesting | an EML with an `.exe` attachment inside 900 nested `multipart/mixed` levels is read and the attachment found; at 2,000 levels `_leaf_parts` (recursive) raises `RecursionError` after 0.14 s, the message is reported "not analysed" (partial) and the attachment is not scanned. The standard parser had read it. CR-35 |
+| errors | any exception while analysing is kept as `mail.error` and shown as partial, not as clean and complete |
+
+One new finding: CR-35.
+
+### Part 3.12: R5 review of the least-covered modules
+
+The modules under 86% in part 1.4 that no earlier part read in full: `core/containment.py`,
+`detectors/fuzzy_hash.py`, `engine/config.py`, `engine/fsutil.py`, `engine/logs.py` and
+`core/tools.py`. Their own tests were run with coverage in a detached worktree at `442ea82`
+(temporary home): 85 passed, 2 skipped. The coverage of that selection alone is lower than the
+whole-suite numbers of part 1.4 (containment 81%, fuzzy hash 72%, config 70%, fsutil 68%,
+logs 77%, tools 84%); the uncovered lines were read.
+
+A first attempt passed a glob that matched no file, so pytest started the whole suite (in the
+worktree, temporary home); it was stopped at once and rerun with an explicit file list. My
+mistake, no effect outside the scratch folder.
+
+| Module | Uncovered lines read | Result |
+|---|---|---|
+| `core/containment.py` | 612-701: Windows process table, `NtSuspendProcess`/`TerminateProcess`, Restart Manager holders | Windows-only; checked by the Windows CI jobs, not on this Mac. A pid is signalled by number after the holder list is read, so pid reuse in that short window is possible (Restart Manager returns a start time that is not compared). Known race, noted as a residual, not a new finding |
+| | protection checks | own pid and its parent, pids 0, 1 and 4, critical Windows processes, protected names, other users' processes and root-owned system binaries are never stopped |
+| `detectors/fuzzy_hash.py` | file read errors, matching loop | read errors give no digest instead of an exception; a malformed signature database is logged and treated as empty; matches need the digest within the configured distance or similarity |
+| `engine/config.py` | rules folder lookup, runtime setup | rules from `rules/` beside the code, else the installed `aegis_sentinel_rules` package; `init_runtime` runs once and logs only where each secret came from, not its value |
+| `engine/fsutil.py` | `open_regular` errors, `write_atomic` failure clean-up | the file type is checked on the opened descriptor (a FIFO swapped in is refused); the temporary file is removed when the write fails |
+| `engine/logs.py`, `core/tools.py` | handler set-up, tool lookup fallbacks | no defect found |
+
+No new finding in this part.
+
+### Part 3.13: findings into the register
+
+CR-1 to CR-35 were written into [FINDINGS_REGISTER](FINDINGS_REGISTER.md) section 7, with a
+category and a proposed Stage 4 batch each; the batches are in the plan's section 12.1.
+No code was changed. Stage 4 waits for decision 5.
+
+### Part 3.13 follow-up (2026-12-08): CR-36
+
+Two notes from parts 3.9 and 3.12 were checked again before Stage 4.
+`detectors/container_extractor._stream_into` is an ordinary method (the `@staticmethod` at
+line 560 belongs to `_target`), so ZIP members are written through it as intended: no
+finding. The pid-reuse residual of part 3.12 in `core/containment.signal_processes` was
+reclassified as CR-36 (batch 4.4): the Restart Manager `ProcessStartTime` is read and not
+compared, and on POSIX nothing ties the pid to the holder found, so a reused pid could be
+stopped. Read only; no code changed.
+
+### Part 4.1: missed malicious input and scoring (branch `fix/4.1-missed-malicious`)
+
+Decision 5: on 2026-12-08 the owner answered "continue" to the batches of the plan's
+section 12.1. Every fix started with a failing test (run against the code before the fix);
+detection changes were compared on 60 inert files (the 13 corpus files, every example in
+`tests/fp_examples.py` and `tests/sy_examples.py` as written, and each `fp_examples` text as a
+`.docx`), scanned in-process with the LLM off, before and after each commit. Temporary home,
+null keyring.
+
+| Finding | Commit | Before | After | Tests |
+|---|---|---|---|---|
+| CR-32 | `cb63e43` | a payload in `<temp>/hrd_evil/`, `aegis_worker_1_x/`, `aegis_api_x/` or `hrd_unpack_x/` was never scanned; the old A4 test passed only through the bug (a watched folder named `aegis_worker_1` under the system temp folder was skipped) | scanned; only folders recorded by `detectors/own_temp.make` (and what is inside them) are skipped | `tests/test_folder_monitor.py`: 2 failed before, 15 passed after |
+| CR-35 | `d524690` | 2,000 nested multiparts: `RecursionError`, "not analysed", the `.exe` attachment not scanned | attachment found and scanned, body read, `structure_not_kept` makes the scan partial | `tests/test_mail_analyzer.py` (new test failed before) |
+| CR-12 | `c71d77b` | scanned ransom note (page image), LLM off: `Clean` 0, `complete`; with OCR missing, no reason given | OCR whatever the LLM setting: `Ransom_Note_Language` from the text, risk 40 (as the same text in `.txt` and a text PDF); OCR missing: partial with a reason; `--capabilities` has `ocr` | `tests/test_ocr_text_layers.py`: 4 failed before, 4 passed after |
+| CR-9 | `bacd472` | `display:none` injection span in a mail HTML body: `Clean` 0; in a web page: `suspicious` 15 | `confirmed` (risk 50 or more); a newsletter preheader hidden without injection phrasing: 0, not hidden content | `tests/test_html_hidden_injection.py` (new) |
+| CR-7 | `d32d227` | random bytes as `.xlsx`/`.docx`/`.pptm`: `encrypted_content` 70 and `partial` (macro parser error) | 70 and `complete`; a macro error on real Office content is still partial | `tests/test_encrypted_content_status.py` |
+| CR-8 | `d12e376` | unsigned injector, packed: `Medium` 40; with writable code: `Medium` 30 | `High` 60 and 50 (`pe_injection_corroborated` 20); injection alone stays `Low` 20; signed packed stays 40 | `tests/test_scoring_context.py` |
+| CR-10 | `d12e376` | ISO with a program attached to an e-mail: `Critical` 80 (`mail_risky_attachment` 45 plus the member); ISO alone 35, as a ZIP | no change; a test locks both | `tests/test_scoring_context.py` |
+| CR-6 | `984cf15` | a clean 80-line memo built on the same template as a TLSH signature: `fuzzy_family_match` 55, `High` (part 2.3: 72 at distance 16) | `Medium` 45 (`W_FUZZY_DOCUMENT_ALONE`); a program variant stays 72; a document with other hard evidence keeps the full weight. Owner's choice on 2026-12-08: the mix (cap documents only; threshold unchanged, since any distance up to 50 already gets full confidence) | `tests/test_fuzzy_document_cap.py`: 5 failed before, 5 passed after |
+
+The password-protected `.docx` case of CR-7 no longer reproduces: with a candidate password
+the embedded layer decrypts it and the scan is complete (risk 11, ML).
+
+First text-YARA attempt (CR-12) scanned extracted document text under the document's own
+extension. The comparison showed four harmless advisories as `.docx` at 90
+(`Ransomware_Shadow_Copy_Deletion`): the rules' prose guards key on `file_ext`. The text is
+now scanned as `txt`; each example as `.docx` then scores as its own text file does
+(`harmless-advisory` 40 through `Ransom_Note_Language`, the same as `advisory.html` before
+the change). Corpus comparison after each commit:
+
+| Commit | Files changed (of 60) |
+|---|---|
+| CR-12 | 4 harmful texts as `.docx` 0 to 65, 73, 90, 65; `harmless-advisory.docx` 0 to 40 (as its `.html`); corpus unchanged |
+| CR-9 | none |
+| CR-7 | `corpus-budget.xlsx` partial to complete (70 both) |
+| CR-8 | none |
+| CR-6 | none (no fuzzy signature matches the 60 files) |
+
+Correction to part 3.11: it said Python's parser had read the 2,000 levels and only
+`_leaf_parts` failed. The parser itself raises `RecursionError` near 1,000 levels (900 read,
+1,000 failed, on this Mac); 3.11's description of the cause was wrong, its result (attachment
+not scanned) right. The fix handles both: a flat read when the parser fails, and a walker
+without recursion.
+
+Whole branch at `984cf15` (detached worktree, temporary home): full suite 2,467 passed,
+10 skipped, 0 failed in 10 min 36 s (at `d12e376`, before CR-6: 2,462 passed, 10 skipped).
+`ruff check .`, `mypy` (71 source files) and `bandit -q -r ... -ll`, as in the quality
+workflow: clean. Pull request
+[#77](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/77), base
+`review/code-review-2026-12-07`, not merged. Not run here: the CI jobs on Windows and Linux.
+
+### Part 2.20 rerun (2026-12-08): F15 Docker deployment
+
+Decision 3 answered: Docker Desktop started on this Mac (client and server 29.9.3, Compose
+v5.7.0). `bash deploy/check-deployment.sh` at `cd7cbf1` (detached worktree) built
+`aegis-sentinel:4.9.0` and `aegis-sentinel-proxy:4.9.0` and passed in 2 min: 37 checks
+PASS, 0 FAIL. The analysis container has no route and cannot reach 1.1.1.1, 8.8.8.8 (TCP
+and UDP), the cloud metadata address, the Docker gateway, an IPv6 address or DNS; the intel
+service answers only with the token (401 without it), has no `/v1/fetch`, `/v1/proxy` or
+`/v1/http` (404), validates input (422) and refuses unknown e-mail fields (403). Both
+containers run without root, without capabilities, with `no-new-privileges`, seccomp, a
+read-only root and a `noexec,nosuid` `/tmp`; the detection content and the allowlist are
+read-only. Through the TLS proxy `/ready` is 200 with every required layer up, a scan
+returns Clean complete with LLM, VirusTotal and sandbox off, no result cache is left in the
+analysis container and `/version` without a token is 401. No new finding.
+
+### Part 2.17 on-screen pass (2026-12-08): F12 GUI
+
+Decision 4 answered. The GUI ran from `cd7cbf1` with a temporary home and `LLM_PROVIDER=none`,
+and every page was opened on screen (Dashboard, Scan, Monitoring, Protection, Alerts and
+cloud, Reports, Database, Logs, Settings) without starting a scan, autostart, a shortcut,
+canaries or a lock. The pages show the expected state for an empty home: hash database not
+imported, 5 YARA files compiled, VirusTotal key missing, LLM disabled, canaries not deployed,
+an empty vault, the missing `Downloads` folder marked "missing", and Diagnostics listing
+each layer that is off and why. `gui.log` holds no error. Finding: the Logs page opens
+scrolled sideways, so the start of every line is hidden (`LogsPage.on_show` and `append`
+call `see("end")` on a `wrap="none"` text box, which also scrolls to the end of the last
+line): CR-37. Not a finding: on a 1389x868 screen the window's bottom edge (the status
+line) is under the Dock; the window can be moved and resized.
+
+### Part 4.2: wrong results from bad values (branch `fix/4.2-bad-values`)
+
+Branch from the review branch at `cd7cbf1`, independent of part 4.1. Each fix began with a
+test that failed on the code before it:
+
+| Finding | Commit | Before | After |
+|---|---|---|---|
+| CR-26 | `db366f7` | override weights `NaN`, `-5`, `"x"`, missing or unknown table keys accepted; a NaN contribution made the risk score NaN | `ValueError`, and start-up refuses the file (`WEIGHTS_OVERRIDE=...`); NaN counts at its category cap; the score is clamped to 0 to 100 (10 tests failed before) |
+| CR-27 | `64b6696` | severity `"high"`, `"2.5"`, NaN or a list raised, and the whole sandbox report was lost; a text `malscore` raised | severity read as a number, a numeric string or low/medium/high/critical, otherwise 1; a bad `malscore` is 0 (17 test cases, 10 failed before) |
+| CR-28 | `20999b3` | `"is_suspicious": "false"` or `"no"` read as suspicious; NaN confidence 1.0; any explanation type and length; no Ollama output limit | JSON boolean or `"true"`/`"false"` only, otherwise no opinion with an error; NaN or infinite confidence refused; explanation a string of at most 2,000 characters; `num_predict` 1000 (14 of 18 cases failed before) |
+| CR-29 | `3301900` | `entropy_tail` of a 8.06 MiB file with a random tail: 0.0 (end of the 8 MiB sample) | above 7.5 (the file's real last 4 KiB) |
+| CR-33 | `380efc4` | member points `10**400`: `OverflowError`; risk `-1e30`, `100.5` accepted | `InvalidReply`; risk 0 to 100, points 0 to 1,000 (10 cases failed before) |
+| CR-34 | `b7c651b` | a header-only import replaced the hash database; `--resume-pid abc`: `ValueError` traceback; `%` copied raw into the unit, `.desktop` and cron lines | import refused, current database kept, refused rows counted; usage error, exit 2; `%%` (systemd, `.desktop`) and `\%` (cron) |
+| CR-24 | `5994b23` | a missing `--malicious` folder or `--labels` file: "0 malicious", exit 0; a `sha256,family` file gave no labels; tracebacks for a bad `--features-in` or `--merge`; a NaN coefficient became weight 100 | exit 2 naming the path; both label layouts read, a warning when none was read; clear errors (exit 2); the current weight is kept |
+
+The start-up entries were checked as the generated strings; no autostart was installed.
+Corpus of 60 inert files scanned at `cd7cbf1` and at `5994b23`: identical scores, statuses
+and YARA rules (no detection weight, threshold or rule changed). Full suite at `5994b23`
+(temporary home, LLM off): 2,514 passed, 10 skipped, 0 failed in 10 min 32 s. `ruff check .`,
+`mypy` (70 source files) and bandit as in the quality workflow: clean. CHANGELOG `54065ca`.
+Pull request [#78](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/78),
+base `review/code-review-2026-12-07`, not merged: every CI job passed (Linux, macOS and Windows,
+Python 3.9 and 3.12, coverage, lint, deployment, corpus).
+
+### PR #77 CI (2026-12-08): the macOS and Windows hang, found and fixed
+
+On PR #77 the test jobs on macOS (3.9, 3.12) and Windows (3.9, 3.12) stopped at the 25-minute
+job limit; Linux passed, and PR #78 (without the 4.1 changes) passed on every platform. Not
+reproduced at first on this Mac (Python 3.14.2 and a `uv` 3.12.16). A diagnostic run on a
+temporary branch (`diag/4.1-ci-hang`, `faulthandler_timeout=240`, verbose; deleted after) named
+the test: `test_mail_html_linear.py::test_hostile_html_is_analysed_in_linear_time[<a]`, held in
+the standard `html.parser` called by CR-9's `prompt_guard.html_hidden_injection`.
+
+| Check | Before | After |
+|---|---|---|
+| Cause | CR-9 read hidden HTML text with the stdlib `HTMLParser`, which is quadratic on unclosed tags before CPython 3.12.11 and 3.9.23. CI's macOS and Windows runners use 3.12.10 and 3.9.13; Linux and this Mac have fixed versions | a linear tag reader in `detectors/prompt_guard.py`: every character read once, attribute values and text unescaped, comments, script and style text skipped, a tag that runs to the end of the input dropped |
+| `HTMLParser` on 100 KB of `<a`, Python 3.12.10 (`uv`) | 10.3 s (1 MB: about 17 minutes) | not used |
+| New test `test_hostile_html_is_checked_in_linear_time_on_every_python` (9 shapes, 1 MB each, with `>` before, after or not at all), Python 3.12.10 | 7 failed at the 60 s timeout (6 min 40 s for the file) | passed; the two test files in 8 s |
+| New test `test_hidden_text_reading_follows_html_tag_rules` | passed on `HTMLParser` (one assertion corrected: `x` and `Ignore` joined form no word) | passed |
+| 20,000 random bodies, old reader (`HTMLParser`, Python 3.14) against the new one | | same findings and reasons on all 20,000 |
+| Windows run after the fix | | the hang gone; two failures. (1) `test_regex_guard`: the reader's attribute `=` regex took 0.52 s searched over a run of spaces (limit 0.5 s); replaced by a space skip and a character check; every detector pattern now at most 0.006 s here. (2) `test_job_object_caps_the_worker_and_its_helpers_together`: `MemoryError` in the parent under the 400 MB job |
+| Cause of (2), a CR-32 regression | `engine.workers` imported `detectors.own_temp`, which runs `detectors/__init__.py` and loads every detector: importing `engine.workers` held 198 MB and 1,806 modules (31 MB and 165 modules on the review branch) | `own_temp` moved to `engine/own_temp.py` (standard library only); new test `test_the_worker_module_does_not_load_every_detector` failed before the move and passes after |
+| Full suite | | Python 3.14.2: 2,478 passed, 10 skipped. Python 3.12.10 (`uv`): 2,402 passed, 23 skipped, 1 failed (`test_packaging`: no `setuptools` in that venv). Python 3.9.13 (`uv`, CI's 3.9 dependency set): 2,472 passed, 16 skipped |
+| ruff, mypy (71 files), bandit `-ll` | | clean |
+| PR #77 CI at `4984451` | | Linux, Windows (3.9, 3.12), macOS 3.12, coverage, lint, audit, corpus and deployment pass. macOS 3.9 was cancelled at the 25-minute limit at 86 % with 5 tests marked failed and no names (the job was cancelled before the summary); it passed here on 3.9.13 in 14.5 minutes and was re-run on CI: passed in 16 minutes. Every PR #77 check is green |
+
+Commits on `fix/4.1-missed-malicious`: `0c89183` (linear tag reader), `2e7ebfe` (the `=` regex),
+`4984451` (`own_temp` to `engine`). The file move landed in `2e7ebfe` instead of `4984451`, so
+`2e7ebfe` alone does not import; the branch head is correct and the history was not rewritten.
+An earlier run's macOS jobs were cancelled without starting (no hosted macOS runner available).
+
+### Part 4.3: reporting, notices and exit codes (branch `fix/4.3-reporting`)
+
+Branch from the review branch at `2e411a7`, independent of parts 4.1 and 4.2. Each fix began
+with a test that failed on the code before it:
+
+| Finding | Commit | Before | After |
+|---|---|---|---|
+| CR-1, CR-17 | `41891f5` | an unreadable or missing scan folder: a log warning, and "No files scanned." when nothing was read; a failed file scan, a JSON Lines file not written and alerts left in the outbox: exit 0 with log lines only; no flush command | the report lists "Folders not read: N" with each path and reason; `deliver()` returns `jsonl_error` and `alerts_undelivered`; `--scan-now` and `--scan-file` print each gap and exit 4 (`EXIT_INCOMPLETE`; exit 3 keeps priority; `--background` keeps running); `--flush-alerts` delivers the outbox once, exit 4 while any alert is queued (9 tests failed before) |
+| CR-13 | `a6955f8` | an Ollama or OpenAI read timeout read "unreachable" or "analysis failed"; a too-deep ZIP read "unpacking stopped at the size limits (zip bomb)" | "did not answer within the time limit"; "unpacking stopped: archives nested deeper than 3 levels" (the archive's own `zip_bomb_reason`) (2 tests failed before) |
+| CR-15 | `3d15be4` | "Removed N canary file(s)"; a changed canary kept and a renamed one (`.lockbit`) only in the log | `remove_report()`: the CLI and the GUI name the kept and renamed files; neither is deleted (2 tests failed before) |
+| CR-16 | `35f9a67` | only a CHM gap sent `incomplete_scan` | every `partial` or `locked` scan notifies, codes `partial_scan`, `locked_content` next to the CHM codes; not for a "layer unavailable" gap (install-wide, in the report header) nor a failed scan (its own `scan_failed`) (3 tests failed before) |
+| CR-18 | `0f03706` | `attachment_results[].name` held `.../hrd_imap_<random>/102.eml!/Remittance.pdf` | every text in the result uses `imap://me@example@imap.example/INBOX;UID=102`; both spellings of the temporary path (`/var`, `/private/var`) (1 test failed before) |
+
+Changed expectations, by design: `test_cli_scan_file_goes_through_a_worker` (a timed-out
+scan now exits 4); `test_other_partial_scans_send_the_notice_too` (was "send no notice", the
+CHM-only rule of L-D7 ii); three stalled-layer tests (`test_sandbox_provisional`,
+`test_slow_layer_deadline`, `test_external_deadline`) now also receive the incomplete-scan
+notice. Corpus of 60 inert files scanned at `2e411a7` and at `0f03706`: identical output
+(scores and statuses). Each of the five commits on its own: `ruff check .` and `mypy` (70
+files) clean, tests collect. Full suite at `0f03706` (temporary home, LLM off): 2,459
+passed, 10 skipped, 0 failed in 10 min 40 s. bandit as in the quality workflow: clean.
+CHANGELOG `2be797d`. Pull request
+[#79](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/79), base
+`review/code-review-2026-12-07`, not merged: all 12 CI checks passed (Linux, macOS and Windows,
+Python 3.9 and 3.12, coverage, lint and types, deployment, dependency audit, corpus).
+
+### Part 4.4: services, settings and files (branch `fix/4.4-services-settings`)
+
+Branch from the review branch at `f245efe`, independent of parts 4.1 to 4.3. Each fix began
+with a test that failed on the code before it:
+
+| Finding | Commit | Before | After |
+|---|---|---|---|
+| CR-11 | `e8e4376` | `virustotal_api_url` read nowhere; the lookup, upload, large-file upload URL and analysis poll wrote `https://www.virustotal.com` in full | setting removed (no environment variable set it); every call built from `engine.external.VT_API`; a test points it at a stand-in and checks all four calls |
+| CR-14 | `a44b130` | `quarantine` and `keystore` folders 0755 | 0700 on POSIX; a 0755 folder from an older install is tightened on first use |
+| CR-19 | `c09fe98` | SIGTERM ended `--background` without a log line or the `finally` (in the test it killed pytest, exit 143) | handled like Ctrl+C: "stopped by the service manager (SIGTERM)", monitor, watcher and job threads stopped, previous handler restored; Windows unchanged |
+| CR-21 | `e9af950` | real uvicorn server, 2 spare workers, SIGTERM: 2 `aegis_worker_*` folders left | FastAPI lifespan shutdown closes the service: 0 left (same real check); `atexit` kept as a fallback |
+| CR-22 | `fc45091` | first capabilities answer kept for the process's life | dropped after a call that cannot reach intel (unreachable until the 30 s retry) and asked again after 300 s |
+| CR-30 | `7f65323` | `inf`, `1e400`: `OverflowError` out of the save handler; a saved `permalink` opened unchecked; "Show in folder" of `imap://` opened `imap:/...`; `import_hash_database` on a fresh home: no such file `...csv.tmp` | refused with the number-field message (also `nan`); only `https://www.virustotal.com/` links (otherwise no button); no button for a non-local result; the folder is created (16 cases, 13 failed before) |
+| CR-36 | `4767b12` | a holder stopped by pid; the Restart Manager start time read but not compared; nothing on POSIX | start time per holder (Linux `/proc` field 22, Windows creation FILETIME by `GetProcessTimes`, otherwise `ps -o lstart`), compared right before the signal; a changed one is skipped: "its pid now belongs to another process (start time changed); not stopped" |
+
+Windows CI on the first push (`829c692`) failed `test_real_windows_holder_is_found_and_terminated` and
+`test_a_suspended_writer_really_stops_writing_and_resumes`: the real holder was skipped as reused, and its
+name read `thon` for `python`. `RM_UNIQUE_PROCESS.ProcessStartTime` was declared `c_uint64`; it is a
+`FILETIME` (two DWORDs, 4-byte aligned), so ctypes padded the structure to 16 bytes instead of 12, the start
+time was read from the wrong offset, and every Restart Manager application name lost its first two
+characters (that part predates the batch). Fixed in `cb86ea2` with a layout test that runs on every OS
+(16 != 12 before).
+
+Corpus of 60 inert files scanned at `f245efe` and at `4767b12`: identical output. Each of the
+seven commits on its own: `ruff check .` and `mypy` (70 files) clean, tests collect. Full suite
+at `4767b12` (temporary home, LLM off): 2,464 passed, 10 skipped, 0 failed in 10 min 42 s; the
+real macOS containment tests suspend a real writer with the start-time check in place. bandit
+as in the quality workflow: clean. The Windows `GetProcessTimes` path was not run on this Mac
+(CI's Windows jobs run the real Restart Manager test). CHANGELOG `829c692`. Pull request
+[#80](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/80), base
+`review/code-review-2026-12-07`, not merged: at `cb86ea2` all 12 CI checks passed (Linux, macOS and
+Windows, Python 3.9 and 3.12, coverage, lint and types, deployment, dependency audit, corpus); the
+Windows jobs ran the real Restart Manager tests with the start-time check.
+
+### Part 4.5: deployment, tools and tests (branch `fix/4.5-deploy-tools-tests`)
+
+Branch from the review branch at `c72f09c`, independent of parts 4.1 to 4.4. Each fix began
+with a test that failed on the code before it (CR-3 adds tests only):
+
+| Finding | Commit | Before | After |
+|---|---|---|---|
+| CR-20 | `a533b71` | one `hrd_test_home_*` folder left per run (280 here; one more after a run of the old code) | removed at process exit; the count stayed 280 after a full run |
+| CR-37 | `65bb6f3` | Logs page opened with the horizontal view at 0.80 and the last lines below the view | horizontal view at 0, last line visible, also after a new line is appended (opt-in GUI test) |
+| CR-31 | `d51e4d6` | stand-in docker: a damaged `analysis-state` archive left that volume empty; volume archives mode 0644; `isolation_check.py` appended `x` to the real `allowlist.txt` when it could | every archive read with `tar -tzf` before anything is stopped (exit 1, "nothing was changed"); each volume unpacked beside its old content, which is removed only once that worked; archives 0600; the write probe is its own file, removed again |
+| CR-23 | `c2cc268` | on macOS the tour captured the screen area of the window with another application in front; each run left an `aegis_gui_tour_*` folder | the window held in front (`-topmost`) for each shot; an image is saved only when at least half of it is in the app's colours; the folder removed; the app imported only when the tour runs |
+| CR-2 | `fd2718d` | `StarletteDeprecationWarning`: `httpx` with the test client is deprecated | `httpx2` (Python 3.11 and later only, checked on PyPI: 2.18.1 requires >=3.11) in the dev extras and CI installs, `httpx` kept for 3.9 and 3.10; no warning on 3.14 |
+| CR-25 | `449347c` | `yara-python` 4.5.4 (still the latest release, no Python 3.14 wheels) fails to build on macOS against OpenSSL 4; undocumented | README gives the build for this architecture against `openssl@3`; new `quality` job `lock-install-macos-py314` installs the lock that way and requires the YARA layer up |
+| CR-3 | `6d69845` | `engine/config.py` 81 %, `engine/logs.py` 84 %, `core/tools.py` 84 %, `detectors/fuzzy_hash.py` 83 % | 99 %, 100 %, 97 %, 100 % (the left lines: one Windows branch, one `.env` migration). `core/containment.py` stays 82 %: the rest is Windows code, run by the Windows CI jobs |
+
+Real checks: CR-31 with Docker Desktop on a throwaway compose project (`cr31probe`, the
+`aegis-sentinel:4.9.0` image, volumes removed afterwards): backup archives `-rw-------`; a
+good backup restored the old content after a change; a truncated `content.tar.gz` stopped
+the restore with exit 1 before the stack was touched and the volumes unchanged. CR-23: a
+local tour saved 10 screenshots, each of the app window (the macOS Dock shows at the bottom
+edge of a full-height window), and left no folder. CR-25: the README command built
+`yara-python` 4.5.4 in a fresh Python 3.14.2 venv, linked to `openssl@3`, and a rule compiled.
+
+Corpus of 60 inert files scanned at `c72f09c` and at `6d69845`: identical output. Each of the
+seven commits on its own: `ruff check .` and `mypy` (70 files) clean, tests collect. Full suite
+at `6d69845` (temporary home, LLM off, `httpx2` installed in the project venv): 2,484 passed,
+11 skipped (the new opt-in GUI tour test), 0 failed; coverage 93.12 %. bandit as in the quality
+workflow: clean. CHANGELOG `53d4a43`. Pull request
+[#81](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/81), base
+`review/code-review-2026-12-07`, not merged: at `53d4a43` all 13 CI checks passed (Linux, macOS and
+Windows, Python 3.9 and 3.12, coverage, lint and types, deployment, dependency audit, corpus, and the
+new `lock-install-macos-py314`, where `yara-python` 4.5.4 built from source on Python 3.14 and the
+YARA layer read `up` with 5 rule files).
+
+### Part 5.1: tar and gzip unpacking, CR-4 (branch `dev/5.1-tar-gz-unpack`)
+
+Branch from the review branch at `e3c51fb`, independent of the Stage 4 pull requests. The
+22 tests of the new `tests/test_tar_gz_archives.py` were written first and failed on the code
+before the change. The `.tar`, `.tgz`, `.tar.gz` and `.gz` formats were added to the archive
+layer, with the same limits and name checks as the other formats. One gap was found while
+writing it and fixed in the same commit. `tarfile` reads a PAX or GNU long-name header whole,
+at its declared size, so every read is capped at 8 MB, and reads and seeks are capped at the
+budget plus header room. An entry of an unknown type counts against the budget.
+
+Before and after, inert samples scanned in-process (LLM off), risk score and `scan_status`:
+
+| Sample | `e3c51fb` | `48b128e` |
+|---|---|---|
+| clean-docs.tar | 0 complete | 0 complete |
+| clean-docs.tgz | 0 unsupported | 0 complete |
+| notes.txt.gz | 0 unsupported | 0 complete |
+| disguised-pe.tar.gz (a PE named `invoice.pdf`) | 0 unsupported | 100 complete |
+| double-ext.tar (`invoice.pdf.exe`) | 0 unsupported | 100 complete |
+| report.pdf.gz (a gzipped PE) | 0 unsupported | 100 complete |
+| escaping-link.tar (a link to `/etc/passwd`) | 0 unsupported | 80 partial |
+| slip.tar (`../../run.sh`) | 0 unsupported | 80 partial |
+| zeros.bin.gz (8 MB of zeros) | 0 unsupported | 60 partial (bomb) |
+| internal-link.tar (an ELF library and a link to it) | 0 unsupported | 35 complete (program in an archive, as for ZIP; the link is not flagged) |
+| zip-in-tgz.tgz (a script in a ZIP in a tgz) | 0 unsupported | 35 complete |
+
+Corpus of 60 inert files scanned at `e3c51fb` and at `48b128e`: identical output. Each of the
+two commits on its own: `ruff check .` and `mypy` (70 files) clean, and 2,473 tests collect.
+Full suite at `48b128e` (temporary home, LLM off): 2,464 passed, 10 skipped, 0 failed. Total
+coverage with `--cov=.` was 89.23 %. That figure counts the tests themselves and is not the
+93 % project figure. bandit as in the quality workflow: clean. Pull request
+[#83](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/83), base
+`review/code-review-2026-12-07`, not merged.
+
+PR #83 CI: 11 of 11 checks green.
+
+### Part 5.2: profiler time precision, CR-5 (branch `dev/5.2-profile-precision`)
+
+Branch from the review branch at `9d1031a`. The new test
+`test_short_layer_times_are_not_rounded_away` in `tests/test_profile_tool.py` uses a fake
+0.4 ms clock. It failed before the change (every layer was 0.0) and passes after.
+`tools/profile_layers.py` now keeps times to the microsecond in its result and prints layer
+and file times in milliseconds. Shares are computed from the unrounded values. No detection
+code changed.
+
+Before and after, the 60-file inert corpus, one run each on the same machine (LLM off):
+
+| | `9d1031a` | `f24126e` |
+|---|---|---|
+| Total | 0.32 s | 0.301 s |
+| Layers shown as `0.00 s` | 15 of 22 | 0 of 22 |
+| prompt-guard | 0.10 s, 37.0 % | 93.0 ms, 32.7 % |
+| yara | 0.07 s, 25.9 % | 66.4 ms, 23.4 % |
+| ml | 0.04 s, 14.8 % | 42.5 ms, 15.0 % |
+| relationships | 0.01 s, 3.7 % | 4.5 ms, 1.6 % |
+| fuzzy | 0.00 s, 0.0 % | 4.4 ms, 1.5 % |
+| sandbox (smallest) | 0.00 s | 0.1 ms |
+| Slowest file | 0.03 s | 28.5 ms |
+
+Timings vary a little between runs (an earlier run had 16 layers at `0.00 s`). Each of the
+two commits (`f24126e` code and test, `10beafb` changelog) on its own: `ruff check .` and
+`mypy` (70 files) clean, and 2,453 tests collect. Full suite at `10beafb` (temporary home,
+LLM off): 2,444 passed, 10 skipped, 0 failed. bandit as in the quality workflow: clean. Pull
+request [#84](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/84),
+base `review/code-review-2026-12-07`, not merged.
+
+PR #84 CI: 10 of 11 checks green when part 5.3 was recorded; macOS Python 3.12 still running.
+
+### Part 5.3: alert outbox hardening, A5 (branch `dev/5.3-outbox-hardening`)
+
+Branch from the review branch at `e9af370`. The outbox items of register section 4. The
+25 tests of the new `tests/test_outbox_hardening.py` were written first; 14 failed on the
+old code, and 11 lock what must stay (temporary failures are still retried).
+
+| Case | `e9af370` | `0307df3` |
+|---|---|---|
+| Webhook 400, 404, 410, 413 | retried for 24 h | that part removed, ERROR `alert_rejected`, metric `webhook_rejected` |
+| Intel 403 (no e-mail settings), 422 | retried for 24 h | that part removed, metric `email_rejected` |
+| Webhook 401, 403, 408, 409, 425, 429, 5xx; intel 401, 5xx, unreachable | retried | retried (unchanged) |
+| Intel 429 | growing pause, up to 1 h | 30 s each time |
+| Waiting alerts | no limit | `OUTBOX_MAX_PENDING` 10,000; beyond it not queued, logged, metric `<channel>_not_queued` |
+| Clock set back 12 h after a failed send | retry due in 12 h | due at once |
+| Clock set back more than the maximum age | kept until the clock catches up | expired |
+| `.alert.*.tmp` 2 h old / fresh | both kept | old one removed, fresh one kept |
+| Existing `OUTBOX_DIR` at 0755 | changed to 0700 | stays 0755; `pending/` and `sent/` 0700 |
+
+Corpus of 60 inert files at `e9af370` and at `ecc33d9`: identical. Each of the two commits
+on its own: `ruff check .` and `mypy` (70 files) clean, and 2,477 tests collect. Full suite
+(temporary home, LLM off): 2,468 passed, 10 skipped, 0 failed. bandit: clean. Pull request
+[#85](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/85), base
+`review/code-review-2026-12-07`, not merged.
+
+Count correction (2026-12-09): the full-suite figures first written for parts 5.1, 5.2 and
+5.3 (2,446, 2,427 and 2,450 passed, 9 skipped) were counted from pytest's progress lines.
+One test's local HTTP server prints a log into that output and cuts some progress lines, so
+those counts missed 18 passed tests and 1 skip. Counted again including the cut lines, and
+checked against pytest's own summary line where it was printed (5.3): 5.1 2,464 passed,
+5.2 2,444 passed, 5.3 2,468 passed, each with 10 skipped and 0 failed (exit code 0 in every
+run). The figures above are corrected, and so are the pull request texts.
+
+### Part 5.4: unsendable API tokens; proxy cap from the upload limit, A5 (branch `dev/5.4-api-token-proxy-cap`)
+
+Branch from the review branch at `bf2d1b2`. The 31 tests of the new
+`tests/test_api_token_proxy_cap.py` were written first; 24 failed on the old code. A real
+build of the proxy image then showed that `.dockerignore` left the new script out of the
+build context; that was fixed and one more test (it fails without the fix) added.
+
+| Case | `bf2d1b2` | `6bb2a85` |
+|---|---|---|
+| `AEGIS_API_TOKEN` or `AEGIS_INTEL_TOKEN` with a non-ASCII letter, a space, a tab or a newline | service starts, every request 401 | refused at start-up, naming the characters |
+| Proxy cap, `AEGIS_API_MAX_UPLOAD_MB` unset | 51 MiB | 51 MiB (53,477,376 bytes from `caddy adapt`) |
+| `AEGIS_API_MAX_UPLOAD_MB=100` | proxy 413 at 51 MiB, not counted by the API | 101 MiB (105,906,176 bytes) |
+| `AEGIS_API_MAX_UPLOAD_MB=10.5` | 51 MiB | 11 MiB (11,534,336 bytes) |
+| `AEGIS_API_MAX_UPLOAD_MB=fifty` | n/a | proxy stops, message, exit 64 |
+| Kubernetes proxy container | no copy of the setting | `configMapKeyRef` to `aegis-analysis-config`; `kubectl kustomize` resolves the hashed name |
+
+Docker 29.9.3: the proxy image built from this branch ran as user 10003 with a read-only
+root, all capabilities dropped and a throwaway self-signed certificate, and logged "server
+running"; the container and image were removed. Each of the two commits on its own:
+`ruff check .` and `mypy` (70 files) clean, and 2,483 tests collect. Full suite (temporary
+home, LLM off): 2,474 passed, 10 skipped, 0 failed (pytest's summary line). bandit: clean.
+Pull request [#86](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/86),
+base `review/code-review-2026-12-07`, not merged.
+
+PR #85 CI: 11 of 11 checks green. PR #86 CI: the first run failed on Windows (16 tests of
+the proxy start script call `/bin/sh`, which the Windows runners do not have); `f1aee06`
+skips them on Windows, where the proxy never runs (it is a Linux container). PR #84: the
+macOS Python 3.12 job was cancelled three times because no runner took it (no step ran);
+it was re-run by hand.
+
+### Part 5.5: CI on Python 3.13 and 3.14; monthly lock-refresh pull request, A6 (branch `dev/5.5-ci-new-pythons`)
+
+Branch from the review branch at `08ecb3d`. The 8 tests of the new
+`tests/test_ci_new_pythons_and_lock_refresh.py` were written first; 6 failed before the
+change.
+
+| Check | Result |
+|---|---|
+| PyPI files of every pin in `requirements.lock`, Linux x86_64 | no wheel only for `python-tlsh` 4.5.0 (3.13, 3.14) and `yara-python` 4.5.4 (3.14); both have a source release |
+| `pip install --require-hashes -r requirements.lock` in Docker `python:3.13`, `linux/amd64` | exit 0 (3.13.18); `yara` 4.5.4 compiles a rule, `tlsh` imports |
+| The same in `python:3.14`, `linux/amd64` | exit 0 (3.14.11); same imports |
+| `tools/refresh_locks.py --upgrade` into a scratch folder | exit 0; 35 pins of `requirements.lock` would change; pip-audit: no known vulnerability; tracked locks unchanged |
+| The `propose` job's script against a local bare repository and a stand-in `gh` | pushed `deps/lock-refresh` changing only the four locks; a failing `gh pr create` gave the warning |
+| `lock-refresh` on GitHub | not run: `workflow_dispatch` starts only workflows on the default branch |
+
+Each of the two commits (`4d6e157`, `a4e5a7f`) on its own: `ruff check .` and `mypy` (70
+files) clean, and 2,460 tests collect. Full suite: 2,451 passed, 10 skipped, 0 failed
+(pytest's summary line). bandit: clean. Pull request
+[#87](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/87), base
+`review/code-review-2026-12-07`, not merged.

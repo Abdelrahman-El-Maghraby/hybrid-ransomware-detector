@@ -51,6 +51,7 @@ from detectors.script_analysis import ScriptAnalyzer
 from detectors.web_content import WebContentAnalyzer
 
 from .capabilities import external_services, layer_states, summary_line
+from .completeness import scan_outcome
 from .config import (
     BUNDLED_FUZZY_SIGS,
     BUNDLED_RULES_DIR,
@@ -136,6 +137,7 @@ class RansomwareScanner(StagedPipelineMixin, ProtectionMixin, ReportMixin, Exter
         self._vault: Optional[QuarantineVault] = None
         self._last_canary_signature: Optional[tuple] = None
         self.last_impact: Optional[Dict] = None
+        self.last_outcome: Dict[str, Any] = scan_outcome([], None, None)
         # L-E7: per thread (GUI scan, folder monitor, API alerts share one scanner):
         # files of this thread's last scan that no isolated worker could take
         self._not_scanned = threading.local()
@@ -357,7 +359,8 @@ class RansomwareScanner(StagedPipelineMixin, ProtectionMixin, ReportMixin, Exter
     @staticmethod
     def _new_impact(directories: List[str]) -> Dict:
         return {"directories": list(directories), "ransom_note_count": 0, "ransom_notes": [],
-                "ransom_extension_count": 0, "ransom_extension_files": []}
+                "ransom_extension_count": 0, "ransom_extension_files": [],
+                "folders_not_read": []}
 
     def _collect_target_files(self, directory: str, impact: Optional[Dict] = None) -> List[str]:
         """Walk a directory tree and return every file matching the configured extensions.
@@ -370,10 +373,15 @@ class RansomwareScanner(StagedPipelineMixin, ProtectionMixin, ReportMixin, Exter
         exts = tuple(ext.lower() for ext in self.file_extensions)
         canary_paths = self.canaries.paths()
         try:
-            # an unreadable folder is otherwise skipped without a word
-            for root, _, files in os.walk(directory, onerror=lambda e: logger.warning(
-                    "Cannot read %s: %s", e.filename, e.strerror,
-                    extra={"event": "walk_error", "path": e.filename})):
+            def not_read(e: OSError) -> None:
+                # CR-1: an unreadable folder is reported, not only logged
+                logger.warning("Cannot read %s: %s", e.filename, e.strerror,
+                               extra={"event": "walk_error", "path": e.filename})
+                if impact is not None:
+                    impact["folders_not_read"].append(
+                        {"path": str(e.filename), "reason": str(e.strerror or e)})
+
+            for root, _, files in os.walk(directory, onerror=not_read):
                 for filename in files:
                     full_path = os.path.join(root, filename)
                     if impact is not None:
@@ -504,6 +512,8 @@ class RansomwareScanner(StagedPipelineMixin, ProtectionMixin, ReportMixin, Exter
                 targets.extend(self._collect_target_files(directory, impact))
             else:
                 logger.warning("Directory does not exist: %s", directory)
+                impact["folders_not_read"].append({"path": directory,
+                                                   "reason": "does not exist"})
 
         self.last_impact = impact
         # overlapping folders (~/Downloads and ~/Downloads/work) list a file twice:
@@ -541,13 +551,16 @@ class RansomwareScanner(StagedPipelineMixin, ProtectionMixin, ReportMixin, Exter
         """Run a complete scan (canary check + all directories) and generate a report."""
         logger.info("Starting scheduled ransomware scan...")
         canary_report = self.check_canaries() if self.canaries.entries() else None
+        self.last_impact = None
         results = self.scan_all_directories()
         from core.outputs import deliver
+        delivered = None
         try:
             report = self.generate_report(results, impact=self.last_impact,
                                           canary_report=canary_report)
         finally:                                  # M17: alerts even when the report fails
-            deliver(results, self.config)
+            delivered = deliver(results, self.config)
+            self.last_outcome = scan_outcome(results, self.last_impact, delivered)
         logger.info("Scan complete.")
         return report
 

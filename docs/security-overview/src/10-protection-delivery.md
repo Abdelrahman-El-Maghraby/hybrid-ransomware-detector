@@ -79,7 +79,8 @@ Status: [[impl]]; [[local]] with stand-ins only (no real process was suspended i
 - **What is queued.** For each result: a verdict alert, queued for a channel only if the
   verdict reaches that channel's minimum ({{fact:webhook_min_verdict}} by default); a
   `scan_failed` notice for a time-out, crash or memory failure (not for files never opened);
-  an `incomplete_scan` notice when CHM content was left unread. Canary trips go to every
+  an `incomplete_scan` notice for a partial or locked scan (not for a layer down on the
+  whole install). Canary trips go to every
   configured channel. Notices are marked `detection: false`; they never change the result.
 - **Persistence.** Each alert is written atomically as one owner-only JSON file of metadata
   (never file content or secrets) **before** any send, then delivered on each channel and
@@ -98,9 +99,12 @@ Status: [[impl]]; [[local]] with stand-ins only (no real process was suspended i
   answers, authenticated, that it has no SMTP settings: nothing new is queued and queued
   e-mail parts are removed with an error instead of waiting for expiry (RV-15). When intel is
   unreachable or its answer is unknown, e-mail stays queued and is retried.
-- **Not yet done** (deferred, `FINDINGS_REGISTER` section 4): permanent-error classification
-  (intel 403/422 and webhook 4xx are retried for the full 24 h), outbox size caps, and
-  `fsync` before rename (RV-S5, not reproduced).
+- **Final refusals and limits.** A refusal a retry cannot change (a webhook 4xx other than
+  401, 403, 408, 409, 425 and 429; intel 403 or 422) removes that channel's part with an
+  error. At most `OUTBOX_MAX_PENDING` alerts wait; a new one beyond is refused and logged.
+  A clock set back cannot hold an alert or its retry past the maximum age, and temporary
+  files a crash left behind are removed after an hour.
+- **Not yet done:** `fsync` before rename (RV-S5, not reproduced).
 
 ## Outputs for SIEM and SOAR
 

@@ -1,5 +1,5 @@
 """
-Safe archive inspection (ZIP, 7z, RAR, ISO): unpack into a throw-away sandbox,
+Safe archive inspection (ZIP, 7z, RAR, ISO, tar, gzip): unpack into a throw-away sandbox,
 defend against archive attacks, and hand every member to the full scan
 pipeline.
 
@@ -37,6 +37,8 @@ FORMATS AND LIBRARIES (all optional, pure Python or prebuilt wheels)
   .zip            standard library; AES members need `pyzipper`
   .7z             `py7zr`
   .iso / .img     `pycdlib` (ISO 9660 images, with Joliet / Rock Ridge names)
+  .tar / .tgz     standard library (`tarfile`; plain, gzip, bzip2 or xz compressed)
+  .gz             standard library (`gzip`; one compressed file, named after the .gz)
   .rar            `rarfile` + one decompressor already on the machine: 7-Zip,
                   unrar, unar or bsdtar (RAR's compression is proprietary, so
                   no pure-Python decoder exists)
@@ -56,12 +58,15 @@ listed with `7z l -slt` first and its links and folders are never requested.
 from __future__ import annotations
 
 import contextlib
+import gzip
 import logging
 import os
+import posixpath
 import re
 import shutil
 import stat
 import subprocess
+import tarfile
 import tempfile
 import threading
 import zipfile
@@ -71,6 +76,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import BinaryIO, Dict, Iterator, List, Optional, Union, cast
 
 from core.tools import trusted_which
+from engine import own_temp
 
 from .macos_packages import (
     FS_IMAGE_SUFFIXES,
@@ -142,8 +148,17 @@ _CONTAINER_SUFFIXES = frozenset({".zip", ".7z", ".rar", ".tar", ".gz", ".tgz", "
 _SEVENZIP_MAGIC = b"7z\xbc\xaf\x27\x1c"
 _RAR_MAGICS = (b"Rar!\x1a\x07\x00", b"Rar!\x1a\x07\x01\x00")      # RAR 1.5-4.x, RAR 5
 _ISO_DESCRIPTOR_OFFSETS = (0x8001, 0x8801, 0x9001)
+_GZIP_MAGIC = b"\x1f\x8b"
+# Listing a compressed tar decompresses everything before the last header read, so
+# the listing itself stops after this many entries (names past it are not checked).
+_TAR_LIST_LIMIT = 10_000
+# tarfile reads a PAX or GNU long-name header whole, at the size the archive
+# declares: no single read may be larger than this (real ones are a few KB).
+_TAR_HEADER_LIMIT = 8 * 1024 * 1024
+_TAR_COMPRESSORS = ((b"\x1f\x8b", "gzip"), (b"BZh", "bz2"), (b"\xfd7zXZ\x00", "lzma"))
 _FORMAT_EXTENSIONS = {"zip": {".zip"}, "7z": {".7z"}, "iso": {".iso", ".img"},
-                      "rar": {".rar"}, "pkg": {".pkg", ".mpkg"}, "dmg": {".dmg"}}
+                      "rar": {".rar"}, "pkg": {".pkg", ".mpkg"}, "dmg": {".dmg"},
+                      "tar": {".tar", ".tgz"}, "gz": {".gz"}}
 _MISSING_LIBRARY = {"7z": "py7zr", "iso": "pycdlib", "rar": "rarfile", "pkg": "defusedxml",
                     "rar-tool": "7-Zip, unrar or unar (a RAR decompressor)",
                     "rar-codec": "unrar or unar (this 7-Zip build has no RAR codec)",
@@ -364,9 +379,77 @@ def _unsafe_member_path(name: str) -> Optional[str]:
     return None
 
 
+def _is_tar(path: Path) -> bool:
+    try:
+        return tarfile.is_tarfile(str(path))
+    except Exception:              # damaged compression stream, unreadable file
+        return False
+
+
+class _TarHeaderTooLarge(Exception):
+    """A single read asked tarfile's stream for more than `_TAR_HEADER_LIMIT`."""
+
+
+class _BoundedTarStream:
+    """The (decompressed) tar stream, refusing any one read over `_TAR_HEADER_LIMIT`
+    and any read past `limit` bytes in all, so a header cannot claim the memory or
+    a compressed tar the time of a bomb. Member data is read in small chunks."""
+
+    def __init__(self, fileobj, limit: int):
+        self.fileobj, self.limit = fileobj, limit
+
+    def read(self, size: int = -1) -> bytes:
+        if size is None or size < 0 or size > _TAR_HEADER_LIMIT:
+            raise _TarHeaderTooLarge(size)
+        if self.fileobj.tell() + size > self.limit:
+            raise _BudgetExceeded()
+        return self.fileobj.read(size)
+
+    def seek(self, offset: int, whence: int = 0) -> int:
+        target = offset if whence == 0 else self.fileobj.tell() + offset if whence == 1 else None
+        if target is not None and target > self.limit:      # skipping decompresses too
+            raise _BudgetExceeded()
+        return self.fileobj.seek(offset, whence)
+
+    def tell(self) -> int:
+        return self.fileobj.tell()
+
+    def close(self) -> None:
+        self.fileobj.close()
+
+
+def _open_tar_stream(path: Path):
+    """The tar content of `path`, decompressed as `tarfile` mode "r:*" would."""
+    with open(path, "rb") as fh:
+        head = fh.read(6)
+    kind = next((k for magic, k in _TAR_COMPRESSORS if head.startswith(magic)), None)
+    if kind == "gzip":
+        return gzip.GzipFile(path, "rb")
+    if kind == "bz2":
+        import bz2
+        return bz2.BZ2File(path, "rb")
+    if kind == "lzma":
+        import lzma
+        return lzma.LZMAFile(path, "rb")
+    return open(path, "rb")
+
+
+def _tar_link_escapes(info) -> bool:
+    """True for a tar link that points outside the archive (absolute, a drive, or up
+    past its root). Links between members are common in software archives and are
+    never followed here, so only an escaping one is evidence of an attack."""
+    target = info.linkname.replace("\\", "/")
+    if _unsafe_member_path(target) or target.startswith("/"):
+        return True
+    base = posixpath.dirname(info.name) if info.issym() else ""
+    joined = posixpath.normpath(posixpath.join(base, target))
+    return joined == ".." or joined.startswith("../") or _unsafe_member_path(info.name) is not None
+
+
 def detect_container(file_path: PathLike) -> Optional[str]:
-    """'zip' | '7z' | 'rar' | 'iso' | 'pkg' | 'dmg' when the extension AND the content
-    agree, else None."""
+    """'zip' | '7z' | 'rar' | 'iso' | 'pkg' | 'dmg' | 'tar' | 'gz' when the extension
+    AND the content agree, else None. A `.tar.gz` is a tar; any other `.gz` is one
+    compressed file."""
     path = Path(file_path)
     ext = path.suffix.lower()
     try:
@@ -389,6 +472,15 @@ def detect_container(file_path: PathLike) -> Optional[str]:
             return "pkg" if is_xar(path) else None
         if ext in _FORMAT_EXTENSIONS["dmg"]:
             return "dmg" if dmg_kind(path) else None
+        if ext in _FORMAT_EXTENSIONS["tar"]:
+            return "tar" if _is_tar(path) else None
+        if ext in _FORMAT_EXTENSIONS["gz"]:
+            with open(path, "rb") as fh:
+                if fh.read(2) != _GZIP_MAGIC:
+                    return None
+            if path.name.lower().endswith(".tar.gz") and _is_tar(path):
+                return "tar"
+            return "gz"
     except OSError:
         return None
     return None
@@ -435,7 +527,7 @@ class ContainerExtractor:
         path = Path(file_path)
         result = ContainerResult(is_container=True,
                                  container_type=detect_container(path) or "zip")
-        sandbox = Path(tempfile.mkdtemp(prefix="hrd_unpack_"))
+        sandbox = own_temp.make("hrd_unpack_")
         try:
             try:
                 self._walk(path, path.name, sandbox, 1, result)
@@ -467,6 +559,10 @@ class ContainerExtractor:
             self._walk_rar(archive, display, sandbox, depth, res)
         elif fmt == "iso":
             self._walk_iso(archive, display, sandbox, depth, res)
+        elif fmt == "tar":
+            self._walk_tar(archive, display, sandbox, depth, res)
+        elif fmt == "gz":
+            self._walk_gz(archive, display, sandbox, depth, res)
         elif fmt in _INSTALLER_FORMATS:
             before = len(res.executable_members)
             (self._walk_pkg if fmt == "pkg" else self._walk_dmg)(
@@ -913,6 +1009,155 @@ class ContainerExtractor:
         finally:
             with contextlib.suppress(Exception):
                 iso.close()
+
+    # ---------- tar (stdlib tarfile; plain or compressed)
+    def _walk_tar(self, archive: Path, display: str, sandbox: Path, depth: int,
+                  res: ContainerResult) -> None:
+        # headers and padding on top of the data budget: 3 blocks per entry at most
+        limit = self.max_total_bytes + 3 * 512 * _TAR_LIST_LIMIT
+        try:
+            stream = _open_tar_stream(archive)
+        except Exception as e:
+            res.unreadable_members += 1
+            logger.debug("Unreadable tar %s: %s", display, e)
+            return
+        try:
+            tf = tarfile.open(fileobj=cast(BinaryIO, _BoundedTarStream(stream, limit)),
+                              mode="r:")
+        except (_TarHeaderTooLarge, _BudgetExceeded):
+            stream.close()
+            self._tar_header_bomb(res)
+            return
+        except Exception as e:
+            stream.close()
+            res.unreadable_members += 1
+            logger.debug("Unreadable tar %s: %s", display, e)
+            return
+        with tf, stream:
+            entries, _declared, complete = self._list_tar(tf, display, res)
+            entries = self._cap(entries, lambda i: i.name, display, res)
+            if not complete:
+                res.unreadable_members += 1
+                res.members.append(ArchiveMember(
+                    f"{display}!/(rest of archive)",
+                    skipped_reason="could not be listed completely (damaged, or more "
+                                   f"than {_TAR_LIST_LIMIT:,} entries)"))
+            if res.zip_bomb or not self._limits_ok(
+                    len(entries), sum(i.size for i in entries if i.isreg()), res):
+                return
+            for info in entries:
+                if res.zip_bomb:
+                    return
+                self._tar_member(tf, info, display, sandbox, depth, res)
+
+    def _list_tar(self, tf, display: str, res: ContainerResult):
+        """Read the headers one at a time, so a compressed tar is decompressed only as
+        far as the declared sizes allow. Returns (entries, declared bytes, complete)."""
+        entries: list = []
+        declared = 0
+        while True:
+            if len(entries) >= _TAR_LIST_LIMIT:
+                return entries, declared, False
+            try:
+                info = tf.next()
+            except (_TarHeaderTooLarge, _BudgetExceeded):
+                self._tar_header_bomb(res)
+                return entries, declared, True
+            except Exception as e:                 # damaged or truncated stream
+                logger.debug("tar %s listing stopped: %s", display, e)
+                return entries, declared, False
+            if info is None:
+                return entries, declared, True
+            if info.isdir():
+                continue
+            if not (info.issym() or info.islnk()):       # unknown types are skipped by size
+                declared += info.size
+                if declared > self.max_total_bytes:
+                    res.zip_bomb = True
+                    res.zip_bomb_reason = (f"Declared uncompressed size {declared:,} bytes "
+                                           f"exceeds the {self.max_total_bytes:,}-byte limit.")
+                    return entries, declared, True
+            entries.append(info)
+
+    def _tar_header_bomb(self, res: ContainerResult) -> None:
+        res.zip_bomb = True
+        res.zip_bomb_reason = (f"A tar header or the archive's headers in all exceed the "
+                               f"limits ({_TAR_HEADER_LIMIT:,} bytes for one header).")
+
+    def _tar_member(self, tf, info, display: str, sandbox: Path, depth: int,
+                    res: ContainerResult) -> None:
+        shown = f"{display}!/{visible_name(info.name)}"
+        is_link = info.issym() or info.islnk()
+        if is_link and not _tar_link_escapes(info):
+            return       # points at another member, which is scanned itself; never followed
+        if not self._admit(info.name, info.size, info.size, is_link, shown, res):
+            return
+        if not info.isreg():                       # device, FIFO: nothing to read
+            res.members.append(ArchiveMember(shown, skipped_reason="not a regular file"))
+            return
+        member = self._new_member(info.name, info.size, info.size, False, shown, res)
+        target = self._target(info.name, sandbox, res)
+        try:
+            src = tf.extractfile(info)             # read only: tarfile writes nothing
+            if src is None:
+                raise OSError("no data")
+            with src:
+                outcome = self._stream_into(
+                    target, iter(lambda: src.read(_STREAM_CHUNK), b""), res)
+        except Exception as e:
+            target.unlink(missing_ok=True)
+            logger.debug("tar member %s failed: %s", shown, e)
+            outcome = "failed"
+        if outcome == "bomb":
+            res.members.append(member)
+            return
+        if outcome == "ok":
+            member.extracted, member.path = True, str(target)
+        self._finish(member, target, sandbox, depth, res)
+
+    # ---------- gzip (one compressed file)
+    def _walk_gz(self, archive: Path, display: str, sandbox: Path, depth: int,
+                 res: ContainerResult) -> None:
+        name = archive.name[:-3] if archive.name.lower().endswith(".gz") else archive.name
+        name = name or "member"
+        csize = archive.stat().st_size
+        shown = f"{display}!/{visible_name(name)}"
+        member = self._new_member(name, 0, csize, False, shown, res)
+        target = self._target(name, sandbox, res)
+        if not self._limits_ok(1, 0, res):
+            return
+        try:
+            with gzip.open(archive, "rb") as src:
+                outcome = self._stream_into(target, self._ratio_checked(src, name, csize, res),
+                                            res)
+        except _BudgetExceeded:                    # ratio limit, reason already set
+            target.unlink(missing_ok=True)
+            res.members.append(member)
+            return
+        except Exception as e:                     # damaged or truncated stream
+            target.unlink(missing_ok=True)
+            logger.debug("gzip %s failed: %s", display, e)
+            outcome = "failed"
+        if outcome == "bomb":
+            res.members.append(member)
+            return
+        if outcome == "ok":
+            member.size = target.stat().st_size
+            member.extracted, member.path = True, str(target)
+        self._finish(member, target, sandbox, depth, res)
+
+    def _ratio_checked(self, src, name: str, csize: int, res: ContainerResult):
+        """Chunks of `src`; stops (raises) once the output passes the ratio limit, as
+        the declared-size check does for the other formats (gzip declares no size)."""
+        total = 0
+        for chunk in iter(lambda: src.read(_STREAM_CHUNK), b""):
+            total += len(chunk)
+            if total > 1024 * 1024 and csize > 0 and total / csize > self.max_ratio:
+                res.zip_bomb = True
+                res.zip_bomb_reason = (f"'{visible_name(name)}' expands more than "
+                                       f"{self.max_ratio:.0f}x (limit {self.max_ratio:.0f}x).")
+                raise _BudgetExceeded()
+            yield chunk
 
     # ---------- macOS installer package (.pkg: XAR + cpio, pure Python)
     def _walk_pkg(self, archive: Path, display: str, sandbox: Path, depth: int,

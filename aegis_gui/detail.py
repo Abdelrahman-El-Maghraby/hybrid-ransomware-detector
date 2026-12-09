@@ -18,13 +18,13 @@ from aegis_gui.common import (
     RED_SOFT,
     RS,
     TEXT,
-    Path,
     ctk,
     messagebox,
 )
 from aegis_gui.formatting import (
     gap_rows,
     llm_skipped,
+    local_folder,
     open_path,
     provenance_rows,
     result_risk,
@@ -32,6 +32,7 @@ from aegis_gui.formatting import (
     risk_bar,
     verdict_color,
     verdict_text,
+    virustotal_link,
 )
 from aegis_gui.widgets import Section, fit_wrapped_labels
 
@@ -352,12 +353,13 @@ class DetailWindow(ctk.CTkToplevel):
                      RED_SOFT if hits else ACCENT_SOFT, (10, 4))
         if vt.get("error"):
             self._line(body, f"Error: {vt['error']}", AMBER_SOFT)
-        if vt.get("permalink"):
+        link = virustotal_link(vt.get("permalink"))       # CR-30
+        if link:
             ctk.CTkButton(body, text="Open VirusTotal report", height=30,
                           fg_color="transparent", hover_color=PANEL_2,
                           border_width=1, border_color=BORDER_2, text_color=BLUE,
                           font=self.app.font_small,
-                          command=lambda: webbrowser.open(vt["permalink"])
+                          command=lambda: webbrowser.open(link)
                           ).pack(anchor="w", padx=14, pady=(2, 10))
         else:
             self._spacer(body)
@@ -439,11 +441,13 @@ class DetailWindow(ctk.CTkToplevel):
         app, result = self.app, self.result
         actions = ctk.CTkFrame(self.scroll_area, fg_color="transparent")
         actions.pack(fill="x", pady=(14, 0))
-        ctk.CTkButton(actions, text="Show in folder", height=32, font=app.font_small,
-                      fg_color="transparent", hover_color=PANEL_2, border_width=1,
-                      border_color=BORDER_2, text_color=TEXT,
-                      command=lambda: open_path(Path(result.get("file_path", ".")).parent)
-                      ).pack(side="left")
+        folder = local_folder(result.get("file_path"))   # CR-30: none for imap://
+        if folder is not None:
+            ctk.CTkButton(actions, text="Show in folder", height=32, font=app.font_small,
+                          fg_color="transparent", hover_color=PANEL_2, border_width=1,
+                          border_color=BORDER_2, text_color=TEXT,
+                          command=lambda: open_path(folder)
+                          ).pack(side="left")
         ctk.CTkButton(actions, text="Copy SHA-256", height=32, font=app.font_small,
                       fg_color="transparent", hover_color=PANEL_2, border_width=1,
                       border_color=BORDER_2, text_color=TEXT,

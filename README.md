@@ -7,7 +7,7 @@
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-blue)
 ![Arch](https://img.shields.io/badge/tested-Linux%20x64%20%7C%20Windows%20x64%20%7C%20macOS%20arm64-lightgrey)
 
-Aegis Sentinel (repository `hybrid-ransomware-detector`) is a defensive scanner that inspects files **without running them**: **PDF, Microsoft Office (Word / Excel / PowerPoint), RTF, archives (ZIP, 7z, RAR, ISO), scripts, Windows and Linux programs, web pages and e-mails (.eml / Outlook .msg, or straight from an IMAP mailbox)**. It looks for ransomware and other malicious indicators. Twenty detection layers feed a **transparent weighted scoring matrix**. The result is a 0–100 risk score and a verdict band. Every report shows *why* the file scored what it did, and whether the scan was complete. Around the scanner sit host-side protections: **ransomware canary tripwires** and an **AES-256-GCM encrypted quarantine vault**.
+Aegis Sentinel (repository `hybrid-ransomware-detector`) is a defensive scanner that inspects files **without running them**: **PDF, Microsoft Office (Word / Excel / PowerPoint), RTF, archives (ZIP, 7z, RAR, ISO, tar, gzip), scripts, Windows and Linux programs, web pages and e-mails (.eml / Outlook .msg, or straight from an IMAP mailbox)**. It looks for ransomware and other malicious indicators. Twenty detection layers feed a **transparent weighted scoring matrix**. The result is a 0–100 risk score and a verdict band. Every report shows *why* the file scored what it did, and whether the scan was complete. Around the scanner sit host-side protections: **ransomware canary tripwires** and an **AES-256-GCM encrypted quarantine vault**.
 
 It started as a B.Sc. graduation project. It is intended for **defensive and educational use**: analysing suspicious files, not creating malware.
 
@@ -152,6 +152,11 @@ See [operations](docs/OPERATIONS.md), [data policy](docs/DATA_POLICY.md) and
 not start and files were not scanned. API callers receive 503 in this case.
 Exit code **1** means a missing input: `--scan-file` was given a path that does not
 exist, or `--import-database` did not import (the current database is kept).
+Exit code **4** means the scan ran but did not cover or deliver everything: a scan
+folder could not be read or does not exist, a file's scan failed, the JSON Lines
+file was not written, or alerts are still waiting in the outbox. The lines above
+the exit list each one; `--flush-alerts` delivers the waiting alerts (exit 4
+while any is still queued).
 
 ### 4.7
 
@@ -213,7 +218,7 @@ The on-prem production edition (`docs/RELEASE_SCOPE.md`).
 - **Encoded scripts.** `.vbe` / `.jse` (Windows Script Encoder) are decoded and the real source is analysed.
 - **Fuzzy database builder.** `python tools/build_fuzzy_db.py SAMPLES_DIR --out fuzzy_signatures.json --benign BENIGN_DIR`, run inside the analysis VM, turns confirmed samples into TLSH/ssdeep signatures, drops near-duplicates and any signature that matches a benign file. Only digests leave the VM.
 - **Layered obfuscation.** Scripts are unwound up to five nested encodings (base64 inside a Chr() chain inside a reversed string ...), and every layer is analysed.
-- **OneNote, CHM, MSI, XLL, password-protected Office.** The files these carry are carved out or decrypted and scanned like attachments; XLL add-ins and CHM command objects are flagged. A CHM help file is read up to its first 1,000 pages (one 7-Zip run each); a larger one is reported as a partial scan that names the pages not read, since a command object on those pages is not seen. A help file with content over that limit or over the 25-member limit also sends a separate **incomplete-scan notice** (`kind: incomplete_scan`, not a detection) to the configured webhook and e-mail, whatever the verdict; the score, verdict and scan status do not change. Locked Office documents are opened with the password from the e-mail when there is one (`pip install msoffcrypto-tool`).
+- **OneNote, CHM, MSI, XLL, password-protected Office.** The files these carry are carved out or decrypted and scanned like attachments; XLL add-ins and CHM command objects are flagged. A CHM help file is read up to its first 1,000 pages (one 7-Zip run each); a larger one is reported as a partial scan that names the pages not read, since a command object on those pages is not seen. Such a help file, and any other partial or locked scan (an archive or member limit, a stopped layer, an encrypted member), also sends a separate **incomplete-scan notice** (`kind: incomplete_scan`, not a detection, with its reasons) to the configured webhook and e-mail, whatever the verdict; the score, verdict and scan status do not change. A layer that is down on the whole install (for example no QR decoder) is shown in the report header, not notified per file. Locked Office documents are opened with the password from the e-mail when there is one (`pip install msoffcrypto-tool`).
 - **Allowlist.** `python RansomwareScanner.py --allow vendor_setup.ps1 --note "checked"` adds a known-good SHA-256; the file is still scanned and reported but not scored.
 - **Optional sandbox.** Point `SANDBOX_URL` at your own [CAPEv2](https://github.com/kevoreilly/CAPEv2) server and suspicious top-level files are detonated there; behaviour signatures (shadow-copy deletion, encryption, injection ...) are scored in a new *dynamic* category. Nothing is sent anywhere else, and it is off by default.
 - **Calibration.** `python tools/calibrate_weights.py --malicious DIR --benign DIR --out calib` proposes scoring weights from labelled data, with cross-validated detection and false-alarm rates, for review.
@@ -337,9 +342,9 @@ Signals fall into five weight categories: **technical** (everything structural, 
    - exploit URI schemes in any relationship (`ms-msdt:`, `search-ms:`, `ms-officecmd:`, `mhtml:`, …),
    - UNC / `file://host` paths that make Windows send the user's NTLM hash to the attacker (T1187),
    - RTF `{\*\template http://…}` and auto-updating OLE links (`\objupdate`).
-8. **Archive inspection.** ZIP archives (and, since 4.2, AES ZIP, 7z and ISO/IMG; since 4.3, RAR) are unpacked into a temporary folder with hard limits (nesting depth, member count, one total decompressed-size budget per scan, compression ratio). It reports **zip bombs**, **zip slip** (path traversal, absolute paths, symlinks; such members are never written), executables/scripts/shortcuts inside the archive (by extension *and* magic bytes), **double extensions** (`invoice.pdf.exe`) and **right-to-left-override** names. Encrypted members are tried against a short list of delivery passwords ("infected", the archive's own name, …). Up to 25 members per archive go through all the other layers (programs, scripts, nested containers and right-to-left-override names first when there are more; the rest are listed and the scan is marked partial), and the archive is scored like its most dangerous member.
+8. **Archive inspection.** ZIP archives (and, since 4.2, AES ZIP, 7z and ISO/IMG; since 4.3, RAR; and now tar, `.tgz` / `.tar.gz` and single-file `.gz`) are unpacked into a temporary folder with hard limits (nesting depth, member count, one total decompressed-size budget per scan, compression ratio). It reports **zip bombs**, **zip slip** (path traversal, absolute paths, symlinks; such members are never written), executables/scripts/shortcuts inside the archive (by extension *and* magic bytes), **double extensions** (`invoice.pdf.exe`) and **right-to-left-override** names. Encrypted members are tried against a short list of delivery passwords ("infected", the archive's own name, …). Up to 25 members per archive go through all the other layers (programs, scripts, nested containers and right-to-left-override names first when there are more; the rest are listed and the scan is marked partial), and the archive is scored like its most dangerous member.
 9. **VirusTotal (threat intelligence).** Looks the file's SHA-256 up via the v3 API and reads how many engines flag it. **Privacy by default:** unknown files are *not* uploaded (an upload shares the document with VirusTotal and its Enterprise subscribers); set `VT_UPLOAD_UNKNOWN=true` to opt in. Requests are paced to the free quota (4/min), retried with backoff on 429/5xx, time out after 30 s, and answers are cached for 24 h.
-10. **LLM semantic analysis (local-first, OPSEC-preserving).** Extracts visible text (pypdf / python-docx / OOXML parts, with **OCR fallback** for scanned PDFs when an LLM is active) plus printable strings, and asks an LLM whether it reads like a ransomware/phishing lure.
+10. **LLM semantic analysis (local-first, OPSEC-preserving).** Extracts visible text (pypdf / python-docx / OOXML parts, with **OCR fallback** for scanned PDFs; since CR-12 OCR runs whenever Tesseract is installed, and the YARA rules also read the extracted text of PDFs and Office files, as prose) plus printable strings, and asks an LLM whether it reads like a ransomware/phishing lure.
     - **OPSEC by default.** With `LLM_PROVIDER=auto` the scanner prefers a **local Ollama** model if one is reachable, so sensitive documents never leave the machine. It falls back to OpenAI only if no local model is available *and* a key is set, and logs the egress.
     - **Prompt-injection hardening.** Instructions live in the system role, the document in the user role, temperature 0, JSON-only output (a reply that is empty, prose or not a JSON object gives no opinion and makes the scan partial), and (new) the document is wrapped in **per-request random delimiters** (`<UNTRUSTED_DATA_5F2C…>`). Look-alike tags inside the document are neutralised, so it cannot close the data block and talk to the model directly. Answers are cached by SHA-256.
 
@@ -483,7 +488,7 @@ ollama pull llama3.1          # or any chat model you prefer
 # the scanner auto-detects a running Ollama at http://localhost:11434
 ```
 
-**System packages: Tesseract OCR + Poppler.** Only needed for the **OCR fallback on scanned/image-only PDFs**, and only used when an LLM is active.
+**System packages: Tesseract OCR + Poppler.** Only needed for the **OCR fallback on scanned/image-only PDFs**, with or without an LLM (CR-12). Without them such a PDF is scanned with no text read and the scan is partial; `--capabilities` reports them under `ocr`.
 
 - **Windows:** install **Tesseract OCR** and **Poppler**, and add both to your `PATH`.
 - **macOS:** `brew install tesseract poppler`
@@ -509,6 +514,21 @@ pip install -r requirements-ml.txt     # optional: train / load ML models
 
 `requirements.txt` is unpinned. The tested and audited set is `requirements.lock`
 (Python 3.12 and later): `pip install --require-hashes -r requirements.lock`.
+
+On macOS with Python 3.14, `yara-python` 4.5.4 has no prebuilt wheel and is built
+from source. That build fails against Homebrew's default OpenSSL 4
+(`incomplete definition of type 'ASN1_STRING'`); build it for your own
+architecture against `openssl@3` instead (CI checks this, `quality.yml`):
+
+```bash
+brew install openssl@3
+ssl="$(brew --prefix openssl@3)"
+ARCHFLAGS="-arch $(uname -m)" CFLAGS="-I$ssl/include" LDFLAGS="-L$ssl/lib" \
+  pip install --require-hashes -r requirements.lock
+```
+
+Without `yara-python` the scanner still runs, but `--capabilities` reports the
+YARA layer down.
 
 ---
 
@@ -587,7 +607,7 @@ cp .env.example .env        # Windows: copy .env.example .env
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER`, `SMTP_PASSWORD` | empty, `465`, `tls`, empty, empty | e-mail over verified TLS (`starttls` also supported); password from secret store; Docker settings belong to intel |
 | `ALERT_EMAIL_FROM`, `ALERT_EMAIL_TO`, `ALERT_EMAIL_MIN_VERDICT` | empty, empty, `High` | sender, comma-separated recipients, verdict threshold |
 | `ALERT_EMAIL_PER_HOUR`, `ALERT_EMAIL_PER_DAY` | `20`, `100` | delivery caps |
-| `OUTBOX_DIR`, `OUTBOX_MAX_AGE_HOURS` | app outbox, `24` | persistent pending alerts and expiry |
+| `OUTBOX_DIR`, `OUTBOX_MAX_AGE_HOURS`, `OUTBOX_MAX_PENDING` | app outbox, `24`, `10000` | persistent pending alerts, expiry, and how many may wait |
 | `CLOUD_UPLOAD`, `CLOUD_ENDPOINT`, `CLOUD_REGION`, `CLOUD_BUCKET`, `CLOUD_PREFIX` | `false`, empty, `us-east-1`, empty, `aegis` | optional desktop report/log uploads to HTTPS S3-compatible storage |
 | `CLOUD_ACCESS_KEY_ID`, `CLOUD_SECRET_ACCESS_KEY`, `CLOUD_CA_BUNDLE` | empty | restricted upload credentials and optional private CA |
 | `CLOUD_CONDITIONAL_WRITES`, `CLOUD_UPLOAD_FULL` | `true`, `false` | create-only writes; explicit full-result opt-in with privacy warning |
@@ -803,7 +823,7 @@ pip install -e ".[dev]" bandit
 # Alternative on Python 3.12+: hash-check runtime dependencies, then add test/quality tools.
 # pip install --require-hashes -r requirements.lock
 # pip install -e . --no-deps
-# pip install pytest pytest-cov hypothesis qrcode httpx jsonschema ruff mypy bandit types-requests types-PyYAML
+# pip install pytest pytest-cov hypothesis qrcode httpx2 jsonschema ruff mypy bandit types-requests types-PyYAML
 python -m pytest                 # unit, end-to-end, CLI, fuzz, regression (+1 opt-in GUI test)
 python -m pytest --cov           # coverage report; CI fails under 85 %
 ruff check . && mypy             # lint (incl. complexity < 20, lazy logging) and types, also in CI
@@ -942,7 +962,7 @@ How the project is built to be trusted, not only to detect. Details in [`docs/AR
 - **Isolation.** Every scan (folders, single files, the folder monitor, the mailbox, the API) runs each file in a worker process with a time limit and a memory limit (RLIMIT_AS on Linux, a Job Object on Windows, a resident-memory watchdog on macOS); a file that hangs or kills a worker is reported as `scan_failed` (status `failed`), keeps the findings reported before the failure (its container's own findings and the members that finished, in `scan_results.partial_evidence`; the higher of those and Medium is its verdict), and a separate **scan-failed notice** (`kind: scan_failed`, not a detection) goes to the configured webhook and e-mail whatever the verdict floor; the verdict, score and scan status do not change. Inside a scan, every layer runs in a guard, so a failing parser only loses its own evidence (`layer_errors`). Each file is read once and shared by the layers that need all its bytes.
 - **Fuzzed parsers.** Every parser is fuzzed in the suite (Hypothesis) and can be fuzzed for hours with atheris (`fuzz/`). Fuzzing found a ZIP that ended a scan (fixed); `pip-audit` found a parser hang in PyPDF2 (CVE-2023-36464), fixed by moving to `pypdf`.
 - **Typed contracts.** Layers fill typed signal dataclasses and each layer has one scorer function; mypy checks both sides, so a renamed field is a type error, not a silent missed detection.
-- **Quality gates in CI.** ruff (lint, import order, bug and security patterns, cyclomatic complexity under 20, lazy log arguments), bandit, mypy over every engine and detector module, an 85 % coverage floor, `pip-audit` on the pinned lock files (also daily, opening an issue when it fails; `python tools/refresh_locks.py --upgrade-package NAME` regenerates the four locks into a scratch folder and audits them, without touching the tracked files, installing or committing), and a 13-file regression corpus whose verdicts, scores and indicators must not change unintentionally.
+- **Quality gates in CI.** ruff (lint, import order, bug and security patterns, cyclomatic complexity under 20, lazy log arguments), bandit, mypy over every engine and detector module, an 85 % coverage floor, `pip-audit` on the pinned lock files (also daily, opening an issue when it fails; `python tools/refresh_locks.py --upgrade-package NAME` regenerates the four locks into a scratch folder and audits them, without touching the tracked files, installing or committing; the monthly `lock-refresh` workflow runs it with `--upgrade`, tests the result and proposes it as a pull request on `deps/lock-refresh`), and a 13-file regression corpus whose verdicts, scores and indicators must not change unintentionally.
 - **Integration.** A versioned JSON schema for results (`api/scan_result.schema.json`), JSON Lines output (`--jsonl`), HMAC-signed webhook alerts (`WEBHOOK_URL`), an optional REST API (`aegis-api`: token-protected, rate-limited, size-limited before parsing, isolated scans), structured JSON logs and Prometheus metrics.
 - **Signed detection content.** Rules and fuzzy signatures can be updated without a new release: `tools/rulepack.py` builds and Ed25519-signs a pack; `--update-rules` installs it only if the signature, manifest hashes, version and rule compilation all check out.
 - **Releases.** Pushing a `v*` tag builds and smoke-tests binaries on Windows, macOS and Linux, then publishes them with SHA-256 sums, a CycloneDX SBOM and keyless Sigstore signatures (pre-release for `-beta` tags).

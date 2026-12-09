@@ -148,8 +148,11 @@ def test_the_proxy_cap_is_above_the_api_upload_limit():
     import re
     units = {"": 1, "b": 1, "kb": 1000, "kib": 1024, "mb": 1000 ** 2, "mib": 1024 ** 2,
              "gb": 1000 ** 3, "gib": 1024 ** 3}
+    # the default when AEGIS_API_MAX_UPLOAD_MB is not set; deploy/proxy-start.sh sets
+    # it from that setting (tests/test_api_token_proxy_cap.py)
     text = (ROOT / "deploy" / "Caddyfile").read_text(encoding="utf-8")
-    number, unit = re.search(r"max_size\s+(\d+)\s*([A-Za-z]*)", text).groups()
+    number, unit = re.search(r"max_size\s+\{\$AEGIS_PROXY_MAX_BODY_MIB:(\d+)\}([A-Za-z]*)",
+                             text).groups()
     cap = int(number) * units[unit.lower()]
     from api.server import MULTIPART_OVERHEAD
     api_body_limit = 50 * 1024 * 1024 + MULTIPART_OVERHEAD      # AEGIS_API_MAX_UPLOAD_MB default
