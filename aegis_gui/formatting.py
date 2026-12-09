@@ -3,6 +3,8 @@
 import os
 import platform
 import subprocess
+from pathlib import Path
+from typing import Any, Optional
 
 from aegis_gui.common import (
     ACCENT_SOFT,
@@ -23,6 +25,25 @@ from aegis_gui.common import (
 def mono_family() -> str:
     return {"Windows": "Consolas", "Darwin": "Menlo"}.get(platform.system(),
                                                           "DejaVu Sans Mono")
+
+
+VIRUSTOTAL_REPORTS = "https://www.virustotal.com/"
+
+
+def virustotal_link(link: Any) -> Optional[str]:
+    """The VirusTotal report link of a result, or None (CR-30): a saved report file's
+    `permalink` is not trusted, and webbrowser.open on macOS starts any URL scheme."""
+    if isinstance(link, str) and link.startswith(VIRUSTOTAL_REPORTS) and link.isprintable():
+        return link
+    return None
+
+
+def local_folder(file_path: Any) -> Optional[Path]:
+    """The folder of a scanned file, or None when the result is not a local file
+    (CR-30: a mailbox result's imap:// path)."""
+    if not isinstance(file_path, str) or not file_path or "://" in file_path:
+        return None
+    return Path(file_path).parent
 
 
 def open_path(path) -> None:

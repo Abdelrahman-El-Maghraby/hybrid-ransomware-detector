@@ -323,3 +323,40 @@ def test_concurrent_scans_each_see_their_own_not_scanned_count(scanner):
     for t in threads:
         t.join(10)
     assert seen == {"gui": 0, "monitor": 3}
+
+
+def test_every_virustotal_call_uses_one_api_address(tmp_path, monkeypatch):
+    """CR-11: `virustotal_api_url` was a setting no code read; the lookup, the upload,
+    the large-file upload URL and the analysis poll each wrote virustotal.com in full.
+    The setting is gone, and every call is built from engine.external.VT_API."""
+    from engine import config as C
+    from engine import external as X
+    assert "virustotal_api_url" not in C.CONFIG
+    monkeypatch.setattr(X, "VT_API", "https://vt.stand-in.test/api/v3")
+    sc = RS.RansomwareScanner(_config(tmp_path, virustotal_api_key="k" * 64,
+                                      virustotal_requests_per_minute=0,
+                                      virustotal_upload_unknown=True, cache_enabled=False))
+    urls = []
+    monkeypatch.setattr(X, "VT_POLL_SECONDS", 0)
+
+    def get(url, **kw):
+        urls.append(url)
+        if url.endswith("/files/upload_url"):
+            return _Resp(200, {"data": "https://vt.stand-in.test/api/v3/big-upload"})
+        if "/analyses/" in url:
+            return _Resp(200, {"data": {"attributes": {"status": "completed"}}})
+        return _Resp(404 if len([u for u in urls if "/files/" in u]) == 1 else 200,
+                     {"data": {"attributes": {"last_analysis_stats": {"malicious": 0}}}})
+
+    def post(url, **kw):
+        urls.append(url)
+        return _Resp(200, {"data": {"id": "an1"}})
+
+    monkeypatch.setattr(sc.http, "get", get)
+    monkeypatch.setattr(sc.http, "post", post)
+    monkeypatch.setattr(X.os.path, "getsize", lambda p: 40 * 1024 * 1024)
+    f = tmp_path / "unknown.bin"
+    f.write_bytes(b"inert")
+    sc.scan_file_with_virustotal(str(f))
+    assert len(urls) >= 4, urls
+    assert all(u.startswith("https://vt.stand-in.test/api/v3/") for u in urls), urls

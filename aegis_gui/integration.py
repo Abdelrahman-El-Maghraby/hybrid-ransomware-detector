@@ -11,6 +11,7 @@ when the result would not start.
 from __future__ import annotations
 
 import logging
+import math
 import os
 import time
 from pathlib import Path
@@ -53,10 +54,11 @@ def _convert(kind: str, value: str) -> Any:
         return split_dir_list(value)
     if kind == "exts":
         return split_extension_list(value)
-    if kind == "int":
-        return int(float(value)) if value else 0
-    if kind == "float":
-        return float(value) if value else 0.0
+    if kind in ("int", "float"):
+        number = float(value) if value else 0.0
+        if not math.isfinite(number):            # CR-30: "inf", "1e400", "nan"
+            raise ValueError(value)
+        return int(number) if kind == "int" else number
     if kind == "bool":
         return value.lower() in ("1", "true", "yes", "on")
     return value
@@ -75,7 +77,7 @@ def apply_settings(config: MutableMapping[str, Any], updates: Dict[str, str],
     try:
         values = {FIELDS[name][0]: _convert(FIELDS[name][1], v)
                   for name, v in updates.items() if name in FIELDS}
-    except ValueError:
+    except (ValueError, OverflowError):
         return ["a number field holds something that is not a number"], []
     candidate = dict(config, **values, **{SECRETS[k]: v for k, v in secrets.items()})
     errors, warnings = validate_config(candidate)

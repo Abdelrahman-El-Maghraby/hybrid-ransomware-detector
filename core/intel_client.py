@@ -58,6 +58,7 @@ from .sandbox import (
 logger = logging.getLogger("RansomwareScanner")
 
 RETRY_CAPABILITIES_SECONDS = 30.0
+CAPABILITIES_MAX_AGE_SECONDS = 300.0     # CR-22: a service intel turns on or off is seen
 # Largest reply accepted from intel, on both transports. Every reply is a small
 # JSON object: capabilities, a VirusTotal summary, a normalised LLM analysis (at
 # most 20 elements; its free-text explanation is bounded only by the model's
@@ -274,6 +275,7 @@ class IntelClient:
         self.tls = tls
         self._clock = clock
         self._caps: Optional[Dict] = None
+        self._caps_at: Optional[float] = None
         self._caps_failed_at: Optional[float] = None
         self._lock = threading.Lock()
 
@@ -295,9 +297,13 @@ class IntelClient:
                 status, raw = unix_request(self.socket_path, method, url, body, send,
                                            timeout or self.timeout)
         except NotConnected as e:
+            self._caps = None                 # CR-22: ask again; until then it reads down
+            self._caps_failed_at = self._clock()
             raise IntelError(f"intel service unreachable ({type(e.__cause__).__name__})",
                              delivered=False) from None
         except OSError as e:
+            self._caps = None
+            self._caps_failed_at = self._clock()
             raise IntelError(f"intel service unreachable ({type(e).__name__})") from None
         except BadReply as e:
             # it answered: the request may have been acted on (a sandbox submission
@@ -320,17 +326,23 @@ class IntelClient:
         return answer
 
     def capabilities(self) -> Dict:
-        """The services the intel side has configured. A failure is retried after
-        RETRY_CAPABILITIES_SECONDS; until then every service reads as unreachable."""
+        """The services the intel side has configured, asked again after
+        CAPABILITIES_MAX_AGE_SECONDS and after a call that could not reach intel
+        (CR-22). A failure is retried after RETRY_CAPABILITIES_SECONDS; until then
+        every service reads as unreachable."""
         with self._lock:
-            if self._caps is not None:
+            if self._caps is not None and (
+                    self._caps_at is None
+                    or self._clock() - self._caps_at < CAPABILITIES_MAX_AGE_SECONDS):
                 return self._caps
+            self._caps = None
             if (self._caps_failed_at is not None
                     and self._clock() - self._caps_failed_at < RETRY_CAPABILITIES_SECONDS):
                 return {"unreachable": True}
             try:
-                self._caps = self.call("GET", "/v1/capabilities", timeout=10)
-                return self._caps
+                caps = self.call("GET", "/v1/capabilities", timeout=10)
+                self._caps, self._caps_at, self._caps_failed_at = caps, self._clock(), None
+                return caps
             except IntelError as e:
                 logger.warning("Intel service: %s", e)
                 self._caps_failed_at = self._clock()

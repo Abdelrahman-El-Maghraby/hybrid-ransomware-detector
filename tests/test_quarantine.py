@@ -225,3 +225,16 @@ def test_a_file_renamed_into_place_after_vaulting_is_not_deleted(vault, tmp_path
     assert meta["original_removed"] is False
     out = vault.restore(meta["id"], destination=tmp_path / "restored.bin")
     assert Path(out).read_bytes() == vaulted
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+def test_the_vault_and_key_folders_are_private(tmp_path):
+    """CR-14: both folders were 0755, so another local user could list item ids and
+    see that a key exists. New folders are 0700, and an older 0755 one is tightened."""
+    old = tmp_path / "vault"
+    old.mkdir(mode=0o755)
+    os.chmod(old, 0o755)
+    v = QuarantineVault(old, tmp_path / "keys", chunk_size=4096)
+    v.quarantine(_sample(tmp_path)[0])
+    for folder in (old, tmp_path / "keys"):
+        assert stat.S_IMODE(folder.stat().st_mode) == 0o700, folder
