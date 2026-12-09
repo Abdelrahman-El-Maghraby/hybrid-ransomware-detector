@@ -2087,3 +2087,37 @@ CHANGELOG `2be797d`. Pull request
 [#79](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/79), base
 `review/code-review-2026-12-07`, not merged: all 12 CI checks passed (Linux, macOS and Windows,
 Python 3.9 and 3.12, coverage, lint and types, deployment, dependency audit, corpus).
+
+### Part 4.4: services, settings and files (branch `fix/4.4-services-settings`)
+
+Branch from the review branch at `f245efe`, independent of parts 4.1 to 4.3. Each fix began
+with a test that failed on the code before it:
+
+| Finding | Commit | Before | After |
+|---|---|---|---|
+| CR-11 | `e8e4376` | `virustotal_api_url` read nowhere; the lookup, upload, large-file upload URL and analysis poll wrote `https://www.virustotal.com` in full | setting removed (no environment variable set it); every call built from `engine.external.VT_API`; a test points it at a stand-in and checks all four calls |
+| CR-14 | `a44b130` | `quarantine` and `keystore` folders 0755 | 0700 on POSIX; a 0755 folder from an older install is tightened on first use |
+| CR-19 | `c09fe98` | SIGTERM ended `--background` without a log line or the `finally` (in the test it killed pytest, exit 143) | handled like Ctrl+C: "stopped by the service manager (SIGTERM)", monitor, watcher and job threads stopped, previous handler restored; Windows unchanged |
+| CR-21 | `e9af950` | real uvicorn server, 2 spare workers, SIGTERM: 2 `aegis_worker_*` folders left | FastAPI lifespan shutdown closes the service: 0 left (same real check); `atexit` kept as a fallback |
+| CR-22 | `fc45091` | first capabilities answer kept for the process's life | dropped after a call that cannot reach intel (unreachable until the 30 s retry) and asked again after 300 s |
+| CR-30 | `7f65323` | `inf`, `1e400`: `OverflowError` out of the save handler; a saved `permalink` opened unchecked; "Show in folder" of `imap://` opened `imap:/...`; `import_hash_database` on a fresh home: no such file `...csv.tmp` | refused with the number-field message (also `nan`); only `https://www.virustotal.com/` links (otherwise no button); no button for a non-local result; the folder is created (16 cases, 13 failed before) |
+| CR-36 | `4767b12` | a holder stopped by pid; the Restart Manager start time read but not compared; nothing on POSIX | start time per holder (Linux `/proc` field 22, Windows creation FILETIME by `GetProcessTimes`, otherwise `ps -o lstart`), compared right before the signal; a changed one is skipped: "its pid now belongs to another process (start time changed); not stopped" |
+
+Windows CI on the first push (`829c692`) failed `test_real_windows_holder_is_found_and_terminated` and
+`test_a_suspended_writer_really_stops_writing_and_resumes`: the real holder was skipped as reused, and its
+name read `thon` for `python`. `RM_UNIQUE_PROCESS.ProcessStartTime` was declared `c_uint64`; it is a
+`FILETIME` (two DWORDs, 4-byte aligned), so ctypes padded the structure to 16 bytes instead of 12, the start
+time was read from the wrong offset, and every Restart Manager application name lost its first two
+characters (that part predates the batch). Fixed in `cb86ea2` with a layout test that runs on every OS
+(16 != 12 before).
+
+Corpus of 60 inert files scanned at `f245efe` and at `4767b12`: identical output. Each of the
+seven commits on its own: `ruff check .` and `mypy` (70 files) clean, tests collect. Full suite
+at `4767b12` (temporary home, LLM off): 2,464 passed, 10 skipped, 0 failed in 10 min 42 s; the
+real macOS containment tests suspend a real writer with the start-time check in place. bandit
+as in the quality workflow: clean. The Windows `GetProcessTimes` path was not run on this Mac
+(CI's Windows jobs run the real Restart Manager test). CHANGELOG `829c692`. Pull request
+[#80](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/80), base
+`review/code-review-2026-12-07`, not merged: at `cb86ea2` all 12 CI checks passed (Linux, macOS and
+Windows, Python 3.9 and 3.12, coverage, lint and types, deployment, dependency audit, corpus); the
+Windows jobs ran the real Restart Manager tests with the start-time check.

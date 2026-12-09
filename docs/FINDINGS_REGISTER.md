@@ -286,13 +286,13 @@ works wrongly; on 2026-12-08 the owner said to continue with the batches below (
 | CR-16 | weakness | only a CHM gap sends an incomplete-scan notice | 4.3, fixed in PR #79 (not merged) |
 | CR-17 | defect | output failures do not change the exit code | 4.3, fixed in PR #79 (not merged) |
 | CR-18 | defect | mailbox attachment names hold a temporary folder | 4.3, fixed in PR #79 (not merged) |
-| CR-11 | defect | `virustotal_api_url` is not used | 4.4 |
-| CR-14 | weakness | `keystore` and `quarantine` folders are 0755 | 4.4 |
-| CR-19 | defect | `--background` has no SIGTERM handler | 4.4 |
-| CR-21 | defect | `aegis-api` leaves worker folders on SIGTERM | 4.4 |
-| CR-22 | defect | intel capabilities are kept for the life of the process | 4.4 |
-| CR-30 | weakness | GUI: unchecked VirusTotal link, `OverflowError` in settings, `imap:` "Open folder" | 4.4 |
-| CR-36 | weakness | containment can stop a reused pid (start time not compared) | 4.4 |
+| CR-11 | defect | `virustotal_api_url` is not used | 4.4, fixed in PR #80 (not merged) |
+| CR-14 | weakness | `keystore` and `quarantine` folders are 0755 | 4.4, fixed in PR #80 (not merged) |
+| CR-19 | defect | `--background` has no SIGTERM handler | 4.4, fixed in PR #80 (not merged) |
+| CR-21 | defect | `aegis-api` leaves worker folders on SIGTERM | 4.4, fixed in PR #80 (not merged) |
+| CR-22 | defect | intel capabilities are kept for the life of the process | 4.4, fixed in PR #80 (not merged) |
+| CR-30 | weakness | GUI: unchecked VirusTotal link, `OverflowError` in settings, `imap:` "Open folder" | 4.4, fixed in PR #80 (not merged) |
+| CR-36 | weakness | containment can stop a reused pid (start time not compared) | 4.4, fixed in PR #80 (not merged) |
 | CR-31 | weakness | `restore.sh` deletes before it validates; backup archive modes; write probe | 4.5 |
 | CR-23 | defect | `gui_tour.py` captures other windows on macOS | 4.5 |
 | CR-37 | defect | GUI Logs page opens scrolled sideways; the start of each line is hidden | 4.5 |
