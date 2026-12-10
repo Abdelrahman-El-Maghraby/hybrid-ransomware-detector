@@ -4,6 +4,7 @@ import json
 import logging
 import queue
 import threading
+from typing import Optional
 
 from aegis_gui.common import RS, SETTINGS_FILE
 from engine.logs import TextFormatter
@@ -90,11 +91,11 @@ class ScanController:
 
     def __init__(self, bus: queue.Queue):
         self.bus = bus
-        self.thread = None
-        self.cancel_event = None
+        self.thread: Optional[threading.Thread] = None
+        self.cancel_event: Optional[threading.Event] = None
         self.running = False
 
-    def start(self, scanner: "RS.RansomwareScanner", mode: str, target: str = None) -> bool:
+    def start(self, scanner: "RS.RansomwareScanner", mode: str, target: Optional[str] = None) -> bool:
         if self.running:
             return False
         self.running = True

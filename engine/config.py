@@ -15,7 +15,7 @@ import math
 import os
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from dotenv import dotenv_values, load_dotenv
 
@@ -194,7 +194,7 @@ IMAGE_SCAN_EXTENSIONS = [".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"]
 DEFAULT_EXTENSIONS = [e for e in SUPPORTED_EXTENSIONS if e not in IMAGE_SCAN_EXTENSIONS]
 
 # Configuration - paths derive from the user's home directory and adapt to the OS
-CONFIG = {
+CONFIG: Dict[str, Any] = {
     # "production" = the supported on-prem edition (docs/RELEASE_SCOPE.md): every
     # required layer must be available and enabled, emulation is refused.
     "profile": _getenv("AEGIS_PROFILE", "standard").strip().lower(),

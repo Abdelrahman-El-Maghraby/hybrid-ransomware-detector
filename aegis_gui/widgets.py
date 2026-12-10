@@ -24,7 +24,8 @@ def fit_wrapped_labels(root) -> None:
                 and not hasattr(widget, "_wrap_cap")):
             widget._wrap_cap = widget.cget("wraplength")
             # The frame's own <Configure>, added beside customtkinter's handler.
-            tkinter.Frame.bind(widget, "<Configure>",
+            # customtkinter widgets are tkinter Frames; the stubs do not say so.
+            tkinter.Frame.bind(widget, "<Configure>",  # type: ignore[call-overload]
                                lambda e, label=widget: _refit(label, e.width), "+")
 
 

@@ -24,7 +24,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Dict, Iterable, List
+from typing import Any, Dict, Iterable, List
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -70,7 +70,7 @@ def profile(paths: List[str]) -> Dict:
                 "quarantine_dir": str(work / "vault"), "keystore_dir": str(work / "keys"),
                 "canary_registry": str(work / "canaries.json")})
     scanner = RS.RansomwareScanner(cfg)
-    rows = []
+    rows: List[Dict[str, Any]] = []
     started = time.perf_counter()
     try:
         for p in paths:
