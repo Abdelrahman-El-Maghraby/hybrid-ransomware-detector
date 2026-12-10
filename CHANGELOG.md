@@ -156,6 +156,16 @@ section 39 (part 4.2); finding IDs: `docs/FINDINGS_REGISTER.md` section 7.
   8 MB (tarfile reads one whole) stop the unpacking as a decompression bomb.
   `.tar`, `.tgz` and `.gz` are now default scan types.
 
+- macOS metadata members: `tar`, zip and Finder on macOS add a `._name`
+  AppleDouble file for each file with extended attributes. Its bytes are not
+  the named format, so `._report.pdf` read as a disguised PDF (Low, risk 15)
+  and `._notes.txt` as unknown content (`unsupported`): a clean Mac-made
+  archive was reported Low or not fully inspected. A member is now taken as
+  metadata (`file_integrity.apple_metadata`) only when its name starts with
+  `._` and its bytes are a well-formed AppleDouble v2 file holding only Finder
+  info and an empty resource fork; the name alone clears nothing, and the
+  generic layers still scan the bytes.
+
 ### Changed
 
 - `tools/profile_layers.py` keeps layer times to the microsecond and prints them
