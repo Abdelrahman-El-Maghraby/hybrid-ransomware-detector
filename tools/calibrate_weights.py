@@ -40,7 +40,7 @@ import json
 import math
 import sys
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -69,7 +69,7 @@ def scan_folders(malicious: Sequence[Path], benign: Sequence[Path]) -> List[Dict
     scanner = _scanner()
     supported = tuple(e.lower() for e in scanner.file_extensions) + (
         ".exe", ".dll", ".scr", ".elf", ".bin")
-    rows = []
+    rows: List[Dict[str, Any]] = []
     for label, roots in (("malicious", malicious), ("benign", benign)):
         for root in roots:
             for p in sorted(Path(root).expanduser().rglob("*")):

@@ -128,4 +128,4 @@ follow_imports = "silent"
 explicit_package_bases = true
 warn_unused_ignores = false
 check_untyped_defs = false
-files = ["engine", "core", "detectors", "api"]
+files = ["engine", "core", "detectors", "api", "aegis_gui", "tools", "RansomwareScanner.py"]

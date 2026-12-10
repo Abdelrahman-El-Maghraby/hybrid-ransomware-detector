@@ -53,6 +53,7 @@ import sys
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
+from typing import Any, Dict, List
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -102,6 +103,8 @@ def _ping() -> bool:
 def _scan(path: str) -> dict:
     t0 = time.time()
     try:
+        if _scanner is None:
+            raise RuntimeError("_init_worker runs before any scan")
         r = _scanner.scan_file(path)
     except Exception as exc:                     # the engine should not raise; record it if it does
         return {"error": f"{type(exc).__name__}: {exc}", "seconds": time.time() - t0}
@@ -392,7 +395,8 @@ def main(argv=None) -> int:
     families = load_labels(args.labels)
     files, args.prep = prepare(files, families, args.split)
     if args.limit:
-        keep, seen = [], Counter()
+        keep: List[Dict[str, Any]] = []
+        seen: Counter[str] = Counter()
         for f in files:
             if seen[f["label"]] < args.limit:
                 keep.append(f)

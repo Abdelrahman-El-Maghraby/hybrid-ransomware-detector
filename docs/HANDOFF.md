@@ -1,12 +1,12 @@
 # Current task handoff
 
-- Status: active, Stage 5. Stage 4 and parts 5.1 to 5.5 are merged into main (2026-12-10); parts 5.6 to 5.12 are not started.
+- Status: active, Stage 5. Stage 4, parts 5.1 to 5.5 and the AppleDouble fix (#89) are merged into main (2026-12-10). Part 5.6 is PR #91, not merged; 5.7 to 5.12 are not started.
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).
 - Active agent: Claude. No other agent is working on this branch.
-- Branch: `review/code-review-2026-12-07`, fast-forwarded to main `f35492d`.
-  Base branch: main. Open pull requests: none.
-- Code baseline: main `f35492d`. Main before the merges: `7f9a850`; the
+- Branch: `review/code-review-2026-12-07`, fast-forwarded to main `5751769`.
+  Base branch: main. Open pull requests: #91 (part 5.6, into the review branch).
+- Code baseline: main `5751769`. Main before the merges: `7f9a850`; the
   review branch before them is tagged `pre-merge-2026-12-09` (`200824a`).
 - Approval boundary: the owner accepted the plan on 2026-12-07 on one condition:
   one part at a time (brief section 11). After each part: record, commit, push,
@@ -60,17 +60,23 @@ Conflicts were only in `CHANGELOG.md` (all sections kept) and one in
 workflows do since #81 (test first). A fresh clone of the review branch was
 also run by hand: version, a text file and a `.tar.gz` scanned as expected.
 
+Later the same day (owner approved): #89, the AppleDouble fix (a Mac-made
+archive read Low, risk 15, or `unsupported` because of its `._name` members;
+15 tests, corpus unchanged, suite 2,730 passed), merged into the review branch,
+then #90 into main `5751769` (CI 14 of 14; the macOS job needed a rerun for a
+runner that never started).
+
 ## Next steps
 
-1. New finding, not yet numbered: macOS `tar` adds AppleDouble `._name`
-   members, which read as unknown content, so a Mac-made archive is reported
-   `unsupported`. Proposed fix: recognise AppleDouble by its magic
-   `00 05 16 07`, never by the `._` name. Needs the owner's approval.
-2. Stage 5 parts 5.6 (A2 type checks), 5.7 (A1), 5.8 (A3), 5.9 (D1),
-   5.10 (B1), 5.11 (A4); 5.12 (B2, C1, C2, C3) needs the owner's input.
+1. PR #91, part 5.6 (A2): mypy covers `aegis_gui`, `tools` and
+   `RansomwareScanner.py`, 99 files instead of 71; the 37 errors were type
+   descriptions, not behaviour. Suite 2,716 passed. Waits for the owner's
+   approval to merge.
+2. Stage 5 parts 5.7 (A1), 5.8 (A3), 5.9 (D1), 5.10 (B1), 5.11 (A4); 5.12 (B2,
+   C1, C2, C3) needs the owner's input.
 
-Exact next action: wait for the owner's word, then part 5.6 on its own branch
-from the review branch, which now equals main.
+Exact next action: the owner decides on #91; then part 5.7 on its own branch
+from the review branch.
 
 Technical task state only. Update this file on the task branch, never directly
 on main. Reset it to idle as the last commit before the owner merges the task's
