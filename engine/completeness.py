@@ -50,7 +50,7 @@ MAX_REASONS = 100
 # content the integrity layer recognises as an archive: it must have been opened
 ARCHIVE_FORMATS = frozenset({"zip", "7z", "rar"})
 UNSUPPORTED_FORMATS = frozenset({"unknown", "macho", "gzip", "bzip2", "xz", "zstd", "zlib",
-                                 "cab", "lnk"})
+                                 "cab", "lnk", "appledouble"})
 # content no Office parser can read: the macro parser's failure on it is not a gap
 _NOT_DOCUMENT = frozenset({"unknown", "pe", "elf", "macho"})
 _OOXML = frozenset({".docx", ".docm", ".dotx", ".dotm", ".xlsx", ".xlsm", ".xltx", ".xltm",
@@ -310,7 +310,9 @@ def _format_gaps(ctx: ScanContext, out: List[Reason]) -> None:
                           f"{fmt} content was not opened (damaged, truncated, or not a "
                           "supported container): members not inspected"))
     encrypted = bool((sr.get("file_integrity") or {}).get("encrypted_likely"))
-    if fmt in UNSUPPORTED_FORMATS and not opened and not encrypted:
+    # a `._name` AppleDouble file of Finder metadata: the integrity layer read it whole
+    metadata = bool((sr.get("file_integrity") or {}).get("apple_metadata"))
+    if fmt in UNSUPPORTED_FORMATS and not opened and not encrypted and not metadata:
         # CR-7: content judged encrypted is ciphertext; no format analysis applies
         out.append(reason(UNSUPPORTED, ctx.display, "integrity",
                           f"no type-specific analysis for {fmt} content; only the generic "
