@@ -1,12 +1,12 @@
 # Current task handoff
 
-- Status: active, Stage 5. Stage 4, parts 5.1 to 5.5 and the AppleDouble fix (#89) are merged into main (2026-12-10). Part 5.6 is PR #91, not merged; 5.7 to 5.12 are not started.
+- Status: active, Stage 5. Stage 4, parts 5.1 to 5.5 and the AppleDouble fix (#89) are merged into main (2026-12-10). Part 5.6 (#91, then #92) is merged into main `83ee95c`; 5.7 to 5.12 are not started.
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).
 - Active agent: Claude. No other agent is working on this branch.
-- Branch: `review/code-review-2026-12-07`, fast-forwarded to main `5751769`.
-  Base branch: main. Open pull requests: #91 (part 5.6, into the review branch).
-- Code baseline: main `5751769`. Main before the merges: `7f9a850`; the
+- Branch: `review/code-review-2026-12-07`, fast-forwarded to main `83ee95c`.
+  Base branch: main. Open pull requests: none.
+- Code baseline: main `83ee95c`. Main before the merges: `7f9a850`; the
   review branch before them is tagged `pre-merge-2026-12-09` (`200824a`).
 - Approval boundary: the owner accepted the plan on 2026-12-07 on one condition:
   one part at a time (brief section 11). After each part: record, commit, push,
@@ -68,15 +68,16 @@ runner that never started).
 
 ## Next steps
 
-1. PR #91, part 5.6 (A2): mypy covers `aegis_gui`, `tools` and
+1. Done: part 5.6 (A2), mypy covers `aegis_gui`, `tools` and
    `RansomwareScanner.py`, 99 files instead of 71; the 37 errors were type
-   descriptions, not behaviour. Suite 2,716 passed. Waits for the owner's
-   approval to merge.
+   descriptions, not behaviour. #91 into the review branch, #92 into main
+   (CI 14 of 14 after a manual rerun of a macOS job that got no runner three
+   times).
 2. Stage 5 parts 5.7 (A1), 5.8 (A3), 5.9 (D1), 5.10 (B1), 5.11 (A4); 5.12 (B2,
    C1, C2, C3) needs the owner's input.
 
-Exact next action: the owner decides on #91; then part 5.7 on its own branch
-from the review branch.
+Exact next action: after the owner's weekly usage resets (2026-12-14), part
+5.7 on its own branch from the review branch.
 
 Technical task state only. Update this file on the task branch, never directly
 on main. Reset it to idle as the last commit before the owner merges the task's
