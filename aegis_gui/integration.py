@@ -84,12 +84,14 @@ def apply_settings(config: MutableMapping[str, Any], updates: Dict[str, str],
     if errors:
         return errors, warnings
     if store is None:
-        from engine.secret_store import store as store
+        from engine.secret_store import store as default_store
+        store = default_store
     for name, value in secrets.items():
         store(name, value)                          # raises SecretStoreError; nothing logged
     if env_file is not None:
         if set_key is None:
-            from dotenv import set_key
+            from dotenv import set_key as default_set_key
+            set_key = default_set_key
         env_file.touch(exist_ok=True)
         for name, value in updates.items():
             if name in FIELDS:

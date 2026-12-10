@@ -158,6 +158,13 @@ section 39 (part 4.2); finding IDs: `docs/FINDINGS_REGISTER.md` section 7.
 
 ### Changed
 
+- Type checks (A2): mypy also checks the GUI (`aegis_gui`), the tools and the
+  CLI (`RansomwareScanner.py`), 99 files instead of 71, in the quality job. The
+  37 errors it found there were type descriptions, not behaviour: `CONFIG` is
+  typed as a mapping of mixed values, `winreg` as `Any` (its names exist only
+  in the Windows stubs), and the missing `Optional` and container annotations
+  are added. One `type: ignore` remains, where the customtkinter stubs do not
+  say that its widgets are tkinter frames.
 - `tools/profile_layers.py` keeps layer times to the microsecond and prints them
   in milliseconds (CR-5). It rounded to 0.01 s before, so on a small corpus most
   layers read `0.00 s`. The shares were also taken from the rounded values: on

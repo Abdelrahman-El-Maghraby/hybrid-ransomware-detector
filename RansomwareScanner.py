@@ -39,14 +39,17 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Dict, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 import schedule
 
+# Windows registry module (Windows only); None elsewhere, where autostart is
+# disabled gracefully. Any: its names exist only in the Windows type stubs.
 try:
-    import winreg  # Windows registry module (Windows only)
+    import winreg as _winreg
+    winreg: Any = _winreg
 except ImportError:
-    winreg = None  # Non-Windows: autostart features are disabled gracefully
+    winreg = None
 
 # Engine: configuration first (creates the app folders, logging, .env), then
 # the scanner. Every name below is re-exported for the GUI and older callers.
@@ -378,7 +381,7 @@ def create_desktop_shortcut() -> bool:
 _MD5_RE = re.compile(r"[0-9a-fA-F]{32}")
 
 
-def import_hash_database(source_path: str, destination_path: str = None) -> Dict:
+def import_hash_database(source_path: str, destination_path: Optional[str] = None) -> Dict[str, Any]:
     """Copy a malware-hash CSV into the app data directory and validate its format.
 
     Shared by the CLI (--import-database) and the GUI so both use one code path.
@@ -392,7 +395,7 @@ def import_hash_database(source_path: str, destination_path: str = None) -> Dict
         refused_rows     data rows without a valid md5Hash (not counted in entries)
     """
     destination_path = destination_path or CONFIG["kaggle_database_path"]
-    outcome = {"ok": False, "error_kind": None, "message": "",
+    outcome: Dict[str, Any] = {"ok": False, "error_kind": None, "message": "",
                "destination": destination_path, "entries": 0, "missing_columns": [],
                "refused_rows": 0}
 
