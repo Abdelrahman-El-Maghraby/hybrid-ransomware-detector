@@ -263,12 +263,12 @@ class IntegrityLayer(Layer):
     name = "integrity"
 
     def run(self, scanner: RansomwareScanner, ctx: ScanContext) -> None:
-        res = scanner.integrity.analyze_file(ctx.path)
+        name = str(ctx.result.get("file_name") or "")
+        res = scanner.integrity.analyze_file(ctx.path, name=name)
         ctx.scan_results["file_integrity"] = res.as_dict()
         # M30 (owner-approved 2026-11-12): a right-to-left override in the
         # scanned file's own name ("invoice<RTLO>fdp.exe" shows as
         # "invoiceexe.pdf"). Members are flagged by their container's layer.
-        name = str(ctx.result.get("file_name") or "")
         rtlo_name = visible_name(name) if ctx.depth == 0 and RTLO in name else ""
         if rtlo_name:
             ctx.scan_results["file_integrity"]["rtlo_name"] = rtlo_name
