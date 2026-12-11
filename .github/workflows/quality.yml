@@ -58,17 +58,32 @@ jobs:
         env:
           LLM_PROVIDER: none
           RUN_GUI_TESTS: "1"
+          # A1: scan workers (spawn) are measured too (pyproject.toml); each process
+          # writes its own .coverage.* file. One absolute data file keeps a worker
+          # started from a test's temporary folder writing next to the others.
+          COVERAGE_FILE: ${{ github.workspace }}/.coverage
         # Failures and the coverage total are also reported as annotations, so they
         # show without opening the raw log.
         run: |
           set -o pipefail
           status=0
-          xvfb-run -a python -m pytest -q -rfE --tb=short --cov --cov-report=term --cov-report=xml \
+          xvfb-run -a python -m pytest -q -rfE --tb=short --cov --cov-report=term \
             --junitxml=junit.xml 2>&1 | tee pytest.log || status=$?
           { grep -E '^(FAILED|ERROR) |^TOTAL|Required test coverage|FAIL Required' pytest.log || true; } | head -20 | while read -r line; do
             echo "::error title=coverage job::$line"
           done
           exit $status
+      - name: Combine main-process and worker coverage, report and gate (A1)
+        if: always()
+        # pytest-cov merges the .coverage.* files at the end of the run; a worker
+        # data file written after that (a daemon worker stopped at exit) is merged
+        # here, so the report and the 85 % gate count every process.
+        env:
+          COVERAGE_FILE: ${{ github.workspace }}/.coverage
+        run: |
+          if ls .coverage.* >/dev/null 2>&1; then python -m coverage combine --append; fi
+          python -m coverage report --precision=2
+          python -m coverage xml
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:

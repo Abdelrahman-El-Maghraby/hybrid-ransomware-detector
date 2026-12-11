@@ -1,12 +1,19 @@
 # Current task handoff
 
-- Status: active, Stage 5. Stage 4, parts 5.1 to 5.5 and the AppleDouble fix (#89) are merged into main (2026-12-10). Part 5.6 is PR #91, not merged; 5.7 to 5.12 are not started.
+- Status: active, Stage 5. Stage 4, parts 5.1 to 5.6 and the AppleDouble fix (#89) are merged into main (`83ee95c`). Part 5.7 (Claude Duet test run) is done on its branch: draft PR #93 to main, not reviewed, not merged. 5.7b and 5.8 to 5.12 are not started.
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).
-- Active agent: Claude. No other agent is working on this branch.
-- Branch: `review/code-review-2026-12-07`, fast-forwarded to main `5751769`.
-  Base branch: main. Open pull requests: #91 (part 5.6, into the review branch).
-- Code baseline: main `5751769`. Main before the merges: `7f9a850`; the
+- Active agent: none. Claude (part 5.7, Claude Duet test run) released this
+  branch on 2026-12-11 after the last push; no other agent is working on it.
+- Branch: `dev/5.7-worker-coverage-claude-duet` (Claude Duet test run), from
+  the review branch `ad56573` (main `83ee95c` plus one handoff commit).
+  Base branch: main. Open pull request: #93 (draft, "[Claude Duet test]",
+  not reviewed; do not merge). No `claude-duet-test` label exists, so none was added.
+- Conflict noted: the previous next action said to start 5.7 after
+  2026-12-14 and from the review branch; the owner started it on 2026-12-11
+  and asked for a branch from updated main. The review branch tip contains main
+  unchanged plus this file's update, so the branch starts there.
+- Code baseline: main `83ee95c`. Main before the merges: `7f9a850`; the
   review branch before them is tagged `pre-merge-2026-12-09` (`200824a`).
 - Approval boundary: the owner accepted the plan on 2026-12-07 on one condition:
   one part at a time (brief section 11). After each part: record, commit, push,
@@ -66,17 +73,45 @@ archive read Low, risk 15, or `unsupported` because of its `._name` members;
 then #90 into main `5751769` (CI 14 of 14; the macOS job needed a rerun for a
 runner that never started).
 
+## Part 5.7 (Claude Duet test run, 2026-12-11)
+
+- Done: worker coverage permanent in CI (`pyproject.toml`: concurrency
+  multiprocessing and thread, parallel, sigterm, `core = "sysmon"`;
+  `quality.yml`: absolute `COVERAGE_FILE`, `coverage combine --append`, report and
+  XML after pytest). 67 tests for `engine/helper_processes.py`,
+  `core/containment.py`, `detectors/qr_scanner.py`, `engine/fsutil.py`,
+  `engine/scanner.py` and `core/http.py`. No product code changed.
+- Results (Linux, Python 3.12.3): before 2,641 passed, 86 skipped, 0 failed,
+  93.25% with workers; after 2,708 passed, 86 skipped, 0 failed, 94.43%.
+  Details and per-module figures: VERIFICATION_MATRIX section 39, part 5.7.
+- Last implementation commit: `f31381a` (the guard test); the docs commits follow.
+- Checks: `ruff check .` clean, `mypy` 99 files clean, bandit `-ll` clean. Full
+  suite command in VERIFICATION_MATRIX section 39, part 5.7. CI on `4deef33`: 14 of 14
+  jobs green; the coverage job reports 2,802 passed, 11 skipped, 94.53%.
+- Not run: the suite on macOS or Windows locally; the runaway-memory test and
+  `tests/test_fuzz_parsers.py` (excluded by rule); kubectl checks (73 skips here).
+
+## Waiting for owner
+
+1. Review the Claude Duet test PR #93; merge or close it. It targets main, not the
+   review branch.
+2. The two settings that differ from the 5.7 prompt: `"thread"` kept next to
+   `"multiprocessing"`, and `core = "sysmon"` (measured reasons in the matrix).
+3. The prompt said to branch from updated main; the previous handoff said from the
+   review branch and after 2026-12-14. The branch starts at the review branch tip,
+   which is main plus one handoff commit.
+4. Whether to take 5.7b (tracker): about 30 measured workers miss `_shutdown`'s
+   2 s join and lose their data; tests for `macos_packages`, `container_extractor`
+   and `quarantine`.
+
 ## Next steps
 
-1. PR #91, part 5.6 (A2): mypy covers `aegis_gui`, `tools` and
-   `RansomwareScanner.py`, 99 files instead of 71; the 37 errors were type
-   descriptions, not behaviour. Suite 2,716 passed. Waits for the owner's
-   approval to merge.
-2. Stage 5 parts 5.7 (A1), 5.8 (A3), 5.9 (D1), 5.10 (B1), 5.11 (A4); 5.12 (B2,
-   C1, C2, C3) needs the owner's input.
+1. The owner reviews #93. Before it is merged, reset this file to idle as the last
+   commit on the branch (AI_WORKFLOW.md).
+2. Then 5.7b or 5.8 (A3), on the owner's word; 5.9 to 5.11 follow; 5.12 needs the
+   owner's input.
 
-Exact next action: the owner decides on #91; then part 5.7 on its own branch
-from the review branch.
+Exact next action: wait for the owner's review of #93.
 
 Technical task state only. Update this file on the task branch, never directly
 on main. Reset it to idle as the last commit before the owner merges the task's

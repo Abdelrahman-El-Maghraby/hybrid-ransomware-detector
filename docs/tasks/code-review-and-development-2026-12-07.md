@@ -358,7 +358,8 @@ push, report, then wait for the owner's word to start the next one.
 | 5.4 | A5, API: refuse a non-ASCII API token at start-up; proxy cap from `AEGIS_API_MAX_UPLOAD_MB` | decision 6 | done: PR #86 (not merged); 2,474 passed, 10 skipped; proxy cap checked with a real image build |
 | 5.5 | A6: CI jobs for Python 3.13 and 3.14; automatic lock-update pull requests | decision 6 | done: PR #87 (not merged); 2,451 passed, 10 skipped; lock installs on Linux 3.13 and 3.14 checked in Docker; `lock-refresh` first runs on GitHub after it reaches main |
 | 5.6 | A2: type-check `aegis_gui`, `tools` and the CLI; `check_untyped_defs` one package at a time | decision 6 | |
-| 5.7 | A1: coverage inside worker processes in CI; tests for the weakest modules | decision 6 | |
+| 5.7 | A1: coverage inside worker processes in CI; tests for the weakest modules | decision 6 | done (Claude Duet test run): draft PR #93 to main (not reviewed, not merged; CI 14 of 14 green, coverage job 94.53% with workers); worker coverage permanent in CI (multiprocessing and thread, parallel, sigterm, sysmon core, `coverage combine`); 2,641 passed before, 2,708 after, 86 skipped locally (73 kubectl), 0 failed; 93.25% to 94.43% with workers; six modules raised (VERIFICATION_MATRIX section 39); no new CR finding |
+| 5.7b | A1 rest: why about 30 more workers miss `_shutdown`'s 2 s join when measured (their data is lost); tests for `detectors/macos_packages.py` 87%, `detectors/container_extractor.py` 88%, `core/quarantine.py` 89% | owner's word | not started |
 | 5.8 | A3: end-to-end tests from the Stage 2 drivers | decision 6 | |
 | 5.9 | D1: speed up the slowest layers with identical results | decision 6 | |
 | 5.10 | B1: new YARA rules with inert positives and benign negatives | decision 6 | |
