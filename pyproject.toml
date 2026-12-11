@@ -93,6 +93,11 @@ omit = ["*/__init__.py"]
 concurrency = ["multiprocessing", "thread"]
 parallel = true
 sigterm = true
+# sys.monitoring (Python 3.12+; the default from 3.14): with the older C tracer a
+# worker took about 12 s instead of 2 s to start, which broke the wall-clock
+# bounds of the worker tests. Python 3.9 to 3.11 fall back to the C tracer.
+core = "sysmon"
+disable_warnings = ["no-sysmon"]
 
 [tool.coverage.report]
 fail_under = 85
