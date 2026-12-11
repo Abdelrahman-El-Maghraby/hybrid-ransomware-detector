@@ -2488,3 +2488,8 @@ Note on parts 5.7 and 5.7b: their full-suite runs used the main checkout, which 
 `.env`, and existing tests (`test_cli_inputs.py` and others) start the CLI from it.
 The file's modification time predates every run (it was not rewritten). This part's
 runs use a worktree without it.
+
+**CI on draft PR #95** (code head `0de1f4a`): 14 of 14 checks green on the first attempt.
+None of the 19 end-to-end tests skipped in any job: Linux 3.9 2,889 passed, 19 skipped;
+macOS 3.12 2,823 and 85; macOS 3.9 2,817 and 91; Windows 3.12 2,772 and 136; Windows 3.9
+2,766 and 142. The coverage job: 2,901 passed, 11 skipped; 95.21% combined (gate 85%).

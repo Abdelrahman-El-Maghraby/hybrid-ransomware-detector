@@ -3,9 +3,9 @@
 - Status: active, Stage 5. Stage 4, parts 5.1 to 5.6 and the AppleDouble fix (#89) are merged into main (`83ee95c`). Part 5.7 (Claude Duet test run) is done on its branch: draft PR #93 to main, not reviewed, not merged. Part 5.7b (Claude Duet test run, owner approved) is done: draft PR #94 into the 5.7 branch, not reviewed, not merged. Part 5.8 (Claude Duet test run, owner's word) is done: draft PR #95 into the 5.7b branch, not reviewed, not merged. 5.9 to 5.12 are not started (not authorised).
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).
-- Active agent: Claude (part 5.8, Claude Duet test run, owner's word on
-  2026-12-11), on `dev/5.8-e2e-tests-claude-duet`, cut from the 5.7b branch
-  (`319072f`). Draft PR to follow, base: the 5.7b branch. Earlier: 5.7b on
+- Active agent: none. Claude (part 5.8, Claude Duet test run) released
+  `dev/5.8-e2e-tests-claude-duet` on 2026-12-11 after the last push. It is cut
+  from the 5.7b branch (`319072f`); its draft PR #95 has the 5.7b branch as base. Earlier: 5.7b on
   `dev/5.7b-worker-coverage-rest-claude-duet` (draft PR #94, base: the 5.7 branch).
 - Branch: `dev/5.7-worker-coverage-claude-duet` (Claude Duet test run), from
   the review branch `ad56573` (main `83ee95c` plus one handoff commit).
@@ -120,6 +120,8 @@ runner that never started).
   (99 files), bandit clean. No new CR finding. Details: VERIFICATION_MATRIX
   section 39, part 5.8.
 - Last implementation commit: `0de1f4a` (the monitor test).
+- CI on #95 (`0de1f4a`): 14/14 green; the end-to-end tests ran (none skipped) on
+  Linux, macOS and Windows; coverage job 2,901 passed, 11 skipped, 95.21%.
 
 ## Waiting for owner
 
