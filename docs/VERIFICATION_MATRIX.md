@@ -2389,4 +2389,6 @@ entry point, left to 5.8), `core/quarantine.py` 89.07%.
 `ruff check .` clean; `mypy` no issues in 99 files; bandit `-ll` clean. Once, a mistyped
 command started the full suite without the two local exclusions (the runaway-memory test
 and `tests/test_fuzz_parsers.py`) for up to 10 minutes on this 15 GiB container; it was
-stopped and its result discarded. CI: see the pull request.
+stopped and its result discarded.
+
+CI on `4deef33` (PR #93): 14 of 14 jobs green, among them tests on Ubuntu, Windows and macOS (3.9 to 3.14), the regression corpus and the deployment check. The coverage job (quality run 48828515735) passed: 2,802 passed, 11 skipped; 94.53% with workers measured (15,789 statements, 863 missed; `engine/workers.py` 93.55%). No worker data file was left for `coverage combine`. The job's existing annotation filter also marks the line saying the 85 % requirement was *reached* as an error; it is not a failure.

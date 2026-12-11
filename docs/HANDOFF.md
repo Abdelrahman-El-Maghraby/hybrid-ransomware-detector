@@ -86,7 +86,8 @@ runner that never started).
   Details and per-module figures: VERIFICATION_MATRIX section 39, part 5.7.
 - Last implementation commit: `f31381a` (the guard test); the docs commits follow.
 - Checks: `ruff check .` clean, `mypy` 99 files clean, bandit `-ll` clean. Full
-  suite command in VERIFICATION_MATRIX section 39, part 5.7. CI: see PR #93.
+  suite command in VERIFICATION_MATRIX section 39, part 5.7. CI on `4deef33`: 14 of 14
+  jobs green; the coverage job reports 2,802 passed, 11 skipped, 94.53%.
 - Not run: the suite on macOS or Windows locally; the runaway-memory test and
   `tests/test_fuzz_parsers.py` (excluded by rule); kubectl checks (73 skips here).
 
