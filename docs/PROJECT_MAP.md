@@ -26,7 +26,7 @@ external opinions (VirusTotal, an LLM, a self-hosted CAPE sandbox).
 | Protection and delivery | `core/` | canaries, containment, quarantine, the alert outbox, mailer, cloud upload, IMAP, CAPE and intel clients, rule packs |
 | Services | `api/` | the REST API (`server.py`) and, for Docker, the intel service (`intel.py`), the only part that reaches VirusTotal, the LLM or CAPE |
 | Desktop | `aegis_gui/`, `gui.py` | the Tk GUI; `RansomwareScanner.py` is the CLI |
-| Content | `rules/` | five YARA rule files (25 rules); installed from a wheel as `aegis_sentinel_rules` |
+| Content | `rules/` | five YARA rule files (31 rules: 29 public, 2 private helpers); installed from a wheel as `aegis_sentinel_rules` |
 | Operations | `deploy/`, `Dockerfile`, `docker-compose.yml`, `tools/` | Docker edition, backup and restore, deployment check, the optional Kubernetes deployment (`deploy/kubernetes/`, [guide](KUBERNETES.md)), evaluation and build tools |
 | Tests | `tests/`, `test_smoke.py` | about 2,000 tests; see section 6 for what runs here |
 

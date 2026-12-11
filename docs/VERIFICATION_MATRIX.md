@@ -2534,3 +2534,81 @@ Linux 3.9 2,910 passed, 19 skipped; Linux 3.12, 3.13 and 3.14 2,916 and 13; macO
 2,844 and 85; macOS 3.9 2,838 and 91; Windows 3.12 2,793 and 136; Windows 3.9 2,787 and
 142. The coverage job: 2,922 passed, 11 skipped; 95.25% combined (gate 85%). The
 regression-corpus job: 30 passed.
+
+
+### Part 5.10: YARA rules for current phishing delivery and ESXi extortion, B1 (branch `dev/5.10-yara-rules-claude-duet`, Claude Duet test run)
+
+Owner's request for B1: decision 6, second answer ("all of it", 2026-12-09), and on
+2026-12-11 "don't postpone" 5.10. Branch cut from the 5.9 branch (`203e81a`); draft PR
+with the 5.9 branch as base (#97). Six new public rules, appended under a `B1 (part 5.10`
+header to two existing files, so `rules/` keeps five files (23 public and 2 private
+rules before, 29 and 2 after). No weight, threshold, indicator, layer or inspection
+limit changed; the YARA weights (`W_YARA`, `W_YARA_EXTRA`) score the new matches as
+they score any rule of the same severity.
+
+| Rule | File | Severity | Fires on | Does not fire on |
+|---|---|---|---|---|
+| `ClickFix_Paste_And_Run_Lure` (T1204.004) | `delivery_techniques.yar` | high | a page that writes to the clipboard, holds a command that fetches or decodes something (`iex`/`iwr`/`irm`, `DownloadString`, `mshta http`, `powershell -enc`, `msiexec http`) and tells the reader to press Win+R or Win+X or use the Run dialog | an install page that copies a download one-liner with no Run-dialog step; a help page with Win+R and a copy button for `ipconfig /flushdns`; an article that describes the lure and copies nothing |
+| `Internet_Shortcut_Remote_Payload` (T1204.002) | `delivery_techniques.yar` | high | an `[InternetShortcut]` whose `URL` is a remote `file://` or UNC path or an `http(s)` link ending in a program or script extension, or whose `IconFile` is on a remote share | a shortcut to a web page; to a local `file:///` document; to `setup.exe.html` |
+| `Search_MS_Remote_WebDAV_Location` (T1204.002) | `delivery_techniques.yar` | high | a `search-ms:` or `search:` link whose `crumb=location:` is a WebDAV share (`@SSL`, `@port`, `DavWWWRoot`) or an `http(s)` address | a saved search on a local folder; a search on an intranet SMB share |
+| `MSC_Console_Runs_Script_Or_Command` (T1218.014) | `delivery_techniques.yar` | high | an `.msc` console (`<MMC_ConsoleFile` in the first 1 KB) that loads `apds.dll` or holds `javascript:`, or has a command-line task that starts a script host which fetches or decodes something | a console with snap-ins only; command-line tasks `cmd /c gpupdate /force` and `powershell -File C:\Scripts\report.ps1` |
+| `ESXi_VM_Shutdown_Before_Encryption` (T1486) | `ransomware_behaviour.yar` | high | `esxcli vm process kill` or `vim-cmd vmsvc/power.off`, with a VM listing or VM disk files, and "encrypt" and a ransom contact (`.onion`, "ransom", "bitcoin", "Tox ID") | a patch script that powers off every VM; a backup script that powers them off and encrypts its copies with `gpg` |
+| `Data_Theft_Extortion_Note` (T1657) | `ransomware_behaviour.yar` | medium | "we (have) downloaded/exfiltrated/stolen/copied", addressed to "your", a threat to publish, leak or sell, and an anonymous contact (a v3 `.onion` address, a Tox ID, qTox, Session ID) | a news article about a leak; an IT notice that "we have copied your files" with a helpdesk Session ID |
+
+Inputs (all inert, synthetic): `tests/b1_examples.py`, 14 harmful examples (two or three per
+rule), 14 benign examples and one near miss per rule (the first harmful example without one
+part of its condition). Hosts are `.invalid` names or TEST-NET 203.0.113.0/24 addresses; the
+one "program" is an ELF-shaped byte string with no code. No real sample was used or opened.
+
+`tests/test_yara_b1_rules.py` (70 tests): each rule fires on its harmful examples, not on
+its near miss, and no new rule fires on any benign example; a full scan (in this process,
+LLM off) scores every harmful example `Medium` or higher with a `yara_match` and a
+`complete` status; a full scan of every benign example and near miss gives the same
+verdict, score, status and indicators with and without the B1 rules (a copy of `rules/`
+cut at the B1 headers); the cut copy holds the 23 older public rules.
+
+**Before and after, full scan** (Linux, Python 3.12.3; code at `203e81a`; YARA rules before:
+the 5.9 branch's; after: this branch's). 552 files, built outside the repository: the
+regression corpus (13), `fp_examples` (14), `sy_examples` (20), the B1 examples (34),
+`tests/data` (3) and 468 benign files copied from the container with a fixed seed (HTML 32,
+SVG 60, JavaScript 22, shell 40, XML 40, text 60, Python 60, the repository's `docs/*.md` 54,
+PDF/Office/ZIP/gzip/EML 40, ELF programs 60). Verdict, risk, status, indicators and YARA rules
+compared file by file:
+
+| Files | Changed |
+|---|---|
+| 538 (all but the B1 harmful examples) | none |
+| 14 B1 harmful examples | 12 `Clean` 0 to `High` 65; `READ_ME.txt` and `leak_notice.html` `Clean` 0 to `Medium` 40; `fix-error.html` `High` 65 to `High` 73 (it already matched `LOLBin_Download_Command`; +8 for a second rule) |
+
+12 of the 14 harmful examples were `Clean` before: no layer saw ClickFix pages, remote
+`.url` shortcuts, `search-ms:` WebDAV links, `.msc` consoles, ESXi encryptors or
+extortion-only notes. The `.url` and `.msc` extensions are not in `SUPPORTED_EXTENSIONS`,
+so a folder scan does not pick such files up; the rules apply to `--scan-file`, the API,
+archive members and mail attachments (adding the extensions would widen inspection
+coverage and is left to the owner).
+
+**False-positive sweep** (raw YARA, only the six new rules): 174,376 files in this container
+(`/usr`, `/etc`, `/opt`, the project venv's packages, the main checkout without the new test
+files, `/root/.local`): **0 matches**. An earlier sweep of the draft rules over 174,638 files
+also gave 0.
+
+**Limit:** these rules were written and checked against synthetic examples and benign files
+only. They were not measured on real lures or real encryptors; that waits on
+RELEASE_READINESS M1 in the isolated VM. Treat them as a starting point to tune on real
+samples, as their header comment in `rules/` says.
+
+| Run (worktree with no `.env`, LLM off, `xvfb-run`, GUI tests on) | Result |
+|---|---|
+| Full suite on `e61f277` (`--cov` on the code) | 2,879 passed, 105 skipped, 0 failed; 702 s; coverage 95.14% (gate 85%) |
+| The 19 end-to-end tests again, after removing a `.env` that an earlier run's GUI test had left (see below) | 19 passed |
+| Together | **2,898 passed, 86 skipped, 0 failed** (part 5.9's 2,828 and the 70 new tests; the 86 skips are part 5.7's) |
+| `ruff check .` / `mypy` / bandit `-ll` (CI's paths) | clean / no issues in 99 files / no medium or high finding |
+
+**Found while running the suite (not changed, no CR number yet):** with `RUN_GUI_TESTS=1`,
+`tests/test_gui_smoke.py::test_full_gui_flow` followed by any other test in that file writes
+a `.env` (`SCAN_DIRECTORIES`, `FILE_EXTENSIONS`, `SCAN_INTERVAL_HOURS`) next to the code: the
+`app` fixture does not point `ENV_FILE` at a temporary file, and the next window saves the
+scan settings it finds unsaved. The file then makes the 19 end-to-end tests skip in every
+later run from that checkout. Part 5.9's suite run created it after its end-to-end tests had
+run, so part 5.9's numbers stand; this part's first run skipped them, hence the rerun above.
+A fix in the fixture is a test-only change, left to the owner.
