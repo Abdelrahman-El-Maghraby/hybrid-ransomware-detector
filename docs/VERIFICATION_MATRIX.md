@@ -2392,3 +2392,54 @@ and `tests/test_fuzz_parsers.py`) for up to 10 minutes on this 15 GiB container;
 stopped and its result discarded.
 
 CI on `4deef33` (PR #93): 14 of 14 jobs green, among them tests on Ubuntu, Windows and macOS (3.9 to 3.14), the regression corpus and the deployment check. The coverage job (quality run 48828515735) passed: 2,802 passed, 11 skipped; 94.53% with workers measured (15,789 statements, 863 missed; `engine/workers.py` 93.55%). No worker data file was left for `coverage combine`. The job's existing annotation filter also marks the line saying the 85 % requirement was *reached* as an error; it is not a failure.
+
+### Part 5.7b: the workers killed at shutdown; tests for three more modules, A1 (branch `dev/5.7b-worker-coverage-rest-claude-duet`, Claude Duet test run)
+
+Same platform, venv and command as part 5.7 (Linux, Python 3.12.3, coverage 7.18.0, sysmon
+core). The branch is cut from the 5.7 branch; no product code, configuration or workflow
+changed: the diff is tests and docs only.
+
+**The workers killed by `_shutdown`.** The 22 test files that start workers were run twice
+with a scratch plugin (not committed) recording each worker `_shutdown` killed: with the old
+main-process-only settings, 1 kill; with workers measured, 24. Every one of the 25 was 2.0 s
+old (exactly `_shutdown`'s join), not ready and not scanning. They are the replacement
+workers `_replace` starts after a worker is stopped at a limit, started even when no file is
+left: the pool shuts down at once and the replacement is still importing modules when the
+join ends. Measured, a worker needs about 2 s to start, so it misses the join and is killed
+with SIGKILL. Such a worker has run only start-up code that every other worker runs too,
+so the coverage figure loses nothing that matters. Not starting a replacement when nothing
+is pending would change `engine/workers.py` (product code): recorded as a question for the
+owner in HANDOFF, not changed. The diagnostic runs covered only those 22 files, so their
+totals (57.93% and 59.00%) fall below the 85% gate; they were not gate runs.
+
+| Run | Result |
+|---|---|
+| Before (the 5.7 "after" run) | 2,708 passed, 86 skipped, 0 failed; 94.43% (880 missed) |
+| After, all tests | **2,788 passed, 86 skipped, 0 failed; 95.10% (774 missed)**; 845 s |
+
+| Module | Statements | Missed, before to after | Coverage |
+|---|---|---|---|
+| `detectors/macos_packages.py` | 294 | 38 to 3 | 87.07% to 98.98% |
+| `detectors/container_extractor.py` | 993 | 119 to 84 | 88.02% to 91.54% |
+| `core/quarantine.py` | 375 | 41 to 5 | 89.07% to 98.67% |
+
+New tests (80, generated inputs and stand-ins only): `test_macos_packages_edges.py` (26:
+compressed streams, pbzx, cpio, XAR, DMG trailer, the 7-Zip member wrapper over a stand-in
+process), `test_quarantine_edges.py` (22: keys, ids, refused files, seven kinds of damaged
+vault file, a restore that does not match), `test_container_extractor_edges.py` (32: member
+names, the bounded tar stream, RAR discovery and RAR members over a stand-in `rarfile`, ZIP
+member errors, limits). No test exposed a bug; no xfail, no new CR finding. What
+`container_extractor.py` still misses is mostly the 7z, ISO and real-RAR extraction paths.
+Lowest after: `api/intel.py` 88.56% (its `main()` is an entry point, left to 5.8),
+`engine/own_temp.py` 89.66%, `core/canary.py` 90.10%.
+
+`ruff check .` clean; `mypy` no issues in 99 files; bandit `-ll` clean. While the 22-file
+diagnostic runs were going, short module runs (a few seconds to 2.5 minutes) ran next to
+them; the diagnostic runs' results are counts of kills, not pass or fail evidence.
+
+**CI on draft PR #94** (head `910a1b6`): 14 of 14 checks green. The coverage job: 2,882
+passed, 11 skipped; 95.21% combined (gate 85%). The two Windows test jobs first failed only
+on the RAR codec probe test, which assumed no 7-Zip was found; on those runners discovery
+finds the real 7-Zip, so the test now expects the path discovery chose (nothing is run).
+`lock-install-macos-py314` got no macOS arm64 runner twice ("not acquired"); the
+rerun-unstarted workflow re-ran it and the third attempt passed.
