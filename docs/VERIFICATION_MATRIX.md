@@ -2612,3 +2612,51 @@ scan settings it finds unsaved. The file then makes the 19 end-to-end tests skip
 later run from that checkout. Part 5.9's suite run created it after its end-to-end tests had
 run, so part 5.9's numbers stand; this part's first run skipped them, hence the rerun above.
 A fix in the fixture is a test-only change, left to the owner.
+
+### Part 5.11: should the largest modules be split, A4 (branch `dev/5.11-module-split-review-claude-duet`, Claude Duet test run)
+
+Owner's word on 2026-12-11 to continue the remaining parts. The tracker's criterion for A4:
+split the largest modules **only where Stage 3 shows a real cost**, with the behaviour
+locked by tests and the corpus first. Result: **no split**. No code changed in this part.
+
+What Stage 3 recorded (parts 3.8 to 3.11, this section): each of the four modules was read
+in full. The findings were CR-33 (worker reply number checks), CR-34 (hash import and
+start-up entry gaps) and CR-35 (deep MIME nesting), all fixed in Stage 4 (#77, #78) as
+local changes with tests. None of them came from a module's size or layout, and no part
+records a size, readability or complexity cost.
+
+Measured now (branch head, after parts 5.1 to 5.10):
+
+| Module | Lines at Stage 3 | Lines now | Branch coverage now | Functions over complexity 15 (CI limit 19) |
+|---|---|---|---|---|
+| `engine/workers.py` | 1,465 | 1,481 | 93% | `_worker_main` 19, `_step` 17, `check_reply` 16 |
+| `detectors/container_extractor.py` | 1,172 | 1,417 | 92% | `_walk_7z` 19 |
+| `RansomwareScanner.py` | 1,139 | 1,271 | not in the coverage report (the CLI runs as a script) | `_scan_or_schedule` 19, `_protection_command` 18 |
+| `detectors/mail_analyzer.py` | 1,079 | 1,133 | 96% | `_embedded_msg_to_eml` 17 |
+
+- `ruff`'s McCabe limit (19) is enforced in CI and no function in the repository passes it.
+  At a limit of 15, 18 functions outside the tests pass it, 7 of them in these modules;
+  at 12, 45 (tests not counted). Complexity sits in a few dispatch functions, not in the size of the files.
+- 17 commits changed these four files between the Stage 3 reads and main `83ee95c`,
+  among them the Stage 4 fixes and the tar and gzip support (part 5.1, +245 lines in
+  `container_extractor.py`); each stayed inside one module. No commit in parts 5.7 to 5.10
+  touched them.
+- A split would move about 5,300 lines without fixing a recorded problem, would change
+  import paths that tests and the frozen builds use, and would make every later diff in
+  these areas harder to review.
+
+Where a split would start if a later review records a cost: the per-format walkers of
+`container_extractor.py` (`_walk_7z`, `_walk_pkg`, the tar and image walkers), which grow
+with every new format, and the platform process code of `engine/workers.py` (macOS
+descendants, POSIX process groups, Windows Job Objects), as the tracker's A4 entry names.
+
+| Run | Result |
+|---|---|
+| Code change | none (documentation only) |
+| Suite | not rerun: no code or test changed since part 5.10 (2,898 passed, 86 skipped, 0 failed) |
+
+**CI on draft PR #97 (part 5.10, head `2608bf7`):** 14 of 14 checks green on the first
+attempt. Linux 3.9 2,980 passed, 19 skipped; Linux 3.12, 3.13 and 3.14 2,986 and 13; macOS
+3.12 2,914 and 85; macOS 3.9 2,908 and 91; Windows 3.12 2,863 and 136; Windows 3.9 2,857 and
+142 (each 70 more than on #96: the B1 tests). The coverage job: 2,992 passed, 11 skipped;
+95.25% combined (gate 85%). The regression-corpus job: 30 passed.
