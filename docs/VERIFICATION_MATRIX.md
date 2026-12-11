@@ -2306,3 +2306,87 @@ files) clean, and 2,460 tests collect. Full suite: 2,451 passed, 10 skipped, 0 f
 (pytest's summary line). bandit: clean. Pull request
 [#87](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/87), base
 `review/code-review-2026-12-07`, not merged.
+
+### Part 5.7: coverage inside scan workers; tests for the weakest modules, A1 (branch `dev/5.7-worker-coverage-claude-duet`, Claude Duet test run)
+
+Linux container (Ubuntu 24.04, x86_64, 4 CPUs, 15 GiB, as root), Python 3.12.3 venv from
+`requirements.lock` plus the coverage job's test packages (coverage 7.18.0). 7-Zip, unar,
+zbar, Tk and xvfb as in the CI coverage job. Command, from a checkout with no `.env`:
+`xvfb-run -a python -m pytest -p no:cacheprovider -q -rfE -rs --tb=short -o
+faulthandler_timeout=300 --ignore=tests/test_fuzz_parsers.py --deselect
+tests/test_workers.py::test_memory_limit_stops_runaway_allocation --cov tests` with
+`LLM_PROVIDER=none`, `RUN_GUI_TESTS=1` and `COVERAGE_FILE` set to an absolute path. A
+scratch pytest plugin, not committed, counted the workers started and those stopped by
+SIGKILL while alive.
+
+Configuration committed (`pyproject.toml`, `quality.yml`): `concurrency =
+["multiprocessing", "thread"]`, `parallel`, `sigterm`, `core = "sysmon"` (with
+`disable_warnings = ["no-sysmon"]`); the CI coverage job sets `COVERAGE_FILE` to an absolute
+path and runs `coverage combine --append` (when worker files are left), `coverage report` and
+`coverage xml` after pytest. Two deviations from the 5.7 prompt, both measured:
+
+- `"thread"` stays next to `"multiprocessing"`: coverage.py traces threads only when
+  `"thread"` is listed or the list is empty, so `["multiprocessing"]` alone would drop code
+  run in threads.
+- `core = "sysmon"`: with the C tracer a spawned worker took 11.4 to 12.5 s to start instead
+  of 1.5 to 2.0 s (2.0 s with sysmon), and six wall-clock tests of the worker limits failed
+  (17.4 to 17.5 s against a 10 s bound): the four `test_a_stall_the_worker_cannot_bound_keeps_the_static_verdict`
+  cases in `tests/test_sandbox_provisional.py` and the two
+  `test_a_stalled_service_keeps_the_static_verdict` cases in `tests/test_slow_layer_deadline.py`.
+  With sysmon they passed in 7.9 to 8.6 s. Python 3.9 to 3.11 have no `sys.monitoring` and
+  fall back to the C tracer; CI measures coverage on 3.12 only.
+
+| Run | Result |
+|---|---|
+| Before, main process only (the old settings) | 2,641 passed, 86 skipped, 0 failed; 93% (15,789 statements, 1,108 missed); 909 s |
+| Before, workers with the C tracer | 2,635 passed, 6 failed (above), 86 skipped; 1,065 missed; 2,221 s |
+| Before, workers with sysmon (the new test files ignored) | **2,641 passed, 86 skipped, 0 failed; 93.25% (1,065 missed)**; 858 s |
+| After, workers with sysmon, all tests | **2,708 passed, 86 skipped, 0 failed; 94.43% (880 missed)**; 844 s |
+
+Skips (86): 73 `kubectl not installed` (`tests/test_kubernetes.py`; the GitHub Ubuntu runners
+have kubectl), 2 real Job Object, 1 each for Restart Manager, icacls, box-js, OpenCV, the
+Tesseract and poppler tools, real libproc, the macOS audit-token API, macOS descendant
+discovery, the real macOS watchdog, and 2 POSIX-permission tests that cannot hold as root.
+The regression corpus test passed in every run (no product code changed).
+
+Workers measured (before / after run with sysmon): 199 started; 118 / 119 were stopped by
+SIGKILL while alive and wrote no coverage data: 33 at the scan time limit, 1 at the memory
+limit, 3 after an invalid reply, 36 that were not ready or had stopped answering, 3 by
+`wait_ready`, 36 / 37 by `_shutdown` when they did not exit within its 2 s join, and 6 others
+(tests stopping a worker directly, `close()`, a rejected final reply). In the
+main-process-only run `_shutdown` killed 6, so with measured workers about 30 more lose their
+data at the end: more worker code may run than the figure shows (5.7b). 10 more were already
+dead when killed. No `.coverage.*` file was left after any run.
+
+Modules whose numbers the workers change (main process only, then with workers):
+`engine/workers.py` 92 to 62 missed (90.27% to 93.45%), `detectors/scoring.py` 25 to 16
+(93.46% to 95.81%), `core/sandbox.py` 10 to 7, `engine/layers.py` 5 to 4.
+
+The lowest six with workers measured were `engine/helper_processes.py` 68.38%,
+`core/containment.py` 80.63%, `detectors/qr_scanner.py` 85.02%, `engine/fsutil.py` 85.37%,
+`detectors/macos_packages.py` 87.07% and `detectors/container_extractor.py` 88.02%. The
+older list (`core/http.py` 31%, `detectors/macro_analysis.py` 58%, `engine/validation.py`
+76%) was stale: 89.86%, 100% and 96.83% before this part. New tests (67, synthetic
+inputs and stand-ins only; nothing signalled, sent or downloaded):
+
+| Module | Statements | Missed, before to after | Coverage |
+|---|---|---|---|
+| `engine/helper_processes.py` | 117 | 37 to 4 | 68.38% to 96.58% |
+| `core/containment.py` | 542 | 105 to 32 | 80.63% to 94.10% |
+| `detectors/qr_scanner.py` | 247 | 37 to 16 | 85.02% to 93.52% |
+| `engine/fsutil.py` | 41 | 6 to 0 | 85.37% to 100% |
+| `engine/scanner.py` | 344 | 40 to 2 | 88.37% to 99.42% |
+| `core/http.py` | 138 | 14 to 0 | 89.86% to 100% |
+
+Test files: `test_helper_processes_libproc.py` (macOS libproc over a fake library),
+`test_containment_windows_ctypes.py` (Toolhelp, suspend and terminate, start times, Restart
+Manager over fake DLLs), `test_qr_edges.py`, `test_fsutil_errors.py`, `test_scanner_edges.py`,
+`test_http_edges.py`, `test_ci_worker_coverage.py` (guards the settings above). No test
+exposed a bug; no xfail, no new CR finding. Lowest after: `detectors/macos_packages.py` 87.07%,
+`detectors/container_extractor.py` 88.02%, `api/intel.py` 88.56% (its uncovered `main()` is an
+entry point, left to 5.8), `core/quarantine.py` 89.07%.
+
+`ruff check .` clean; `mypy` no issues in 99 files; bandit `-ll` clean. Once, a mistyped
+command started the full suite without the two local exclusions (the runaway-memory test
+and `tests/test_fuzz_parsers.py`) for up to 10 minutes on this 15 GiB container; it was
+stopped and its result discarded. CI: see the pull request.
