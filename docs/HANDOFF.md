@@ -1,11 +1,12 @@
 # Current task handoff
 
-- Status: active, Stage 5. Stage 4, parts 5.1 to 5.6 and the AppleDouble fix (#89) are merged into main (`83ee95c`). Part 5.7 (Claude Duet test run) is done on its branch: draft PR #93 to main, not reviewed, not merged. Part 5.7b (Claude Duet test run, owner approved) is done: draft PR #94 into the 5.7 branch, not reviewed, not merged. 5.8 to 5.12 are not started.
+- Status: active, Stage 5. Stage 4, parts 5.1 to 5.6 and the AppleDouble fix (#89) are merged into main (`83ee95c`). Part 5.7 (Claude Duet test run) is done on its branch: draft PR #93 to main, not reviewed, not merged. Part 5.7b (Claude Duet test run, owner approved) is done: draft PR #94 into the 5.7 branch, not reviewed, not merged. Part 5.8 (Claude Duet test run, owner's word) is in progress. 5.9 to 5.12 are not started.
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).
-- Active agent: none. Claude (part 5.7b, Claude Duet test run) released
-  `dev/5.7b-worker-coverage-rest-claude-duet` on 2026-12-11 after the last push.
-  It is cut from the 5.7 branch; its draft PR #94 has the 5.7 branch as base.
+- Active agent: Claude (part 5.8, Claude Duet test run, owner's word on
+  2026-12-11), on `dev/5.8-e2e-tests-claude-duet`, cut from the 5.7b branch
+  (`319072f`). Draft PR to follow, base: the 5.7b branch. Earlier: 5.7b on
+  `dev/5.7b-worker-coverage-rest-claude-duet` (draft PR #94, base: the 5.7 branch).
 - Branch: `dev/5.7-worker-coverage-claude-duet` (Claude Duet test run), from
   the review branch `ad56573` (main `83ee95c` plus one handoff commit).
   Base branch: main. Open pull request: #93 (draft, "[Claude Duet test]",
@@ -128,7 +129,7 @@ runner that never started).
 2. Then 5.8 (A3), on the owner's word; 5.9 to 5.11 follow; 5.12 needs the
    owner's input.
 
-Exact next action: wait for the owner's review of #93 and #94.
+Exact next action: part 5.8 (A3) in progress (Claude Duet test run): end-to-end tests for the CLI, folder scan, API and monitor in a temporary home; then stop (5.9 and later are not authorised).
 
 Technical task state only. Update this file on the task branch, never directly
 on main. Reset it to idle as the last commit before the owner merges the task's
