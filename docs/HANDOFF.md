@@ -3,8 +3,9 @@
 - Status: active, Stage 5. Stage 4, parts 5.1 to 5.6 and the AppleDouble fix (#89) are merged into main (`83ee95c`). Part 5.7 (Claude Duet test run) is done on its branch: draft PR #93 to main, not reviewed, not merged. 5.7b and 5.8 to 5.12 are not started.
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).
-- Active agent: none. Claude (part 5.7, Claude Duet test run) released this
-  branch on 2026-12-11 after the last push; no other agent is working on it.
+- Active agent: Claude, part 5.7b (Claude Duet test run), started 2026-12-11 on
+  `dev/5.7b-worker-coverage-rest-claude-duet`, cut from the 5.7 branch; its draft
+  PR has the 5.7 branch as base. No other agent is working on these branches.
 - Branch: `dev/5.7-worker-coverage-claude-duet` (Claude Duet test run), from
   the review branch `ad56573` (main `83ee95c` plus one handoff commit).
   Base branch: main. Open pull request: #93 (draft, "[Claude Duet test]",
