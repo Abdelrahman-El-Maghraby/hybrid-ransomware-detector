@@ -2493,3 +2493,44 @@ runs use a worktree without it.
 None of the 19 end-to-end tests skipped in any job: Linux 3.9 2,889 passed, 19 skipped;
 macOS 3.12 2,823 and 85; macOS 3.9 2,817 and 91; Windows 3.12 2,772 and 136; Windows 3.9
 2,766 and 142. The coverage job: 2,901 passed, 11 skipped; 95.21% combined (gate 85%).
+
+### Part 5.9: skip script-marker searches that cannot match, D1 (branch `dev/5.9-layer-speed-claude-duet`, Claude Duet test run)
+
+Branch cut from the 5.8 branch (`fedd979`); draft PR #96 with the 5.8 branch as base.
+One product change, in `detectors/script_analysis.py` (`1de2992`): each script marker
+pattern used to search the whole text, one full pass per pattern on a large script. The
+words every match of a pattern needs are now read from the pattern's own parse tree;
+on ASCII text that holds none of them (lower-case comparison) the search is skipped.
+Non-ASCII text, and patterns with no such word or a shape the reader does not handle,
+are always searched, so a skipped search is one that could not have matched. No weight,
+threshold, rule, pattern or inspection limit changed. 21 tests in
+`tests/test_script_precheck.py` compare the pre-check with the real search on generated
+texts (including the non-ASCII letters that IGNORECASE folds onto ASCII ones) and on
+whole analyses, and check that a skipped search is never run. Commit `34647b9` shortened
+their parametrized test ids: the first CI run failed on Windows Python 3.9 only, because
+an id was too long for the test-id environment variable.
+
+Checked again by a second Claude Duet session (Linux container, Ubuntu 24.04, x86_64,
+Python 3.12.3 venv from `requirements.lock` plus the coverage job's test packages; inputs
+built outside the repository, as for part 5.10):
+
+| Check | Before (`fedd979`) | After (`34647b9`) |
+|---|---|---|
+| 552 files (regression corpus, `fp_examples`, `sy_examples`, the 5.10 examples, `tests/data`, 468 benign files from the container): verdict, risk, status, indicators, YARA rules | | identical for all 552 |
+| The same 552 files through `ScriptAnalyzer.analyze_file`, whole result compared as JSON | | identical for all 552 |
+| A synthetic 3.2 MB PowerShell file (40,000 `Get-ChildItem` lines), script layer, two runs | 1.49 s, 1.49 s | 0.42 s, 0.43 s |
+
+| Run (worktree with no `.env`, same command as part 5.7) | Result |
+|---|---|
+| Full suite on `34647b9` | **2,828 passed, 86 skipped, 0 failed**; 799 s |
+| `ruff check .` / `mypy` / bandit `-ll` | clean / no issues in 99 files / no medium or high finding |
+
+The command's `--cov tests` measures the test files together with the code, so this run's
+total (72%) is not comparable with the code-only figures above; the CI coverage job below
+gives the code-only figure. The 86 skips are the same as part 5.7's.
+
+**CI on draft PR #96** (head `34647b9`): 14 of 14 checks green on the first attempt.
+Linux 3.9 2,910 passed, 19 skipped; Linux 3.12, 3.13 and 3.14 2,916 and 13; macOS 3.12
+2,844 and 85; macOS 3.9 2,838 and 91; Windows 3.12 2,793 and 136; Windows 3.9 2,787 and
+142. The coverage job: 2,922 passed, 11 skipped; 95.25% combined (gate 85%). The
+regression-corpus job: 30 passed.
