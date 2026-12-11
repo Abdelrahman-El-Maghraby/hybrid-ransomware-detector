@@ -199,3 +199,107 @@ def test_an_archive_that_cannot_be_walked_is_reported_not_raised(tmp_path, monke
         (member,) = result.members
         assert member.name == "a.tar!/(rest of archive)"
         assert "could not be parsed completely (RuntimeError)" in member.skipped_reason
+
+
+# ------------------------------------------------------------- shared limits
+
+def test_member_and_size_limits_mark_a_bomb():
+    extractor = ContainerExtractor(max_members=3, max_total_bytes=100)
+    res = ce.ContainerResult(is_container=True)
+    assert extractor._limits_ok(3, 100, res) and not res.zip_bomb
+    assert not extractor._limits_ok(4, 0, res)
+    assert res.zip_bomb and "4 entries exceed the 3-member limit" in res.zip_bomb_reason
+    res = ce.ContainerResult(is_container=True)
+    assert not extractor._limits_ok(1, 101, res)
+    assert res.zip_bomb and "exceeds the 100-byte limit" in res.zip_bomb_reason
+
+
+# --------------------------------------------------- ZIP member error outcomes
+
+class _Zip:
+    def __init__(self, error):
+        self.error = error
+
+    def open(self, info, pwd=None):
+        raise self.error
+
+
+@pytest.mark.parametrize("error, outcome", [
+    (NotImplementedError("compression type 99"), "unsupported"),
+    (RuntimeError("Bad password"), "failed"),
+    (KeyError("pyzipper's own error type"), "failed"),
+])
+def test_zip_member_errors_leave_no_partial_file(tmp_path, error, outcome):
+    target = tmp_path / "member.bin"
+    target.write_bytes(b"partial")
+    res = ce.ContainerResult(is_container=True)
+    got = ContainerExtractor()._extract_zip_member(_Zip(error), object(), target, None, res)
+    assert got == outcome and not target.exists()
+
+
+# ------------------------------------------------ RAR members without a tool
+
+class _CannotExec(Exception):
+    pass
+
+
+def _rar_info(encrypted=False):
+    return types.SimpleNamespace(filename="docs/a.txt", file_size=5, compress_size=5,
+                                 is_symlink=lambda: False,
+                                 needs_password=lambda: encrypted)
+
+
+class _Rar:
+    def __init__(self, error):
+        self.error, self.tries = error, []
+
+    def open(self, info, pwd=None):
+        self.tries.append(pwd)
+        raise self.error
+
+
+@pytest.fixture
+def rar_stand_in(monkeypatch):
+    monkeypatch.setattr(ce, "_rarfile", types.SimpleNamespace(RarCannotExec=_CannotExec))
+    monkeypatch.setattr(ce, "rar_tool_available", lambda: True)
+
+    def run(rf, info, tmp_path, decrypts=True, codec=""):
+        monkeypatch.setattr(ce, "rar_decrypts", lambda: decrypts)
+        monkeypatch.setattr(ce, "rar_codec_problem", lambda: codec)
+        res = ce.ContainerResult(is_container=True, container_type="rar")
+        sandbox = tmp_path / "sandbox"
+        sandbox.mkdir()
+        ContainerExtractor(passwords=("infected", "malware"))._rar_member(
+            rf, info, tmp_path / "a.rar", "a.rar", sandbox, 1, None, res)
+        (member,) = res.members
+        return res, member
+    return run
+
+
+def test_a_rar_member_without_a_decompressor_is_named_not_scanned(tmp_path, rar_stand_in):
+    rf = _Rar(_CannotExec())
+    res, member = rar_stand_in(rf, _rar_info(), tmp_path)
+    assert member.skipped_reason == "needs a RAR decompressor (7-Zip, unrar or unar)"
+    assert not member.extracted and rf.tries == [None]
+    assert ce._MISSING_LIBRARY["rar-tool"] in res.missing_support
+
+
+def test_an_encrypted_rar_member_with_only_bsdtar_says_why(tmp_path, rar_stand_in):
+    res, member = rar_stand_in(_Rar(_CannotExec()), _rar_info(encrypted=True), tmp_path,
+                               decrypts=False)
+    assert member.skipped_reason == ce.BSDTAR_NO_PASSWORDS and member.encrypted
+
+
+def test_a_7zip_without_the_rar_codec_is_blamed_not_the_password(tmp_path, rar_stand_in):
+    rf = _Rar(RuntimeError("CRC error"))
+    res, member = rar_stand_in(rf, _rar_info(encrypted=True), tmp_path, codec=ce.RAR_NO_CODEC)
+    assert member.skipped_reason == ce.RAR_NO_CODEC
+    assert len(rf.tries) == 1                             # no further passwords tried
+    assert ce._MISSING_LIBRARY["rar-codec"] in res.missing_support
+
+
+def test_every_password_is_tried_before_a_rar_member_is_given_up(tmp_path, rar_stand_in):
+    rf = _Rar(RuntimeError("wrong password"))
+    res, member = rar_stand_in(rf, _rar_info(encrypted=True), tmp_path)
+    assert "infected" in rf.tries and "malware" in rf.tries
+    assert not member.extracted
