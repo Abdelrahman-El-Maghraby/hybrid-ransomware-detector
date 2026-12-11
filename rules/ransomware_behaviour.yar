@@ -139,3 +139,54 @@ rule Ransom_Note_Tor_Negotiation
     condition:
         filesize < 1MB and $onion and any of ($tor*) and 2 of ($n*)
 }
+
+
+/*
+    B1 (part 5.10, Claude Duet test run, 2026-12-11): ESXi encryptors and
+    data-theft extortion notes. Same tests and the same limit as the B1 rules in
+    delivery_techniques.yar: not yet measured on real samples (M1).
+*/
+rule ESXi_VM_Shutdown_Before_Encryption
+{
+    meta:
+        author      = "hybrid-ransomware-detector"
+        description = "Stops every ESXi virtual machine and targets their disk files, with ransom or encryption text (ESXi encryptor)"
+        severity    = "high"
+        mitre       = "T1486"
+    strings:
+        $k1 = "esxcli vm process kill"   nocase ascii wide
+        $k2 = "vim-cmd vmsvc/power.off"  nocase ascii wide
+        $k3 = "esxcli vm process list"   nocase ascii wide
+        $k4 = "vim-cmd vmsvc/getallvms"  nocase ascii wide
+        $t1 = ".vmdk"                    nocase ascii wide
+        $t2 = ".vmx"                     nocase ascii wide
+        $t3 = ".vmem"                    nocase ascii wide
+        $t4 = "/vmfs/volumes"            nocase ascii wide
+        $e1 = "encrypt"                  nocase ascii wide
+        $n1 = ".onion"                   nocase ascii wide
+        $n2 = "ransom"                   nocase ascii wide
+        $n3 = "bitcoin"                  nocase ascii wide
+        $n4 = "Tox ID"                   nocase ascii wide
+    condition:
+        filesize < 20MB and ($k1 or $k2) and any of ($k3, $k4, $t*) and $e1 and any of ($n*)
+}
+
+rule Data_Theft_Extortion_Note
+{
+    meta:
+        author      = "hybrid-ransomware-detector"
+        description = "Note that says the writer took the reader's data, threatens to publish it and gives an anonymous contact (double extortion)"
+        severity    = "medium"
+        mitre       = "T1657"
+    strings:
+        $s1 = /\bwe\s+(have\s+)?(downloaded|exfiltrated|stolen|stole|copied|took)\b/ nocase ascii wide
+        $y  = /\byour\b/ nocase ascii wide
+        $p1 = /\b(publish(ed)?|leak(ed)?|sold|sell)\b/ nocase ascii wide
+        $c1 = /\b[a-z2-7]{56}\.onion\b/ nocase ascii wide
+        $c2 = "Tox ID"     nocase ascii wide
+        $c3 = "qTox"       nocase ascii wide
+        $c4 = /\b[0-9A-F]{76}\b/ ascii wide
+        $c5 = "Session ID" nocase ascii wide
+    condition:
+        filesize < 1MB and $s1 and $y and $p1 and any of ($c*)
+}
