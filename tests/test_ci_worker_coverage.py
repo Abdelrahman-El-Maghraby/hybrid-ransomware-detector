@@ -39,6 +39,10 @@ def test_coverage_measures_spawned_workers_and_threads():
     assert run["parallel"] is True
     assert run["sigterm"] is True
     assert run["source"] == ["engine", "detectors", "core", "api"]
+    # with the C tracer a worker took about 12 s to start instead of 2 s, and the
+    # wall-clock bounds of the worker tests failed (part 5.7)
+    assert run["core"] == "sysmon"
+    assert "no-sysmon" in run["disable_warnings"]
 
 
 def test_ci_coverage_job_combines_worker_data_before_the_gate():
