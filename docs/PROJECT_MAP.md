@@ -80,7 +80,7 @@ synthetic inputs and local stand-in services only**.
 All in the [register](FINDINGS_REGISTER.md):
 - **Confirmed and unresolved** (section 2): the restricted 27.5 / B4 out-of-memory
   failures (candidate repairs in, cause unconfirmed; [VM guide](tasks/b4-vm-validation-guide.md))
-  and PR-M1 (helper programs and the worker memory limit; owner decision). Documented ambiguities (S-Y1, the encryptor strings, the S-Y4
+  and PR-M1 (helper programs and the worker memory limit; option C for Linux done in part 5.12, not merged). Documented ambiguities (S-Y1, the encryptor strings, the S-Y4
   service tradeoff) and residuals of fixed items are listed there too.
 - **Unconfirmed suspicions** (section 3): S-01, S-03, S-04, H-03, OOM-H.
 - **External or platform validation** (section 5): CI, Windows, Linux, Docker, real

@@ -45,7 +45,7 @@ scan was partial reads "Clean (partial scan)".
 | Limit | Value | Configurable? | Enforced by |
 |---|---|---|---|
 | Wall-clock per file | {{fact:scan_timeout_seconds}} s | `SCAN_TIMEOUT_SECONDS` (1 to 86,400) | the parent kills the worker |
-| Memory per worker | {{fact:worker_memory_mb}} MB | `WORKER_MEMORY_MB` (0 = none) | Linux `RLIMIT_AS`; Windows Job Object; macOS parent watchdog every 0.25 s |
+| Memory per worker | {{fact:worker_memory_mb}} MB | `WORKER_MEMORY_MB` (0 = none) | Linux `RLIMIT_AS` and a parent watchdog over the worker's process group every 0.25 s; Windows Job Object; macOS parent watchdog every 0.25 s |
 | Workers | auto, up to 4 (1 with VirusTotal pacing) | `SCAN_WORKERS` | `default_workers()` |
 | Worker start | {{fact:worker_start_seconds}} s; {{fact:max_failed_starts}} failed starts | fixed | `_IsolatedScan` |
 | Worker message size | {{fact:worker_reply_mib}} MiB | fixed | `read_reply()` |

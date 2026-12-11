@@ -168,17 +168,73 @@ def test_macos_reader_reads_this_process():
     assert read is not None and read(os.getpid()) > 10 << 20
 
 
-def test_watchdog_only_on_macos(monkeypatch):
-    assert W.memory_watchdog(512, platform="linux") is None
+def test_watchdog_on_macos_and_linux_not_windows(monkeypatch):
+    """PR-M1 option C: Linux now has a parent-side watchdog too (RLIMIT_AS is per
+    process); Windows keeps the Job Object only."""
     assert W.memory_watchdog(0, platform="darwin") is None
+    assert W.memory_watchdog(0, platform="linux") is None
+    assert W.memory_watchdog(512, platform="win32") is None
+    assert W.memory_watchdog(512, platform="linux") is W.linux_rss_reader
     monkeypatch.setattr(W, "macos_rss_reader", lambda: "reader")
     assert W.memory_watchdog(512, platform="darwin") == "reader"
+
+
+def test_group_watchdog_only_on_linux():
+    assert W.group_watchdog(512, platform="darwin") is None
+    assert W.group_watchdog(512, platform="win32") is None
+    assert W.group_watchdog(0, platform="linux") is None
+    if os.path.isdir("/proc"):
+        assert W.group_watchdog(512, platform="linux") is W.linux_group_rss
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="/proc")
 def test_linux_reader():
     assert W.linux_rss_reader(os.getpid()) > 1 << 20
     assert W.linux_rss_reader(2 ** 22 + 7) is None
+
+
+def _stat(pid, comm, pgrp, rss_pages):
+    # pid (comm) state ppid pgrp session tty tpgid flags minflt cminflt majflt
+    # cmajflt utime stime cutime cstime priority nice threads itreal starttime vsize rss ...
+    rest = ["S", "1", str(pgrp)] + ["0"] * 18 + [str(rss_pages)] + ["0"] * 8
+    return f"{pid} ({comm}) " + " ".join(rest) + "\n"
+
+
+def test_group_rss_sums_each_group_from_a_fake_proc(tmp_path):
+    """PR-M1 option C: one pass over /proc gives resident bytes per process group.
+    A name with spaces or ")" is read after the last ")"; unreadable, garbled and
+    vanished entries count 0; non-numeric entries are skipped."""
+    page = os.sysconf("SC_PAGE_SIZE")
+    entries = {"100": _stat(100, "python3", 100, 1000),        # a worker leading group 100
+               "101": _stat(101, "7z) x (evil", 100, 500),    # its helper, odd name
+               "102": _stat(102, "pdftoppm", 100, 0),         # rss 0 adds nothing
+               "200": _stat(200, "other", 200, 7),
+               "300": "300 (short) S 1\n",                    # too few fields
+               "self": _stat(1, "x", 999, 1)}                 # not a pid
+    for name, text in entries.items():
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "stat").write_text(text)
+    (tmp_path / "400").mkdir()                                # vanished: no stat file
+    totals = W.linux_group_rss(str(tmp_path))
+    assert totals == {100: 1500 * page, 200: 7 * page}
+    assert W.linux_group_rss(str(tmp_path / "missing")) == {}
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="/proc")
+def test_group_rss_counts_a_real_child_in_this_group():
+    """The real /proc: this process's group holds at least itself and a child that
+    stays in the group (a helper inherits its parent's group)."""
+    child = subprocess.Popen([sys.executable, "-c", "import time; b = b'x' * (64 << 20); "
+                              "print('up', flush=True); time.sleep(30)"],
+                             stdout=subprocess.PIPE, text=True)
+    try:
+        assert child.stdout.readline().strip() == "up"
+        mine = W.linux_rss_reader(os.getpid())
+        total = W.linux_group_rss().get(os.getpgid(0), 0)
+        assert total >= mine + (60 << 20)
+    finally:
+        child.kill()
+        child.wait()
 
 
 def test_watchdog_stops_an_over_limit_worker(tmp_path, monkeypatch):
@@ -246,6 +302,73 @@ def test_a_vanished_helper_counts_zero():
 def test_without_a_tracker_only_the_worker_counts():
     scan, w = _watched({7: 3 << 30, 8: 1 << 30}, None)
     assert scan._over_memory(w) == 3 << 30
+
+
+def _grouped(worker, groups, pgid=7):
+    """A Linux-style scan: no descendant tracker, a per-group reader."""
+    scan = object.__new__(W._IsolatedScan)
+    scan.rss, scan.memory_mb = (lambda pid: worker), 2048
+    calls = []
+
+    def read():
+        calls.append(1)
+        return dict(groups)
+    scan.groups, scan._group_totals, scan._groups_read = read, {}, 0.0
+    w = SimpleNamespace(path="x", proc=SimpleNamespace(pid=7), watched=0.0, descendants=None,
+                        pgid=pgid, group_over=0)
+    return scan, w, calls
+
+
+def _again(scan, w):
+    w.watched -= scan.WATCH_SECONDS            # the next read is due
+    scan._groups_read -= scan.WATCH_SECONDS
+    return scan._over_memory(w)
+
+
+def test_linux_group_over_the_limit_twice_in_a_row_stops_the_worker():
+    """PR-M1 option C: worker 1.5 GB + helpers 1 GB (2.5 GB in its group) over a
+    2 GB limit; stopped on the second read in a row, not the first."""
+    scan, w, _ = _grouped(1536 << 20, {7: 2560 << 20})
+    assert scan._over_memory(w) == 0
+    assert _again(scan, w) == 2560 << 20
+
+
+def test_linux_one_high_read_is_not_enough():
+    """A helper just forked shares the worker's pages for a moment: a single read
+    over the limit, followed by one under it, stops nothing."""
+    scan, w, _ = _grouped(1536 << 20, {7: 3072 << 20})
+    assert scan._over_memory(w) == 0
+    scan.groups = lambda: {7: 1600 << 20}
+    assert _again(scan, w) == 0 and w.group_over == 0
+    scan.groups = lambda: {7: 3072 << 20}
+    assert _again(scan, w) == 0                 # the count started again
+
+
+def test_linux_worker_alone_over_the_limit_is_stopped_at_once():
+    scan, w, calls = _grouped(3 << 30, {7: 3 << 30})
+    assert scan._over_memory(w) == 3 << 30 and calls == []
+
+
+def test_linux_group_is_not_read_without_a_known_group():
+    """Before the worker reports ready its group is unknown: the worker alone counts."""
+    scan, w, calls = _grouped(1536 << 20, {7: 3 << 30}, pgid=None)
+    assert scan._over_memory(w) == 0 and _again(scan, w) == 0 and calls == []
+
+
+def test_linux_one_pass_over_proc_serves_every_worker_in_a_tick():
+    scan, w, calls = _grouped(1 << 20, {7: 1 << 20, 9: 1 << 20})
+    other = SimpleNamespace(path="y", proc=SimpleNamespace(pid=9), watched=0.0,
+                            descendants=None, pgid=9, group_over=0)
+    assert scan._over_memory(w) == 0 and scan._over_memory(other) == 0
+    assert len(calls) == 1
+    _again(scan, w)
+    assert len(calls) == 2
+
+
+def test_a_macos_tracker_is_used_instead_of_the_group():
+    scan, w, calls = _grouped(1536 << 20, {7: 3 << 30})
+    w.descendants = FakeHelpers([])
+    assert scan._over_memory(w) == 0 and _again(scan, w) == 0 and calls == []
 
 
 # ------------------------------------------------------------- the worker loop

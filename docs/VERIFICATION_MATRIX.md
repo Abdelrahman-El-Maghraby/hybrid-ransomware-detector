@@ -2660,3 +2660,44 @@ attempt. Linux 3.9 2,980 passed, 19 skipped; Linux 3.12, 3.13 and 3.14 2,986 and
 3.12 2,914 and 85; macOS 3.9 2,908 and 91; Windows 3.12 2,863 and 136; Windows 3.9 2,857 and
 142 (each 70 more than on #96: the B1 tests). The coverage job: 2,992 passed, 11 skipped;
 95.25% combined (gate 85%). The regression-corpus job: 30 passed.
+
+**CI on draft PR #98 (part 5.11, head `705505d`):** 14 of 14 checks green.
+
+### Part 5.12, C3: one memory limit for the worker and its helpers on Linux, PR-M1 option C (branch `dev/5.12-linux-memory-cap-claude-duet`, draft PR #99, Claude Duet test run)
+
+Decision 7 (owner's word, 2026-12-11): fix C3. Before: on Linux each process had its own
+RLIMIT_AS, so a worker and the helper programs it starts (7-Zip, unar, pdftoppm,
+Tesseract, box-js) could together use several times `WORKER_MEMORY_MB`; Windows (Job
+Object) and macOS (watchdog with tracked helpers) already shared one limit.
+
+Approach: the parent's watchdog, which ran on macOS only, now runs on Linux too. Four times
+a second it reads, from one pass over `/proc/<pid>/stat`, the resident memory of every
+process group; each worker leads its own group (`setpgid(0, 0)`, L-E5) and its helpers
+inherit it, so the group's total is the worker's plus its helpers'. A group over the limit
+is stopped the way a timed-out worker is (`killpg`), and the file ends as `scan_failed`
+with a `MemoryError` reason. RLIMIT_AS stays inside each process. Chosen over a per-worker
+cgroup v2 `memory.max`, which needs a delegated, writable cgroup that an unprivileged
+desktop process or most containers do not have, and would still need this watchdog as a
+fallback; the Docker and Kubernetes deployments keep their container limit on top.
+
+| Check | Result |
+|---|---|
+| Real, Linux (`test_linux_worker_and_helper_share_one_memory_limit`): worker holds 256 MB, its inert helper grows to 768 MB, limit 1024 MB (each process under its own RLIMIT_AS) | before: neither is stopped; the scan would run to its time limit. After: `MemoryError: the worker used ... MB` in under 45 s, the helper is gone |
+| Real, Linux (`test_linux_helpers_starting_beside_a_large_worker_do_not_stop_it`): worker holds 1 GB (limit 2048 MB) and starts short helpers for 3 s | scan completes, `Clean` |
+| Why the group must be over the limit on two reads in a row before it is stopped (`GROUP_SAMPLES = 2`): a process holding 1 GB started `/bin/true` in a loop while `/proc` was read without pause | Python 3.12.3: 4 of 7,269 reads (0.06%) counted the 1 GB twice (a just-forked child shares the parent's pages until `exec`); the highest read was 2,084 MB. Python 3.13: none. A single high read is ignored; the worker alone over the limit is still stopped at once |
+| Cost of one pass over `/proc` (this container) | 0.48 ms with 90 processes; 3.15 ms with 499. One pass serves every worker checked in the same 0.125 s |
+| Unit tests (fake `/proc`, fake readers) | group totals with odd process names, short, vanished and non-numeric entries; stopped on the second high read, not the first; one high read followed by a normal one resets; worker alone over: at once, no `/proc` pass; unknown group (before ready): worker only; one pass for two workers; a macOS tracker is used instead of the group; Linux, macOS and Windows reader choice |
+| Regression corpus, helper clean-up and escaped-helper tests | 27 passed, 2 skipped (macOS only) |
+| `test_memory_limit_stops_runaway_allocation` (deselected in the suite command) run alone | passed |
+
+| Run (worktree with no `.env`, LLM off, `xvfb-run`, GUI tests on) | Result |
+|---|---|
+| Full suite on the branch (`--cov` on the code) | **2,909 passed, 86 skipped, 0 failed**; 799 s; coverage 95.15% (`engine/workers.py` 94%). Part 5.10's 2,898 and 11 new tests |
+| `ruff check .` / `mypy` / bandit `-ll` (CI's paths) | clean / no issues in 99 files / no medium or high finding |
+
+Not changed: weights, thresholds, YARA rules, the result schema, Windows and macOS.
+Remaining (as on macOS): a helper that leaves the worker's process group is neither counted
+nor stopped (L-E5; none of the bundled helpers does), and memory can pass the limit for up
+to two reads (about 0.5 s) before the group is stopped. The behaviour change of part 25
+now applies on Linux too: a file whose helpers legitimately need much memory (a large
+7-Zip extraction, OCR) can end as `scan_failed` with a memory reason.

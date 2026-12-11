@@ -11,7 +11,10 @@ Here each file is scanned in a worker process that
     is exceeded),
   * has a memory limit (WORKER_MEMORY_MB), so runaway allocation ends in a
     MemoryError or a dead worker instead of a frozen machine:
-      - Linux: an address-space limit (RLIMIT_AS) set inside the worker;
+      - Linux: an address-space limit (RLIMIT_AS) set inside the worker, and
+        the parent reads the resident memory of the worker's process group
+        (the worker and the helper programs it started) four times a second and
+        stops the group when the total is over the limit (PR-M1 option C);
       - Windows: the worker puts itself in a Job Object with a per-process
         committed-memory limit (JOB_OBJECT_LIMIT_PROCESS_MEMORY); the job is
         also set to kill the worker if the scanner itself exits;
@@ -247,20 +250,66 @@ def macos_rss_reader(libproc: Any = None) -> Optional[RssReader]:
 
 
 def memory_watchdog(memory_mb: int, platform: str = sys.platform) -> Optional[RssReader]:
-    """The reader the parent polls busy workers with: macOS only, because Linux
-    and Windows enforce the limit inside the worker."""
-    if memory_mb <= 0 or platform != "darwin":
+    """The reader the parent polls busy workers with: macOS, where RLIMIT_AS is not
+    enforced, and Linux, where RLIMIT_AS caps each process but not the worker and
+    its helpers together (PR-M1 option C). Windows enforces both in the Job Object."""
+    if memory_mb <= 0:
         return None
-    return macos_rss_reader()
+    if platform == "darwin":
+        return macos_rss_reader()
+    if platform.startswith("linux"):
+        return linux_rss_reader
+    return None
 
 
 def linux_rss_reader(pid: int) -> Optional[int]:
-    """Resident bytes from /proc (used by the tests to exercise the watchdog)."""
+    """Resident bytes of one process from /proc."""
     try:
         with open(f"/proc/{pid}/statm") as fh:
             return int(fh.read().split()[1]) * os.sysconf("SC_PAGE_SIZE")
     except (OSError, ValueError, IndexError):
         return None
+
+
+GroupReader = Callable[[], Dict[int, int]]
+
+
+def linux_group_rss(proc: str = "/proc") -> Dict[int, int]:
+    """PR-M1 option C: resident bytes per process group, from one pass over /proc.
+
+    Each worker leads a process group of its own (`setpgid(0, 0)` in the worker),
+    and the helper programs it starts (7-Zip, unar, pdftoppm, Tesseract, box-js)
+    inherit it, so the group's total is the worker's and its helpers' memory. A
+    process that ends during the pass, or whose stat cannot be read, counts 0. Only
+    memory is read here; nothing is signalled, so a reused pid cannot be harmed."""
+    page = os.sysconf("SC_PAGE_SIZE")
+    totals: Dict[int, int] = {}
+    try:
+        names = os.listdir(proc)
+    except OSError:
+        return totals
+    for name in names:
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"{proc}/{name}/stat", "rb") as fh:
+                stat = fh.read()
+            # the name in brackets may hold spaces or ")": the fields start after the last ")"
+            fields = stat[stat.rindex(b")") + 2:].split()
+            pgrp, rss = int(fields[2]), int(fields[21])
+        except (OSError, ValueError, IndexError):
+            continue
+        if rss > 0:
+            totals[pgrp] = totals.get(pgrp, 0) + rss * page
+    return totals
+
+
+def group_watchdog(memory_mb: int, platform: str = sys.platform) -> Optional[GroupReader]:
+    """The per-group reader on Linux (PR-M1 option C); None elsewhere or without a limit.
+    macOS counts helpers through its descendant tracker; Windows through the job."""
+    if memory_mb <= 0 or not platform.startswith("linux") or not os.path.isdir("/proc"):
+        return None
+    return linux_group_rss
 
 
 LOG_RECORDS_PER_FILE = 200
@@ -855,6 +904,7 @@ class _Worker:
         self.path: Optional[str] = None
         self.started = 0.0
         self.watched = 0.0
+        self.group_over = 0                  # Linux: reads in a row with the group over the limit
         self.ready = False
         self.retired = False                 # killed and not replaced (workers cannot start)
         self.evidence = Evidence()           # H6 (b): members finished for self.path
@@ -1168,7 +1218,8 @@ class _IsolatedScan:
     MAX_FAILED_STARTS = 3
     START_SECONDS = 120.0                    # a worker silent this long after start has failed
     POLL_SECONDS = 0.05                      # longest wait for a message before limits are checked
-    WATCH_SECONDS = 0.25                     # memory watchdog interval (macOS)
+    WATCH_SECONDS = 0.25                     # memory watchdog interval (macOS, Linux)
+    GROUP_SAMPLES = 2                        # Linux: helpers' share over the limit this many reads
 
     def __init__(self, scanner, targets: List[str], workers: int, timeout: float,
                  memory_mb: int, on_result: Callable[[int, str, Dict], None], cancel_event,
@@ -1187,6 +1238,9 @@ class _IsolatedScan:
         self.broken = False                    # workers cannot start: hand out nothing more
         self.not_scanned = 0
         self.rss = memory_watchdog(memory_mb)
+        self.groups = group_watchdog(memory_mb)
+        self._group_totals: Dict[int, int] = {}
+        self._groups_read = 0.0
         size = max(1, min(workers, len(targets)))
         self.pool: List[_Worker] = ([spare] if spare is not None else [])
         while len(self.pool) < size and not self.broken:
@@ -1362,24 +1416,49 @@ class _IsolatedScan:
 
     def _over_memory(self, w: _Worker) -> int:
         """Bytes in use when a busy worker is over the limit, else 0 (watchdog).
-        On macOS the worker's tracked helper programs count too (PR-M1); a helper
-        that already exited counts 0. Not counted: a helper reparented before the
-        tracker saw it (L-E5), and growth between two samples."""
+        The worker's helper programs count too (PR-M1): on macOS the tracked
+        helpers (a helper that already exited counts 0); on Linux every process
+        in the worker's process group (option C). Not counted: a helper
+        reparented before the tracker saw it or one that left the group (L-E5),
+        and growth between two samples.
+
+        On Linux the worker alone is over the limit only by its own reading; when
+        only the group total is, it must be over on GROUP_SAMPLES reads in a row,
+        because a helper that has just been forked shares the worker's pages until
+        it starts its program, and would count them a second time for that moment."""
         if self.rss is None or self.memory_mb <= 0 or w.path is None or w.proc.pid is None:
             return 0                             # 0 MB = no limit
         now = time.monotonic()
         if now - w.watched < self.WATCH_SECONDS:
             return 0
         w.watched = now
+        limit = self.memory_mb * 1024 * 1024
         used = self.rss(w.proc.pid) or 0
         descendants = getattr(w, "descendants", None)
         if descendants is not None:
             used += sum(self.rss(pid) or 0 for pid in descendants.live_pids())
-        return used if used > self.memory_mb * 1024 * 1024 else 0
+        elif used <= limit:
+            group = self._group_used(w, now)
+            if group > limit:
+                w.group_over = getattr(w, "group_over", 0) + 1
+                return group if w.group_over >= self.GROUP_SAMPLES else 0
+            w.group_over = 0
+        return used if used > limit else 0
+
+    def _group_used(self, w: _Worker, now: float) -> int:
+        """Linux: resident bytes of the worker's process group (0 when unknown).
+        One pass over /proc serves every worker checked in the same tick."""
+        groups, pgid = getattr(self, "groups", None), getattr(w, "pgid", None)
+        if groups is None or pgid is None:
+            return 0
+        if now - getattr(self, "_groups_read", 0.0) >= self.WATCH_SECONDS / 2:
+            self._group_totals, self._groups_read = groups(), now
+        return self._group_totals.get(pgid, 0)
 
     # ---------------------------------------------------------------- helpers
     def _dispatch(self, w: _Worker) -> None:
         w.path, w.started = self.pending.pop(0), time.monotonic()
+        w.group_over = 0
         w.identity = file_identity(w.path)      # FI-1: before the worker opens it
         w.evidence = Evidence()
         w.provisional, w.sandbox_state, w.settled = None, None, False

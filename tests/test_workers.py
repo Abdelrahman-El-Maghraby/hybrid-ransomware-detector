@@ -97,6 +97,37 @@ def test_macos_watchdog_counts_a_helper_that_allocates(tmp_path):
     assert _gone(helper)
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux process-group watchdog")
+def test_linux_worker_and_helper_share_one_memory_limit(tmp_path):
+    """PR-M1 option C: the worker holds 256 MB and its inert helper grows to 768 MB,
+    each under the 1024 MB limit (RLIMIT_AS alone stops neither). Together they are
+    over it: the scan ends as a memory failure, not the 60 s timeout, and the
+    helper is stopped with its worker's process group."""
+    from tests.test_helper_cleanup import _gone
+    s = _setup(tmp_path, ["grouphog.pdf"], worker_memory_mb=1024, scan_workers=1,
+               scan_timeout_seconds=60)
+    t = time.monotonic()
+    res = {r["file_name"]: r for r in s.scan_all_directories()}
+    assert time.monotonic() - t < 45
+    reason = res["grouphog.pdf"]["scan_results"]["scan_failed"]["reason"]
+    assert reason.startswith("MemoryError: the worker used"), reason
+    helper = int((tmp_path / "scan" / "grouphog.pdf.helper").read_text())
+    assert _gone(helper)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux process-group watchdog")
+def test_linux_helpers_starting_beside_a_large_worker_do_not_stop_it(tmp_path):
+    """PR-M1 option C: a worker holding 1 GB (with Python, more than half its 2048 MB
+    limit) starts short helpers for 3 s. A just-forked helper shares the worker's pages until it
+    starts its program; that must not end the scan as a memory failure."""
+    s = _setup(tmp_path, ["forker.pdf"], worker_memory_mb=2048, scan_workers=1,
+               scan_timeout_seconds=60)
+    res = {r["file_name"]: r for r in s.scan_all_directories()}
+    r = res["forker.pdf"]
+    assert r["scan_status"] != "failed", r["scan_results"].get("scan_failed")
+    assert r["verdict"] == "Clean"
+
+
 def test_cancel_stops_handing_out_files(tmp_path):
     s = _setup(tmp_path, [f"d{i}.pdf" for i in range(6)], scan_workers=1)
     stop = threading.Event()
