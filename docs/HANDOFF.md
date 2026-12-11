@@ -1,11 +1,11 @@
 # Current task handoff
 
-- Status: active, Stage 5. Stage 4, parts 5.1 to 5.6 and the AppleDouble fix (#89) are merged into main (`83ee95c`). Part 5.7 (Claude Duet test run) is done on its branch: draft PR #93 to main, not reviewed, not merged. 5.7b and 5.8 to 5.12 are not started.
+- Status: active, Stage 5. Stage 4, parts 5.1 to 5.6 and the AppleDouble fix (#89) are merged into main (`83ee95c`). Part 5.7 (Claude Duet test run) is done on its branch: draft PR #93 to main, not reviewed, not merged. Part 5.7b (Claude Duet test run, owner approved) is done: draft PR #94 into the 5.7 branch, not reviewed, not merged. 5.8 to 5.12 are not started.
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).
-- Active agent: Claude, part 5.7b (Claude Duet test run), started 2026-12-11 on
-  `dev/5.7b-worker-coverage-rest-claude-duet`, cut from the 5.7 branch; its draft
-  PR has the 5.7 branch as base. No other agent is working on these branches.
+- Active agent: none. Claude (part 5.7b, Claude Duet test run) released
+  `dev/5.7b-worker-coverage-rest-claude-duet` on 2026-12-11 after the last push.
+  It is cut from the 5.7 branch; its draft PR #94 has the 5.7 branch as base.
 - Branch: `dev/5.7-worker-coverage-claude-duet` (Claude Duet test run), from
   the review branch `ad56573` (main `83ee95c` plus one handoff commit).
   Base branch: main. Open pull request: #93 (draft, "[Claude Duet test]",
@@ -92,6 +92,17 @@ runner that never started).
 - Not run: the suite on macOS or Windows locally; the runaway-memory test and
   `tests/test_fuzz_parsers.py` (excluded by rule); kubectl checks (73 skips here).
 
+## Part 5.7b (Claude Duet test run, 2026-12-11)
+
+- Done on `dev/5.7b-worker-coverage-rest-claude-duet`, draft PR #94 (base: the
+  5.7 branch). Tests and docs only.
+- The workers `_shutdown` kills when measured are replacement workers still
+  starting (2.0 s old, not ready, not scanning): no scan code is lost.
+- 80 tests: `macos_packages` 87% to 99%, `container_extractor` 88% to 91.5%,
+  `quarantine` 89% to 98.7%. Full suite 2,788 passed, 86 skipped, 0 failed;
+  94.43% to 95.10%. ruff, mypy (99 files), bandit clean. Details:
+  VERIFICATION_MATRIX section 39, part 5.7b.
+
 ## Waiting for owner
 
 1. Review the Claude Duet test PR #93; merge or close it. It targets main, not the
@@ -101,18 +112,21 @@ runner that never started).
 3. The prompt said to branch from updated main; the previous handoff said from the
    review branch and after 2026-12-14. The branch starts at the review branch tip,
    which is main plus one handoff commit.
-4. Whether to take 5.7b (tracker): about 30 measured workers miss `_shutdown`'s
-   2 s join and lose their data; tests for `macos_packages`, `container_extractor`
-   and `quarantine`.
+4. 5.7b is done (PR #94, into the 5.7 branch). Review it with or after #93.
+5. Product question from 5.7b (not changed): `_replace` in `engine/workers.py`
+   starts a replacement worker after a stop even when no file is pending; the
+   pool then kills it at shutdown. Skipping the replacement when nothing is
+   pending would save a worker start per stopped worker. A product change: needs
+   your word and its own part.
 
 ## Next steps
 
-1. The owner reviews #93. Before it is merged, reset this file to idle as the last
-   commit on the branch (AI_WORKFLOW.md).
-2. Then 5.7b or 5.8 (A3), on the owner's word; 5.9 to 5.11 follow; 5.12 needs the
+1. The owner reviews #93 and #94 (#94 targets the 5.7 branch). Before the work
+   reaches main, reset this file to idle as the last commit (AI_WORKFLOW.md).
+2. Then 5.8 (A3), on the owner's word; 5.9 to 5.11 follow; 5.12 needs the
    owner's input.
 
-Exact next action: wait for the owner's review of #93.
+Exact next action: wait for the owner's review of #93 and #94.
 
 Technical task state only. Update this file on the task branch, never directly
 on main. Reset it to idle as the last commit before the owner merges the task's
