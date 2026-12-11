@@ -2443,3 +2443,48 @@ on the RAR codec probe test, which assumed no 7-Zip was found; on those runners 
 finds the real 7-Zip, so the test now expects the path discovery chose (nothing is run).
 `lock-install-macos-py314` got no macOS arm64 runner twice ("not acquired"); the
 rerun-unstarted workflow re-ran it and the third attempt passed.
+
+### Part 5.8: end-to-end tests from the Stage 2 drivers, A3 (branch `dev/5.8-e2e-tests-claude-duet`, Claude Duet test run)
+
+The Stage 2 driver scripts were never committed (brief section 6), so the tests are
+rebuilt from the evidence recorded for parts 2.1, 2.2, 2.11, 2.14 and 2.15. Tests and
+docs only: no product code, configuration, workflow, rule or weight changed. Branch
+cut from the 5.7b branch; draft PR #95 with the 5.7b branch as base.
+
+Each test starts a real entry point (`RansomwareScanner.py` or `python -m api.server`)
+in a child process, with HOME and USERPROFILE in a temporary folder, the null keyring,
+`LLM_PROVIDER=none` and no external service. Inputs are the synthetic regression
+corpus (`build_corpus`) and generated inert files. Every setting named in
+`.env.example` is removed from the child's environment. The tests skip when the
+checkout has a `.env` (`tests/e2e_support.py`): entry points read it, and the first run
+may move its secrets to the keyring and rewrite it. They ran here from a detached
+worktree with no `.env`; in the main checkout (which has one) all 19 skip.
+
+| File | Stage 2 part | Tests | Checks |
+|---|---|---|---|
+| `tests/test_e2e_cli.py` | 2.1, 2.11 | 9 | `--version`; `--capabilities` (22 layers; `llm`, `virustotal`, `sandbox` not up, each with a reason); `--scan-file --jsonl` on `notes.txt`, `setup.exe`, `parcel.zip`, `lure.eml` equal to `EXPECTED` and valid against the schema, report written; a benign HTML page `Clean`, `complete`, no layer errors; `--quarantine` (original removed, `HRDQV1`, no plaintext, metadata SHA-256, private files), `--list-quarantine`, `--restore` beside a newer file, a flipped bit refused (exit 1), an unknown id (exit 1), a missing file (exit 1); `--export-key` (a short passphrase refused, `HRDQK1`, raw key not inside, private file), `--import-key` with a wrong passphrase (exit 1) and the right one, then `--restore --restore-to` in a second home with the same SHA-256 |
+| `tests/test_e2e_folder_scan.py` | 2.2 | 3 | `--scan-now --jsonl` over three overlapping `SCAN_DIRECTORIES`: no path twice, the 13 corpus results equal to `EXPECTED`, an Arabic-named copy scanned like its original, an excluded extension not scanned, text and JSON reports written, every record valid; `AUTO_QUARANTINE=off` moves nothing; `high` moves exactly the High and Critical files, and the vault SHA-256 values equal the sources' |
+| `tests/test_e2e_api.py` | 2.15 | 6 | `/health` and `/ready` 200 without a token (`/ready` only `{"ready": true}`; more with the token); `/version`, `/schema`, `/metrics` 401 without or with a wrong token, 200 with it; `/scan` answers 401 after 1 KB of a 900 KB upload with no or a wrong token, 413 after 1 KB of a 3 MiB upload with or without the token, 401 for 1.1 MB with no token and 413 "larger than 1 MB" with it; six corpus files over HTTP equal to `EXPECTED`, `file_name` and `file_path` the upload's name, no `aegis_api_` path, valid records |
+| `tests/test_e2e_monitor.py` | 2.14 | 1 | `--background` with `WATCH_DIRS` and a 1 s settle time: a new file scanned once; a touch not rescanned; a rename rescanned under the new name; a content change rescanned (`Clean`); a file written in three parts scanned once, whole; a `.tmp` file not scanned; SIGTERM logs "stopped by the service manager" (POSIX; CR-19) |
+
+The API test first sent the large uploads whole; the server answers early and closes,
+so the client sometimes saw a connection reset instead of the status (1 run in 3). The
+uploads over the cap and without a token now send the headers and 1 KB, as the part
+2.15 driver did; 15 runs after that passed. Limits that are not under test (lockout,
+rate) are set high for the test server, so the wrong-token probes cannot lock it.
+
+| Run (Linux, Python 3.12.3, worktree, same command as part 5.7) | Result |
+|---|---|
+| Before (the 5.7b "after" run) | 2,788 passed, 86 skipped, 0 failed; 95.10% (774 missed) |
+| After | **2,807 passed, 86 skipped, 0 failed; 95.10% (774 missed)**; 961 s |
+| The new files alone, in the worktree | 19 passed: CLI 49 s, folder scan 19 s, API 11 s, monitor 35 s |
+
+Coverage does not move: the entry points run in child processes that coverage does
+not follow. What these tests add is the behaviour of the real entry points together,
+not line coverage. No test exposed a bug; no xfail, no new CR finding. `ruff check .`
+clean; `mypy` no issues in 99 files; bandit `-ll` clean.
+
+Note on parts 5.7 and 5.7b: their full-suite runs used the main checkout, which has a
+`.env`, and existing tests (`test_cli_inputs.py` and others) start the CLI from it.
+The file's modification time predates every run (it was not rewritten). This part's
+runs use a worktree without it.
