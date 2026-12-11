@@ -94,7 +94,7 @@ def test_non_ascii_text_is_always_searched():
     " & ".join(f"Chr({60 + i % 30})" for i in range(25)) + "\nExecute x",
     "var m = 'All your files have been encrypted'; Write-Output 'pay now'",
     "Get-ChildItem | ForEach-Object { $_.Name }\n" * 2000,
-])
+], ids=["dropper", "recovery", "iex", "encoded", "chr-chain", "ransom-note", "long-benign"])
 def test_whole_analyses_are_identical_with_and_without_the_pre_check(monkeypatch, text):
     def analyse():
         return ScriptAnalyzer().analyze_bytes(text.encode(), ScriptResult(is_script=True)).as_dict()
