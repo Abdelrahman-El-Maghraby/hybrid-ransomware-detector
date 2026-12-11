@@ -144,6 +144,21 @@ section 39 (part 4.2); finding IDs: `docs/FINDINGS_REGISTER.md` section 7.
 
 ### Added
 
+- Six YARA rules for current delivery tricks and extortion (part 5.10, B1;
+  Claude Duet test run, draft PR, not merged): ClickFix pages that copy a
+  fetch-or-decode command and tell the reader to press Win+R or Win+X; Internet
+  shortcuts (`.url`) whose target is a remote share or a program download;
+  `search-ms:` links to a WebDAV share; `.msc` consoles that load `apds.dll`,
+  hold `javascript:` or run a script host that fetches or decodes something;
+  ESXi scripts that kill or power off VMs before encrypting, with a ransom
+  contact; and data-theft extortion notes with an anonymous contact (medium).
+  The rules use the existing YARA weights; no weight, threshold or layer
+  changed. They were checked on inert synthetic examples and 174,376 benign
+  files only, **not on real samples** (that waits on M1 in the isolated VM), so
+  they are a starting point to tune. `.url` and `.msc` are not default scan
+  types, so a folder scan skips them; a single-file scan, the API, archive
+  members and mail attachments reach the rules.
+
 - Archive inspection opens tar (`.tar`, `.tgz`, `.tar.gz`; plain, gzip, bzip2 or
   xz compressed) and single-file gzip (`.gz`) (CR-4). Their members go through
   every layer with the same limits and name checks as ZIP, 7z, RAR and ISO, so a

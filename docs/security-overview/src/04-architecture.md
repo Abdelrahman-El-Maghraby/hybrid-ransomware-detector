@@ -95,7 +95,7 @@ by Caddy (`deploy/Caddyfile`, and an intel-side Caddyfile in
 | Configuration and validation | `engine/config.py` (`CONFIG`, defaults, paths) | `engine/validation.py` (`check_config`, profiles), `engine/secret_store.py` (keyring) |
 | One file through the pipeline | `engine/staging.py` (`scan_file`, `_run_heavy`, `_assemble`) | `engine/layers.py` (`ScanContext`, every `Layer`, `default_pipeline`) |
 | Containers and recursion | `engine/containers.py` (`scan_container`, handlers) | `detectors/container_extractor.py`, `mail_analyzer.py`, `web_content.py`, `embedded_content.py`, `macos_packages.py` |
-| Static detectors | `detectors/*.py`, one module per layer | `rules/*.yar` (25 YARA rules), `detectors/indicators.yaml` |
+| Static detectors | `detectors/*.py`, one module per layer | `rules/*.yar` (31 YARA rules), `detectors/indicators.yaml` |
 | Scoring | `detectors/scoring.py` | `detectors/signals.py`, `detectors/registry.py`, `tools/calibrate_weights.py` |
 | Completeness and provenance | `engine/completeness.py` | `engine/provenance.py`, `engine/capabilities.py` (layer states) |
 | Isolation and limits | `engine/workers.py` | `engine/helper_processes.py`, `engine/fsutil.py` |

@@ -48,7 +48,7 @@ push a file above Medium. Chapter 7 shows the arithmetic.
   ({{fact:scan_timeout_seconds}} s) and a memory limit ({{fact:worker_memory_mb}} MB) by
   default; if workers cannot start, nothing is parsed in the main process (fail closed).
 - A versioned indicator registry (`detectors/indicators.yaml`, {{fact:indicators}}
-  indicators, {{fact:scorers}} scorer functions); 25 bundled YARA rules; signed rule packs.
+  indicators, {{fact:scorers}} scorer functions); 31 bundled YARA rules; signed rule packs.
 - Host protection on desktops: canary files, optional containment, an encrypted quarantine
   vault.
 - Delivery: report files, JSON Lines, signed webhooks, metadata-only e-mail alerts through a
