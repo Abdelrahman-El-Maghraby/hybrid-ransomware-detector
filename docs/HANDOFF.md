@@ -102,6 +102,8 @@ runner that never started).
   `quarantine` 89% to 98.7%. Full suite 2,788 passed, 86 skipped, 0 failed;
   94.43% to 95.10%. ruff, mypy (99 files), bandit clean. Details:
   VERIFICATION_MATRIX section 39, part 5.7b.
+- CI on #94 (head `910a1b6`): 14/14 green; coverage job 2,882 passed,
+  11 skipped, 95.21%. The macOS lock job needed a third attempt (no runner).
 
 ## Waiting for owner
 

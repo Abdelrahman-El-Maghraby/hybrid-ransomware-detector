@@ -2436,3 +2436,10 @@ Lowest after: `api/intel.py` 88.56% (its `main()` is an entry point, left to 5.8
 `ruff check .` clean; `mypy` no issues in 99 files; bandit `-ll` clean. While the 22-file
 diagnostic runs were going, short module runs (a few seconds to 2.5 minutes) ran next to
 them; the diagnostic runs' results are counts of kills, not pass or fail evidence.
+
+**CI on draft PR #94** (head `910a1b6`): 14 of 14 checks green. The coverage job: 2,882
+passed, 11 skipped; 95.21% combined (gate 85%). The two Windows test jobs first failed only
+on the RAR codec probe test, which assumed no 7-Zip was found; on those runners discovery
+finds the real 7-Zip, so the test now expects the path discovery chose (nothing is run).
+`lock-install-macos-py314` got no macOS arm64 runner twice ("not acquired"); the
+rerun-unstarted workflow re-ran it and the third attempt passed.
