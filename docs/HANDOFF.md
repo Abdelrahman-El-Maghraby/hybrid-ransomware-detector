@@ -3,9 +3,15 @@
 - Status: active, Stage 5. Stage 4, parts 5.1 to 5.5 and the AppleDouble fix (#89) are merged into main (2026-12-10). Part 5.6 (#91, then #92) is merged into main `83ee95c`; 5.7 to 5.12 are not started.
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).
-- Active agent: Claude. No other agent is working on this branch.
-- Branch: `review/code-review-2026-12-07`, fast-forwarded to main `83ee95c`.
-  Base branch: main. Open pull requests: none.
+- Active agent: Claude, part 5.7 (Claude Duet test run), started 2026-12-11.
+  No other agent is working on this branch.
+- Branch: `dev/5.7-worker-coverage-claude-duet` (Claude Duet test run), from
+  the review branch `ad56573` (main `83ee95c` plus one handoff commit).
+  Base branch: main. Open pull requests: none yet; a draft PR follows.
+- Conflict noted: the previous next action said to start 5.7 after
+  2026-12-14 and from the review branch; the owner started it on 2026-12-11
+  and asked for a branch from updated main. The review branch tip contains main
+  unchanged plus this file's update, so the branch starts there.
 - Code baseline: main `83ee95c`. Main before the merges: `7f9a850`; the
   review branch before them is tagged `pre-merge-2026-12-09` (`200824a`).
 - Approval boundary: the owner accepted the plan on 2026-12-07 on one condition:
