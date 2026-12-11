@@ -162,7 +162,8 @@ def test_rar_decrypts_only_with_a_tool_that_takes_passwords(monkeypatch, fresh_r
 ])
 def test_rar_codec_probe_of_a_7zip_build(monkeypatch, fresh_rar_state, codecs, problem):
     monkeypatch.setattr(ce, "trusted_which", lambda name: None)
-    monkeypatch.setattr(ce, "_rarfile", _fake_rarfile(open_cmd="SEVENZIP_TOOL"))
+    fake = _fake_rarfile(open_cmd="SEVENZIP_TOOL")
+    monkeypatch.setattr(ce, "_rarfile", fake)
     seen = []
 
     def run(args, **kwargs):
@@ -170,7 +171,8 @@ def test_rar_codec_probe_of_a_7zip_build(monkeypatch, fresh_rar_state, codecs, p
         return types.SimpleNamespace(stdout=codecs)
     monkeypatch.setattr(ce.subprocess, "run", run)
     assert ce.rar_codec_problem() == problem
-    assert seen == [["7z", "i"]]
+    # the 7-Zip discovery chose (on Windows runners the installed one; it is not run)
+    assert seen == [[fake.SEVENZIP_TOOL, "i"]]
     assert ce.rar_codec_problem() == problem and len(seen) == 1     # cached
 
 
