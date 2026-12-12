@@ -1,4 +1,4 @@
-"""detectors/authenticode.py and the PE layer's new report-only fields.
+"""detectors/authenticode.py, the PE layer's signature fields and unpacking signs.
 
 The signed programs are built here: a NOP-only PE from tests/helpers.make_pe,
 signed with a throwaway self-signed certificate made by `cryptography`, in the
@@ -112,16 +112,30 @@ def rsa_key():
     return rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
 
-def signed_pe(key, cert=None, overlay=b"", **kw):
+def signed_pe(key, cert=None, overlay=b"", pe=None, **kw):
     """A PE signed over its real Authenticode hash. The hash ignores the
     certificate table and its directory entry, so a placeholder of any size
-    gives the same digest as the final block."""
+    gives the same digest as the final block. `pe` holds more make_pe arguments."""
     cert = cert or make_cert(key)
-    placeholder = make_pe(overlay=overlay, cert=win_cert(b"\x30\x00"))
+    pe = dict(pe or {})
+    placeholder = make_pe(overlay=overlay, cert=win_cert(b"\x30\x00"), **pe)
     layout = A.pe_layout(placeholder)
     digest = A.authenticode_hash(lambda o, c: placeholder[o:o + c], len(placeholder), layout,
                                  kw.get("digest", "sha256"))
-    return make_pe(overlay=overlay, cert=win_cert(signature_block(digest, key, cert, **kw)))
+    return make_pe(overlay=overlay, cert=win_cert(signature_block(digest, key, cert, **kw)), **pe)
+
+
+def ca_signed_pe(ca_key, overlay=b"", pe=None):
+    """Signed by a leaf certificate that a (test) CA issued: not self-signed."""
+    leaf = ec.generate_private_key(ec.SECP256R1())
+    cert = make_cert(leaf, cn="Aegis Test Publisher", issuer_key=ca_key, issuer_cn="Aegis Test CA")
+    return signed_pe(leaf, cert=cert, overlay=overlay, pe=pe)
+
+
+def tamper(data):
+    out = bytearray(data)
+    out[A.pe_layout(bytes(out))[0] + 0x200] ^= 0xFF      # a byte of the code section
+    return bytes(out)
 
 
 def check(data):
@@ -220,7 +234,7 @@ def test_windows_trusts_its_own_signed_python():
 
 
 # ------------------------------------------------------------------ the PE layer
-def test_pe_layer_reports_the_check_without_changing_the_score(rsa_key, tmp_path):
+def test_pe_layer_reports_the_check(rsa_key, tmp_path):
     from detectors.scoring import ScoringMatrix
     from tests.test_pe_analysis import _signals
     data = signed_pe(rsa_key)
@@ -231,7 +245,7 @@ def test_pe_layer_reports_the_check_without_changing_the_score(rsa_key, tmp_path
     assert d["authenticode"]["status"] in ("signed", "untrusted")
     assert d["signature_verified"] is False and r.signature_present
     assert "Authenticode signature matches the file" in r.detail
-    # the score is what it was before this check existed
+    # a plain program scores the same signed or not
     stub = PeAnalyzer().analyze_bytes(make_pe(cert=win_cert(b"\x30\x00")), check_signature=False)
     assert (ScoringMatrix().score({"pe": _signals(r)}).risk_score
             == ScoringMatrix().score({"pe": _signals(stub)}).risk_score)
@@ -301,3 +315,79 @@ def test_checksum_matches_windows_on_a_real_program():
     opt = struct.unpack_from("<I", data, 0x3C)[0] + 24
     stored = struct.unpack_from("<I", data, opt + 64)[0]
     assert stored and pe_checksum(data, opt + 64) == stored
+
+
+# ------------------------------------------------- what a signature may switch off
+RANSOM = {"ADVAPI32.dll": ["CryptEncrypt"], "KERNEL32.dll": ["FindFirstFileW", "MoveFileExW"]}
+
+
+def test_only_a_signature_that_holds_switches_off_the_unsigned_checks(rsa_key):
+    analyze = PeAnalyzer().analyze_bytes
+    good = analyze(ca_signed_pe(rsa_key, pe={"imports": RANSOM}))
+    assert good.authenticode["status"] == "signed" and good.signature_vouches
+    assert not good.ransomware_apis and good.signature_problem == ""
+    changed = analyze(tamper(ca_signed_pe(rsa_key, pe={"imports": RANSOM})))
+    assert changed.authenticode["status"] == "digest_mismatch" and not changed.signature_vouches
+    assert changed.ransomware_apis == ["CryptEncrypt", "FindFirstFileW", "MoveFileExW"]
+    assert changed.signature_problem == "signed, but the file was changed after signing"
+    assert changed.as_dict()["signature_problem"] == changed.signature_problem
+    assert "changed after signing" in changed.detail
+    forged = analyze(signed_pe(rsa_key, tamper_signature=True, pe={"imports": RANSOM}))
+    assert forged.ransomware_apis and "does not verify" in forged.signature_problem
+    # self-signed: anyone can make one, so it vouches for nothing (not a "problem" either)
+    own = analyze(signed_pe(rsa_key, pe={"imports": RANSOM}))
+    assert own.authenticode["self_signed"] and not own.signature_vouches
+    assert own.ransomware_apis and own.signature_problem == ""
+
+
+def test_encrypted_overlay_is_judged_unless_the_signature_holds(rsa_key):
+    import random
+    blob = random.Random(5).randbytes(128 * 1024)
+    analyze = PeAnalyzer().analyze_bytes
+    good = analyze(ca_signed_pe(rsa_key, overlay=blob))
+    assert good.signature_vouches and not good.overlay_encrypted
+    changed = analyze(tamper(ca_signed_pe(rsa_key, overlay=blob)))
+    assert changed.overlay_encrypted and changed.overlay_size == len(blob)
+
+
+def test_windows_distrust_withdraws_the_signature(monkeypatch, rsa_key, tmp_path):
+    p = tmp_path / "tool.exe"
+    p.write_bytes(ca_signed_pe(rsa_key, pe={"imports": RANSOM}))
+    real = A.check_file
+
+    def untrusted(path, system=""):
+        r = real(path, system="Linux")
+        r.status = "untrusted"
+        return r
+    monkeypatch.setattr(A, "check_file", untrusted)
+    r = PeAnalyzer().analyze_file(p)
+    assert not r.signature_vouches and r.ransomware_apis
+    assert r.signature_problem == "Windows does not trust the signature"
+
+
+# ------------------------------------------------- unpacking signs in the score
+def _unpacking_score(**kw):
+    from detectors.scoring import ScoringMatrix
+    from detectors.signals import PeSignal, Signals, YaraSignal
+    yara = kw.pop("yara", False)
+    s = Signals(pe=PeSignal(**kw), yara=YaraSignal(matched=True, top_severity="low",
+                                                    rules=["r"]) if yara else None)
+    out = ScoringMatrix().score(s)
+    return [c for c in out.contributions if c.indicator == "pe_unpacking_corroborated"]
+
+
+def test_unpacking_signs_count_only_with_independent_evidence():
+    strong = ["entry_in_last_section", "virtual_only_section"]
+    assert _unpacking_score(unpacking_signs=strong) == []                       # alone
+    assert _unpacking_score(unpacking_signs=strong, packed=True, packer="UPX") == []
+    assert _unpacking_score(unpacking_signs=["tls_callbacks", "checksum_mismatch"],
+                            injection=["a", "b", "c"]) == []                    # weak signs
+    hit = _unpacking_score(unpacking_signs=strong, injection=["a", "b", "c"])
+    assert len(hit) == 1 and hit[0].points == 5.0 and "injection imports" in hit[0].detail
+    assert _unpacking_score(unpacking_signs=strong, injection=["a", "b", "c"],
+                            signature_present=True, signature_vouches=True) == []
+    assert _unpacking_score(unpacking_signs=strong, signature_present=True,
+                            signature_vouches=False,
+                            signature_problem="signed, but the file was changed after signing")
+    assert _unpacking_score(unpacking_signs=strong, yara=True)
+    assert _unpacking_score(unpacking_signs=strong, overlay_executable=True)

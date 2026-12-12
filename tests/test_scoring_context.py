@@ -43,10 +43,21 @@ def test_unsigned_injector_with_writable_code_is_high(tmp_path):
     assert "pe_injection_corroborated" in indicators and score >= 50
 
 
-def test_a_signed_packed_injector_is_not_raised(tmp_path):
+def test_a_signed_packed_injector_is_not_raised(tmp_path, monkeypatch):
+    from detectors import authenticode
+    from tests.test_authenticode import ca_signed_pe, rsa
+    real = authenticode.check_file       # the test CA is not in the Windows trust store
+    monkeypatch.setattr(authenticode, "check_file", lambda p, system="": real(p, system="Linux"))
+    ca = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    score, indicators = _scan(tmp_path, "z.exe", ca_signed_pe(ca, pe={"sections": UPX,
+                                                                       "imports": INJ}))
+    assert "pe_injection_corroborated" not in indicators and score == 40
+
+
+def test_a_fake_signature_does_not_hide_a_packed_injector(tmp_path):
     score, indicators = _scan(tmp_path, "z.exe", make_pe(sections=UPX, imports=INJ,
                                                          cert=win_certificate(b"c" * 300)))
-    assert "pe_injection_corroborated" not in indicators and score == 40
+    assert "pe_injection_corroborated" in indicators and score >= 50
 
 
 def test_a_disc_image_with_a_program_in_a_mail_is_critical(tmp_path):

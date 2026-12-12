@@ -120,11 +120,17 @@ RANSOM = {"ADVAPI32.dll": ["CryptEncrypt"],
           K32: ["FindFirstFileW", "FindNextFileW", "MoveFileExW"]}
 
 
-def test_ransomware_imports_only_when_unsigned():
+def test_ransomware_imports_unless_a_signature_holds():
     r = analyze(make_pe(imports=RANSOM))
     assert r.ransomware_apis == ["CryptEncrypt", "FindFirstFileW", "MoveFileExW"]
-    signed = analyze(make_pe(imports=RANSOM, cert=win_certificate(b"cert" * 64)))
-    assert signed.signature_present and not signed.ransomware_apis
+    # a certificate entry that is not a real signature vouches for nothing; a
+    # valid one does (tests/test_authenticode.py)
+    fake = analyze(make_pe(imports=RANSOM, cert=win_certificate(b"cert" * 64)))
+    assert fake.signature_present and fake.ransomware_apis
+    assert fake.signature_problem == "the signature block cannot be read"
+    unchecked = A.analyze_bytes(make_pe(imports=RANSOM, cert=win_certificate(b"cert" * 64)),
+                                check_signature=False)
+    assert unchecked.signature_present and not unchecked.ransomware_apis
     no_walk = analyze(make_pe(imports={"bcrypt.dll": ["BCryptEncrypt"], K32: ["WriteFile"]}))
     assert not no_walk.ransomware_apis
 
@@ -218,8 +224,11 @@ def test_near_random_overlay():
     assert not analyze(make_pe(overlay=b"7z\xbc\xaf\x27\x1c" + blob)).overlay_encrypted
     nsis = make_pe(overlay=blob, strings=b"Nullsoft Install System v3.10\x00")
     assert not analyze(nsis).overlay_encrypted
-    signed = analyze(make_pe(overlay=blob, cert=win_certificate(b"c" * 1000)))
-    assert signed.signature_present and not signed.overlay_encrypted
+    fake = analyze(make_pe(overlay=blob, cert=win_certificate(b"c" * 1000)))
+    assert fake.signature_present and fake.overlay_encrypted       # unreadable signature
+    unchecked = A.analyze_bytes(make_pe(overlay=blob, cert=win_certificate(b"c" * 1000)),
+                                check_signature=False)
+    assert not unchecked.overlay_encrypted
 
 
 def test_certificate_is_not_overlay():
@@ -272,7 +281,8 @@ def test_an_implausible_certificate_header_is_not_a_signature(header):
 
 
 def test_a_well_formed_certificate_keeps_the_signed_result():
-    r = analyze(make_pe(imports=RANSOM, cert=win_certificate(b"c" * 512)))
+    r = A.analyze_bytes(make_pe(imports=RANSOM, cert=win_certificate(b"c" * 512)),
+                        check_signature=False)
     assert r.signature_present and r.overlay_size == 0 and not r.overlay_executable
     assert not r.ransomware_apis
 
@@ -361,7 +371,9 @@ def _signals(r):
             "recovery_inhibition": r.recovery_inhibition,
             "overlay_executable": r.overlay_executable,
             "overlay_encrypted": r.overlay_encrypted, "overlay_size": r.overlay_size,
-            "malformed": r.malformed, "signature_present": r.signature_present}
+            "malformed": r.malformed, "signature_present": r.signature_present,
+            "signature_vouches": r.signature_vouches, "signature_problem": r.signature_problem,
+            "unpacking_signs": r.unpacking}
 
 
 def test_layer_signals_match_the_scorer_contract(tmp_path):
@@ -427,11 +439,16 @@ def test_delay_loaded_imports_are_read():
     assert plain.delay_loaded == [] and "delay-loaded" not in plain.detail
 
 
-def test_a_signed_program_larger_than_the_read_is_still_signed(tmp_path):
+def test_a_signed_program_larger_than_the_read_is_still_signed(tmp_path, monkeypatch):
     """Audit D8: the certificate ends the file, past the read limit; a large signed
     installer read as unsigned and could get the unsigned-only ransomware_apis."""
     exe = tmp_path / "setup.exe"
-    exe.write_bytes(make_pe(imports=RANSOM, overlay=b"\x00" * 8192, cert=win_certificate(b"c" * 64)))
+    from detectors import authenticode
+    from tests.test_authenticode import ca_signed_pe, rsa
+    real = authenticode.check_file
+    monkeypatch.setattr(authenticode, "check_file", lambda p, system="": real(p, system="Linux"))
+    ca = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    exe.write_bytes(ca_signed_pe(ca, overlay=b"\x00" * 8192, pe={"imports": RANSOM}))
     small = PeAnalyzer(max_read=4096).analyze_file(exe)
     assert small.truncated and small.signature_present and not small.ransomware_apis
     unsigned = tmp_path / "plain.exe"

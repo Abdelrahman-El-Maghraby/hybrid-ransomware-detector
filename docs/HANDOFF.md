@@ -8,10 +8,12 @@
   `detectors/pe_analysis.py`. Tests: `tests/test_authenticode.py` (signed PEs
   built in the test with a throwaway certificate; Windows CI also checks its
   own signed `python.exe` and `kernel32.dll`'s checksum).
-- Report only: no weight, threshold or score changed. Owner decisions pending:
-  whether a digest mismatch should stop the signature switching off the
-  encrypted-overlay and unsigned-imports checks, and whether any unpacking
-  sign should score.
+- Owner decisions (2026-12-12) applied: only a signature that holds
+  (`PeResult.signature_vouches`) switches off the encrypted-overlay and
+  unsigned-imports checks; a broken one is a finding (`signature_problem`).
+  Strong unpacking signs add `pe_unpacking_corroborated` (weight 5, in
+  `detectors/indicators.yaml`, pending owner approval) only with other
+  evidence. Registry `2026.12.12-1`. Benign sweep: 75 PEs, 0 score changes.
 
 - Status: active, Stage 5. Stage 4, parts 5.1 to 5.5 and the AppleDouble fix (#89) are merged into main (2026-12-10). Part 5.6 is PR #91, not merged; 5.7 to 5.12 are not started.
 - Active task: code review, functional checks and development of the scanner.

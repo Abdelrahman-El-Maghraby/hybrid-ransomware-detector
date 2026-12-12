@@ -6,7 +6,7 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Added (deeper PE analysis, Claude Duet test; report only, no score change)
+### Added (deeper PE analysis, Claude Duet test; owner decisions of 2026-12-12)
 
 - Authenticode check (`detectors/authenticode.py`). On every platform: the
   file's Authenticode hash is compared with the signed hash (a program changed
@@ -23,8 +23,24 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   section; known stub code at the entry point (UPX, ASPack, MPRESS,
   PECompact); a section that reserves memory with no bytes on disk; TLS
   callbacks; a header checksum that does not match the file.
-- Neither changes a score, weight or threshold: proposals for the owner are in
-  the pull request.
+- A signature now switches off the encrypted-overlay and unsigned
+  ransomware-imports checks (and the corroborated-injection raise) only when
+  it holds: trusted on Windows, or digest and signer correct and not
+  self-signed elsewhere (the chain cannot be checked off Windows). A
+  signature that does not match the file, does not verify, cannot be read, is
+  self-signed or that Windows distrusts leaves the checks on and is reported
+  as a finding (`pe_analysis.signature_vouches`, `signature_problem`, both
+  new and optional). A signature too large to check keeps the old behaviour.
+- Unpacking signs score only with other evidence: new indicator
+  `pe_unpacking_corroborated` (new weight `W_PE_UNPACKING_CORROBORATED`
+  = 5, given once) when a strong sign (entry point outside the code, stub
+  code, memory-only section) meets a broken signature, injection imports,
+  the encrypt-walk-write chain, recovery-inhibition commands, an appended
+  program or encrypted overlay, a YARA match or a fuzzy-hash match. TLS
+  callbacks and a wrong checksum never score; packing alone is not backing
+  evidence. No existing weight or threshold changed. Indicator registry
+  `2026.12.12-1`. 75 benign Windows programs (11 of them Microsoft-signed):
+  0 score changes.
 
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 

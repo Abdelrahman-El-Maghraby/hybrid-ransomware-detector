@@ -28,13 +28,15 @@ without third-party libraries (pefile is not needed):
   dropper) is flagged; so is a large, near-random overlay in an unsigned file
   that is not a known installer or archive format.
 * **Authenticode** - whether a signature directory is present: a plausible
-  WIN_CERTIFICATE header at the end of the file (M23). Presence switches off
-  the encrypted-overlay check and the unsigned ransomware-imports check; a
-  program hidden inside the certificate bytes is still flagged. The signature
-  itself is checked by detectors/authenticode.py (file digest and signer
-  signature everywhere, trust chain on Windows only) and reported in
-  `authenticode`; that check changes no score.
-* **Unpacking signs** (report only, no score) - static traits of a program
+  WIN_CERTIFICATE header at the end of the file (M23). The signature itself
+  is checked by detectors/authenticode.py (file digest and signer signature
+  everywhere, trust chain on Windows only) and reported in `authenticode`.
+  Only a signature that holds (`signature_vouches`) switches off the
+  encrypted-overlay check and the unsigned ransomware-imports check; one that
+  is tampered, broken, unreadable, self-signed or distrusted is reported in
+  `signature_problem` and the checks stay on. A program hidden inside the
+  certificate bytes is still flagged.
+* **Unpacking signs** (scored only with other evidence) - static traits of a program
   that unpacks itself in memory, beyond the packer name and entropy: the entry
   point outside every section, in the last section, in a writable or non-code
   section; a section that takes memory but has no bytes on disk; code at the
@@ -205,7 +207,11 @@ class PeResult:
     entry_point: int = 0                    # RVA
     entry_section: str = ""
     header_checksum: int = 0
-    unpacking: List[str] = field(default_factory=list)       # report only, no score
+    unpacking: List[str] = field(default_factory=list)       # scored only with other evidence
+    # Found before the signature is judged; kept so a signature that turns out
+    # not to vouch for the file can be withdrawn (see _apply_signature).
+    ransom_chain: List[str] = field(default_factory=list)
+    overlay_encrypted_raw: bool = False
     delay_loaded: List[str] = field(default_factory=list)   # DLLs from the delay-load table
     truncated: bool = False             # only the first max_read bytes were examined
     detail: str = ""
@@ -213,6 +219,35 @@ class PeResult:
     @property
     def import_count(self) -> int:
         return sum(len(v) for v in self.imports.values())
+
+    @property
+    def signature_vouches(self) -> bool:
+        """Whether the signature may switch off the encrypted-overlay and
+        unsigned-imports checks. A signature that was checked and found
+        tampered, broken, self-signed or distrusted does not. One that could not
+        be checked here (too large, unknown digest) keeps the old behaviour."""
+        if not self.signature_present:
+            return False
+        check = self.authenticode
+        if check is None:
+            return True
+        status = check.get("status")
+        if status == "trusted" or status == "not_checked":
+            return True
+        if status == "signed":                  # digest and signer OK; chain not checked here
+            return not check.get("self_signed")
+        return False                            # digest_mismatch, bad_signature, malformed,
+        #                                         untrusted
+
+    @property
+    def signature_problem(self) -> str:
+        """The finding when a signature is present but does not hold."""
+        check = self.authenticode or {}
+        return {"digest_mismatch": "signed, but the file was changed after signing",
+                "bad_signature": "the signer's signature does not verify",
+                "malformed": "the signature block cannot be read",
+                "untrusted": "Windows does not trust the signature"}.get(
+                    str(check.get("status", "")), "")
 
     def as_dict(self) -> Dict:
         return {
@@ -233,6 +268,8 @@ class PeResult:
             "signature_verified": bool(self.authenticode
                                        and self.authenticode.get("status") == "trusted"),
             "authenticode": self.authenticode,
+            "signature_vouches": self.signature_vouches,
+            "signature_problem": self.signature_problem,
             "entry_section": self.entry_section, "unpacking_signs": self.unpacking,
             "truncated": self.truncated,
             "detail": self.detail,
@@ -299,6 +336,7 @@ class PeAnalyzer:
     @staticmethod
     def _signed(res: PeResult, check) -> None:
         res.authenticode = check.as_dict()
+        _apply_signature(res)
         res.detail = _summary(res)
 
     def analyze_bytes(self, data: bytes, file_size: Optional[int] = None,
@@ -491,7 +529,7 @@ class PeAnalyzer:
     # ------------------------------------------------------------- unpacking signs
     @staticmethod
     def _unpacking(data: bytes, pe: int, dirs: Sequence[Tuple[int, int]], res: PeResult) -> None:
-        """Static signs of a program that unpacks itself (report only)."""
+        """Static signs of a program that unpacks itself (scored only with other evidence)."""
         signs = res.unpacking
         sections = res.sections
         ep = res.entry_point
@@ -565,13 +603,32 @@ class PeAnalyzer:
             res.injection = [shown[alloc[0]], shown[write[0]], shown[run[0]]]
         crypt, walk, writes = (sorted(names & g) for g in (_CRYPT_ENCRYPT, _FILE_WALK,
                                                             _FILE_WRITE))
-        if crypt and walk and writes and not res.signature_present:
-            res.ransomware_apis = [shown[crypt[0]], shown[walk[0]], shown[writes[0]]]
+        if crypt and walk and writes:
+            res.ransom_chain = [shown[crypt[0]], shown[walk[0]], shown[writes[0]]]
         resolvers = names & _RUNTIME_RESOLVE
         res.runtime_imports_only = (bool(res.imports) and "getprocaddress" in resolvers
                                     and len(resolvers) >= 2 and res.import_count <= 6)
-        if res.signature_present:
-            res.overlay_encrypted = False
+        res.overlay_encrypted_raw = res.overlay_encrypted
+        _apply_signature(res)
+
+
+def _apply_signature(res: PeResult) -> None:
+    """Only a signature that vouches for the file switches off the unsigned
+    ransomware-imports and encrypted-overlay checks (a program changed after
+    signing gets them)."""
+    vouched = res.signature_vouches
+    res.ransomware_apis = [] if vouched else list(res.ransom_chain)
+    res.overlay_encrypted = res.overlay_encrypted_raw and not vouched
+
+
+# Unpacking signs that count toward the score when other evidence backs them.
+# TLS callbacks and a stale header checksum are common in ordinary programs, so
+# they stay in the report only.
+WEAK_UNPACKING_SIGNS = frozenset({"tls_callbacks", "checksum_mismatch"})
+
+
+def strong_unpacking_signs(signs: Sequence[str]) -> List[str]:
+    return [s for s in signs if s not in WEAK_UNPACKING_SIGNS]
 
 
 def pe_checksum(data: bytes, checksum_offset: int) -> int:
