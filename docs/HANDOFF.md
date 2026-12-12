@@ -1,5 +1,15 @@
 # Current task handoff
 
+## Branch `dev/fuzzy-yara-claude-duet` (from main, Claude Duet test, 2026-12-12)
+
+- `tools/import_fuzzy_feed.py` fills the fuzzy database from a MalwareBazaar
+  CSV export the owner downloads (the feed was blocked from the build
+  environment, so the shipped database stays empty). The benign-match step of
+  `tools/build_fuzzy_db.py` is now the shared `drop_benign_matches()`.
+- `rules/ransomware_encryptors.yar`: 4 new rules (3 high, 1 critical), 0 matches
+  on 176,023 benign files; `docs/YARA_RULES_ENCRYPTORS.md`.
+- Not merged; the owner reviews. No existing rule, weight or threshold changed.
+
 - Status: active, Stage 5. Stage 4, parts 5.1 to 5.5 and the AppleDouble fix (#89) are merged into main (2026-12-10). Part 5.6 is PR #91, not merged; 5.7 to 5.12 are not started.
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).
