@@ -215,6 +215,7 @@ except ImportError:  # pragma: no cover - depends on the environment
 _CHANGE_EVENTS = frozenset({"created", "modified", "moved", "closed"})
 ATTRIBUTION_MEMORY = 2.0     # seconds a folder's last writer still explains new events
 MAX_PENDING_PATHS = 5000
+MAX_FOLDER_LOOKUPS = 16     # per batch, where the lookup cannot name files (Windows)
 
 
 class _Handler(FileSystemEventHandler):  # type: ignore[misc]
@@ -272,19 +273,48 @@ class WatchdogSource(EventSource):
         from core.containment import find_holders
         return find_holders(dirs, files)
 
+    def _holders_by_folder(self, paths: Sequence[str]):
+        """(folder, holders) pairs. Linux and macOS name the files each process
+        holds; Windows' Restart Manager names only the processes, so there the
+        lookup is made per folder (at most MAX_FOLDER_LOOKUPS per batch) to know
+        where each one writes. Processes the guard would never stop (this tool,
+        critical, system, indexing and antivirus processes) are left out: they
+        would only hide the real writer when they scan the same new files."""
+        from core.containment import PROTECTED_NAMES
+        own = os.getpid()
+
+        def usable(found):
+            return [h for h in found if h.pid != own and not h.critical
+                    and (h.name or "").lower() not in PROTECTED_NAMES
+                    and os.path.basename(h.exe or "").lower() not in PROTECTED_NAMES]
+
+        dirs = sorted({os.path.dirname(p) for p in paths})
+        if not dirs:
+            return []
+        holders = usable(self._lookup(dirs, paths))
+        if len(dirs) == 1 or all(h.files for h in holders):
+            only = os.path.normcase(os.path.abspath(dirs[0])) if len(dirs) == 1 else ""
+            return [(only, holders)]
+        out = [("", [h for h in holders if h.files])]
+        for d in dirs[:MAX_FOLDER_LOOKUPS]:
+            mine = [p for p in paths if os.path.dirname(p) == d]
+            out.append((os.path.normcase(os.path.abspath(d)),
+                        [h for h in usable(self._lookup([d], mine)) if not h.files]))
+        return out
+
     def attribute(self, paths: Sequence[str], now: Optional[float] = None) -> List[FileEvent]:
         """Turn changed paths into events for the processes that wrote them."""
         now = time.monotonic() if now is None else now
-        own = os.getpid()
-        dirs = sorted({os.path.dirname(p) for p in paths})
-        holders = [h for h in self._lookup(dirs, paths) if h.pid != own]
         by_file: Dict[str, List[Tuple[int, str]]] = {}
         by_dir: Dict[str, Set[Tuple[int, str]]] = {}
-        for h in holders:
-            for f in h.files:
-                key = os.path.normcase(os.path.abspath(f))
-                by_file.setdefault(key, []).append((h.pid, h.name))
-                by_dir.setdefault(os.path.dirname(key), set()).add((h.pid, h.name))
+        for folder, holders in self._holders_by_folder(paths):
+            for h in holders:
+                for f in h.files:
+                    key = os.path.normcase(os.path.abspath(f))
+                    by_file.setdefault(key, []).append((h.pid, h.name))
+                    by_dir.setdefault(os.path.dirname(key), set()).add((h.pid, h.name))
+                if not h.files and folder:      # Windows: a process, not its files
+                    by_dir.setdefault(folder, set()).add((h.pid, h.name))
         for d, who in by_dir.items():
             if len(who) == 1:
                 pid, name = next(iter(who))

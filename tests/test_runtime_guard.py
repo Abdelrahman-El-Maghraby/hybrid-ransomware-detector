@@ -306,6 +306,36 @@ def test_watchdog_attribution(tmp_path):
     assert src.attribute(files[:1], now=20.0) == []                      # memory expired
 
 
+
+def test_watchdog_attribution_without_file_names(tmp_path):
+    """Windows' Restart Manager names the processes holding files, not the
+    files: the source then asks per folder. Protected processes (antivirus,
+    critical) scanning the same new files do not hide the writer."""
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir()
+    b.mkdir()
+    fa, fb = a / "0.docx", b / "0.docx"
+    fa.write_bytes(RANDOM)
+    fb.write_bytes(RANDOM)
+    asked = []
+
+    def lookup(dirs, fs):
+        asked.append(list(dirs))
+        found = [Holder(77, "MsMpEng.exe"), Holder(78, "svc", critical=True)]
+        if any(d.endswith("a") for d in dirs):
+            found.append(Holder(500, "enc"))
+        return found
+
+    src = S.WatchdogSource([str(tmp_path)], holders=lookup)
+    events = src.attribute([str(fa), str(fb)], now=10.0)
+    assert [(e.pid, e.path) for e in events] == [(500, str(fa))]
+    assert src.unattributed == 1
+    assert [len(d) for d in asked] == [2, 1, 1]                   # once for both, then per folder
+    asked.clear()
+    assert [e.pid for e in src.attribute([str(fa)], now=10.5)] == [500]
+    assert len(asked) == 1                                         # one folder: one lookup
+
+
 def test_best_source(tmp_path, monkeypatch):
     monkeypatch.setattr(S.FanotifySource, "available", lambda self: False)
     assert isinstance(S.best_source([str(tmp_path)]), S.WatchdogSource)
