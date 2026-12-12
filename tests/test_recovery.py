@@ -143,9 +143,12 @@ def test_partly_encrypted_file_is_found(tmp_path):
     import zipfile
     root = tmp_path / "docs"
     root.mkdir()
-    part, edited, zipped, same = (root / n for n in ("part.txt", "edit.txt", "z.txt", "same.txt"))
-    for f in (part, edited, zipped, same):
+    part, edited, zipped, same, emptied, blank = (
+        root / n for n in ("part.txt", "edit.txt", "z.txt", "same.txt", "emptied.txt",
+                           "blank.txt"))
+    for f in (part, edited, zipped, same, emptied):
         f.write_bytes(TEXT)
+    blank.write_bytes(b"")
     s = store(tmp_path)
     s.baseline([str(root)])
     part.write_bytes(os.urandom(2048) + TEXT[2048:])  # first 2 KiB only
@@ -155,10 +158,12 @@ def test_partly_encrypted_file_is_found(tmp_path):
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("r.bin", os.urandom(6000))
     zipped.write_bytes(buf.getvalue())             # a known format is not counted
+    emptied.write_bytes(b"")                       # truncated, stopped before writing
     items = s.damaged([str(root)])
-    assert [(Path(i.path).name, i.state) for i in items] == [("part.txt", "partial")]
+    assert sorted((Path(i.path).name, i.state) for i in items) == [
+        ("emptied.txt", "partial"), ("part.txt", "partial")]  # blank.txt was always empty
     res = s.restore(items, tmp_path / "out")
-    assert [Path(p).read_bytes() for p in res["restored"]] == [TEXT]
+    assert [Path(p).read_bytes() for p in res["restored"]] == [TEXT, TEXT]
 
 
 def test_damaged_and_restore_never_overwrite(tmp_path):
