@@ -123,7 +123,12 @@ Restart Manager on Windows), and gives each changed file to:
 
 A process that opens, writes and closes each file between two polls, with no
 other file open, is **not seen**. On Windows the Restart Manager cannot tell
-reads from writes. It needs no special rights and is the fallback everywhere.
+reads from writes, and it names the processes holding files but not which
+files, so there the lookup is made once per changed folder (at most 16 per
+poll). Processes the guard would never stop (critical, system, indexing and
+antivirus processes) are left out of the lookup, so an antivirus scanning the
+same new files does not hide the writer. It needs no special rights and is the
+fallback everywhere.
 
 ### 3.3 Windows: ETW or a minifilter (designed, not built)
 
