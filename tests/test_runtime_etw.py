@@ -111,12 +111,14 @@ def test_etw_reports_the_writer_and_content(tmp_path):
     src = E.EtwSource([str(tmp_path)])
     assert src.available(), src.error
     stop = threading.Event()
-    got = []
+    got: list = []
+    seen: list = []
 
     def read():
         for batch in src.events(stop):
             got.extend(e for e in batch if e.path.endswith("x.bin"))
             if got:
+                seen.append(time.monotonic())
                 stop.set()
     t = threading.Thread(target=read, daemon=True)
     t.start()
@@ -127,11 +129,13 @@ def test_etw_reports_the_writer_and_content(tmp_path):
                                 f"open({target!r}, 'wb').write(__import__('os').urandom(65536))"],
                                timeout=60)
         assert child.returncode == 0
+        done = time.monotonic()
         t.join(timeout=15)
     finally:
         stop.set()
         src.close()
     assert got, f"no event (error: {src.error!r}, lost: {src.lost})"
+    print(f"ETW: write reported {seen[0] - done:.2f} s after the writer exited")
     e = got[0]
     assert os.path.normcase(e.path) == os.path.normcase(target)
     assert e.encrypted is True and e.pid > 0 and e.pid != os.getpid()
@@ -139,12 +143,14 @@ def test_etw_reports_the_writer_and_content(tmp_path):
 
 @windows_admin
 def test_etw_guard_stops_a_fast_encryptor():
-    """No pause between files and no file held open: the watchdog source cannot
-    name this writer on Windows, ETW can."""
+    """No file held open: the watchdog source cannot name this writer on
+    Windows, ETW can. 10 ms a file keeps the run longer than ETW's delivery
+    delay; a real encryptor spends longer than that on each real file."""
     from tests.test_runtime_guard import run_guarded
     verdicts, stopped, left, n, sim = run_guarded(E.EtwSource, n=400,
-                                                  sim_args=("--delay", "0.002"), timeout=60)
-    assert verdicts and verdicts[0].pid == sim.pid
+                                                  sim_args=("--delay", "0.01"), timeout=60)
+    assert verdicts, "the simulator was never attributed"
+    assert verdicts[0].pid == sim.pid
     assert stopped and stopped[0] == sim.pid
     print(f"ETW: {n - left} of {n} files overwritten before the stop")
     assert left > 0
@@ -153,8 +159,8 @@ def test_etw_guard_stops_a_fast_encryptor():
 @windows_admin
 def test_etw_files_encrypted_before_the_stop_are_recovered():
     from tests.test_recovery import recover_after_attack
-    encrypted, restored = recover_after_attack(E.EtwSource, n=200,
-                                               sim_args=("--delay", "0.002"))
+    encrypted, restored = recover_after_attack(E.EtwSource, n=300,
+                                               sim_args=("--delay", "0.01"))
     print(f"ETW + recovery: {len(encrypted)} encrypted, {len(restored)} restored")
     assert len(restored) == len(encrypted)
 

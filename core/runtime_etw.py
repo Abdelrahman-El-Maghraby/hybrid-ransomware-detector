@@ -63,6 +63,8 @@ SYSTEM_PIDS = frozenset({0, 4})     # idle and System: lazy writer and paging I/
 # ETW constants
 WNODE_FLAG_TRACED_GUID = 0x00020000
 EVENT_TRACE_REAL_TIME_MODE = 0x00000100
+EVENT_TRACE_USE_MS_FLUSH_TIMER = 0x00000010     # FlushTimer in ms (Windows 8+)
+FLUSH_MS = 100          # how long a part-filled buffer may wait before delivery
 EVENT_TRACE_CONTROL_STOP = 1
 EVENT_CONTROL_CODE_ENABLE_PROVIDER = 1
 TRACE_LEVEL_VERBOSE = 5
@@ -308,9 +310,9 @@ class FileWrites:
 class EtwSession:
     """A private real-time ETW session. Windows only."""
 
-    def __init__(self, name: str = SESSION_NAME, flush_seconds: int = 1):
+    def __init__(self, name: str = SESSION_NAME, flush_ms: int = FLUSH_MS):
         self.name = name
-        self.flush_seconds = max(1, int(flush_seconds))
+        self.flush_ms = max(10, int(flush_ms))
         self.handle = ctypes.c_uint64(0)
         self.trace = ctypes.c_uint64(INVALID_PROCESSTRACE_HANDLE)
         self._callback: Any = None
@@ -328,8 +330,10 @@ class EtwSession:
         props.BufferSize = 8                                # KiB: small buffers reach
         props.MinimumBuffers = 64                           # the reader sooner
         props.MaximumBuffers = 512
-        props.LogFileMode = EVENT_TRACE_REAL_TIME_MODE
-        props.FlushTimer = self.flush_seconds
+        # Without the millisecond flag a half-full buffer waits up to a second,
+        # long enough for a fast encryptor to finish a small folder.
+        props.LogFileMode = EVENT_TRACE_REAL_TIME_MODE | EVENT_TRACE_USE_MS_FLUSH_TIMER
+        props.FlushTimer = self.flush_ms
         props.LoggerNameOffset = ctypes.sizeof(EVENT_TRACE_PROPERTIES)
         return buf
 

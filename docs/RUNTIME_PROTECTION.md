@@ -149,7 +149,8 @@ Two ways to learn the writer's PID before the next poll:
   `FileObject` key that maps to a name from `Create` events. It needs
   administrator rights (or the Performance Log Users group), adds no driver and
   can be written with `ctypes` against `advapi32` and `tdh`. Events arrive with a
-  delay of up to a second unless the session's flush timer is lowered, and a
+  delay of up to a second unless the session's flush timer is lowered (this
+  tool sets it to 100 ms with `EVENT_TRACE_USE_MS_FLUSH_TIMER`), and a
   busy system can drop events (the session reports `EventsLost`). It observes;
   it cannot block.
 - **A file-system minifilter driver** (`FltRegisterFilter`, a pre-operation

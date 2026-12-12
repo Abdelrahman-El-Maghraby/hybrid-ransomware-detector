@@ -338,6 +338,8 @@ def test_watchdog_attribution_without_file_names(tmp_path):
 
 def test_best_source(tmp_path, monkeypatch):
     monkeypatch.setattr(S.FanotifySource, "available", lambda self: False)
+    from core.runtime_etw import EtwSource
+    monkeypatch.setattr(EtwSource, "available", lambda self: False)
     assert isinstance(S.best_source([str(tmp_path)]), S.WatchdogSource)
     assert S.best_source([str(tmp_path)], "fanotify") is None
     assert S.best_source([str(tmp_path)], "bogus") is None
