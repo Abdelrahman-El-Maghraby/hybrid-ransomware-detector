@@ -55,6 +55,12 @@ EV_CLEANUP = 13
 EV_WRITE = 16
 EV_CREATE_NEW_FILE = 30
 
+# Microsoft-Windows-Kernel-Process: process starts, to catch shadow-copy deletion
+KERNEL_PROCESS = uuid.UUID("22FB2CD6-0E7B-422B-A0C7-2FAD1FD0E716")
+KW_PROCESS = 0x10
+EV_PROCESS_START = 1
+EV_INHIBIT = -1             # internal: a started process whose command line deletes backups
+
 SETTLE_SECONDS = 0.5        # a written file with no Cleanup counts after this quiet time
 MAX_OPEN_OBJECTS = 200_000  # FileObject -> name map; the oldest half is dropped past this
 MAX_QUEUE = 100_000         # raw events waiting for the reader; more are counted as lost
@@ -201,7 +207,51 @@ class PROPERTY_DATA_DESCRIPTOR(ctypes.Structure):
                 ("Reserved", ctypes.c_uint32)]
 
 
+class UNICODE_STRING(ctypes.Structure):
+    _fields_ = [("Length", ctypes.c_uint16), ("MaximumLength", ctypes.c_uint16),
+                ("Buffer", ctypes.c_void_p)]
+
+
 # ------------------------------------------------------------------ helpers
+def command_line(pid: int) -> str:
+    """The command line of a running process ('' when it is gone or closed to
+    us). NtQueryInformationProcess(ProcessCommandLineInformation), Windows 8.1+."""
+    if sys.platform != "win32":
+        return ""
+    k32, nt = _dll("kernel32"), _dll("ntdll")
+    k32.OpenProcess.restype = ctypes.c_void_p
+    k32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+    k32.CloseHandle.argtypes = [ctypes.c_void_p]
+    nt.NtQueryInformationProcess.restype = ctypes.c_int32
+    nt.NtQueryInformationProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p,
+                                             ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]
+    h = k32.OpenProcess(0x1000, 0, pid)        # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return ""
+    try:
+        size = ctypes.c_uint32(0)
+        nt.NtQueryInformationProcess(h, 60, None, 0, ctypes.byref(size))
+        if not size.value or size.value > 1 << 20:
+            return ""
+        buf = ctypes.create_string_buffer(size.value)
+        if nt.NtQueryInformationProcess(h, 60, buf, size.value, ctypes.byref(size)) != 0:
+            return ""
+        us = UNICODE_STRING.from_buffer(buf)
+        return ctypes.wstring_at(us.Buffer, us.Length // 2) if us.Buffer else ""
+    finally:
+        k32.CloseHandle(h)
+
+
+def inhibits_recovery(command: str) -> bool:
+    """True for a command line that deletes shadow copies or backups or turns
+    off Windows recovery (the PE layer's T1490 patterns: vssadmin delete
+    shadows, wmic shadowcopy delete, Win32_ShadowCopy .Delete(), wbadmin
+    delete, bcdedit recoveryenabled no ...)."""
+    from detectors.pe_analysis import _RECOVERY
+    low = command.lower()
+    return any(p.search(low) for p in _RECOVERY)
+
+
 def device_map(query: Optional[Callable[[str], str]] = None) -> Dict[str, str]:
     """Kernel device prefix -> drive, e.g. '\\device\\harddiskvolume3' -> 'C:'."""
     out: Dict[str, str] = {}
@@ -452,16 +502,18 @@ class EtwSource(EventSource):
     name = "etw"
 
     def __init__(self, roots: Sequence[str], interval: float = 0.1,
-                 settle: float = SETTLE_SECONDS):
+                 settle: float = SETTLE_SECONDS, watch_processes: bool = True):
         self.roots = [os.path.abspath(r) for r in roots if os.path.isdir(r)]
         self.interval = max(0.02, float(interval))
         self.settle = settle
+        self.watch_processes = watch_processes
         self.error = ""
         self.lost = 0                          # raw events dropped by this source's queue
         self._raw: queue.Queue[Tuple[int, int, int, str, float]] = queue.Queue(MAX_QUEUE)
         self._session: Optional[EtwSession] = None
         self._thread: Optional[threading.Thread] = None
         self._names: Dict[int, str] = {}
+        self._proc_guid = b""
 
     def available(self) -> bool:
         if sys.platform != "win32":
@@ -479,6 +531,12 @@ class EtwSource(EventSource):
         try:
             r = rec.contents
             eid = r.EventHeader.EventDescriptor.Id
+            if eid == EV_PROCESS_START and bytes(r.EventHeader.ProviderId) == self._proc_guid:
+                pid = self._tdh.number(rec, "ProcessID") or 0
+                cmd = command_line(pid) if pid else ""    # read now: such tools exit fast
+                if cmd and inhibits_recovery(cmd):
+                    self._raw.put_nowait((EV_INHIBIT, pid, 0, cmd, time.monotonic()))
+                return
             if eid not in (EV_CREATE, EV_CREATE_NEW_FILE, EV_WRITE, EV_CLEANUP):
                 return
             fo = self._tdh.number(rec, "FileObject") or 0
@@ -493,8 +551,12 @@ class EtwSource(EventSource):
 
     def _start(self) -> bool:
         self._tdh = TdhReader()
+        self._proc_guid = bytes(GUID.of(KERNEL_PROCESS))
+        providers = [(KERNEL_FILE, FILE_KEYWORDS)]
+        if self.watch_processes:
+            providers.append((KERNEL_PROCESS, KW_PROCESS))
         session = EtwSession()
-        if not session.start([(KERNEL_FILE, FILE_KEYWORDS)]):
+        if not session.start(providers):
             self.error = session.error
             return False
         self._session = session
@@ -521,13 +583,17 @@ class EtwSource(EventSource):
         writes = FileWrites(self.roots, device_map(), self.settle)
         while not stop.is_set():
             stop.wait(self.interval)
+            batch = []
             while True:
                 try:
                     eid, pid, fo, name, ts = self._raw.get_nowait()
                 except queue.Empty:
                     break
-                writes.feed(eid, pid, fo, name, ts)
-            batch = []
+                if eid == EV_INHIBIT:
+                    self._names.pop(pid, None)          # a new process: look its name up
+                    batch.append(FileEvent(pid, name, ts, "inhibit", None, self._name_of(pid)))
+                else:
+                    writes.feed(eid, pid, fo, name, ts)
             seen: Set[Tuple[int, str]] = set()
             for pid, path in writes.ready(time.monotonic()):
                 if (pid, path) in seen:

@@ -6,6 +6,19 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (Windows shadow copies, Claude Duet test)
+
+- The ETW runtime guard also watches process starts
+  (Microsoft-Windows-Kernel-Process) and stops a process whose command line
+  deletes shadow copies or backups (`vssadmin delete shadows`, `wmic
+  shadowcopy delete`, `wbadmin delete catalog`, `bcdedit ... recoveryenabled
+  no`; the PE layer's T1490 patterns). One such command trips it.
+- `--recover-shadows DEST --recover-under DIR`: copies the newest good Volume
+  Shadow Copy version of each missing, encrypted or partly encrypted file
+  into a new folder (`core/shadow_copies.py`; read only, never overwrites).
+  New constants: `MAX_FILE_BYTES` 256 MiB, `MAX_FILES` 100,000 per shadow.
+  No existing weight or threshold changed; no new dependency.
+
 ### Added (Windows runtime protection with ETW, Claude Duet test)
 
 - `core/runtime_etw.py`: a Windows event source for runtime protection. A

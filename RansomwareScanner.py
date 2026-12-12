@@ -645,7 +645,12 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--recover-list", action="store_true",
                         help="List the damaged files the recovery store has a copy of")
     parser.add_argument("--recover-under", metavar="DIR", action="append", default=[],
-                        help="With --recover / --recover-list: only files under DIR")
+                        help="With --recover / --recover-list / --recover-shadows: only "
+                             "files under DIR")
+    parser.add_argument("--recover-shadows", metavar="DEST",
+                        help="Windows: copy the newest good shadow-copy (VSS) version of "
+                             "every missing or encrypted file under --recover-under DIR "
+                             "into the new folder DEST (never overwrites, read only)")
     parser.add_argument("--quarantine", metavar="PATH",
                         help="Move a file into the encrypted quarantine vault")
     parser.add_argument("--list-quarantine", action="store_true",
@@ -763,7 +768,7 @@ def _is_utility_mode(args) -> bool:
                     or args.remove_canaries or args.quarantine or args.list_quarantine
                     or args.restore or args.clear_cache or args.export_key
                     or args.import_key or args.resume_pid or args.unlock_folders
-                    or args.recover or args.recover_list)
+                    or args.recover or args.recover_list or args.recover_shadows)
 
 
 def _print_banner() -> None:
@@ -904,6 +909,49 @@ def _recover_files(args) -> None:
         store.close()
 
 
+def _recover_from_shadows(args) -> None:
+    """--recover-shadows DEST --recover-under DIR: good copies from VSS shadow copies."""
+    from core import shadow_copies as V
+    if not args.recover_under:
+        print("❌ --recover-shadows needs --recover-under DIR (the folder to bring back).")
+        sys.exit(1)
+    dest = Path(args.recover_shadows).expanduser()
+    if dest.exists() and any(dest.iterdir()):
+        print(f"❌ {dest} is not empty; give a new folder (nothing is overwritten).")
+        sys.exit(1)
+    try:
+        shadows = V.list_shadows()
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        print(f"❌ Could not list shadow copies: {e}")
+        sys.exit(1)
+    if not shadows:
+        print("No shadow copies on this machine (Windows only; ransomware often deletes them).")
+        sys.exit(1)
+    failed = False
+    for folder in args.recover_under:
+        mount, volume = V.volume_of(folder)
+        if not mount:
+            print(f"❌ {folder}: volume not found")
+            failed = True
+            continue
+        items = V.plan(folder, shadows, mount, volume)
+        print(f"{folder}: {len(items)} damaged file(s) with a good shadow copy")
+        for live, _copy, reason in items[:200]:
+            print(f"  {reason:9} {live}")
+        result = V.restore(items, dest)
+        logger.warning("RECOVERED %d file(s) from shadow copies into %s",
+                       len(result["restored"]), dest, extra={"event": "recovery_restore"})
+        print(f"✅ Restored {len(result['restored'])} file(s) into {dest}. "
+              "Check them, then move them back yourself.")
+        for line in result["failed"]:
+            print(f"❌ {line}")
+        for line in result["too_large"]:
+            print(f"⚠️ too large, not copied: {line}")
+        failed = failed or bool(result["failed"])
+    if failed:
+        sys.exit(1)
+
+
 def _protection_command(args, scanner) -> bool:
     """Cache, canaries, key backup and quarantine. True when one ran."""
     # --- protection utilities -------------------------------------------------
@@ -939,8 +987,8 @@ def _protection_command(args, scanner) -> bool:
         _release_containment(args)
         return True
 
-    if args.recover or args.recover_list:
-        _recover_files(args)
+    if args.recover or args.recover_list or args.recover_shadows:
+        (_recover_from_shadows if args.recover_shadows else _recover_files)(args)
         return True
 
     if args.export_key or args.import_key:

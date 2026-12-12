@@ -1,5 +1,14 @@
 # Current task handoff
 
+## Branch `dev/windows-vss-claude-duet` (Claude Duet test, stacked on the ETW PR)
+
+- Built: shadow-deletion trip in `core/runtime_etw.py` (process starts +
+  command line), `FileEvent(kind="inhibit")` in `core/runtime_guard.py`,
+  `core/shadow_copies.py` and `--recover-shadows`.
+- Tests: `tests/test_shadow_copies.py` (a real shadow copy only on the Windows
+  CI runner with AEGIS_VSS_TEST=1, deleting only the one it made) and the
+  ETW test that stops a harmless process with a deletion-like command line.
+
 ## Branch `dev/windows-etw-guard-claude-duet` (Claude Duet test, stacked on #104)
 
 - Built: `core/runtime_etw.py` (`EtwSource`, `EtwSession`, `FileWrites`),

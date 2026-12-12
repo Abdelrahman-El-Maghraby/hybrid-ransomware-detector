@@ -166,6 +166,27 @@ Until a minifilter exists, also turn on **Controlled Folder Access**
 (`controlled_folder_access` in `RUNTIME_GUARD_RESPONSE` or `CANARY_RESPONSE`),
 which blocks unknown programs from writing to protected folders.
 
+### 3.3.1 Windows: shadow-copy deletion (built)
+
+Ransomware usually deletes the Volume Shadow Copy Service (VSS) snapshots
+before it encrypts, so they cannot bring the files back. The ETW session also
+enables `Microsoft-Windows-Kernel-Process` (keyword 0x10, event 1
+`ProcessStart`). For each new process the guard reads its command line at once
+(`NtQueryInformationProcess`, class 60) and matches it against the PE layer's
+recovery-inhibition patterns (T1490): `vssadmin delete shadows`,
+`wmic shadowcopy delete`, `Win32_ShadowCopy ... .Delete()`, `wbadmin delete
+catalog -quiet`, `bcdedit ... recoveryenabled no` and the others. One match
+trips that process at once (reason "ran a command that deletes shadow copies
+or backups (T1490)") and it is suspended like any other trip. It is the
+command's own process that is stopped (often `vssadmin.exe` or the `cmd.exe`
+that started it); the program that launched it is named in the alert by the
+process tree, and is caught by the write tracker when it starts encrypting.
+
+Limits: a deletion done through the VSS COM API directly, with no such command
+line, is not seen; a process that ends before its command line is read is
+reported in the log only. Administrators who run these commands on purpose
+should stop the guard first or use `RUNTIME_GUARD_EXCLUDE`.
+
 ### 3.4 macOS: Endpoint Security (designed, not built)
 
 The supported way to see file writes with the writer's identity on macOS is the
@@ -290,3 +311,14 @@ Limits:
 | `RECOVERY_MAX_MB` | 1024 | Total budget |
 | `RECOVERY_MAX_FILE_MB` | 32 | Larger files are not kept |
 | `RECOVERY_VERSIONS` | 3 | Copies per file |
+
+### 7.1 Windows shadow copies (built)
+
+`--recover-shadows DEST --recover-under DIR` (Windows) lists the shadow copies
+(`Win32_ShadowCopy`), walks each one's copy of DIR newest first, and copies
+into the new folder DEST every file that is missing, encrypted-looking or
+partly encrypted now but good in the snapshot. An older snapshot fills in a
+file the newer one already holds encrypted. It only reads: it never creates or
+deletes a snapshot and never writes over a file. Files over 256 MiB are listed,
+not copied. Shadow copies exist only if Windows or backup software made them
+(System Restore, `Win32_ShadowCopy.Create`, a backup tool).

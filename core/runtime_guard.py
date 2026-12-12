@@ -109,6 +109,9 @@ def read_head(path: str, limit: int = HEAD_BYTES) -> Optional[bytes]:
         os.close(fd)
 
 
+INHIBIT_REASON = "ran a command that deletes shadow copies or backups (T1490)"
+
+
 # ------------------------------------------------------------------ events
 @dataclass
 class FileEvent:
@@ -120,7 +123,9 @@ class FileEvent:
     pid: int
     path: str
     ts: float = field(default_factory=time.monotonic)
-    kind: str = "write"                       # "write" (closed after writing)
+    kind: str = "write"                       # "write" (closed after writing) or
+    #                                           "inhibit" (a recovery-inhibition command;
+    #                                           `path` is then the command line)
     encrypted: Optional[bool] = None
     process: str = ""                         # name, when the source knows it
 
@@ -134,9 +139,12 @@ class Verdict:
     notes: List[str]
     window: float
     rate: float                               # encrypted-looking files per second
+    command: str = ""                         # the command line, for an "inhibit" trip
 
     def summary(self) -> str:
         name = f"{self.process} (pid {self.pid})" if self.process else f"pid {self.pid}"
+        if self.command:
+            return f"{name} {self.reason}: {self.command[:300]}"
         return (f"{name} {self.reason}: {len(self.encrypted_files)} encrypted-looking "
                 f"file(s) in {self.window:g} s ({self.rate:.1f}/s)"
                 + (f", {len(self.notes)} ransom note(s)" if self.notes else ""))
@@ -164,6 +172,11 @@ class BehaviourTracker:
         """Record one event; return a Verdict the first time its process trips."""
         if event.pid in self.tripped or event.pid <= 0:
             return None
+        if event.kind == "inhibit":                # one such command is enough
+            self.tripped.add(event.pid)
+            self.forget(event.pid)
+            return Verdict(event.pid, event.process or self._names.get(event.pid, ""),
+                           INHIBIT_REASON, [], [], self.window, 0.0, event.path)
         signal = self._signal(event)
         if event.process:
             self._names[event.pid] = event.process
@@ -321,7 +334,7 @@ class RuntimeGuard:
             if event.pid == self._own:
                 continue
             self.events_seen += 1
-            if self.recorder is not None:              # keep the last good copy
+            if self.recorder is not None and event.kind == "write":   # last good copy
                 self.recorder.offer(event.path, event.encrypted, event.pid)
             try:
                 verdict = self.tracker.feed(event)

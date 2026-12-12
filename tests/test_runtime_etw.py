@@ -169,3 +169,40 @@ def test_a_leftover_session_is_replaced(tmp_path):
         second.stop()
     finally:
         first.stop()
+
+
+@windows_admin
+def test_etw_stops_a_process_that_would_delete_shadow_copies(tmp_path):
+    """A harmless Python process whose command line reads like
+    `vssadmin delete shadows /all /quiet` (it only sleeps; nothing is deleted)
+    is seen starting and stopped."""
+    from core.containment import ancestors, contain_pids, process_table
+    from core.runtime_guard import INHIBIT_REASON, BehaviourTracker, RuntimeGuard
+    keep = ancestors(os.getpid(), process_table())
+    child = None
+    stopped = []
+
+    def stopper(v):
+        res = contain_pids([v.pid], keep=keep)
+        stopped.extend(res.pids)
+        return {"stopped": res.stopped, "skipped": res.skipped, "failed": res.failed,
+                "pids": res.pids}
+
+    guard = RuntimeGuard(E.EtwSource([str(tmp_path)]), BehaviourTracker(), stopper,
+                         may_stop=lambda pid: child is not None and pid == child.pid)
+    assert guard.start()
+    try:
+        time.sleep(2.0)
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)",
+                                  "vssadmin", "delete", "shadows", "/all", "/quiet"])
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline and not stopped:
+            time.sleep(0.05)
+        assert guard.verdicts and guard.verdicts[0].pid == child.pid
+        assert guard.verdicts[0].reason == INHIBIT_REASON
+        assert stopped and stopped[0] == child.pid
+    finally:
+        guard.stop()
+        if child is not None:
+            child.kill()
+            child.wait(timeout=30)
