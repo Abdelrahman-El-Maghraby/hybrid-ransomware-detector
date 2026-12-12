@@ -6,6 +6,26 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (deeper PE analysis, Claude Duet test; report only, no score change)
+
+- Authenticode check (`detectors/authenticode.py`). On every platform: the
+  file's Authenticode hash is compared with the signed hash (a program changed
+  after signing reads "does NOT match the file"), and the signer's certificate
+  checks the signature over the signed attributes. On Windows only:
+  `WinVerifyTrust` against the Windows trust store, with no user interface, no
+  revocation check and cache-only URL retrieval. Self-signed signers,
+  timestamps, nested signatures and data after the signature are reported.
+  New field `pe_analysis.authenticode`; `signature_verified` is now true when
+  Windows trusts the signature (it was always false). Bounds: signature blocks
+  up to 4 MiB, files hashed up to 512 MiB.
+- Static unpacking signs (`pe_analysis.unpacking_signs`, `entry_section`):
+  entry point outside every section, in the last, a writable or a non-code
+  section; known stub code at the entry point (UPX, ASPack, MPRESS,
+  PECompact); a section that reserves memory with no bytes on disk; TLS
+  callbacks; a header checksum that does not match the file.
+- Neither changes a score, weight or threshold: proposals for the owner are in
+  the pull request.
+
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 
 Indicator registry `2026.12.08-1`. Evidence: `docs/VERIFICATION_MATRIX.md`

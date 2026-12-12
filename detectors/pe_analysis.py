@@ -28,10 +28,20 @@ without third-party libraries (pefile is not needed):
   dropper) is flagged; so is a large, near-random overlay in an unsigned file
   that is not a known installer or archive format.
 * **Authenticode** - whether a signature directory is present: a plausible
-  WIN_CERTIFICATE header at the end of the file (M23). The signature is NOT
-  verified (that needs the Windows trust store); the report says so. Presence
-  switches off the encrypted-overlay check and the unsigned ransomware-imports
-  check; a program hidden inside the certificate bytes is still flagged.
+  WIN_CERTIFICATE header at the end of the file (M23). Presence switches off
+  the encrypted-overlay check and the unsigned ransomware-imports check; a
+  program hidden inside the certificate bytes is still flagged. The signature
+  itself is checked by detectors/authenticode.py (file digest and signer
+  signature everywhere, trust chain on Windows only) and reported in
+  `authenticode`; that check changes no score.
+* **Unpacking signs** (report only, no score) - static traits of a program
+  that unpacks itself in memory, beyond the packer name and entropy: the entry
+  point outside every section, in the last section, in a writable or non-code
+  section; a section that takes memory but has no bytes on disk; code at the
+  entry point that matches a known unpacking stub (UPX, ASPack, MPRESS,
+  PECompact); TLS callbacks (code that runs before the entry point); and a
+  header checksum that does not match the file. Nothing is executed or
+  emulated.
 
 Everything is bounded (bytes read, sections, DLLs, imported names, string
 text) and a malformed header is a finding, never an exception.
@@ -67,6 +77,7 @@ SCN_MEM_WRITE = 0x80000000
 
 DIR_IMPORT = 1
 DIR_SECURITY = 4
+DIR_TLS = 9
 DIR_DELAY_IMPORT = 13
 
 # Section name -> packer / protector.
@@ -83,6 +94,18 @@ PACKER_SECTIONS: Dict[str, str] = {
 }
 
 # Import groups (lower-case function names).
+# Entry-point code of well-known unpacking stubs (None = any byte). Matched only
+# at the entry point, so a pattern in ordinary code elsewhere never counts.
+STUB_PATTERNS: Tuple[Tuple[str, Tuple[Optional[int], ...]], ...] = (
+    ("UPX", (0x60, 0xBE, None, None, None, None, 0x8D, 0xBE)),            # pushad; mov esi
+    ("UPX", (0x53, 0x56, 0x57, 0x55, 0x48, 0x8D, 0x35)),                    # x64 stub
+    ("ASPack", (0x60, 0xE8, 0x03, 0x00, 0x00, 0x00, 0xE9, 0xEB)),
+    ("MPRESS", (0x60, 0xE8, 0x00, 0x00, 0x00, 0x00, 0x58, 0x05)),
+    ("PECompact", (0xB8, None, None, None, None, 0x50, 0x64, 0xFF, 0x35, 0x00, 0x00,
+                   0x00, 0x00)),
+)
+VIRTUAL_ONLY_MIN = 64 * 1024            # memory reserved with no bytes on disk
+
 _INJECT_ALLOC = frozenset({"virtualallocex", "virtualalloc2", "ntallocatevirtualmemory",
                            "zwallocatevirtualmemory", "ntmapviewofsection",
                            "zwmapviewofsection"})
@@ -178,6 +201,11 @@ class PeResult:
     overlay_executable: bool = False
     overlay_encrypted: bool = False
     signature_present: bool = False
+    authenticode: Optional[Dict] = None     # detectors/authenticode.py, when signed
+    entry_point: int = 0                    # RVA
+    entry_section: str = ""
+    header_checksum: int = 0
+    unpacking: List[str] = field(default_factory=list)       # report only, no score
     delay_loaded: List[str] = field(default_factory=list)   # DLLs from the delay-load table
     truncated: bool = False             # only the first max_read bytes were examined
     detail: str = ""
@@ -202,7 +230,11 @@ class PeResult:
             "overlay_executable": self.overlay_executable,
             "overlay_encrypted": self.overlay_encrypted,
             "signature_present": self.signature_present,
-            "signature_verified": False, "truncated": self.truncated,
+            "signature_verified": bool(self.authenticode
+                                       and self.authenticode.get("status") == "trusted"),
+            "authenticode": self.authenticode,
+            "entry_section": self.entry_section, "unpacking_signs": self.unpacking,
+            "truncated": self.truncated,
             "detail": self.detail,
         }
 
@@ -257,10 +289,21 @@ class PeAnalyzer:
                     data = fh.read(self.max_read)
         except OSError as e:
             return PeResult(detail=f"Could not read file: {e}")
-        return self.analyze_bytes(data[: self.max_read], size, cert_reader=lambda off: _read_at(path, off, 9))
+        res = self.analyze_bytes(data[: self.max_read], size,
+                                 cert_reader=lambda off: _read_at(path, off, 9), check_signature=False)
+        if res.signature_present:
+            from .authenticode import check_file
+            self._signed(res, check_file(str(path)))
+        return res
+
+    @staticmethod
+    def _signed(res: PeResult, check) -> None:
+        res.authenticode = check.as_dict()
+        res.detail = _summary(res)
 
     def analyze_bytes(self, data: bytes, file_size: Optional[int] = None,
-                      cert_reader: Optional[Callable[[int], bytes]] = None) -> PeResult:
+                      cert_reader: Optional[Callable[[int], bytes]] = None,
+                      check_signature: bool = True) -> PeResult:
         """`file_size` is the real size when `data` is only the first part of
         the file: sections beyond what was read are then not "malformed", and
         the overlay is not judged. `cert_reader(offset)` returns the 9 bytes of
@@ -278,11 +321,15 @@ class PeAnalyzer:
                 self._sections(data, table, count, res)
                 self._imports(data, dirs, res)
                 self._overlay(data, dirs, res, file_size, cert_reader)
+                self._unpacking(data, pe, dirs, res)
         except struct.error:
             res.malformed.append("truncated header")
         self._strings(data, res)
         self._verdicts(res)
         res.detail = _summary(res)
+        if check_signature and res.signature_present and not res.truncated:
+            from .authenticode import check_bytes
+            self._signed(res, check_bytes(data))
         return res
 
     # ------------------------------------------------------------------ headers
@@ -299,6 +346,8 @@ class PeAnalyzer:
             return None, 0, []
         plus = magic == 0x20B
         res.bits = 64 if plus else 32
+        res.entry_point = struct.unpack_from("<I", data, opt + 16)[0]
+        res.header_checksum = struct.unpack_from("<I", data, opt + 64)[0]
         subsystem = struct.unpack_from("<H", data, opt + 68)[0]
         res.kind = ("driver" if subsystem == _SUBSYSTEM_NATIVE
                     else "DLL" if characteristics & _IMAGE_FILE_DLL else "executable")
@@ -439,6 +488,44 @@ class PeAnalyzer:
         res.overlay_encrypted = (res.overlay_size >= OVERLAY_MIN_SIZE
                                  and res.overlay_entropy >= OVERLAY_ENTROPY and not known)
 
+    # ------------------------------------------------------------- unpacking signs
+    @staticmethod
+    def _unpacking(data: bytes, pe: int, dirs: Sequence[Tuple[int, int]], res: PeResult) -> None:
+        """Static signs of a program that unpacks itself (report only)."""
+        signs = res.unpacking
+        sections = res.sections
+        ep = res.entry_point
+        where = next((s for s in sections
+                      if s.virtual_address <= ep < s.virtual_address
+                      + max(s.virtual_size, s.raw_size)), None) if ep else None
+        if ep and sections and where is None:
+            signs.append("entry_outside_sections")
+        if where is not None:
+            res.entry_section = where.name
+            if len(sections) > 1 and where is sections[-1]:
+                signs.append("entry_in_last_section")
+            if where.characteristics & SCN_MEM_WRITE:
+                signs.append("entry_in_writable_section")
+            if not where.executable:
+                signs.append("entry_in_non_code_section")
+            off = _rva_to_offset(sections, ep)
+            head = data[off:off + 16] if off is not None else b""
+            for name, pattern in STUB_PATTERNS:
+                if len(head) >= len(pattern) and all(
+                        p is None or head[i] == p for i, p in enumerate(pattern)):
+                    signs.append(f"stub:{name}")
+                    break
+        for s in sections:
+            if (s.raw_size == 0 and s.virtual_size >= VIRTUAL_ONLY_MIN
+                    and s.characteristics & (SCN_MEM_WRITE | SCN_MEM_EXECUTE)):
+                signs.append("virtual_only_section")
+                break
+        if len(dirs) > DIR_TLS and dirs[DIR_TLS][0]:
+            signs.append("tls_callbacks")
+        if res.header_checksum and not res.truncated:
+            if pe_checksum(data, pe + 24 + 64) != res.header_checksum:
+                signs.append("checksum_mismatch")
+
     # ------------------------------------------------------------------ strings
     @staticmethod
     def _strings(data: bytes, res: PeResult) -> None:
@@ -485,6 +572,42 @@ class PeAnalyzer:
                                     and len(resolvers) >= 2 and res.import_count <= 6)
         if res.signature_present:
             res.overlay_encrypted = False
+
+
+def pe_checksum(data: bytes, checksum_offset: int) -> int:
+    """The optional-header checksum Windows computes (ImageHlp CheckSumMappedFile):
+    16-bit one's-complement sum of the file, the checksum field read as zero,
+    plus the file length."""
+    import array
+    import sys
+    body = bytearray(data)
+    body[checksum_offset:checksum_offset + 4] = b"\x00\x00\x00\x00"
+    if len(body) % 2:
+        body += b"\x00"
+    words = array.array("H", bytes(body))
+    if sys.byteorder == "big":
+        words.byteswap()
+    total = sum(words)
+    while total >> 16:
+        total = (total & 0xFFFF) + (total >> 16)
+    return (total + len(data)) & 0xFFFFFFFF
+
+
+UNPACKING_TEXT = {
+    "entry_outside_sections": "entry point outside every section",
+    "entry_in_last_section": "entry point in the last section",
+    "entry_in_writable_section": "entry point in a writable section",
+    "entry_in_non_code_section": "entry point in a section not marked as code",
+    "virtual_only_section": "a section reserves memory but has no bytes on disk",
+    "tls_callbacks": "TLS callbacks (code that runs before the entry point)",
+    "checksum_mismatch": "header checksum does not match the file",
+}
+
+
+def unpacking_text(code: str) -> str:
+    if code.startswith("stub:"):
+        return f"entry-point code matches the {code[5:]} unpacking stub"
+    return UNPACKING_TEXT.get(code, code)
 
 
 def _rva_to_offset(sections: Sequence[Section], rva: int) -> Optional[int]:
@@ -579,8 +702,15 @@ def _summary(res: PeResult) -> str:
         bits.append(f"a program is appended after the sections ({res.overlay_size} bytes)")
     elif res.overlay_encrypted:
         bits.append(f"near-random overlay of {res.overlay_size} bytes")
+    if res.unpacking:
+        bits.append("unpacking signs: " + ", ".join(unpacking_text(c) for c in res.unpacking[:4]))
     if res.malformed:
         bits.append("malformed: " + "; ".join(res.malformed[:2]))
-    bits.append("Authenticode signature present (not verified)" if res.signature_present
-                else "unsigned")
+    if res.authenticode:
+        from .authenticode import AuthenticodeResult
+        check = AuthenticodeResult(**{k: v for k, v in res.authenticode.items()})
+        bits.append(check.summary)
+    else:
+        bits.append("Authenticode signature present (not verified)" if res.signature_present
+                    else "unsigned")
     return "; ".join(bits) + "."
