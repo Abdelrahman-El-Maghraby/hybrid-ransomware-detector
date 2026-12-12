@@ -53,3 +53,5 @@ aegis_gui
 # server image must not contain it (decision D3; tests/test_privilege_separation.py).
 core/containment.py
 core/response.py
+core/runtime_guard.py
+core/runtime_sources.py
