@@ -265,7 +265,11 @@ def _runtime_guard(cfg: Mapping[str, Any], errors: List[str], warnings: List[str
             warnings.append(f"RUNTIME_GUARD_DIRS: {d} is not a folder (not watched)")
     source = str(cfg.get("runtime_guard_source") or "auto").lower()
     root = hasattr(os, "geteuid") and os.geteuid() == 0
-    from core.runtime_etw import is_admin
+    try:
+        from core.runtime_etw import is_admin
+    except ImportError:                       # server image: no runtime protection
+        def is_admin() -> bool:
+            return False
     win_admin = sys.platform == "win32" and is_admin()
     if source == "fanotify" and not (sys.platform.startswith("linux") and root):
         errors.append("RUNTIME_GUARD_SOURCE=fanotify needs Linux and root (CAP_SYS_ADMIN)")

@@ -52,6 +52,7 @@ COPY --from=build /opt/aegis /opt/aegis
 COPY . /app
 RUN test ! -e /app/core/containment.py && test ! -e /app/core/response.py \
  && test ! -e /app/core/runtime_guard.py && test ! -e /app/core/runtime_sources.py \
+ && test ! -e /app/core/runtime_etw.py \
  && /opt/aegis/bin/python -m compileall -q /app
 ENV PATH=/opt/aegis/bin:$PATH \
     PYTHONPATH=/app \
