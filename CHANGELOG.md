@@ -27,7 +27,8 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   process the guard stopped are dropped, so a half-encrypted file is never the
   one restored. `--recover-list` and `--recover DEST` (into a new folder, never
   overwriting) also list `partial` files whose start became random in part
-  (intermittent encryption, or an encryptor stopped mid-file). New defaults: 1024 MB total, 32 MB per file, 3 copies per file.
+  (intermittent encryption, or an encryptor stopped mid-file), and files that
+  were emptied (an encryptor stopped after truncating, before writing). New defaults: 1024 MB total, 32 MB per file, 3 copies per file.
 
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 
