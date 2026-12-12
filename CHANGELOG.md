@@ -6,6 +6,24 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (multi-volume RAR and legacy .ppt hidden slides, Claude Duet test)
+
+- A volume of a multi-volume RAR scanned without the rest of its set used to
+  give no members at all (one unreadable entry). It is now read by itself
+  (rarfile `part_only`): files wholly inside it are unpacked and scanned, a
+  file that continues in a missing volume is name-checked (lure names still
+  count) and listed as not unpacked, and a later volume says that the file it
+  continues is scanned with the first volume. The scan stays partial, as
+  before. A complete set opened from its first volume is unchanged.
+- Hidden slides in binary PowerPoint 97-2003 decks (`.ppt`, `.pot`, `.pps`)
+  are reported as `hidden_slide` with their text, the same reason and snippet
+  form as a `.pptx`. The newest save counts (PowerPoint's fast save keeps older
+  copies of slides in the file). No new weight: the existing hidden-content
+  and prompt-injection rules apply to it as to a `.pptx`.
+- Tests: `tests/rar_builder.py` writes multi-volume sets,
+  `tests/ppt_builder.py` writes `.ppt` decks; one test also checks a deck
+  saved by LibreOffice when it is installed.
+
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 
 Indicator registry `2026.12.08-1`. Evidence: `docs/VERIFICATION_MATRIX.md`

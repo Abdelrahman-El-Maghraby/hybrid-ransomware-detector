@@ -455,7 +455,7 @@ optional library the feature says what to install instead of failing.
 | `hidden_sheet`, `very_hidden_sheet` | `workbook.xml` sheet `state` (very hidden can only be unhidden from VBA) |
 | `hidden_rows`, `hidden_columns` | rows / `<col>` ranges with `hidden="1"` that contain text |
 | `white_text`, `microscopic_font` | cell styles (`styles.xml`) with a white font and no fill, or ≤ 2 pt |
-| `hidden_shape`, `hidden_slide` | `<p:cNvPr hidden="1">`, `<p:sld show="0">` |
+| `hidden_shape`, `hidden_slide` | `<p:cNvPr hidden="1">`, `<p:sld show="0">`; in a legacy `.ppt`, `fHidden` in a slide's SlideShowSlideInfoAtom (the newest save, through the persist directory) |
 | `text_outside_slide` | shape offset beyond the slide size in `presentation.xml` |
 
 Hidden text that carries an injection phrase is a confirmed attempt, the same

@@ -212,6 +212,10 @@ def rar_tool_available() -> bool:
 
 BSDTAR_NO_PASSWORDS = ("encrypted RAR needs 7-Zip, unrar or unar "
                        "(the RAR tool found, bsdtar, cannot decrypt)")
+RAR_MISSING_VOLUME = ("continues in another volume of a multi-volume RAR "
+                      "that was not found next to this one")
+RAR_LATER_VOLUME = ("a later volume of a multi-volume RAR: the file it continues "
+                    "is scanned with the first volume")
 
 
 def rar_decrypts() -> bool:
@@ -887,9 +891,10 @@ class ContainerExtractor:
                                                      skipped_reason="encrypted - password unknown"))
                     return
             infos = [i for i in rf.infolist() if not i.is_dir()]
-        except Exception as e:                   # corrupt, or a later volume of a set
-            res.unreadable_members += 1
-            logger.debug("Unreadable RAR %s: %s", display, e)
+        except Exception as e:                   # corrupt, or a volume without its set
+            if not self._rar_volume_alone(archive, display, sandbox, depth, e, res):
+                res.unreadable_members += 1
+                logger.debug("Unreadable RAR %s: %s", display, e)
             return
         with contextlib.closing(rf):
             infos = self._cap(infos, lambda i: i.filename, display, res)
@@ -899,6 +904,59 @@ class ContainerExtractor:
                 if res.zip_bomb:
                     return
                 self._rar_member(rf, info, archive, display, sandbox, depth, listing_pwd, res)
+
+    def _rar_volume_alone(self, archive: Path, display: str, sandbox: Path, depth: int,
+                          error: Exception, res: ContainerResult) -> bool:
+        """One volume of a multi-volume RAR without the rest of its set: a later
+        volume scanned on its own, or a first volume whose next part is missing.
+
+        The volume is read by itself. Files wholly inside it are unpacked and
+        scanned; a file that runs on into another volume is name-checked and
+        listed as not unpacked (scan_status partial), and so is the tail of a
+        file that started in an earlier volume. False = not a volume problem."""
+        try:
+            rf = _rarfile.RarFile(str(archive), errors="strict", part_only=True)
+            infos = [i for i in rf.infolist() if not i.is_dir()]
+        except Exception:
+            return False
+        split = _rarfile.RAR_FILE_SPLIT_BEFORE | _rarfile.RAR_FILE_SPLIT_AFTER
+        later = isinstance(error, _rarfile.NeedFirstVolume)
+        if not later and not any(int(i.flags) & split for i in infos):
+            rf.close()
+            return False
+        with contextlib.closing(rf):
+            if later:
+                # rarfile does not list the tail of a file that began in an earlier
+                # volume; that file is scanned when its first volume is.
+                res.unreadable_members += 1
+                res.members.append(ArchiveMember(
+                    f"{display}!/(continued from an earlier volume)",
+                    skipped_reason=RAR_LATER_VOLUME))
+            infos = self._cap(infos, lambda i: i.filename, display, res)
+            whole = [i for i in infos if not int(i.flags) & split]
+            if not self._limits_ok(len(infos), sum(int(i.file_size or 0) for i in whole), res):
+                return True
+            for info in infos:
+                if res.zip_bomb:
+                    return True
+                if int(info.flags) & split:
+                    self._rar_split_member(info, display, res)
+                else:
+                    self._rar_member(rf, info, archive, display, sandbox, depth, None, res)
+        logger.debug("RAR %s read as a single volume (%s)", display, error)
+        return True
+
+    def _rar_split_member(self, info, display: str, res: ContainerResult) -> None:
+        """A file that continues in a volume this scan does not have."""
+        name = info.filename
+        shown = f"{display}!/{visible_name(name)}"
+        size, csize = int(info.file_size or 0), int(info.compress_size or 0)
+        if not self._admit(name, size, csize, info.is_symlink(), shown, res):
+            return
+        member = self._new_member(name, size, csize, bool(info.needs_password()), shown, res)
+        member.skipped_reason = RAR_MISSING_VOLUME
+        res.unreadable_members += 1
+        res.members.append(member)
 
     def _rar_member(self, rf, info, archive: Path, display: str, sandbox: Path, depth: int,
                     listing_pwd: Optional[str], res: ContainerResult) -> None:

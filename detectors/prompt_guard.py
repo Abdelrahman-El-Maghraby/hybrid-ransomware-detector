@@ -36,6 +36,7 @@ import html
 import logging
 import re
 import secrets
+import struct
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -62,6 +63,7 @@ _DOCX_EXTS = (".docx", ".docm", ".dotx", ".dotm")
 _XLSX_EXTS = (".xlsx", ".xlsm", ".xltx", ".xltm")
 _XLS_EXTS = (".xls", ".xlt", ".xla")
 _PPTX_EXTS = (".pptx", ".pptm", ".potx", ".potm", ".ppsx", ".ppsm")
+_PPT_EXTS = (".ppt", ".pot", ".pps")
 _MAX_CELLS = 200_000                  # cells inspected per workbook
 _MAX_XML_BYTES = 20 * 1024 * 1024     # refuse absurdly large XML parts
 _MAX_SNIPPETS = 10
@@ -344,6 +346,8 @@ class PromptGuard:
             inspect = self._inspect_pptx
         elif ext in _XLS_EXTS:
             inspect = self._inspect_xls
+        elif ext in _PPT_EXTS:
+            inspect = self._inspect_ppt
         elif ext in _HTML_EXTS:
             try:
                 with open(path, "rb") as fh:
@@ -469,6 +473,13 @@ class PromptGuard:
                 found.add("hidden_sheet", f"[{name}]")
 
     # ----------------------------------------------------------- PowerPoint
+    def _inspect_ppt(self, path: Path, found: _Findings) -> None:
+        """Hidden slides in a binary (PowerPoint 97-2003) presentation, with the
+        text they hold, reported like hidden slides in a .pptx."""
+        for number, hidden, text in _ppt_slides(path):
+            if hidden:
+                found.add("hidden_slide", f"[slide{number}] {text}" if text else "")
+
     def _inspect_pptx(self, path: Path, found: _Findings) -> None:
         if not DEFUSEDXML_AVAILABLE or not zipfile.is_zipfile(path):
             return
@@ -725,6 +736,136 @@ def _xls_sheet_states(path: Path) -> List[Tuple[str, int]]:
         name = raw.decode("utf-16-le" if high else "latin-1", errors="replace")
         sheets.append((name, state))
     return sheets
+
+
+# Binary PowerPoint ([MS-PPT]): the "PowerPoint Document" stream is a list of
+# records (8-byte header: version/instance, type, length); a container record
+# (version 0xF) holds more records. The "Current User" stream points at the
+# newest UserEditAtom, whose persist directory maps persist ids to offsets.
+_PPT_DOCUMENT, _PPT_SLIDE, _PPT_SLIDE_SHOW_INFO = 0x03E8, 0x03EE, 0x03F9
+_PPT_SLIDE_PERSIST, _PPT_SLIDE_LIST, _PPT_USER_EDIT = 0x03F3, 0x0FF0, 0x0FF5
+_PPT_PERSIST_DIR, _PPT_TEXT_CHARS, _PPT_TEXT_BYTES = 0x1772, 0x0FA0, 0x0FA8
+_PPT_HIDDEN = 0x0004                     # fHidden in SlideShowSlideInfoAtom's flags
+_MAX_PPT_BYTES = 64 * 1024 * 1024
+_MAX_PPT_SLIDES = 2000
+_MAX_PPT_TEXT = 2000                     # characters kept per slide
+
+
+def _ppt_records(data: bytes, start: int, end: int):
+    """(is_container, instance, type, body start, body end) for each record."""
+    pos = start
+    while pos + 8 <= end:
+        ver_inst, rtype, length = struct.unpack_from("<HHI", data, pos)
+        body, stop = pos + 8, pos + 8 + length
+        if stop > end:
+            raise ValueError("PowerPoint record runs past its container")
+        yield (ver_inst & 0x0F) == 0x0F, ver_inst >> 4, rtype, body, stop
+        pos = stop
+
+
+def _ppt_record_at(data: bytes, offset: int, rtype: int) -> Tuple[int, int]:
+    """The body of the record of type `rtype` that starts at `offset`."""
+    if not 0 <= offset <= len(data) - 8:
+        raise ValueError("PowerPoint offset outside the stream")
+    _ver, found, length = struct.unpack_from("<HHI", data, offset)
+    if found != rtype or offset + 8 + length > len(data):
+        raise ValueError(f"expected PowerPoint record {rtype:#06x} at {offset}")
+    return offset + 8, offset + 8 + length
+
+
+def _ppt_text(data: bytes, start: int, end: int, out: List[str], depth: int = 0) -> None:
+    """Text atoms anywhere inside a container (text boxes sit in the drawing)."""
+    if depth > 16:
+        return
+    for container, _inst, rtype, body, stop in _ppt_records(data, start, end):
+        if sum(map(len, out)) >= _MAX_PPT_TEXT:
+            return
+        if container:
+            _ppt_text(data, body, stop, out, depth + 1)
+        elif rtype == _PPT_TEXT_CHARS:
+            out.append(data[body:stop].decode("utf-16-le", errors="replace"))
+        elif rtype == _PPT_TEXT_BYTES:
+            out.append(data[body:stop].decode("latin-1"))
+
+
+def _ppt_persist_map(data: bytes, current_edit: int) -> Tuple[int, Dict[int, int]]:
+    """(document persist id, persist id -> offset), newest edit first."""
+    offsets: Dict[int, int] = {}
+    doc_ref: Optional[int] = None
+    seen: set = set()
+    edit: Optional[int] = current_edit
+    while edit is not None and edit not in seen and len(seen) < 1000:
+        seen.add(edit)
+        body, stop = _ppt_record_at(data, edit, _PPT_USER_EDIT)
+        if stop - body < 20:
+            raise ValueError("short UserEditAtom")
+        last_edit, persist_dir, doc = struct.unpack_from("<III", data, body + 8)
+        doc_ref = doc if doc_ref is None else doc_ref
+        dir_body, dir_stop = _ppt_record_at(data, persist_dir, _PPT_PERSIST_DIR)
+        pos = dir_body
+        while pos + 4 <= dir_stop:
+            entry = struct.unpack_from("<I", data, pos)[0]
+            first, count = entry & 0xFFFFF, entry >> 20
+            pos += 4
+            for k in range(count):
+                if pos + 4 > dir_stop:
+                    raise ValueError("truncated persist directory")
+                offsets.setdefault(first + k, struct.unpack_from("<I", data, pos)[0])
+                pos += 4
+        edit = last_edit or None             # 0: this was the first save
+    if doc_ref is None:
+        raise ValueError("no UserEditAtom")
+    return doc_ref, offsets
+
+
+def _ppt_slides(path: Path) -> List[Tuple[int, bool, str]]:
+    """(slide number, hidden, text) for each slide of a binary .ppt, in show order."""
+    try:
+        import olefile
+    except ImportError:
+        return []
+    if not olefile.isOleFile(str(path)):
+        return []
+    with olefile.OleFileIO(str(path)) as ole:
+        if not ole.exists("PowerPoint Document") or not ole.exists("Current User"):
+            return []
+        if ole.get_size("PowerPoint Document") > _MAX_PPT_BYTES:
+            raise ValueError("PowerPoint Document stream over the size limit")
+        user = ole.openstream("Current User").read(64)
+        data = ole.openstream("PowerPoint Document").read()
+    if len(user) < 20:
+        raise ValueError("short Current User stream")
+    current_edit = struct.unpack_from("<I", user, 16)[0]
+    doc_ref, offsets = _ppt_persist_map(data, current_edit)
+    if doc_ref not in offsets:
+        raise ValueError("document not in the persist directory")
+    doc_body, doc_stop = _ppt_record_at(data, offsets[doc_ref], _PPT_DOCUMENT)
+    slides: List[Tuple[int, List[str]]] = []          # (persist id, list text)
+    for container, inst, rtype, body, stop in _ppt_records(data, doc_body, doc_stop):
+        if not (container and rtype == _PPT_SLIDE_LIST and inst == 0):
+            continue                                   # instance 0: the slides
+        for _c, _i, child, cbody, cstop in _ppt_records(data, body, stop):
+            if child == _PPT_SLIDE_PERSIST and cstop - cbody >= 4:
+                slides.append((struct.unpack_from("<I", data, cbody)[0], []))
+            elif child == _PPT_TEXT_CHARS and slides:
+                slides[-1][1].append(data[cbody:cstop].decode("utf-16-le", errors="replace"))
+            elif child == _PPT_TEXT_BYTES and slides:
+                slides[-1][1].append(data[cbody:cstop].decode("latin-1"))
+        break
+    result: List[Tuple[int, bool, str]] = []
+    for number, (ref, texts) in enumerate(slides[:_MAX_PPT_SLIDES], 1):
+        if ref not in offsets:
+            raise ValueError(f"slide {number} not in the persist directory")
+        body, stop = _ppt_record_at(data, offsets[ref], _PPT_SLIDE)
+        hidden = False
+        for _c, _i, rtype, rbody, rstop in _ppt_records(data, body, stop):
+            if rtype == _PPT_SLIDE_SHOW_INFO and rstop - rbody >= 12:
+                hidden = bool(struct.unpack_from("<H", data, rbody + 10)[0] & _PPT_HIDDEN)
+        _ppt_text(data, body, stop, texts)
+        text = " ".join(" ".join(t.replace("\r", " ").replace("\x0b", " ").split())
+                        for t in texts if t.strip())
+        result.append((number, hidden, text[:_MAX_PPT_TEXT]))
+    return result
 
 
 def release_decoded_streams(reader) -> None:

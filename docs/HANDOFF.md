@@ -1,5 +1,18 @@
 # Current task handoff
 
+## Branch `dev/rar-ppt-claude-duet` (Claude Duet test, item 5b of 5)
+
+- Base: main `83ee95c`.
+- Built and tested: `ContainerExtractor._rar_volume_alone` (a RAR volume read
+  by itself with rarfile `part_only`) and `prompt_guard._ppt_slides` (hidden
+  slides in binary `.ppt`, through the Current User stream and the persist
+  directory). Tests: `tests/test_rar.py` (4 new), `tests/test_ppt_hidden.py` (6,
+  one converts a deck with LibreOffice when installed).
+- Not verified: multi-volume RAR 5 sets (no sample; rarfile maps the RAR 5
+  split flags to the RAR 4 ones the code reads). Text in a `.ppt` that is off
+  the slide or coloured to vanish is not inspected.
+- No existing weight, threshold, YARA rule or result field changed.
+
 - Status: active, Stage 5. Stage 4, parts 5.1 to 5.5 and the AppleDouble fix (#89) are merged into main (2026-12-10). Part 5.6 is PR #91, not merged; 5.7 to 5.12 are not started.
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).
