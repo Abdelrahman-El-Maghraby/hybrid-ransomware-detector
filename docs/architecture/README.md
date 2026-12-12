@@ -216,7 +216,8 @@ Output behaviour that differs by entry point, and why:
 - Intel is optional (`components/intel`, option E of K8S-1): intel in its own Pod
   behind a TLS proxy on 9443; analysis gets one egress rule to it and verifies its
   certificate by name with a private CA. Without the component there are no
-  external services. Not yet run on a cluster. Drawn as diagram 11.
+  external services. Passed `verify-cluster.sh` on kind and GitHub-hosted runners
+  (VERIFICATION_MATRIX sections 32 to 36); managed clusters not run. Drawn as diagram 11.
 
 ### 7 to 11. Focused views (added 2026-11-19)
 
