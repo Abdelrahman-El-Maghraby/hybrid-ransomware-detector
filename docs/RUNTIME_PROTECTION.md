@@ -139,9 +139,15 @@ Two ways to learn the writer's PID before the next poll:
   `EDD08927-9CC4-4E65-B970-C2560FB5C289`), built in `core/runtime_etw.py`.
   Keywords `FILENAME` (0x10), `FILEIO` (0x20), `CREATE` (0x80), `WRITE`
   (0x200) and `CREATE_NEW_FILE` (0x1000); events `Create` (12) and
-  `CreateNewFile` (30) give a FileObject its name, `Write` (16) marks it written
-  by the event's process, and `Cleanup` (13) or `SETTLE_SECONDS` (0.5 s, a constant) of
-  quiet finishes the write. Writes by System (pid 4: the lazy writer) and by
+  `CreateNewFile` (30) give a FileObject its name, `Write` (16), or `SetInformation`
+  (17) / `Rename` (19) with an information class that changes the length or
+  name, marks it written by the event's process, and `Cleanup` (13) or
+  `SETTLE_SECONDS` (0.5 s, a constant) of quiet finishes the write. A cached
+  write can take the fast I/O path, which logs no `Write` event; so a file also
+  counts for a process when its modified time falls between that process's
+  `Create` and `Cleanup` (event times are system time; `MTIME_SLACK`, 0.05 s,
+  covers the coarse file clock). A process that only reads a file changed
+  before it opened it is not named. Writes by System (pid 4: the lazy writer) and by
   this tool are ignored. Kernel names (`\Device\HarddiskVolumeN\...`) are
   mapped to drive letters with `QueryDosDevice`. A
   real-time session (`StartTrace` / `EnableTraceEx2` / `OpenTrace` /

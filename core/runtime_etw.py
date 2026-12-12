@@ -8,8 +8,13 @@ and each close of its last handle (`Cleanup`), and every event carries the ID
 of the process that issued it. So the writer is named by the kernel, like
 fanotify on Linux, and not guessed from who holds files open afterwards.
 
-A file counts when a process wrote to it and then closed it (Cleanup), or, if
-no Cleanup arrives, `SETTLE_SECONDS` after its last write. Its first 64 KiB are
+A file counts when a process wrote to it (a Write event, or SetInformation or
+Rename that changes its length or name) and then closed it (Cleanup), or, if no
+Cleanup arrives, `SETTLE_SECONDS` after its last write. Cached writes can take
+the fast I/O path, which logs no Write event; so a file also counts for a
+process when its modified time falls between that process's Create and Cleanup
+(minus `MTIME_SLACK` for the coarse file clock). A reader of a file that was
+changed before it opened it is not named. Its first 64 KiB are
 then read once and judged by the same tracker as every other source.
 
 Needs administrator rights (or the Performance Log Users group). It observes:
@@ -53,7 +58,15 @@ FILE_KEYWORDS = KW_FILENAME | KW_FILEIO | KW_CREATE | KW_WRITE | KW_CREATE_NEW_F
 EV_CREATE = 12
 EV_CLEANUP = 13
 EV_WRITE = 16
+EV_SET_INFORMATION = 17
+EV_RENAME = 19
 EV_CREATE_NEW_FILE = 30
+FILE_EVENTS = (EV_CREATE, EV_CREATE_NEW_FILE, EV_WRITE, EV_CLEANUP, EV_SET_INFORMATION, EV_RENAME)
+# FILE_INFORMATION_CLASS values that change a file's content, length or name: a
+# reader never sets these. Rename 10, Allocation 19, EndOfFile 20, ValidDataLength
+# 39, RenameEx 65.
+MODIFYING_INFO = frozenset({10, 19, 20, 39, 65})
+FILETIME_UNIX_OFFSET = 11_644_473_600   # seconds from 1601 to 1970
 
 # Microsoft-Windows-Kernel-Process: process starts, to catch shadow-copy deletion
 KERNEL_PROCESS = uuid.UUID("22FB2CD6-0E7B-422B-A0C7-2FAD1FD0E716")
@@ -62,6 +75,7 @@ EV_PROCESS_START = 1
 EV_INHIBIT = -1             # internal: a started process whose command line deletes backups
 
 SETTLE_SECONDS = 0.5        # a written file with no Cleanup counts after this quiet time
+MTIME_SLACK = 0.05          # file times tick about every 16 ms; allow this much before an open
 MAX_OPEN_OBJECTS = 200_000  # FileObject -> name map; the oldest half is dropped past this
 MAX_QUEUE = 100_000         # raw events waiting for the reader; more are counted as lost
 SYSTEM_PIDS = frozenset({0, 4})     # idle and System: lazy writer and paging I/O
@@ -301,6 +315,13 @@ class _Tracked:
         self.pid, self.path, self.last, self.closed = pid, path, last, False
 
 
+def _mtime(path: str) -> Optional[float]:
+    try:
+        return os.stat(path).st_mtime
+    except OSError:
+        return None
+
+
 class FileWrites:
     """Turns raw Create / Write / Cleanup records into finished writes.
 
@@ -309,30 +330,42 @@ class FileWrites:
     pairs whose writes are finished."""
 
     def __init__(self, roots: Sequence[str], devices: Dict[str, str],
-                 settle: float = SETTLE_SECONDS, own_pid: Optional[int] = None):
+                 settle: float = SETTLE_SECONDS, own_pid: Optional[int] = None,
+                 mtime: Callable[[str], Optional[float]] = _mtime):
         self.roots = [os.path.normcase(os.path.abspath(r)).rstrip("\\/") for r in roots]
         self.devices = devices
         self.settle = settle
         self.own = os.getpid() if own_pid is None else own_pid
+        self.mtime = mtime
         self._names: Dict[int, str] = {}                  # FileObject -> DOS path, in roots
         self._dirty: Dict[Tuple[int, int], _Tracked] = {}  # (pid, FileObject) -> write
+        self._opened: Dict[Tuple[int, int], float] = {}   # (pid, FileObject) -> open time
+        self._closed: List[Tuple[int, str, float, float]] = []  # open, no write seen
 
     def _inside(self, path: str) -> bool:
         p = os.path.normcase(path)
         return any(p == r or p.startswith(r + os.sep) for r in self.roots)
 
-    def feed(self, event_id: int, pid: int, file_object: int, name: str, now: float) -> None:
+    def feed(self, event_id: int, pid: int, file_object: int, name: str, now: float,
+             wall: float = 0.0) -> None:
+        """`now` is a monotonic time for the settle delay; `wall` is the event's
+        own time (seconds since 1970), compared with the file's modified time."""
+        mine = pid in SYSTEM_PIDS or pid == self.own
         if event_id in (EV_CREATE, EV_CREATE_NEW_FILE):
             path = dos_path(name, self.devices) if name else ""
             if path and self._inside(path):
                 if len(self._names) >= MAX_OPEN_OBJECTS:
                     for k in list(self._names)[: MAX_OPEN_OBJECTS // 2]:
                         del self._names[k]
+                    for key in list(self._opened)[: MAX_OPEN_OBJECTS // 2]:
+                        del self._opened[key]
                 self._names[file_object] = path
+                if not mine and wall:
+                    self._opened[(pid, file_object)] = wall
             else:
                 self._names.pop(file_object, None)          # a reused FileObject
-        elif event_id == EV_WRITE:
-            if pid in SYSTEM_PIDS or pid == self.own:
+        elif event_id in (EV_WRITE, EV_SET_INFORMATION, EV_RENAME):
+            if mine:
                 return
             known = self._names.get(file_object)
             if known:
@@ -342,10 +375,19 @@ class FileWrites:
                 else:
                     t.last, t.closed = now, False
         elif event_id == EV_CLEANUP:
+            written = False
             for (_pid, fo), t in self._dirty.items():
                 if fo == file_object:
                     t.closed = True
                     t.last = now
+                    written = True
+            opened = self._opened.pop((pid, file_object), None)
+            known = self._names.get(file_object)
+            if opened is not None and known and not written and wall:
+                # Cached writes can take the fast I/O path, which logs no Write
+                # event: the file's modified time tells whether it changed
+                # while this process had it open.
+                self._closed.append((pid, known, opened, wall))
 
     def ready(self, now: float) -> List[Tuple[int, str]]:
         out = []
@@ -353,6 +395,11 @@ class FileWrites:
             if t.closed or now - t.last >= self.settle:
                 out.append((t.pid, t.path))
                 del self._dirty[key]
+        for pid, path, opened, closed in self._closed:
+            m = self.mtime(path)
+            if m is not None and opened - MTIME_SLACK <= m <= closed + self.settle:
+                out.append((pid, path))
+        self._closed = []
         return out
 
 
@@ -375,7 +422,7 @@ class EtwSession:
         props = EVENT_TRACE_PROPERTIES.from_buffer(buf)
         props.Wnode.BufferSize = size
         props.Wnode.Flags = WNODE_FLAG_TRACED_GUID
-        props.Wnode.ClientContext = 1                       # QueryPerformanceCounter
+        props.Wnode.ClientContext = 2                       # system time (FILETIME)
         props.Wnode.Guid = GUID.of(uuid.uuid4())
         props.BufferSize = 8                                # KiB: small buffers reach
         props.MinimumBuffers = 64                           # the reader sooner
@@ -513,7 +560,8 @@ class EtwSource(EventSource):
         self.watch_processes = watch_processes
         self.error = ""
         self.lost = 0                          # raw events dropped by this source's queue
-        self._raw: queue.Queue[Tuple[int, int, int, str, float]] = queue.Queue(MAX_QUEUE)
+        self._raw: queue.Queue[Tuple[int, int, int, str, float, float]] = queue.Queue(MAX_QUEUE)
+        self.seen: Dict[int, int] = {}         # raw events by id, for diagnostics
         self._session: Optional[EtwSession] = None
         self._thread: Optional[threading.Thread] = None
         self._names: Dict[int, str] = {}
@@ -539,15 +587,20 @@ class EtwSource(EventSource):
                 pid = self._tdh.number(rec, "ProcessID") or 0
                 cmd = command_line(pid) if pid else ""    # read now: such tools exit fast
                 if cmd and inhibits_recovery(cmd):
-                    self._raw.put_nowait((EV_INHIBIT, pid, 0, cmd, time.monotonic()))
+                    self._raw.put_nowait((EV_INHIBIT, pid, 0, cmd, time.monotonic(), 0.0))
                 return
-            if eid not in (EV_CREATE, EV_CREATE_NEW_FILE, EV_WRITE, EV_CLEANUP):
+            if eid not in FILE_EVENTS:
+                return
+            self.seen[eid] = self.seen.get(eid, 0) + 1
+            if eid in (EV_SET_INFORMATION, EV_RENAME) and \
+                    self._tdh.number(rec, "InfoClass") not in MODIFYING_INFO:
                 return
             fo = self._tdh.number(rec, "FileObject") or 0
             name = self._tdh.text(rec, "FileName") if eid in (EV_CREATE,
                                                                EV_CREATE_NEW_FILE) else ""
+            wall = r.EventHeader.TimeStamp / 1e7 - FILETIME_UNIX_OFFSET   # system time
             self._raw.put_nowait((eid, int(r.EventHeader.ProcessId), fo, name,
-                                  time.monotonic()))
+                                  time.monotonic(), wall))
         except queue.Full:
             self.lost += 1
         except Exception:                      # never raise into ProcessTrace
@@ -590,14 +643,14 @@ class EtwSource(EventSource):
             batch = []
             while True:
                 try:
-                    eid, pid, fo, name, ts = self._raw.get_nowait()
+                    eid, pid, fo, name, ts, wall = self._raw.get_nowait()
                 except queue.Empty:
                     break
                 if eid == EV_INHIBIT:
                     self._names.pop(pid, None)          # a new process: look its name up
                     batch.append(FileEvent(pid, name, ts, "inhibit", None, self._name_of(pid)))
                 else:
-                    writes.feed(eid, pid, fo, name, ts)
+                    writes.feed(eid, pid, fo, name, ts, wall)
             seen: Set[Tuple[int, str]] = set()
             for pid, path in writes.ready(time.monotonic()):
                 if (pid, path) in seen:

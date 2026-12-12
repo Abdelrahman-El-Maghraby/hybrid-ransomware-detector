@@ -29,7 +29,7 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   forced with the new value `etw`. ctypes only, no new dependency. It observes
   and cannot block; a blocking minifilter driver stays designed only (it needs
   Microsoft driver signing). New constants (no existing weight or threshold
-  changed): `SETTLE_SECONDS` 0.5, `MAX_OPEN_OBJECTS` 200,000, `MAX_QUEUE`
+  changed): `SETTLE_SECONDS` 0.5, `MTIME_SLACK` 0.05 s, `MAX_OPEN_OBJECTS` 200,000, `MAX_QUEUE`
   100,000, session buffers 8 KiB x 64 to 512, flush every 100 ms (`FLUSH_MS`). CI runs the ETW
   tests on the Windows runners as administrator, where a skip is a failure.
 

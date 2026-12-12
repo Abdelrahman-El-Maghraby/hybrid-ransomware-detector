@@ -79,6 +79,42 @@ def test_bookkeeping_rules(tmp_path):
     assert w.ready(9.0) == []
 
 
+def _plain(tmp_path, monkeypatch, mtimes):
+    """FileWrites on any OS: names are already DOS paths, file times are given."""
+    monkeypatch.setattr(E, "dos_path", lambda name, devices: name)
+    root = str(tmp_path)
+    return E.FileWrites([root], {}, settle=0.5, own_pid=1, mtime=mtimes.get), root
+
+
+def test_a_set_end_of_file_or_rename_counts_as_a_write(tmp_path, monkeypatch):
+    w, root = _plain(tmp_path, monkeypatch, {})
+    a, b = os.path.join(root, "a.docx"), os.path.join(root, "b.docx")
+    w.feed(E.EV_CREATE, 500, 0xA0, a, 0.0, 100.0)
+    w.feed(E.EV_SET_INFORMATION, 500, 0xA0, "", 0.1, 100.1)
+    w.feed(E.EV_CREATE, 500, 0xB0, b, 0.0, 100.0)
+    w.feed(E.EV_RENAME, 500, 0xB0, "", 0.1, 100.1)
+    w.feed(E.EV_CLEANUP, 500, 0xA0, "", 0.2, 100.2)
+    w.feed(E.EV_CLEANUP, 500, 0xB0, "", 0.2, 100.2)
+    assert sorted(w.ready(0.2)) == [(500, a), (500, b)]
+
+
+def test_a_cached_write_with_no_write_event_is_found_by_the_file_time(tmp_path, monkeypatch):
+    """Fast I/O writes log no Write event. A file whose modified time falls
+    while a process had it open was written by it; a reader of a file that
+    changed before it opened it is not named."""
+    root = str(tmp_path)
+    w_path, r_path = os.path.join(root, "w.docx"), os.path.join(root, "r.docx")
+    w, _ = _plain(tmp_path, monkeypatch, {w_path: 100.18, r_path: 99.0})
+    w.feed(E.EV_CREATE, 500, 0xA0, w_path, 0.0, 100.10)
+    w.feed(E.EV_CLEANUP, 500, 0xA0, "", 0.1, 100.20)
+    w.feed(E.EV_CREATE, 600, 0xB0, r_path, 0.0, 100.10)     # a reader
+    w.feed(E.EV_CLEANUP, 600, 0xB0, "", 0.1, 100.20)
+    w.feed(E.EV_CREATE, 1, 0xC0, w_path, 0.0, 100.10)       # this process: never
+    w.feed(E.EV_CLEANUP, 1, 0xC0, "", 0.1, 100.20)
+    assert w.ready(0.2) == [(500, w_path)]
+    assert w.ready(5.0) == []                                # once
+
+
 def test_etw_is_not_offered_off_windows(tmp_path):
     if sys.platform == "win32":
         pytest.skip("Windows")
@@ -147,9 +183,16 @@ def test_etw_guard_stops_a_fast_encryptor():
     Windows, ETW can. 10 ms a file keeps the run longer than ETW's delivery
     delay; a real encryptor spends longer than that on each real file."""
     from tests.test_runtime_guard import run_guarded
-    verdicts, stopped, left, n, sim = run_guarded(E.EtwSource, n=400,
+    sources = []
+
+    def make(roots):
+        sources.append(E.EtwSource(roots))
+        return sources[-1]
+    verdicts, stopped, left, n, sim = run_guarded(make, n=400,
                                                   sim_args=("--delay", "0.01"), timeout=60)
-    assert verdicts, "the simulator was never attributed"
+    src = sources[0]
+    assert verdicts, ("the simulator was never attributed; raw events by id "
+                      f"{sorted(src.seen.items())}, lost {src.lost}")
     assert verdicts[0].pid == sim.pid
     assert stopped and stopped[0] == sim.pid
     print(f"ETW: {n - left} of {n} files overwritten before the stop")
