@@ -58,11 +58,11 @@ available), **history** (an earlier revision only).
 |---|---|
 | Base and example overlay render (`kubectl kustomize`, client 1.36.1, Kustomize 5.8.1, offline) | passed here |
 | `check_manifests.py` invariants; the checker rejects weakened copies; the gate's classification; scripts refuse to run without context and namespace | passed here (`tests/test_kubernetes.py`, 61 tests) |
-| Schema validation against a server, admission (`restricted`) | pending: no cluster; no offline schema validator installed |
-| NetworkPolicy enforcement, isolation gate in a Pod, `fsGroup` on real storage, probes, shutdown, `content-update.sh`, `verify-cluster.sh` | pending: needs an approved test cluster; procedure in [KUBERNETES](KUBERNETES.md#verify) (disposable labelled namespaces, positive controls, drift and restart tests) |
+| Schema validation against a server, admission (`restricted`) | passed on clusters: the API server (Kubernetes 1.37) accepted every manifest on apply, in namespaces with `restricted` enforced, on kind with kindnet and Calico and on GitHub-hosted runners with Calico and Cilium (sections 32 to 36). Managed clusters (EKS, GKE, AKS) not run |
+| NetworkPolicy enforcement, isolation gate in a Pod, `fsGroup` on real storage, probes, shutdown, `content-update.sh`, `verify-cluster.sh` | passed: `verify-cluster.sh` every check, exit 0, on kind with kindnet (one node 2026-12-05, two nodes 2026-12-07) and Calico 3.33, and at the base resources on GitHub-hosted runners with Calico 3.33 and Cilium 1.20, each with `local-path` and `csi-driver-host-path`; content update, shutdown during a scan and certificate rotation included (sections 32 to 36). `fsGroup`: `local-path` ignores it, `csi-driver-host-path` applies it (section 35). Not run: managed clusters (EKS, GKE, AKS), other network plugins, other CSI drivers |
 | `verify-cluster.sh` refusals (shared namespaces, unlabelled namespace for changing checks, Kubernetes before 1.29) and that only read-only calls happen then | passed here with a recording kubectl stand-in (no cluster) |
-| Image provides `sh` and `find` for the analysis start command | pending: Docker not running here |
-| Intel on Kubernetes (option E, `components/intel`) | implemented; transport tested against a real TLS server on 127.0.0.1 and the manifests checked statically (section 7); **pending on a cluster**: NetworkPolicy on ClusterIP traffic, the TLS proxy in the intel Pod, certificate rotation, `verify-cluster.sh`'s intel checks |
+| Image provides `sh` and `find` for the analysis start command | `sh`: shown, the start command (`sh -c`) ran in every cluster run (sections 32 to 36). `find`: pending, not checked on its own; the command goes on to start the server even if `find` fails, so a Ready Pod does not prove it |
+| Intel on Kubernetes (option E, `components/intel`) | implemented; transport tested against a real TLS server on 127.0.0.1 and the manifests checked statically (section 7); on clusters: NetworkPolicy on ClusterIP traffic (Calico and Cilium translate the Service address before policy), the TLS proxy in the intel Pod, certificate rotation and `verify-cluster.sh`'s intel checks passed (sections 32 to 36); managed clusters not run |
 
 ### Real integrations
 
@@ -2750,4 +2750,16 @@ the `.env` next to the code is not created, changed or deleted.
 | Full suite (worktree with no `.env`, `xvfb-run`, GUI tests on), with a plugin that stops the run if a `.env` appears after any test | **2,927 passed, 86 skipped, 0 failed**; no `.env` appeared |
 | `ruff check` on the changed files | clean |
 | Product code | unchanged |
+
+**CI on draft PR #101 (part 5.12c, head `d5a2a31`):** 14 of 14 checks green.
+
+### Part 5.12d: Kubernetes rows brought in line with sections 32 to 36 (branch `dev/5.12d-kubernetes-docs-claude-duet`, draft PR #102, Claude Duet test run)
+
+Docs only. Section 2's Kubernetes rows, the FINDINGS_REGISTER Kubernetes limits and the
+K8S-1, RV-11 and K8S-R3 rows, DEPLOYMENT, README and architecture/README still said the
+deployment had not been run on a cluster. They now point to sections 32 to 36. Left
+pending: managed clusters (EKS, GKE, AKS), other network plugins and CSI drivers, and
+the image's `find` on its own: the analysis start command is
+`find /tmp ... -delete; exec python -m api.server`, so a Ready Pod shows `sh` ran but
+not that `find` exists.
 
