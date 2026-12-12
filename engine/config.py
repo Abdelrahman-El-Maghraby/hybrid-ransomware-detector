@@ -388,6 +388,15 @@ CONFIG: Dict[str, Any] = {
     "runtime_guard_mode": _getenv("RUNTIME_GUARD_MODE", "suspend"),    # or "terminate"
     "runtime_guard_exclude": _getenv("RUNTIME_GUARD_EXCLUDE", ""),     # extra process names
     "runtime_guard_response": _getenv("RUNTIME_GUARD_RESPONSE", ""),   # e.g. lock_folders
+    # --- File recovery store (core/recovery.py; fed by runtime protection) -----
+    # Keeps the last good copy of files in the protected folders so files
+    # encrypted before the guard stopped the process can be restored with
+    # --recover. New feature defaults, docs/RUNTIME_PROTECTION.md section 7.
+    "recovery_store": _env_bool("RECOVERY_STORE", False),
+    "recovery_dir": _getenv("RECOVERY_DIR", str(APP_DIR / "recovery")),
+    "recovery_max_mb": _env_int("RECOVERY_MAX_MB", 1024),
+    "recovery_max_file_mb": _env_int("RECOVERY_MAX_FILE_MB", 32),
+    "recovery_versions": _env_int("RECOVERY_VERSIONS", 3),
 
     "report_directory": str(REPORT_DIR),
     "scan_interval_hours": _env_int("SCAN_INTERVAL_HOURS", 6),

@@ -97,3 +97,13 @@ def test_fanotify_guard_stops_a_fast_encryptor():
     lost = n - left
     print(f"fanotify: {lost} of {n} files overwritten before the stop")
     assert left > 0
+
+
+def test_fanotify_files_encrypted_before_the_stop_are_recovered():
+    """With the recovery store: every file the fast simulator encrypted before
+    the stop is restored with its original content."""
+    from tests.test_recovery import recover_after_attack
+    encrypted, restored = recover_after_attack(S.FanotifySource, n=200,
+                                               sim_args=("--delay", "0.002"))
+    print(f"fanotify + recovery: {len(encrypted)} encrypted, {len(restored)} restored")
+    assert len(restored) == len(encrypted)

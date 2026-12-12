@@ -638,6 +638,14 @@ def _build_parser() -> argparse.ArgumentParser:
                              "(after you checked they are not ransomware); others are refused")
     parser.add_argument("--unlock-folders", action="store_true",
                         help="Give back the write access the lock_folders response removed")
+    parser.add_argument("--recover", metavar="DEST",
+                        help="Write the last good copy of every file the recovery store "
+                             "finds missing or encrypted into the new folder DEST "
+                             "(never overwrites)")
+    parser.add_argument("--recover-list", action="store_true",
+                        help="List the damaged files the recovery store has a copy of")
+    parser.add_argument("--recover-under", metavar="DIR", action="append", default=[],
+                        help="With --recover / --recover-list: only files under DIR")
     parser.add_argument("--quarantine", metavar="PATH",
                         help="Move a file into the encrypted quarantine vault")
     parser.add_argument("--list-quarantine", action="store_true",
@@ -754,7 +762,8 @@ def _is_utility_mode(args) -> bool:
                     or args.deploy_canaries is not None or args.verify_canaries
                     or args.remove_canaries or args.quarantine or args.list_quarantine
                     or args.restore or args.clear_cache or args.export_key
-                    or args.import_key or args.resume_pid or args.unlock_folders)
+                    or args.import_key or args.resume_pid or args.unlock_folders
+                    or args.recover or args.recover_list)
 
 
 def _print_banner() -> None:
@@ -862,6 +871,39 @@ def _release_containment(args) -> None:
         sys.exit(1)
 
 
+def _recover_files(args) -> None:
+    """--recover DEST / --recover-list: bring back files from the recovery store."""
+    from core.recovery import iter_damaged_text, recovery_dir, store_from_config
+    if not (recovery_dir(CONFIG) / "index.sqlite3").is_file():
+        print("The recovery store is empty (RECOVERY_STORE with RUNTIME_GUARD fills it).")
+        sys.exit(1)
+    store = store_from_config(CONFIG)
+    try:
+        items = store.damaged(args.recover_under)
+        if not items:
+            print("No missing or encrypted-looking file has a copy in the recovery store.")
+            return
+        print(f"{len(items)} damaged file(s) with a copy:")
+        for line in iter_damaged_text(items):
+            print(line)
+        if args.recover:
+            dest = Path(args.recover).expanduser()
+            if dest.exists() and any(dest.iterdir()):
+                print(f"❌ {dest} is not empty; give a new folder (nothing is overwritten).")
+                sys.exit(1)
+            result = store.restore(items, dest)
+            logger.warning("RECOVERED %d file(s) into %s", len(result["restored"]), dest,
+                           extra={"event": "recovery_restore"})
+            print(f"✅ Restored {len(result['restored'])} file(s) into {dest}. "
+                  "Check them, then move them back yourself.")
+            for problem in result["failed"]:
+                print(f"❌ {problem}")
+            if result["failed"]:
+                sys.exit(1)
+    finally:
+        store.close()
+
+
 def _protection_command(args, scanner) -> bool:
     """Cache, canaries, key backup and quarantine. True when one ran."""
     # --- protection utilities -------------------------------------------------
@@ -895,6 +937,10 @@ def _protection_command(args, scanner) -> bool:
 
     if args.resume_pid or args.unlock_folders:
         _release_containment(args)
+        return True
+
+    if args.recover or args.recover_list:
+        _recover_files(args)
         return True
 
     if args.export_key or args.import_key:

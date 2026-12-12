@@ -252,6 +252,8 @@ class RuntimeGuard:
         self.may_stop = may_stop
         self.verdicts: List[Verdict] = []
         self.events_seen = 0
+        self.recorder: Optional[Any] = None       # core.recovery.Recorder, when on
+        self._baseline: Optional[threading.Thread] = None
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._own = os.getpid()
@@ -266,6 +268,8 @@ class RuntimeGuard:
         if not self.source.available():
             return False
         self._stop.clear()
+        if self.recorder is not None:
+            self.recorder.start()
         self._thread = threading.Thread(target=self._loop, name="aegis-runtime-guard",
                                         daemon=True)
         self._thread.start()
@@ -281,11 +285,34 @@ class RuntimeGuard:
             self.source.close()
         except Exception:
             pass
+        if self.recorder is not None:
+            self.recorder.stop()
+            self.recorder.store.close()
 
     def status(self) -> Dict[str, Any]:
-        return {"running": self.running, "source": self.source.name,
-                "events": self.events_seen, "tracked": self.tracker.tracked(),
-                "tripped": [v.pid for v in self.verdicts]}
+        out = {"running": self.running, "source": self.source.name,
+               "events": self.events_seen, "tracked": self.tracker.tracked(),
+               "tripped": [v.pid for v in self.verdicts]}
+        if self.recorder is not None:
+            out["recovery"] = dict(self.recorder.store.stats(), dropped=self.recorder.dropped)
+        return out
+
+    def take_baseline(self, roots: Sequence[str], skip: Sequence[str] = ()) -> None:
+        """Copy the protected folders into the recovery store in the background."""
+        if self.recorder is None:
+            return
+        store = self.recorder.store
+
+        def run() -> None:
+            try:
+                n = store.baseline(roots, skip)
+                logger.info("File recovery: baseline copied %d file(s) (%d MB used).", n,
+                            store.used_bytes() >> 20)
+            except Exception:
+                logger.exception("File recovery baseline failed")
+        self._baseline = threading.Thread(target=run, name="aegis-recovery-baseline",
+                                          daemon=True)
+        self._baseline.start()
 
     def handle(self, batch: Sequence[FileEvent]) -> List[Verdict]:
         """Process one batch (the loop calls this; tests call it directly)."""
@@ -294,6 +321,8 @@ class RuntimeGuard:
             if event.pid == self._own:
                 continue
             self.events_seen += 1
+            if self.recorder is not None:              # keep the last good copy
+                self.recorder.offer(event.path, event.encrypted, event.pid)
             try:
                 verdict = self.tracker.feed(event)
             except Exception:                          # one bad event never stops the guard
@@ -317,6 +346,11 @@ class RuntimeGuard:
             except Exception as e:
                 outcome = {"stopped": [], "skipped": [], "failed": [f"{type(e).__name__}: {e}"],
                            "pids": []}
+        if self.recorder is not None:          # its half-encrypted writes are no copy
+            try:
+                self.recorder.forget([verdict.pid, *list(outcome.get("pids") or [])])
+            except Exception:
+                logger.exception("Recovery store could not drop the stopped process's copies")
         logger.critical("RUNTIME PROTECTION: %s. Action: %s", verdict.summary(),
                         _outcome_text(outcome), extra={"event": "runtime_trip",
                                                        "pid": verdict.pid})
@@ -408,5 +442,14 @@ def guard_from_config(config: Mapping[str, Any]) -> Optional[RuntimeGuard]:
     if source is None:
         logger.warning("Runtime protection is on but no event source works here.")
         return None
-    return RuntimeGuard(source, tracker_from_config(config), make_stopper(config),
-                        make_on_trip(config))
+    guard = RuntimeGuard(source, tracker_from_config(config), make_stopper(config),
+                         make_on_trip(config))
+    if config.get("recovery_store"):
+        from core.recovery import Recorder, recovery_dir, store_from_config
+        try:
+            guard.recorder = Recorder(store_from_config(config))
+            guard.take_baseline(dirs, skip=[str(recovery_dir(config))])
+        except Exception:
+            logger.exception("File recovery store could not start; protection runs without it")
+            guard.recorder = None
+    return guard

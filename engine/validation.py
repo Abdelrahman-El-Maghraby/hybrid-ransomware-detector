@@ -65,6 +65,9 @@ NUMBERS: Dict[str, Tuple[str, Optional[float], Optional[float]]] = {
     "runtime_guard_window_seconds": ("RUNTIME_GUARD_WINDOW_SECONDS", 1, 600),
     "runtime_guard_encrypted_files": ("RUNTIME_GUARD_ENCRYPTED_FILES", 2, 10_000),
     "runtime_guard_note_files": ("RUNTIME_GUARD_NOTE_FILES", 1, 10_000),
+    "recovery_max_mb": ("RECOVERY_MAX_MB", 16, 1_048_576),
+    "recovery_max_file_mb": ("RECOVERY_MAX_FILE_MB", 1, 4096),
+    "recovery_versions": ("RECOVERY_VERSIONS", 1, 100),
     "cloud_spool_days": ("CLOUD_SPOOL_DAYS", 1, 365),
     "cloud_spool_max_mb": ("CLOUD_SPOOL_MAX_MB", 1, 1_048_576),
 }
@@ -276,6 +279,28 @@ def _runtime_guard(cfg: Mapping[str, Any], errors: List[str], warnings: List[str
                               f"{', '.join(ACTIONS)}")
 
 
+
+def _recovery(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> None:
+    """File recovery store (core/recovery.py): fed by runtime protection."""
+    if not cfg.get("recovery_store"):
+        return
+    if not cfg.get("runtime_guard"):
+        warnings.append("RECOVERY_STORE is on but RUNTIME_GUARD is off: nothing feeds the "
+                        "store, so no copies are kept")
+        return
+    from core.folder_watch import split_dirs
+    store = os.path.realpath(str(cfg.get("recovery_dir") or ""))
+    for d in split_dirs(cfg.get("runtime_guard_dirs")) or split_dirs(cfg.get("watch_dirs")):
+        real = os.path.realpath(d)
+        if store == real or store.startswith(real.rstrip(os.sep) + os.sep):
+            errors.append(f"RECOVERY_DIR is inside the protected folder {d}: ransomware "
+                          "walking that folder would reach the copies; put it elsewhere")
+    if not (hasattr(os, "geteuid") and os.geteuid() == 0):
+        warnings.append("The recovery store belongs to the same user as the files it "
+                        "protects: ransomware running as that user can delete it too "
+                        "(docs/RUNTIME_PROTECTION.md section 7)")
+
+
 _BUCKET = r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
 _PREFIX = r"^[A-Za-z0-9!_.*'()-]+(/[A-Za-z0-9!_.*'()-]+)*$"
 
@@ -478,6 +503,6 @@ def _intel(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> No
 
 Check = Callable[[Mapping[str, Any], List[str], List[str]], None]
 CHECKS: Tuple[Check, ...] = (_numbers, _choices, _urls, _canary, _imap, _email, _watch,
-                             _runtime_guard, _cloud,
+                             _runtime_guard, _recovery, _cloud,
                              _sandbox_wait,
                              _paths, _conflicts, _worker_memory, _profile, _intel)

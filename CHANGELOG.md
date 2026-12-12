@@ -21,6 +21,13 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 - `tools/encryption_simulator.py`: a harmless test encryptor that works only in
   a marked folder under the system temporary folder.
 - CI runs the fanotify tests as root on Linux.
+- File recovery (`RECOVERY_STORE`, needs `RUNTIME_GUARD`): a baseline copy of
+  the protected files and a copy of every later good write, in a private,
+  content-addressed, size-capped store (`core/recovery.py`). Copies written by a
+  process the guard stopped are dropped, so a half-encrypted file is never the
+  one restored. `--recover-list` and `--recover DEST` (into a new folder, never
+  overwriting) also list `partial` files whose start became random in part
+  (intermittent encryption, or an encryptor stopped mid-file). New defaults: 1024 MB total, 32 MB per file, 3 copies per file.
 
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 
