@@ -117,6 +117,29 @@ def _looks_encrypted(data: bytes) -> bool:
     return detect_format(head) == "unknown"
 
 
+def _newly_random(now: bytes, before: bytes) -> bool:
+    """True when a 1 KiB block at the start of `now` is random although the same
+    block of the good copy `before` was not: a file that was encrypted only in
+    part, as intermittent encryption does, or that a writer was stopped in the
+    middle of. Only an unknown-format file counts, as in _looks_encrypted."""
+    from detectors.file_integrity import (
+        HEAD_BYTES,
+        MIN_RANDOMNESS_SAMPLE,
+        detect_format,
+        encrypted_container_format,
+        looks_random,
+    )
+    now, before = now[:HEAD_BYTES], before[:HEAD_BYTES]
+    if not now or encrypted_container_format(now) or detect_format(now) != "unknown":
+        return False
+    step = MIN_RANDOMNESS_SAMPLE
+    for off in range(0, len(now) - step + 1, step):
+        block, old = now[off:off + step], before[off:off + step]
+        if block != old and looks_random(block) and not looks_random(old):
+            return True
+    return False
+
+
 @dataclass
 class StoredVersion:
     path: str
@@ -129,7 +152,7 @@ class StoredVersion:
 @dataclass
 class RecoveryItem:
     path: str
-    state: str                     # "missing" or "encrypted"
+    state: str                     # "missing", "encrypted" or "partial"
     version: StoredVersion
 
 
@@ -323,7 +346,9 @@ class RecoveryStore:
         return data
 
     def damaged(self, under: Sequence[str] = ()) -> List[RecoveryItem]:
-        """Stored paths whose file is now missing or encrypted-looking."""
+        """Stored paths whose file is now missing or encrypted-looking, or was
+        changed since its good copy so that part of its start is now random
+        ("partial": intermittent encryption, or a writer stopped mid-file)."""
         prefixes = [os.path.abspath(u) for u in under]
         out = []
         for path in self.paths():
@@ -338,9 +363,27 @@ class RecoveryStore:
                 continue
             from detectors.file_integrity import HEAD_BYTES
             head = _read_regular(path, 1 << 62, HEAD_BYTES)
-            if head is not None and _looks_encrypted(head):
+            if head is None:
+                continue
+            if _looks_encrypted(head):
                 out.append(RecoveryItem(path, "encrypted", version))
+            elif self._partly_encrypted(path, head, version):
+                out.append(RecoveryItem(path, "partial", version))
         return out
+
+    def _partly_encrypted(self, path: str, head: bytes, version: StoredVersion) -> bool:
+        try:
+            unchanged = (os.path.getsize(path) == version.size
+                         and os.path.getmtime(path) == version.mtime)
+        except OSError:
+            return False
+        if unchanged or hashlib.sha256(head).hexdigest() == version.sha256:
+            return False
+        try:
+            before = self.read(version)
+        except (OSError, ValueError, zlib.error):
+            return False
+        return _newly_random(head, before)
 
     def restore(self, items: Iterable[RecoveryItem], dest: Path) -> Dict[str, List[str]]:
         """Write each item's stored copy under `dest`, mirroring its path. Never

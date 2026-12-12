@@ -250,7 +250,11 @@ so the files encrypted before the stop can be restored (`core/recovery.py`).
   go first and a file's only copy goes last. Every copy is checked against its
   SHA-256 when it is read back.
 - **Restore.** `--recover-list` shows the files that are now missing or
-  encrypted-looking and have a copy; `--recover DEST` writes those copies into the
+  encrypted-looking and have a copy, plus `partial` files: changed since their
+  good copy so that a 1 KiB block at their start is now random where the copy's
+  was not (intermittent encryption, or an encryptor stopped mid-file). Only
+  unknown-format files count, so a document saved as a ZIP-based format is not
+  listed; `--recover DEST` writes those copies into the
   new, empty folder `DEST`, mirroring the original paths. Nothing is overwritten;
   you check the files and move them back. `--recover-under DIR` limits both to
   one folder.

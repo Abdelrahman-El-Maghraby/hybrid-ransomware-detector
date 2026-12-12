@@ -136,6 +136,31 @@ def test_baseline_newest_first_within_budget_and_skips(tmp_path):
     assert str(root / "f4.txt") in kept and str(root / "f0.txt") not in kept
 
 
+def test_partly_encrypted_file_is_found(tmp_path):
+    """Intermittent encryption, or a writer stopped after its first piece: only
+    the start of the file is random, which the whole-head test does not see."""
+    import io
+    import zipfile
+    root = tmp_path / "docs"
+    root.mkdir()
+    part, edited, zipped, same = (root / n for n in ("part.txt", "edit.txt", "z.txt", "same.txt"))
+    for f in (part, edited, zipped, same):
+        f.write_bytes(TEXT)
+    s = store(tmp_path)
+    s.baseline([str(root)])
+    part.write_bytes(os.urandom(2048) + TEXT[2048:])  # first 2 KiB only
+    assert not R._looks_encrypted(part.read_bytes())
+    edited.write_bytes(TEXT + b"a normal edit\n" * 50)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("r.bin", os.urandom(6000))
+    zipped.write_bytes(buf.getvalue())             # a known format is not counted
+    items = s.damaged([str(root)])
+    assert [(Path(i.path).name, i.state) for i in items] == [("part.txt", "partial")]
+    res = s.restore(items, tmp_path / "out")
+    assert [Path(p).read_bytes() for p in res["restored"]] == [TEXT]
+
+
 def test_damaged_and_restore_never_overwrite(tmp_path):
     root = tmp_path / "docs"
     root.mkdir()
