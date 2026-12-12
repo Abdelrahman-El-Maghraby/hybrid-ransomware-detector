@@ -347,8 +347,9 @@ class RecoveryStore:
 
     def damaged(self, under: Sequence[str] = ()) -> List[RecoveryItem]:
         """Stored paths whose file is now missing or encrypted-looking, or was
-        changed since its good copy so that part of its start is now random
-        ("partial": intermittent encryption, or a writer stopped mid-file)."""
+        changed since its good copy so that part of its start is now random or
+        it is now empty ("partial": intermittent encryption, or a writer stopped
+        mid-file, after it truncated the file and before it wrote)."""
         prefixes = [os.path.abspath(u) for u in under]
         out = []
         for path in self.paths():
@@ -365,7 +366,9 @@ class RecoveryStore:
             head = _read_regular(path, 1 << 62, HEAD_BYTES)
             if head is None:
                 continue
-            if _looks_encrypted(head):
+            if not head and version.size > 0:
+                out.append(RecoveryItem(path, "partial", version))
+            elif _looks_encrypted(head):
                 out.append(RecoveryItem(path, "encrypted", version))
             elif self._partly_encrypted(path, head, version):
                 out.append(RecoveryItem(path, "partial", version))
