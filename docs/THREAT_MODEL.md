@@ -78,13 +78,17 @@ Windows Job Object sets both JOB_OBJECT_LIMIT_PROCESS_MEMORY and
 JOB_OBJECT_LIMIT_JOB_MEMORY, so the worker and the helper programs it starts
 (7-Zip, unar, pdftoppm, Tesseract, box-js; they join the job) share one total
 limit, and the macOS watchdog adds the memory of the worker's tracked helpers.
+On Linux (PR-M1 option C, part 5.12) the parent also reads the resident memory of
+each busy worker's process group, which its helpers inherit, four times a second
+and stops the group when the total is over the limit on two reads in a row.
 
-*Residual:* on Linux the limit is still per process: each helper inherits its own
-copy of RLIMIT_AS (a per-worker cgroup would need host delegation; the Docker and
-Kubernetes deployments add the container memory limit, `AEGIS_ANALYSIS_MEMORY`).
-On macOS a helper reparented before the tracker saw it (L-E5) is not counted, and
-a burst of allocation between two watchdog reads can go above the limit for up to
-0.25 s. A determined attacker can still make one file slow up
+*Residual:* on Linux a helper that leaves the worker's process group is neither
+counted nor stopped (none of the bundled helpers does; a per-worker cgroup would
+need host delegation), and the total can pass the limit for up to two reads
+(about 0.5 s); the Docker and Kubernetes deployments add the container memory
+limit, `AEGIS_ANALYSIS_MEMORY`. On macOS a helper reparented before the tracker saw
+it (L-E5) is not counted, and a burst of allocation between two watchdog reads can
+go above the limit for up to 0.25 s. A determined attacker can still make one file slow up
 to the time limit.
 
 ### 2. Escape the extraction sandbox (path traversal, links)

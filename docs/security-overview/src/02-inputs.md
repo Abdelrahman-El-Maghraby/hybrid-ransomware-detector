@@ -71,9 +71,10 @@ code; `engine/validation.py` bounds the ones that can be set.
 | Linux arm64, Windows arm64, macOS Intel | [[pending]]: no runner |
 | Desktop GUI on a real display | [[pending]]: only headless widget tests ran |
 
-Platform-specific mechanisms: worker memory limits use `RLIMIT_AS` on Linux, a Job Object on
-Windows and a parent-side resident-memory watchdog every 0.25 s on macOS (which does not
-enforce `RLIMIT_AS`). Containment uses `/proc` on Linux, `lsof` on macOS and the Restart
+Platform-specific mechanisms: worker memory limits use `RLIMIT_AS` and a parent-side
+watchdog over the worker's process group (helpers included) every 0.25 s on Linux, a Job
+Object on Windows and a parent-side resident-memory watchdog every 0.25 s on macOS (which
+does not enforce `RLIMIT_AS`). Containment uses `/proc` on Linux, `lsof` on macOS and the Restart
 Manager API on Windows. TLSH has no Windows wheel, so a pure-Python port is used there.
 
 ## Dependencies

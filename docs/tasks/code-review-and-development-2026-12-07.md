@@ -364,7 +364,7 @@ push, report, then wait for the owner's word to start the next one.
 | 5.9 | D1: speed up the slowest layers with identical results | decision 6 | done (Claude Duet test run, owner's word): branch `dev/5.9-layer-speed-claude-duet`, draft PR #96 into the 5.8 branch (not reviewed, not merged; CI 14/14, coverage job 95.25%); the script layer skips a marker search that cannot match on ASCII text (3.2 MB PowerShell: 1.49 s to 0.42 s); results identical on 552 files; 2,828 passed, 86 skipped, 0 failed (VERIFICATION_MATRIX section 39); no new CR finding |
 | 5.10 | B1: new YARA rules with inert positives and benign negatives | decision 6 | done (Claude Duet test run, owner's word "don't postpone"): branch `dev/5.10-yara-rules-claude-duet`, draft PR #97 into the 5.9 branch (not reviewed, not merged; CI 14/14, coverage job 95.25%); six rules: ClickFix paste-and-run pages, `.url` shortcuts to remote programs or shares, `search-ms:` WebDAV links, `.msc` consoles that run a script, ESXi VM shutdown before encryption, data-theft extortion notes; no weight, threshold or layer changed; 552 files before and after: only the 14 inert B1 examples changed, no new false positive; raw sweep of the new rules over 174,376 benign files: 0 matches; 2,898 passed, 86 skipped, 0 failed (VERIFICATION_MATRIX section 39); **not measured on real samples** (waits on M1 in the isolated VM), so a starting point; owner questions: add `.url` and `.msc` to `SUPPORTED_EXTENSIONS`, and the GUI smoke test that writes a `.env` into the checkout |
 | 5.11 | A4: split the largest modules where Stage 3 shows a real cost | decision 6 | done (Claude Duet test run, owner's word): branch `dev/5.11-module-split-review-claude-duet`, draft PR #98 into the 5.10 branch (not reviewed, not merged); **no split**: Stage 3 (parts 3.8 to 3.11) recorded no size or complexity cost for the four largest modules, only CR-33, CR-34 and CR-35, fixed in Stage 4 as local changes; no function passes the CI complexity limit (19); documentation only, no code changed (VERIFICATION_MATRIX section 39); where a split would start if a later review records a cost is noted there |
-| 5.12 | B2, C1, C2, C3: need owner input (a choice among P1 to P3; a Microsoft test tenant and app registration; an isolated VM or runner; the PR-M1 option C decision) | decision 6 | waiting for the owner |
+| 5.12 | B2, C1, C2, C3: need owner input (a choice among P1 to P3; a Microsoft test tenant and app registration; an isolated VM or runner; the PR-M1 option C decision) | decision 7 | C3 done (Claude Duet test run, owner's word): branch `dev/5.12-linux-memory-cap-claude-duet`, draft PR #99 into the 5.11 branch (not reviewed, not merged); on Linux the parent reads the resident memory of each busy worker's process group (the worker and its helper programs) four times a second and stops the group over the limit; RLIMIT_AS stays; a worker of 256 MB with a helper of 768 MB is now stopped at a 1024 MB limit; 2,909 passed, 86 skipped, 0 failed; regression corpus unchanged (VERIFICATION_MATRIX section 39). C1: the owner creates the Microsoft test tenant and app registration; nothing built yet. B2 and C2: deferred to the final real-malware test (M1) |
 
 ## 12. Findings so far
 
@@ -616,6 +616,11 @@ Notes that are not findings:
   regenerate the hashed uv locks. Owner priority recorded the same day: after the end
   merges nothing may break, so each part keeps away from lines other open PRs change,
   and every merge is followed by the full suite.
+- Decision 7 (2026-12-11, owner's word, Claude Duet test run): for part 5.12 the owner
+  chose to fix C3 (PR-M1 option C: on Linux the worker and its helper programs share
+  one memory limit, as on Windows and macOS); he creates the Microsoft 365 test tenant
+  and app registration for C1 himself, and B2 (P1 to P3) and C2 (the isolated VM, M1)
+  wait for the final test on real malware at the end. Only C3 is built now.
 - Part 3.13: CR-1 to CR-35 written into the findings register (section 7)
   and grouped into five Stage 4 batches (section 12.1). Waiting for decision 5.
 - Part 4.1: done on `fix/4.1-missed-malicious`, PR #77 (base the review

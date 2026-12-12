@@ -183,6 +183,14 @@ section 39 (part 4.2); finding IDs: `docs/FINDINGS_REGISTER.md` section 7.
 
 ### Changed
 
+- Linux: the worker and the helper programs it starts (7-Zip, unar, pdftoppm,
+  Tesseract, box-js) now share one memory limit, as on Windows and macOS (PR-M1
+  option C; part 5.12, Claude Duet test run, draft PR, not merged). The parent
+  reads the resident memory of each busy worker's process group four times a
+  second and stops the group when it is over `WORKER_MEMORY_MB` on two reads in a
+  row; RLIMIT_AS still caps each process. A file whose helpers legitimately need
+  much memory can now end as `scan_failed` with a memory reason on Linux too.
+
 - Type checks (A2): mypy also checks the GUI (`aegis_gui`), the tools and the
   CLI (`RansomwareScanner.py`), 99 files instead of 71, in the quality job. The
   37 errors it found there were type descriptions, not behaviour: `CONFIG` is
