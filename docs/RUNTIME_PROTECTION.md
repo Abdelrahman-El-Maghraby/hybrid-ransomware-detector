@@ -13,7 +13,8 @@ Status (this pull request):
 | Linux, root | fanotify (kernel names the writer) | **Built and tested** (CI runs it as root) |
 | Linux, not root | file events + open-files lookup (`/proc`) | Built and tested, best effort |
 | Windows | file events + Restart Manager lookup | Built and tested, best effort |
-| Windows | ETW kernel-file provider, or a minifilter driver | **Designed only** (below) |
+| Windows, administrator | ETW kernel-file provider (kernel names the writer) | **Built and tested** (CI runs it on the Windows runner, as administrator) |
+| Windows | minifilter driver (blocks before the write) | **Designed only** (below) |
 | macOS | FSEvents + `lsof` lookup | Built and tested, best effort |
 | macOS | Endpoint Security | **Designed only**; needs an Apple entitlement (below) |
 
@@ -130,13 +131,19 @@ antivirus processes) are left out of the lookup, so an antivirus scanning the
 same new files does not hide the writer. It needs no special rights and is the
 fallback everywhere.
 
-### 3.3 Windows: ETW or a minifilter (designed, not built)
+### 3.3 Windows: ETW (built) and a minifilter (designed, not built)
 
 Two ways to learn the writer's PID before the next poll:
 
 - **ETW, `Microsoft-Windows-Kernel-File` provider** (GUID
-  `EDD08927-9CC4-4E65-B970-C2560FB5C289`), keywords `KERNEL_FILE_KEYWORD_WRITE`
-  (0x20), `..._RENAME_SETLINK_PATH` (0x400) and `..._FILENAME` (0x10). A
+  `EDD08927-9CC4-4E65-B970-C2560FB5C289`), built in `core/runtime_etw.py`.
+  Keywords `FILENAME` (0x10), `FILEIO` (0x20), `CREATE` (0x80), `WRITE`
+  (0x200) and `CREATE_NEW_FILE` (0x1000); events `Create` (12) and
+  `CreateNewFile` (30) give a FileObject its name, `Write` (16) marks it written
+  by the event's process, and `Cleanup` (13) or `SETTLE_SECONDS` (0.5 s, a constant) of
+  quiet finishes the write. Writes by System (pid 4: the lazy writer) and by
+  this tool are ignored. Kernel names (`\Device\HarddiskVolumeN\...`) are
+  mapped to drive letters with `QueryDosDevice`. A
   real-time session (`StartTrace` / `EnableTraceEx2` / `OpenTrace` /
   `ProcessTrace`) delivers `Write` and `Close` events with the process ID and a
   `FileObject` key that maps to a name from `Create` events. It needs
@@ -152,9 +159,10 @@ Two ways to learn the writer's PID before the next poll:
   with an altitude in the anti-virus range. It is the only way on Windows to
   stop the first file, and it is out of scope for a Python project.
 
-Planned order: ETW first (no driver, same tracker), behind
-`RUNTIME_GUARD_SOURCE=etw`, with tests on the Windows CI runner (which runs as
-administrator). Until then, turn on **Controlled Folder Access**
+ETW is used automatically as administrator (`RUNTIME_GUARD_SOURCE=auto`) or
+forced with `RUNTIME_GUARD_SOURCE=etw`. It still observes after the fact, so
+the files written before the trip are lost until recovery brings them back.
+Until a minifilter exists, also turn on **Controlled Folder Access**
 (`controlled_folder_access` in `RUNTIME_GUARD_RESPONSE` or `CANARY_RESPONSE`),
 which blocks unknown programs from writing to protected folders.
 
@@ -218,7 +226,7 @@ blocking hook (fanotify permission events, a minifilter, Endpoint Security
 |---|---|---|
 | `RUNTIME_GUARD` | off | Run the guard in background mode |
 | `RUNTIME_GUARD_DIRS` | `WATCH_DIRS` | Folders to protect (`;`, also `:` outside Windows) |
-| `RUNTIME_GUARD_SOURCE` | `auto` | `fanotify`, `watchdog` or `auto` (fanotify if it works) |
+| `RUNTIME_GUARD_SOURCE` | `auto` | `fanotify`, `etw`, `watchdog` or `auto` (fanotify or ETW if it works) |
 | `RUNTIME_GUARD_WINDOW_SECONDS` | 10 | Sliding window per process |
 | `RUNTIME_GUARD_ENCRYPTED_FILES` | 10 | Encrypted-looking files that trip |
 | `RUNTIME_GUARD_NOTE_FILES` | 3 | ... when the same process also wrote a ransom note |

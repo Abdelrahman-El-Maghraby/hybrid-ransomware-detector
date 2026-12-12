@@ -1,0 +1,549 @@
+"""
+Windows event source for runtime protection: Event Tracing for Windows (ETW).
+
+EtwSource opens a private real-time ETW session with the
+Microsoft-Windows-Kernel-File provider. The kernel reports each file opened
+(`Create`, with its name and a FileObject key), each write on that FileObject
+and each close of its last handle (`Cleanup`), and every event carries the ID
+of the process that issued it. So the writer is named by the kernel, like
+fanotify on Linux, and not guessed from who holds files open afterwards.
+
+A file counts when a process wrote to it and then closed it (Cleanup), or, if
+no Cleanup arrives, `SETTLE_SECONDS` after its last write. Its first 64 KiB are
+then read once and judged by the same tracker as every other source.
+
+Needs administrator rights (or the Performance Log Users group). It observes:
+it cannot block a write, so the first files are still lost (file recovery
+brings them back). Blocking before the write needs a file-system minifilter
+driver signed by Microsoft; that is designed in docs/RUNTIME_PROTECTION.md and
+not built.
+
+Only ctypes against advapi32 and tdh; no new dependency. The module imports on
+every platform; the session is only opened on Windows.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import logging
+import os
+import queue
+import string
+import sys
+import threading
+import time
+import uuid
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+
+from core.runtime_guard import EventSource, FileEvent, encrypted_looking, read_head
+
+logger = logging.getLogger("RansomwareScanner.runtime")
+
+SESSION_NAME = "AegisSentinelRuntimeGuard"
+KERNEL_FILE = uuid.UUID("EDD08927-9CC4-4E65-B970-C2560FB5C289")
+# Microsoft-Windows-Kernel-File keywords
+KW_FILENAME = 0x10
+KW_FILEIO = 0x20
+KW_CREATE = 0x80
+KW_WRITE = 0x200
+KW_RENAME_SETLINK_PATH = 0x800
+KW_CREATE_NEW_FILE = 0x1000
+FILE_KEYWORDS = KW_FILENAME | KW_FILEIO | KW_CREATE | KW_WRITE | KW_CREATE_NEW_FILE
+# Event IDs (manifest of Microsoft-Windows-Kernel-File)
+EV_CREATE = 12
+EV_CLEANUP = 13
+EV_WRITE = 16
+EV_CREATE_NEW_FILE = 30
+
+SETTLE_SECONDS = 0.5        # a written file with no Cleanup counts after this quiet time
+MAX_OPEN_OBJECTS = 200_000  # FileObject -> name map; the oldest half is dropped past this
+MAX_QUEUE = 100_000         # raw events waiting for the reader; more are counted as lost
+SYSTEM_PIDS = frozenset({0, 4})     # idle and System: lazy writer and paging I/O
+
+# ETW constants
+WNODE_FLAG_TRACED_GUID = 0x00020000
+EVENT_TRACE_REAL_TIME_MODE = 0x00000100
+EVENT_TRACE_CONTROL_STOP = 1
+EVENT_CONTROL_CODE_ENABLE_PROVIDER = 1
+TRACE_LEVEL_VERBOSE = 5
+PROCESS_TRACE_MODE_REAL_TIME = 0x00000100
+PROCESS_TRACE_MODE_EVENT_RECORD = 0x10000000
+ERROR_ALREADY_EXISTS = 183
+ERROR_ACCESS_DENIED = 5
+ERROR_CANCELLED = 1223
+INVALID_PROCESSTRACE_HANDLE = (1 << 64) - 1 if ctypes.sizeof(ctypes.c_void_p) == 8 \
+    else (1 << 32) - 1
+
+
+# ------------------------------------------------------------------ structures
+class GUID(ctypes.Structure):
+    _fields_ = [("Data1", ctypes.c_uint32), ("Data2", ctypes.c_uint16),
+                ("Data3", ctypes.c_uint16), ("Data4", ctypes.c_ubyte * 8)]
+
+    @classmethod
+    def of(cls, u: uuid.UUID) -> GUID:
+        g = cls()
+        ctypes.memmove(ctypes.byref(g), u.bytes_le, 16)
+        return g
+
+
+class WNODE_HEADER(ctypes.Structure):
+    _fields_ = [("BufferSize", ctypes.c_uint32), ("ProviderId", ctypes.c_uint32),
+                ("HistoricalContext", ctypes.c_uint64), ("TimeStamp", ctypes.c_int64),
+                ("Guid", GUID), ("ClientContext", ctypes.c_uint32), ("Flags", ctypes.c_uint32)]
+
+
+class EVENT_TRACE_PROPERTIES(ctypes.Structure):
+    _fields_ = [("Wnode", WNODE_HEADER), ("BufferSize", ctypes.c_uint32),
+                ("MinimumBuffers", ctypes.c_uint32), ("MaximumBuffers", ctypes.c_uint32),
+                ("MaximumFileSize", ctypes.c_uint32), ("LogFileMode", ctypes.c_uint32),
+                ("FlushTimer", ctypes.c_uint32), ("EnableFlags", ctypes.c_uint32),
+                ("AgeLimit", ctypes.c_int32), ("NumberOfBuffers", ctypes.c_uint32),
+                ("FreeBuffers", ctypes.c_uint32), ("EventsLost", ctypes.c_uint32),
+                ("BuffersWritten", ctypes.c_uint32), ("LogBuffersLost", ctypes.c_uint32),
+                ("RealTimeBuffersLost", ctypes.c_uint32), ("LoggerThreadId", ctypes.c_void_p),
+                ("LogFileNameOffset", ctypes.c_uint32), ("LoggerNameOffset", ctypes.c_uint32)]
+
+
+class EVENT_DESCRIPTOR(ctypes.Structure):
+    _fields_ = [("Id", ctypes.c_ushort), ("Version", ctypes.c_ubyte),
+                ("Channel", ctypes.c_ubyte), ("Level", ctypes.c_ubyte),
+                ("Opcode", ctypes.c_ubyte), ("Task", ctypes.c_ushort),
+                ("Keyword", ctypes.c_uint64)]
+
+
+class EVENT_HEADER(ctypes.Structure):
+    _fields_ = [("Size", ctypes.c_ushort), ("HeaderType", ctypes.c_ushort),
+                ("Flags", ctypes.c_ushort), ("EventProperty", ctypes.c_ushort),
+                ("ThreadId", ctypes.c_uint32), ("ProcessId", ctypes.c_uint32),
+                ("TimeStamp", ctypes.c_int64), ("ProviderId", GUID),
+                ("EventDescriptor", EVENT_DESCRIPTOR), ("ProcessorTime", ctypes.c_uint64),
+                ("ActivityId", GUID)]
+
+
+class ETW_BUFFER_CONTEXT(ctypes.Structure):
+    _fields_ = [("ProcessorIndex", ctypes.c_ushort), ("LoggerId", ctypes.c_ushort)]
+
+
+class EVENT_RECORD(ctypes.Structure):
+    _fields_ = [("EventHeader", EVENT_HEADER), ("BufferContext", ETW_BUFFER_CONTEXT),
+                ("ExtendedDataCount", ctypes.c_ushort), ("UserDataLength", ctypes.c_ushort),
+                ("ExtendedData", ctypes.c_void_p), ("UserData", ctypes.c_void_p),
+                ("UserContext", ctypes.c_void_p)]
+
+
+class EVENT_TRACE_HEADER(ctypes.Structure):
+    _fields_ = [("Size", ctypes.c_ushort), ("FieldTypeFlags", ctypes.c_ushort),
+                ("Version", ctypes.c_uint32), ("ThreadId", ctypes.c_uint32),
+                ("ProcessId", ctypes.c_uint32), ("TimeStamp", ctypes.c_int64),
+                ("Guid", GUID), ("ProcessorTime", ctypes.c_uint64)]
+
+
+class EVENT_TRACE(ctypes.Structure):
+    _fields_ = [("Header", EVENT_TRACE_HEADER), ("InstanceId", ctypes.c_uint32),
+                ("ParentInstanceId", ctypes.c_uint32), ("ParentGuid", GUID),
+                ("MofData", ctypes.c_void_p), ("MofLength", ctypes.c_uint32),
+                ("ClientContext", ctypes.c_uint32)]
+
+
+class SYSTEMTIME(ctypes.Structure):
+    _fields_ = [(n, ctypes.c_ushort) for n in ("wYear", "wMonth", "wDayOfWeek", "wDay",
+                                               "wHour", "wMinute", "wSecond",
+                                               "wMilliseconds")]
+
+
+class TIME_ZONE_INFORMATION(ctypes.Structure):
+    _fields_ = [("Bias", ctypes.c_int32), ("StandardName", ctypes.c_uint16 * 32),
+                ("StandardDate", SYSTEMTIME), ("StandardBias", ctypes.c_int32),
+                ("DaylightName", ctypes.c_uint16 * 32), ("DaylightDate", SYSTEMTIME),
+                ("DaylightBias", ctypes.c_int32)]
+
+
+class TRACE_LOGFILE_HEADER(ctypes.Structure):
+    _fields_ = [("BufferSize", ctypes.c_uint32), ("Version", ctypes.c_uint32),
+                ("ProviderVersion", ctypes.c_uint32), ("NumberOfProcessors", ctypes.c_uint32),
+                ("EndTime", ctypes.c_int64), ("TimerResolution", ctypes.c_uint32),
+                ("MaximumFileSize", ctypes.c_uint32), ("LogFileMode", ctypes.c_uint32),
+                ("BuffersWritten", ctypes.c_uint32), ("LogInstanceGuid", GUID),
+                ("LoggerName", ctypes.c_wchar_p), ("LogFileName", ctypes.c_wchar_p),
+                ("TimeZone", TIME_ZONE_INFORMATION), ("BootTime", ctypes.c_int64),
+                ("PerfFreq", ctypes.c_int64), ("StartTime", ctypes.c_int64),
+                ("ReservedFlags", ctypes.c_uint32), ("BuffersLost", ctypes.c_uint32)]
+
+
+EVENT_RECORD_CALLBACK = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)(
+    None, ctypes.POINTER(EVENT_RECORD))
+
+
+def _dll(name: str) -> Any:
+    win_dll: Any = getattr(ctypes, "WinDLL", None)
+    if win_dll is None:
+        raise OSError("Windows only")
+    return win_dll(name, use_last_error=True)
+
+
+def _last_error() -> int:
+    return int(getattr(ctypes, "get_last_error", lambda: 0)())
+
+
+class EVENT_TRACE_LOGFILEW(ctypes.Structure):
+    _fields_ = [("LogFileName", ctypes.c_wchar_p), ("LoggerName", ctypes.c_wchar_p),
+                ("CurrentTime", ctypes.c_int64), ("BuffersRead", ctypes.c_uint32),
+                ("ProcessTraceMode", ctypes.c_uint32), ("CurrentEvent", EVENT_TRACE),
+                ("LogfileHeader", TRACE_LOGFILE_HEADER), ("BufferCallback", ctypes.c_void_p),
+                ("BufferSize", ctypes.c_uint32), ("Filled", ctypes.c_uint32),
+                ("EventsLost", ctypes.c_uint32), ("EventRecordCallback", EVENT_RECORD_CALLBACK),
+                ("IsKernelTrace", ctypes.c_uint32), ("Context", ctypes.c_void_p)]
+
+
+class PROPERTY_DATA_DESCRIPTOR(ctypes.Structure):
+    _fields_ = [("PropertyName", ctypes.c_uint64), ("ArrayIndex", ctypes.c_uint32),
+                ("Reserved", ctypes.c_uint32)]
+
+
+# ------------------------------------------------------------------ helpers
+def device_map(query: Optional[Callable[[str], str]] = None) -> Dict[str, str]:
+    """Kernel device prefix -> drive, e.g. '\\device\\harddiskvolume3' -> 'C:'."""
+    out: Dict[str, str] = {}
+    if query is None:
+        if sys.platform != "win32":
+            return out
+        k32 = _dll("kernel32")
+
+        def query(drive: str) -> str:
+            buf = ctypes.create_unicode_buffer(1024)
+            n = k32.QueryDosDeviceW(drive, buf, len(buf))
+            return buf.value if n else ""
+    for letter in string.ascii_uppercase:
+        target = query(letter + ":")
+        if target:
+            out[target.rstrip("\\").lower()] = letter + ":"
+    return out
+
+
+def dos_path(nt_path: str, devices: Dict[str, str]) -> str:
+    """'\\Device\\HarddiskVolume3\\x\\y' -> 'C:\\x\\y'; '' when no drive maps it."""
+    low = nt_path.lower()
+    for prefix, drive in devices.items():
+        if low == prefix or low.startswith(prefix + "\\"):
+            return drive + nt_path[len(prefix):]
+    if low.startswith("\\??\\"):
+        return nt_path[4:]
+    return ""
+
+
+def is_admin() -> bool:
+    if sys.platform != "win32":
+        return False
+    try:
+        return bool(_dll("shell32").IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+class _Tracked:
+    """What the source knows about one written file."""
+    __slots__ = ("pid", "path", "last", "closed")
+
+    def __init__(self, pid: int, path: str, last: float):
+        self.pid, self.path, self.last, self.closed = pid, path, last, False
+
+
+class FileWrites:
+    """Turns raw Create / Write / Cleanup records into finished writes.
+
+    Pure logic so it can be tested on every platform: feed() takes
+    (event id, pid, file object, name) and ready() returns the (pid, path)
+    pairs whose writes are finished."""
+
+    def __init__(self, roots: Sequence[str], devices: Dict[str, str],
+                 settle: float = SETTLE_SECONDS, own_pid: Optional[int] = None):
+        self.roots = [os.path.normcase(os.path.abspath(r)).rstrip("\\/") for r in roots]
+        self.devices = devices
+        self.settle = settle
+        self.own = os.getpid() if own_pid is None else own_pid
+        self._names: Dict[int, str] = {}                  # FileObject -> DOS path, in roots
+        self._dirty: Dict[Tuple[int, int], _Tracked] = {}  # (pid, FileObject) -> write
+
+    def _inside(self, path: str) -> bool:
+        p = os.path.normcase(path)
+        return any(p == r or p.startswith(r + os.sep) for r in self.roots)
+
+    def feed(self, event_id: int, pid: int, file_object: int, name: str, now: float) -> None:
+        if event_id in (EV_CREATE, EV_CREATE_NEW_FILE):
+            path = dos_path(name, self.devices) if name else ""
+            if path and self._inside(path):
+                if len(self._names) >= MAX_OPEN_OBJECTS:
+                    for k in list(self._names)[: MAX_OPEN_OBJECTS // 2]:
+                        del self._names[k]
+                self._names[file_object] = path
+            else:
+                self._names.pop(file_object, None)          # a reused FileObject
+        elif event_id == EV_WRITE:
+            if pid in SYSTEM_PIDS or pid == self.own:
+                return
+            known = self._names.get(file_object)
+            if known:
+                t = self._dirty.get((pid, file_object))
+                if t is None:
+                    self._dirty[(pid, file_object)] = _Tracked(pid, known, now)
+                else:
+                    t.last, t.closed = now, False
+        elif event_id == EV_CLEANUP:
+            for (_pid, fo), t in self._dirty.items():
+                if fo == file_object:
+                    t.closed = True
+                    t.last = now
+
+    def ready(self, now: float) -> List[Tuple[int, str]]:
+        out = []
+        for key, t in list(self._dirty.items()):
+            if t.closed or now - t.last >= self.settle:
+                out.append((t.pid, t.path))
+                del self._dirty[key]
+        return out
+
+
+# ------------------------------------------------------------------ the session
+class EtwSession:
+    """A private real-time ETW session. Windows only."""
+
+    def __init__(self, name: str = SESSION_NAME, flush_seconds: int = 1):
+        self.name = name
+        self.flush_seconds = max(1, int(flush_seconds))
+        self.handle = ctypes.c_uint64(0)
+        self.trace = ctypes.c_uint64(INVALID_PROCESSTRACE_HANDLE)
+        self._callback: Any = None
+        self._props_buf: Optional[ctypes.Array] = None
+        self.error = ""
+
+    def _properties(self) -> ctypes.Array:
+        size = ctypes.sizeof(EVENT_TRACE_PROPERTIES) + 2 * (len(self.name) + 1) + 2 * 1024
+        buf = ctypes.create_string_buffer(size)
+        props = EVENT_TRACE_PROPERTIES.from_buffer(buf)
+        props.Wnode.BufferSize = size
+        props.Wnode.Flags = WNODE_FLAG_TRACED_GUID
+        props.Wnode.ClientContext = 1                       # QueryPerformanceCounter
+        props.Wnode.Guid = GUID.of(uuid.uuid4())
+        props.BufferSize = 8                                # KiB: small buffers reach
+        props.MinimumBuffers = 64                           # the reader sooner
+        props.MaximumBuffers = 512
+        props.LogFileMode = EVENT_TRACE_REAL_TIME_MODE
+        props.FlushTimer = self.flush_seconds
+        props.LoggerNameOffset = ctypes.sizeof(EVENT_TRACE_PROPERTIES)
+        return buf
+
+    def start(self, providers: Sequence[Tuple[uuid.UUID, int]]) -> bool:
+        adv = _dll("advapi32")
+        adv.StartTraceW.argtypes = [ctypes.POINTER(ctypes.c_uint64), ctypes.c_wchar_p,
+                                    ctypes.c_void_p]
+        adv.ControlTraceW.argtypes = [ctypes.c_uint64, ctypes.c_wchar_p, ctypes.c_void_p,
+                                      ctypes.c_uint32]
+        adv.EnableTraceEx2.argtypes = [ctypes.c_uint64, ctypes.POINTER(GUID), ctypes.c_uint32,
+                                       ctypes.c_ubyte, ctypes.c_uint64, ctypes.c_uint64,
+                                       ctypes.c_uint32, ctypes.c_void_p]
+        buf = self._properties()
+        rc = adv.StartTraceW(ctypes.byref(self.handle), self.name, buf)
+        if rc == ERROR_ALREADY_EXISTS:                       # left over from a crash
+            adv.ControlTraceW(0, self.name, self._properties(), EVENT_TRACE_CONTROL_STOP)
+            buf = self._properties()
+            rc = adv.StartTraceW(ctypes.byref(self.handle), self.name, buf)
+        if rc != 0:
+            self.error = ("ETW needs administrator rights" if rc == ERROR_ACCESS_DENIED
+                          else f"StartTrace failed ({rc})")
+            return False
+        self._props_buf = buf
+        for guid, keywords in providers:
+            g = GUID.of(guid)
+            rc = adv.EnableTraceEx2(self.handle, ctypes.byref(g),
+                                    EVENT_CONTROL_CODE_ENABLE_PROVIDER, TRACE_LEVEL_VERBOSE,
+                                    keywords, 0, 0, None)
+            if rc != 0:
+                self.error = f"EnableTraceEx2 failed for {guid} ({rc})"
+                self.stop()
+                return False
+        return True
+
+    def run(self, on_record: Callable[[Any], None]) -> None:
+        """Deliver events to on_record until stop(); blocks (run it on a thread)."""
+        adv = _dll("advapi32")
+        adv.OpenTraceW.argtypes = [ctypes.POINTER(EVENT_TRACE_LOGFILEW)]
+        adv.OpenTraceW.restype = ctypes.c_uint64
+        adv.ProcessTrace.argtypes = [ctypes.POINTER(ctypes.c_uint64), ctypes.c_uint32,
+                                     ctypes.c_void_p, ctypes.c_void_p]
+        self._callback = EVENT_RECORD_CALLBACK(on_record)
+        logfile = EVENT_TRACE_LOGFILEW()
+        logfile.LoggerName = self.name
+        logfile.ProcessTraceMode = PROCESS_TRACE_MODE_REAL_TIME | PROCESS_TRACE_MODE_EVENT_RECORD
+        logfile.EventRecordCallback = self._callback
+        self.trace = ctypes.c_uint64(adv.OpenTraceW(ctypes.byref(logfile)))
+        if self.trace.value == INVALID_PROCESSTRACE_HANDLE:
+            self.error = f"OpenTrace failed ({_last_error()})"
+            return
+        rc = adv.ProcessTrace(ctypes.byref(self.trace), 1, None, None)
+        if rc not in (0, ERROR_CANCELLED):
+            self.error = f"ProcessTrace ended ({rc})"
+
+    def events_lost(self) -> int:
+        if self._props_buf is None:
+            return 0
+        adv = _dll("advapi32")
+        buf = self._properties()
+        if adv.ControlTraceW(self.handle, None, buf, 0) != 0:   # EVENT_TRACE_CONTROL_QUERY
+            return 0
+        return int(EVENT_TRACE_PROPERTIES.from_buffer(buf).EventsLost)
+
+    def stop(self) -> None:
+        if sys.platform != "win32":
+            return
+        adv = _dll("advapi32")
+        if self.trace.value != INVALID_PROCESSTRACE_HANDLE:
+            adv.CloseTrace(self.trace)
+            self.trace = ctypes.c_uint64(INVALID_PROCESSTRACE_HANDLE)
+        if self._props_buf is not None:
+            adv.ControlTraceW(self.handle, None, self._properties(), EVENT_TRACE_CONTROL_STOP)
+            self._props_buf = None
+
+
+class TdhReader:
+    """Reads named properties from an event with the Trace Data Helper."""
+
+    def __init__(self) -> None:
+        self.tdh = _dll("tdh")
+        self.tdh.TdhGetPropertySize.argtypes = [ctypes.POINTER(EVENT_RECORD), ctypes.c_uint32,
+                                                ctypes.c_void_p, ctypes.c_uint32,
+                                                ctypes.POINTER(PROPERTY_DATA_DESCRIPTOR),
+                                                ctypes.POINTER(ctypes.c_uint32)]
+        self.tdh.TdhGetProperty.argtypes = [ctypes.POINTER(EVENT_RECORD), ctypes.c_uint32,
+                                            ctypes.c_void_p, ctypes.c_uint32,
+                                            ctypes.POINTER(PROPERTY_DATA_DESCRIPTOR),
+                                            ctypes.c_uint32, ctypes.c_void_p]
+        self._names: Dict[str, ctypes.Array] = {}
+
+    def raw(self, record, name: str) -> Optional[bytes]:
+        wname = self._names.get(name)
+        if wname is None:
+            wname = self._names[name] = ctypes.create_unicode_buffer(name)
+        desc = PROPERTY_DATA_DESCRIPTOR(ctypes.addressof(wname), 0xFFFFFFFF, 0)
+        size = ctypes.c_uint32(0)
+        if self.tdh.TdhGetPropertySize(record, 0, None, 1, ctypes.byref(desc),
+                                       ctypes.byref(size)) != 0 or not size.value:
+            return None
+        buf = ctypes.create_string_buffer(size.value)
+        if self.tdh.TdhGetProperty(record, 0, None, 1, ctypes.byref(desc), size.value,
+                                   buf) != 0:
+            return None
+        return buf.raw
+
+    def number(self, record, name: str) -> Optional[int]:
+        raw = self.raw(record, name)
+        return int.from_bytes(raw, "little") if raw else None
+
+    def text(self, record, name: str) -> str:
+        raw = self.raw(record, name)
+        if not raw:
+            return ""
+        return raw.decode("utf-16-le", "replace").split("\x00", 1)[0]
+
+
+# ------------------------------------------------------------------ the source
+class EtwSource(EventSource):
+    """Kernel-named writers on Windows (administrator)."""
+    name = "etw"
+
+    def __init__(self, roots: Sequence[str], interval: float = 0.1,
+                 settle: float = SETTLE_SECONDS):
+        self.roots = [os.path.abspath(r) for r in roots if os.path.isdir(r)]
+        self.interval = max(0.02, float(interval))
+        self.settle = settle
+        self.error = ""
+        self.lost = 0                          # raw events dropped by this source's queue
+        self._raw: queue.Queue[Tuple[int, int, int, str, float]] = queue.Queue(MAX_QUEUE)
+        self._session: Optional[EtwSession] = None
+        self._thread: Optional[threading.Thread] = None
+        self._names: Dict[int, str] = {}
+
+    def available(self) -> bool:
+        if sys.platform != "win32":
+            self.error = "ETW is Windows only"
+            return False
+        if not self.roots:
+            self.error = "no folder to protect"
+            return False
+        if not is_admin():
+            self.error = "ETW needs administrator rights"
+            return False
+        return True
+
+    def _on_record(self, rec) -> None:
+        try:
+            r = rec.contents
+            eid = r.EventHeader.EventDescriptor.Id
+            if eid not in (EV_CREATE, EV_CREATE_NEW_FILE, EV_WRITE, EV_CLEANUP):
+                return
+            fo = self._tdh.number(rec, "FileObject") or 0
+            name = self._tdh.text(rec, "FileName") if eid in (EV_CREATE,
+                                                               EV_CREATE_NEW_FILE) else ""
+            self._raw.put_nowait((eid, int(r.EventHeader.ProcessId), fo, name,
+                                  time.monotonic()))
+        except queue.Full:
+            self.lost += 1
+        except Exception:                      # never raise into ProcessTrace
+            self.lost += 1
+
+    def _start(self) -> bool:
+        self._tdh = TdhReader()
+        session = EtwSession()
+        if not session.start([(KERNEL_FILE, FILE_KEYWORDS)]):
+            self.error = session.error
+            return False
+        self._session = session
+        self._thread = threading.Thread(target=session.run, args=(self._on_record,),
+                                        name="aegis-etw", daemon=True)
+        self._thread.start()
+        time.sleep(0.5)                        # let ProcessTrace connect
+        return True
+
+    def _name_of(self, pid: int) -> str:
+        if pid not in self._names:
+            from core.containment import process_table
+            try:
+                self._names[pid] = (process_table().get(pid) or (0, ""))[1]
+            except Exception:
+                self._names[pid] = ""
+        return self._names[pid]
+
+    def events(self, stop: threading.Event) -> Iterable[List[FileEvent]]:
+        if not self.available() or (self._session is None and not self._start()):
+            if self.error:
+                logger.warning("Runtime protection: ETW unavailable (%s)", self.error)
+            return
+        writes = FileWrites(self.roots, device_map(), self.settle)
+        while not stop.is_set():
+            stop.wait(self.interval)
+            while True:
+                try:
+                    eid, pid, fo, name, ts = self._raw.get_nowait()
+                except queue.Empty:
+                    break
+                writes.feed(eid, pid, fo, name, ts)
+            batch = []
+            seen: Set[Tuple[int, str]] = set()
+            for pid, path in writes.ready(time.monotonic()):
+                if (pid, path) in seen:
+                    continue
+                seen.add((pid, path))
+                head = read_head(path)
+                batch.append(FileEvent(pid, path, time.monotonic(), "write",
+                                       bool(head) and encrypted_looking(head or b""),
+                                       self._name_of(pid)))
+            if batch:
+                yield batch
+
+    def close(self) -> None:
+        if self._session is not None:
+            self._session.stop()
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+        self._session = None
+        self._thread = None

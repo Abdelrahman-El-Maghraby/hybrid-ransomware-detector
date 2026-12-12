@@ -1,5 +1,15 @@
 # Current task handoff
 
+## Branch `dev/windows-etw-guard-claude-duet` (Claude Duet test, stacked on #104)
+
+- Built: `core/runtime_etw.py` (`EtwSource`, `EtwSession`, `FileWrites`),
+  `best_source` picks ETW on Windows as administrator, `RUNTIME_GUARD_SOURCE=etw`.
+- Tests: `tests/test_runtime_etw.py`; the session tests run only on Windows as
+  administrator; CI step "Runtime protection with ETW" sets AEGIS_REQUIRE_ETW=1.
+- Designed only: the minifilter driver (docs/RUNTIME_PROTECTION.md 3.3).
+- Next: VSS (shadow-copy deletion watch and recovery from shadow copies), a
+  separate draft PR stacked on this one.
+
 ## Branch `dev/runtime-guard-claude-duet` (runtime protection, from main `83ee95c`)
 
 - Scope: runtime protection (owner's improvement item 1). Design and status:

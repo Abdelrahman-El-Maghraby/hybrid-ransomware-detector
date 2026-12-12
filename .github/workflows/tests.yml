@@ -126,6 +126,17 @@ jobs:
           sudo -E env "PATH=$PATH" "$(command -v python)" -m pytest -q -rs -p no:cacheprovider \
             tests/test_runtime_fanotify.py
 
+      # The Windows exact source (ETW) needs administrator rights, which GitHub's
+      # Windows runners have, so the suite above already ran it; run it again
+      # where a skip is a failure (AEGIS_REQUIRE_ETW). Same limits as above:
+      # throwaway files in a new temporary folder, only the simulator is stopped.
+      - name: Runtime protection with ETW (Windows, administrator)
+        if: runner.os == 'Windows'
+        env:
+          LLM_PROVIDER: none
+          AEGIS_REQUIRE_ETW: "1"
+        run: python -m pytest -q -rs -p no:cacheprovider tests/test_runtime_etw.py
+
       - name: No API or fuzz test skipped for a missing package (PR-05)
         run: |
           if grep -E "^SKIPPED .*(fastapi|hypothesis|httpx|jsonschema)" pytest.log; then

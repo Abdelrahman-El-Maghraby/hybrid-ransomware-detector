@@ -81,7 +81,7 @@ CHOICES: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "auto_quarantine": ("AUTO_QUARANTINE", ("", "off", "medium", "high", "critical")),
     "canary_contain_mode": ("CANARY_CONTAIN_MODE", ("suspend", "terminate")),
     "runtime_guard_mode": ("RUNTIME_GUARD_MODE", ("suspend", "terminate")),
-    "runtime_guard_source": ("RUNTIME_GUARD_SOURCE", ("auto", "fanotify", "watchdog")),
+    "runtime_guard_source": ("RUNTIME_GUARD_SOURCE", ("auto", "fanotify", "etw", "watchdog")),
     "smtp_security": ("SMTP_SECURITY", ("tls", "starttls")),         # no plaintext option
     "alert_email_min_verdict": ("ALERT_EMAIL_MIN_VERDICT", VERDICTS),
 }
@@ -265,10 +265,16 @@ def _runtime_guard(cfg: Mapping[str, Any], errors: List[str], warnings: List[str
             warnings.append(f"RUNTIME_GUARD_DIRS: {d} is not a folder (not watched)")
     source = str(cfg.get("runtime_guard_source") or "auto").lower()
     root = hasattr(os, "geteuid") and os.geteuid() == 0
+    from core.runtime_etw import is_admin
+    win_admin = sys.platform == "win32" and is_admin()
     if source == "fanotify" and not (sys.platform.startswith("linux") and root):
         errors.append("RUNTIME_GUARD_SOURCE=fanotify needs Linux and root (CAP_SYS_ADMIN)")
-    elif source != "watchdog" and not (sys.platform.startswith("linux") and root):
-        warnings.append("Runtime protection without fanotify (Linux as root): processes are "
+    elif source == "etw" and not win_admin:
+        errors.append("RUNTIME_GUARD_SOURCE=etw needs Windows and administrator rights")
+    elif source != "watchdog" and not (sys.platform.startswith("linux") and root) \
+            and not win_admin:
+        warnings.append("Runtime protection without fanotify (Linux as root) or ETW (Windows as "
+                        "administrator): processes are "
                         "found from file events and open files, best effort; a fast "
                         "encryptor can be missed (docs/RUNTIME_PROTECTION.md)")
     for a in (n.strip().lower() for n in str(cfg.get("runtime_guard_response") or "").split(",")):

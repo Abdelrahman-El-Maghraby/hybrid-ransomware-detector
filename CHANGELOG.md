@@ -6,6 +6,20 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (Windows runtime protection with ETW, Claude Duet test)
+
+- `core/runtime_etw.py`: a Windows event source for runtime protection. A
+  private real-time ETW session on the Microsoft-Windows-Kernel-File provider
+  names the process behind each write, like fanotify on Linux, so a fast
+  encryptor that never holds a file open is still attributed. Needs
+  administrator rights; used by `RUNTIME_GUARD_SOURCE=auto` when available, or
+  forced with the new value `etw`. ctypes only, no new dependency. It observes
+  and cannot block; a blocking minifilter driver stays designed only (it needs
+  Microsoft driver signing). New constants (no existing weight or threshold
+  changed): `SETTLE_SECONDS` 0.5, `MAX_OPEN_OBJECTS` 200,000, `MAX_QUEUE`
+  100,000, session buffers 8 KiB x 64 to 512, flush every 1 s. CI runs the ETW
+  tests on the Windows runners as administrator, where a skip is a failure.
+
 ### Added (runtime protection, Claude Duet test)
 
 - Runtime protection (`RUNTIME_GUARD`, off by default, desktop background mode

@@ -13,10 +13,14 @@ WatchdogSource  Every platform, no special rights. File-system events
                 the Restart Manager). Best effort: a process that opens, writes
                 and closes each file between two polls can be missed.
 
-best_source() picks fanotify where it works and falls back to watchdog. The
-Windows (ETW, a minifilter) and macOS (Endpoint Security) kernel sources are
-designed in docs/RUNTIME_PROTECTION.md; they need a signed driver or an Apple
-entitlement and are not built here.
+EtwSource       Windows, administrator (core/runtime_etw.py). A real-time ETW
+                session on the Microsoft-Windows-Kernel-File provider: the
+                kernel names the process behind each write. Observes only.
+
+best_source() picks fanotify (Linux) or ETW (Windows) where it works and falls
+back to watchdog. A Windows minifilter driver (blocking) and macOS Endpoint
+Security are designed in docs/RUNTIME_PROTECTION.md; they need a signed driver
+or an Apple entitlement and are not built here.
 
 Nothing here acts on a process: sources only report who wrote what.
 """
@@ -363,8 +367,19 @@ class WatchdogSource(EventSource):
 
 
 def best_source(roots: Sequence[str], wanted: str = "auto") -> Optional[EventSource]:
-    """fanotify where it works (Linux, root), else watchdog; None if neither."""
+    """fanotify where it works (Linux, root), ETW where it works (Windows,
+    administrator), else watchdog; None if none of them."""
     wanted = (wanted or "auto").lower()
+    if wanted in ("auto", "etw") and (sys.platform == "win32" or wanted == "etw"):
+        from core.runtime_etw import EtwSource
+        etw = EtwSource(roots)
+        if etw.available():
+            return etw
+        if wanted == "etw":
+            logger.warning("Runtime protection: ETW unavailable (%s)", etw.error)
+            return None
+        logger.info("Runtime protection: ETW unavailable (%s); using file events "
+                    "with best-effort attribution.", etw.error)
     if wanted in ("auto", "fanotify"):
         fan = FanotifySource(roots)
         if fan.available():
