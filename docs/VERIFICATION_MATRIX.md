@@ -2694,6 +2694,7 @@ fallback; the Docker and Kubernetes deployments keep their container limit on to
 |---|---|
 | Full suite on the branch (`--cov` on the code) | **2,909 passed, 86 skipped, 0 failed**; 799 s; coverage 95.15% (`engine/workers.py` 94%). Part 5.10's 2,898 and 11 new tests |
 | `ruff check .` / `mypy` / bandit `-ll` (CI's paths) | clean / no issues in 99 files / no medium or high finding |
+| CI on draft PR #99, first run (`79bea17`) | 12/14 green, including regression corpus and all four Linux jobs; both Windows jobs failed on one test only: the fake-`/proc` parser test called `os.sysconf`, which Windows lacks. Fixed by passing the page size in the test (`linux_group_rss(page=...)`); product code on Linux unchanged |
 
 Not changed: weights, thresholds, YARA rules, the result schema, Windows and macOS.
 Remaining (as on macOS): a helper that leaves the worker's process group is neither counted

@@ -192,7 +192,9 @@ runner that never started).
 - Real Linux checks: worker 256 MB + helper 768 MB under a 1024 MB limit is now
   stopped (`MemoryError`), helper gone; a 1 GB worker starting short helpers is not.
   Full suite 2,909 passed, 86 skipped, 0 failed; coverage 95.15%; ruff, mypy, bandit
-  clean; regression corpus unchanged. Details: VERIFICATION_MATRIX section 39, part 5.12.
+  clean; regression corpus unchanged. CI first run on #99 (`79bea17`): 12/14, both
+  Windows jobs failed on the fake-`/proc` test (`os.sysconf`); test fixed in a follow-up
+  commit. Details: VERIFICATION_MATRIX section 39, part 5.12.
 
 ## Waiting for owner
 

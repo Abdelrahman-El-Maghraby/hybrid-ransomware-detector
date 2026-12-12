@@ -274,15 +274,16 @@ def linux_rss_reader(pid: int) -> Optional[int]:
 GroupReader = Callable[[], Dict[int, int]]
 
 
-def linux_group_rss(proc: str = "/proc") -> Dict[int, int]:
+def linux_group_rss(proc: str = "/proc", page: int = 0) -> Dict[int, int]:
     """PR-M1 option C: resident bytes per process group, from one pass over /proc.
 
     Each worker leads a process group of its own (`setpgid(0, 0)` in the worker),
     and the helper programs it starts (7-Zip, unar, pdftoppm, Tesseract, box-js)
     inherit it, so the group's total is the worker's and its helpers' memory. A
     process that ends during the pass, or whose stat cannot be read, counts 0. Only
-    memory is read here; nothing is signalled, so a reused pid cannot be harmed."""
-    page = os.sysconf("SC_PAGE_SIZE")
+    memory is read here; nothing is signalled, so a reused pid cannot be harmed.
+    `page` is the page size in bytes; 0 reads it from the system (Linux only)."""
+    page = page or os.sysconf("SC_PAGE_SIZE")
     totals: Dict[int, int] = {}
     try:
         names = os.listdir(proc)

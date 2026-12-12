@@ -203,8 +203,9 @@ def _stat(pid, comm, pgrp, rss_pages):
 def test_group_rss_sums_each_group_from_a_fake_proc(tmp_path):
     """PR-M1 option C: one pass over /proc gives resident bytes per process group.
     A name with spaces or ")" is read after the last ")"; unreadable, garbled and
-    vanished entries count 0; non-numeric entries are skipped."""
-    page = os.sysconf("SC_PAGE_SIZE")
+    vanished entries count 0; non-numeric entries are skipped. Runs on every OS
+    (Windows has no os.sysconf, so the page size is given)."""
+    page = 4096
     entries = {"100": _stat(100, "python3", 100, 1000),        # a worker leading group 100
                "101": _stat(101, "7z) x (evil", 100, 500),    # its helper, odd name
                "102": _stat(102, "pdftoppm", 100, 0),         # rss 0 adds nothing
@@ -215,9 +216,9 @@ def test_group_rss_sums_each_group_from_a_fake_proc(tmp_path):
         (tmp_path / name).mkdir()
         (tmp_path / name / "stat").write_text(text)
     (tmp_path / "400").mkdir()                                # vanished: no stat file
-    totals = W.linux_group_rss(str(tmp_path))
+    totals = W.linux_group_rss(str(tmp_path), page=page)
     assert totals == {100: 1500 * page, 200: 7 * page}
-    assert W.linux_group_rss(str(tmp_path / "missing")) == {}
+    assert W.linux_group_rss(str(tmp_path / "missing"), page=page) == {}
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="/proc")
