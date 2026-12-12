@@ -294,7 +294,12 @@ def test_a_stall_the_worker_cannot_bound_keeps_the_static_verdict(
     elapsed = time.monotonic() - started
     assert len(got) == 1                                     # one final result, once
     r = got[0][1]
-    assert elapsed < 4 + 6                                   # the limit, the stop, the shutdown
+    # The strict bound: from the hand-off to the worker until the stop, the scan limit
+    # plus the parent's polling (measured: 4.03 s). The whole call also starts and
+    # shuts down a worker process, which took 2.8 s here and over 6 s on a slow macOS
+    # runner, so it gets more room; it only guards against a stop or shutdown that hangs.
+    assert r["scan_duration_ms"] < (4 + 2) * 1000
+    assert elapsed < 4 + 10                                  # start, limit, stop, shutdown
     assert r["scan_status"] == "partial" and "scan_failed" not in r["scan_results"]
     assert (r["verdict"], r["risk_score"]) == (static["verdict"], static["risk_score"])
     box = r["scan_results"]["sandbox"]

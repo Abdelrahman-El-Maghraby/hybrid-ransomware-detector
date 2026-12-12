@@ -2696,9 +2696,31 @@ fallback; the Docker and Kubernetes deployments keep their container limit on to
 | `ruff check .` / `mypy` / bandit `-ll` (CI's paths) | clean / no issues in 99 files / no medium or high finding |
 | CI on draft PR #99, first run (`79bea17`) | 12/14 green, including regression corpus and all four Linux jobs; both Windows jobs failed on one test only: the fake-`/proc` parser test called `os.sysconf`, which Windows lacks. Fixed by passing the page size in the test (`linux_group_rss(page=...)`); product code on Linux unchanged |
 
+| CI on draft PR #99, second run (`a9392cb`) | 14/14 green after one re-run of macOS 3.9: its first try failed `test_a_stall_the_worker_cannot_bound_keeps_the_static_verdict[redirects]` at 10.25 s against a 10 s wall-clock bound; the re-run passed (part 5.12b fixes the bound) |
+
 Not changed: weights, thresholds, YARA rules, the result schema, Windows and macOS.
 Remaining (as on macOS): a helper that leaves the worker's process group is neither counted
 nor stopped (L-E5; none of the bundled helpers does), and memory can pass the limit for up
 to two reads (about 0.5 s) before the group is stopped. The behaviour change of part 25
 now applies on Linux too: a file whose helpers legitimately need much memory (a large
 7-Zip extraction, OCR) can end as `scan_failed` with a memory reason.
+
+### Part 5.12b: sandbox stall test timing (branch `dev/5.12b-sandbox-stall-timing-claude-duet`, draft PR #100, Claude Duet test run)
+
+Owner's word (2026-12-12): fix the timing failure seen on #99's macOS 3.9 job.
+`test_a_stall_the_worker_cannot_bound_keeps_the_static_verdict` asserted that the whole
+`scan_isolated` call took under `4 + 6` s. That call starts a worker process, waits for it
+to be ready, hands it the file, stops it at the 4 s limit and shuts the pool down; only the
+middle part is what the test is about. On a slow macOS runner the rest took over 6 s.
+
+The test now asserts the result's `scan_duration_ms` (measured by the parent from the
+hand-off to the stop) under 6,000 ms, and the whole call under 14 s, which only guards
+against a stop or shutdown that hangs. The first is stricter than before for the bound
+the test checks; nothing is skipped.
+
+| Run | Result |
+|---|---|
+| Probe, all four stall kinds (Linux, this container) | `scan_duration_ms` 4,026 to 4,027; whole call 6.71 to 6.80 s |
+| `tests/test_sandbox_provisional.py`, twice | 52 passed, 52 passed |
+| Product code | unchanged |
+
