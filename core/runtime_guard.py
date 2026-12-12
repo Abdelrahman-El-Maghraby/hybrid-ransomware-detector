@@ -1,0 +1,412 @@
+"""
+Runtime protection: watch which process writes which files, and stop a process
+that behaves like ransomware while it is still running.
+
+WHY THIS EXISTS
+---------------
+Every other layer looks at a file at rest. The canaries (core/canary.py) catch
+encryption that already started, about a second after a decoy changed, and the
+folder monitor (core/folder_watch.py) scans a file after it was written. Neither
+knows *which* process did the writing, and a fast encryptor can finish a folder
+in that second. This module attributes every finished write to the process that
+made it, keeps a short per-process history, and stops a process once that
+history looks like encryption.
+
+WHAT COUNTS (all new, documented defaults, docs/RUNTIME_PROTECTION.md)
+------------------------------------------------------------------------
+For each process, over the last RUNTIME_GUARD_WINDOW_SECONDS:
+* encrypted-looking writes: a file it finished writing whose first 64 KiB is
+  random (detectors.file_integrity.looks_encrypted) AND has no known format
+  header (detect_format() == "unknown") AND is not a legitimate encrypted
+  container (KeePass, age, LUKS, OpenPGP, "Salted__"). A copied photo, video or
+  archive is random but has a header, so it does not count;
+* ransom-note writes: a file it wrote whose name matches the ransom-note
+  pattern the canaries already use (RANSOM_NOTE_RE).
+A process trips when it has written RUNTIME_GUARD_ENCRYPTED_FILES distinct
+encrypted-looking files in the window, or a ransom note plus
+RUNTIME_GUARD_NOTE_FILES of them.
+
+WHAT HAPPENS ON A TRIP
+----------------------
+The process and its children are suspended (or killed with
+RUNTIME_GUARD_MODE=terminate) with the containment primitives the canary
+response already uses (protected-process list, pid-reuse check, this tool and
+its parents never touched), the suspension is recorded so `--resume-pid` can
+undo it, an alert (kind "runtime") goes through the alert outbox, and any
+actions in RUNTIME_GUARD_RESPONSE (lock_folders, network_off, script, ...) run.
+
+WHERE THE EVENTS COME FROM (core/runtime_sources.py)
+-----------------------------------------------------
+* Linux with root (CAP_SYS_ADMIN): fanotify. The kernel reports the pid of the
+  writer with each close-after-write, so attribution is exact.
+* Everywhere else: file-system events (watchdog) attributed to the processes
+  that have files open in that folder at that moment. Best effort: a process
+  that opens, writes and closes each file faster than the poll can be missed.
+Windows (ETW / a minifilter) and macOS (Endpoint Security) kernel-level
+sources are designed in docs/RUNTIME_PROTECTION.md, not built.
+
+This is not an EDR. It acts after a write completed, so a few files are lost
+before the trip; the recovery store (when enabled) is what brings them back.
+Every public function here is bounded and never raises into its caller.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Deque, Dict, Iterable, List, Mapping, Optional, Sequence, Set
+
+from detectors.file_integrity import (
+    HEAD_BYTES,
+    RANSOM_NOTE_RE,
+    detect_format,
+    encrypted_container_format,
+    looks_encrypted,
+)
+
+logger = logging.getLogger("RansomwareScanner.runtime")
+
+# New thresholds of this layer (documented config defaults; engine/config.py).
+DEFAULT_WINDOW_SECONDS = 10.0
+DEFAULT_ENCRYPTED_FILES = 10
+DEFAULT_NOTE_FILES = 3
+MAX_TRACKED_PIDS = 4096          # memory bound: oldest histories are dropped
+MAX_EVENTS_PER_PID = 2048        # memory bound per process
+MAX_FILES_IN_ALERT = 200
+
+
+# ------------------------------------------------------------------ content
+def encrypted_looking(head: bytes) -> bool:
+    """True when `head` (a file's first bytes) looks like ransomware output:
+    random, no known format, not a legitimate encrypted container."""
+    if not head or not looks_encrypted(head):
+        return False
+    if encrypted_container_format(head):
+        return False
+    return detect_format(head) == "unknown"
+
+
+def read_head(path: str, limit: int = HEAD_BYTES) -> Optional[bytes]:
+    """The first `limit` bytes of a regular file, or None (gone, unreadable,
+    not a regular file). Never follows the file into a FIFO or a device."""
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+    except OSError:
+        return None
+    try:
+        import stat
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        return os.read(fd, limit)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+# ------------------------------------------------------------------ events
+@dataclass
+class FileEvent:
+    """One finished write, attributed to a process.
+
+    `encrypted` is the content verdict when the source already read the file
+    (fanotify reads through the event's own descriptor); None means the tracker
+    reads it from `path` itself."""
+    pid: int
+    path: str
+    ts: float = field(default_factory=time.monotonic)
+    kind: str = "write"                       # "write" (closed after writing)
+    encrypted: Optional[bool] = None
+    process: str = ""                         # name, when the source knows it
+
+
+@dataclass
+class Verdict:
+    pid: int
+    process: str
+    reason: str
+    encrypted_files: List[str]
+    notes: List[str]
+    window: float
+    rate: float                               # encrypted-looking files per second
+
+    def summary(self) -> str:
+        name = f"{self.process} (pid {self.pid})" if self.process else f"pid {self.pid}"
+        return (f"{name} {self.reason}: {len(self.encrypted_files)} encrypted-looking "
+                f"file(s) in {self.window:g} s ({self.rate:.1f}/s)"
+                + (f", {len(self.notes)} ransom note(s)" if self.notes else ""))
+
+
+class BehaviourTracker:
+    """Per-process history of finished writes; decides when a process trips.
+
+    Pure logic: no I/O except reading a file head when the event did not carry
+    a content verdict (`reader`, replaceable in tests)."""
+
+    def __init__(self, window: float = DEFAULT_WINDOW_SECONDS,
+                 encrypted_files: int = DEFAULT_ENCRYPTED_FILES,
+                 note_files: int = DEFAULT_NOTE_FILES,
+                 reader: Callable[[str], Optional[bytes]] = read_head):
+        self.window = max(0.5, float(window))
+        self.encrypted_files = max(1, int(encrypted_files))
+        self.note_files = max(1, int(note_files))
+        self.reader = reader
+        self._events: Dict[int, Deque[tuple]] = {}      # pid -> (ts, path, signal)
+        self._names: Dict[int, str] = {}
+        self.tripped: Set[int] = set()
+
+    def feed(self, event: FileEvent) -> Optional[Verdict]:
+        """Record one event; return a Verdict the first time its process trips."""
+        if event.pid in self.tripped or event.pid <= 0:
+            return None
+        signal = self._signal(event)
+        if event.process:
+            self._names[event.pid] = event.process
+        if signal is None:
+            return None
+        history = self._events.get(event.pid)
+        if history is None:
+            if len(self._events) >= MAX_TRACKED_PIDS:      # drop the stalest history
+                stalest = min(self._events, key=lambda p: self._events[p][-1][0]
+                              if self._events[p] else 0.0)
+                self.forget(stalest)
+            history = self._events[event.pid] = deque(maxlen=MAX_EVENTS_PER_PID)
+        history.append((event.ts, event.path, signal))
+        self._expire(history, event.ts)
+        return self._judge(event.pid, history, event.ts)
+
+    def _signal(self, event: FileEvent) -> Optional[str]:
+        if RANSOM_NOTE_RE.search(os.path.basename(event.path)):
+            return "note"
+        encrypted = event.encrypted
+        if encrypted is None:
+            head = self.reader(event.path)
+            encrypted = bool(head) and encrypted_looking(head or b"")
+        return "encrypted" if encrypted else None
+
+    def _expire(self, history: Deque[tuple], now: float) -> None:
+        while history and now - history[0][0] > self.window:
+            history.popleft()
+
+    def _judge(self, pid: int, history: Deque[tuple], now: float) -> Optional[Verdict]:
+        encrypted = sorted({p for _t, p, s in history if s == "encrypted"})
+        notes = sorted({p for _t, p, s in history if s == "note"})
+        if len(encrypted) >= self.encrypted_files:
+            reason = "wrote encrypted-looking files at ransomware speed"
+        elif notes and len(encrypted) >= self.note_files:
+            reason = "wrote a ransom note and encrypted-looking files"
+        else:
+            return None
+        self.tripped.add(pid)
+        span = max(now - history[0][0], 0.001)
+        verdict = Verdict(pid, self._names.get(pid, ""), reason, encrypted, notes,
+                          self.window, len(encrypted) / span)
+        self.forget(pid)
+        return verdict
+
+    def forget(self, pid: int) -> None:
+        self._events.pop(pid, None)
+
+    def tracked(self) -> int:
+        return len(self._events)
+
+
+# ------------------------------------------------------------------ the guard
+class EventSource:
+    """Where FileEvents come from (core/runtime_sources.py). `events(stop)` yields
+    batches until `stop` is set; `close()` releases the kernel or OS handle."""
+    name = "none"
+
+    def available(self) -> bool:                     # pragma: no cover - interface
+        return False
+
+    def events(self, stop: threading.Event) -> Iterable[List[FileEvent]]:   # pragma: no cover
+        return iter(())
+
+    def close(self) -> None:                         # pragma: no cover - interface
+        pass
+
+
+Stopper = Callable[[Verdict], Dict[str, Any]]
+
+
+class RuntimeGuard:
+    """Feeds a source's events to a tracker and stops what trips.
+
+    `may_stop(pid)` is the last word on acting: the background service allows
+    every process the containment rules allow; tests allow only the simulator
+    they started."""
+
+    def __init__(self, source: EventSource, tracker: BehaviourTracker,
+                 stopper: Stopper, on_trip: Optional[Callable[[Verdict, Dict[str, Any]], None]] = None,
+                 may_stop: Callable[[int], bool] = lambda pid: True):
+        self.source = source
+        self.tracker = tracker
+        self.stopper = stopper
+        self.on_trip = on_trip
+        self.may_stop = may_stop
+        self.verdicts: List[Verdict] = []
+        self.events_seen = 0
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self._own = os.getpid()
+
+    @property
+    def running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def start(self) -> bool:
+        if self.running:
+            return True
+        if not self.source.available():
+            return False
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._loop, name="aegis-runtime-guard",
+                                        daemon=True)
+        self._thread.start()
+        logger.info("Runtime protection started (%s source).", self.source.name)
+        return True
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+        self._thread = None
+        try:
+            self.source.close()
+        except Exception:
+            pass
+
+    def status(self) -> Dict[str, Any]:
+        return {"running": self.running, "source": self.source.name,
+                "events": self.events_seen, "tracked": self.tracker.tracked(),
+                "tripped": [v.pid for v in self.verdicts]}
+
+    def handle(self, batch: Sequence[FileEvent]) -> List[Verdict]:
+        """Process one batch (the loop calls this; tests call it directly)."""
+        out = []
+        for event in batch:
+            if event.pid == self._own:
+                continue
+            self.events_seen += 1
+            try:
+                verdict = self.tracker.feed(event)
+            except Exception:                          # one bad event never stops the guard
+                logger.exception("Runtime protection could not judge an event")
+                continue
+            if verdict is None:
+                continue
+            out.append(verdict)
+            self.verdicts.append(verdict)
+            self._act(verdict)
+        return out
+
+    def _act(self, verdict: Verdict) -> None:
+        if not self.may_stop(verdict.pid):
+            outcome: Dict[str, Any] = {"stopped": [], "skipped": [
+                f"pid {verdict.pid}: outside the processes this guard may stop"],
+                "failed": [], "pids": []}
+        else:
+            try:
+                outcome = self.stopper(verdict)
+            except Exception as e:
+                outcome = {"stopped": [], "skipped": [], "failed": [f"{type(e).__name__}: {e}"],
+                           "pids": []}
+        logger.critical("RUNTIME PROTECTION: %s. Action: %s", verdict.summary(),
+                        _outcome_text(outcome), extra={"event": "runtime_trip",
+                                                       "pid": verdict.pid})
+        if self.on_trip is not None:
+            try:
+                self.on_trip(verdict, outcome)
+            except Exception:
+                logger.exception("Runtime protection alert failed")
+
+    def _loop(self) -> None:
+        try:
+            for batch in self.source.events(self._stop):
+                if batch:
+                    self.handle(batch)
+                if self._stop.is_set():
+                    break
+        except Exception:
+            logger.exception("Runtime protection event source stopped")
+
+
+def _outcome_text(outcome: Mapping[str, Any]) -> str:
+    parts = []
+    for key, verb in (("stopped", "stopped"), ("skipped", "left alone"), ("failed", "failed")):
+        if outcome.get(key):
+            parts.append(f"{verb} " + "; ".join(map(str, outcome[key][:4])))
+    return " | ".join(parts) or "nothing to stop (the process already ended)"
+
+
+# ------------------------------------------------------------------ wiring
+def make_stopper(config: Mapping[str, Any], system: str = "") -> Stopper:
+    """Suspend (or kill) the tripped process tree with the containment rules."""
+    terminate = str(config.get("runtime_guard_mode") or "suspend").lower() == "terminate"
+    extra = [n for n in str(config.get("runtime_guard_exclude") or "").split(",") if n.strip()]
+    state_file = config.get("containment_state_file")
+    from core.containment import ancestors, process_table
+    keep = ancestors(os.getpid(), process_table(system))    # this tool and its parents
+
+    def stop(verdict: Verdict) -> Dict[str, Any]:
+        from core.containment import contain_pids, record_suspended
+        res = contain_pids([verdict.pid], terminate=terminate, extra_protected=extra,
+                           system=system, keep=keep)
+        if res.pids and not terminate and state_file:
+            record_suspended(Path(str(state_file)), res.pids, system)
+        return {"stopped": res.stopped, "skipped": res.skipped, "failed": res.failed,
+                "pids": res.pids, "mode": "terminate" if terminate else "suspend"}
+    return stop
+
+
+def make_on_trip(config: Mapping[str, Any]) -> Callable[[Verdict, Dict[str, Any]], None]:
+    """Queue the alert and run the configured RUNTIME_GUARD_RESPONSE actions."""
+    def on_trip(verdict: Verdict, outcome: Dict[str, Any]) -> None:
+        from core.outbox import queue_and_send, runtime_alert
+        queue_and_send([runtime_alert(verdict, outcome)], config)
+        actions = str(config.get("runtime_guard_response") or "").strip()
+        if actions:
+            from core.response import respond
+            alert = {"kind": "runtime", "touched": verdict.encrypted_files + verdict.notes,
+                     "findings": [], "contained_pids": list(outcome.get("pids") or [])}
+            respond(dict(config, canary_response=actions), alert)
+    return on_trip
+
+
+def guard_dirs(config: Mapping[str, Any]) -> List[str]:
+    """RUNTIME_GUARD_DIRS, else the monitored folders (WATCH_DIRS)."""
+    from core.folder_watch import split_dirs
+    dirs = split_dirs(config.get("runtime_guard_dirs")) or split_dirs(config.get("watch_dirs"))
+    return [d for d in dirs if os.path.isdir(d)]
+
+
+def tracker_from_config(config: Mapping[str, Any]) -> BehaviourTracker:
+    return BehaviourTracker(
+        window=float(config.get("runtime_guard_window_seconds") or DEFAULT_WINDOW_SECONDS),
+        encrypted_files=int(config.get("runtime_guard_encrypted_files") or DEFAULT_ENCRYPTED_FILES),
+        note_files=int(config.get("runtime_guard_note_files") or DEFAULT_NOTE_FILES))
+
+
+def guard_from_config(config: Mapping[str, Any]) -> Optional[RuntimeGuard]:
+    """The guard RUNTIME_GUARD=on asks for, or None (off, nothing to watch, or no
+    usable event source on this machine)."""
+    if not config.get("runtime_guard"):
+        return None
+    dirs = guard_dirs(config)
+    if not dirs:
+        logger.warning("Runtime protection is on but no folder to watch: set "
+                       "RUNTIME_GUARD_DIRS or WATCH_DIRS.")
+        return None
+    from core.runtime_sources import best_source
+    source = best_source(dirs, str(config.get("runtime_guard_source") or "auto"))
+    if source is None:
+        logger.warning("Runtime protection is on but no event source works here.")
+        return None
+    return RuntimeGuard(source, tracker_from_config(config), make_stopper(config),
+                        make_on_trip(config))

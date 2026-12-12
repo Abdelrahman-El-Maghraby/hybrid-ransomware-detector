@@ -6,6 +6,22 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (runtime protection, Claude Duet test)
+
+- Runtime protection (`RUNTIME_GUARD`, off by default, desktop background mode
+  only): follows which process writes encrypted-looking files or ransom notes
+  in the protected folders and suspends (or kills) it with its children, then
+  alerts through the outbox (new alert kind `runtime`) and runs the canary
+  response actions listed in `RUNTIME_GUARD_RESPONSE`. Linux as root uses
+  fanotify (`core/runtime_sources.py`); every other platform uses file events
+  plus the open-files lookup of the canary containment. New layer thresholds:
+  10 encrypted-looking files in 10 s, or 3 with a ransom note. No existing
+  weight, threshold, rule or result field changed. Design, measurements and
+  the Windows ETW / macOS Endpoint Security plans: `docs/RUNTIME_PROTECTION.md`.
+- `tools/encryption_simulator.py`: a harmless test encryptor that works only in
+  a marked folder under the system temporary folder.
+- CI runs the fanotify tests as root on Linux.
+
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 
 Indicator registry `2026.12.08-1`. Evidence: `docs/VERIFICATION_MATRIX.md`

@@ -426,6 +426,78 @@ def contain(dirs: Sequence[str], files: Sequence[str] = (), terminate: bool = Fa
     return res
 
 
+def contain_pids(pids: Sequence[int], terminate: bool = False,
+                 extra_protected: Iterable[str] = (), system: str = "",
+                 runner: Runner = subprocess.run,
+                 keep: Optional[Set[int]] = None) -> ContainmentResult:
+    """Stop known processes (runtime protection names the writer itself) with the
+    same rules as contain(): protected names, this tool and its parents, other
+    users, the pid-reuse check, and each process with its children.
+
+    Speed matters here: the named process is stopped as soon as it passes the
+    checks, before the (slower) full process table is read for its children.
+    `keep` (this tool and its parents) can be computed once in advance."""
+    system = system or platform.system()
+    res = ContainmentResult()
+    table: Dict[int, Tuple[int, str]] = {}
+    if keep is None or system != "Linux":
+        table = process_table(system)
+        keep = keep if keep is not None else ancestors(os.getpid(), table)
+    for pid in pids:
+        h = _describe(pid, system, table, runner)
+        if h is None:
+            continue                            # already gone
+        why = protection_reason(h, keep, extra_protected)
+        if why:
+            res.skipped.append(f"{h.label()}: {why}")
+            continue
+        if h.started is not None and process_start(pid, system, runner) != h.started:
+            res.skipped.append(f"{h.label()}: its pid now belongs to another process "
+                               "(start time changed); not stopped")
+            continue
+        failed = signal_processes([pid], terminate, system)      # the writer first
+        if failed:
+            res.failed.append(f"{h.label()}: {failed[0]}")
+            continue
+        table = table or process_table(system)
+        rest = [p for p in descendants(pid, table) if p not in keep and p != pid]
+        signal_processes(rest, terminate, system)
+        tree = [pid] + rest
+        res.pids += [p for p in tree if p not in res.pids]
+        res.stopped.append(h.label() + (f" + {len(rest)} child process(es)" if rest else ""))
+    return res
+
+
+def _describe(pid: int, system: str, table: Dict[int, Tuple[int, str]],
+              runner: Runner) -> Optional[Holder]:
+    """Name, program, owner and start time of `pid`; None when it is not running."""
+    if system == "Linux":
+        base = f"/proc/{pid}"
+        name = _read(f"{base}/comm").strip()
+        if not name and not os.path.exists(base):
+            return None
+        h = Holder(pid, name, _readlink(f"{base}/exe"), uid=_owner(base))
+    else:
+        if pid not in table:
+            return None
+        h = Holder(pid, table[pid][1], uid=_ps_uid(pid, system, runner))
+    h.started = process_start(pid, system, runner)
+    return h
+
+
+def _ps_uid(pid: int, system: str, runner: Runner) -> Optional[int]:
+    """The owner of `pid` on macOS / BSD (ps), None on Windows or when unknown."""
+    if system == "Windows":
+        return None
+    try:
+        ps = trusted_which("ps") or "/bin/ps"
+        out = runner([ps, "-o", "uid=", "-p", str(pid)], capture_output=True, text=True,
+                     timeout=TIMEOUT, check=False).stdout or ""
+        return int(out.strip()) if out.strip().isdigit() else None
+    except Exception:
+        return None
+
+
 def record_suspended(state_file: Path, pids: Sequence[int], system: str = "") -> None:
     """Remember which processes the tripwire suspended, with their program names, so
     they can be resumed later - and nothing else."""

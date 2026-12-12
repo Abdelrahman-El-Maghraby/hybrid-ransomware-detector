@@ -374,6 +374,21 @@ CONFIG: Dict[str, Any] = {
     "canary_lock_dirs": _getenv("CANARY_LOCK_DIRS", ""),                # default: canary folders
     "containment_state_file": str(DATA_DIR / "containment_state.json"),
 
+    # --- Runtime protection (core/runtime_guard.py, background mode) ---------
+    # Off by default. Watches which process writes which file in RUNTIME_GUARD_DIRS
+    # (default: WATCH_DIRS) and stops one that writes encrypted-looking files at
+    # ransomware speed. The thresholds are this layer's own documented defaults
+    # (docs/RUNTIME_PROTECTION.md); no other layer's weight or threshold is used.
+    "runtime_guard": _env_bool("RUNTIME_GUARD", False),
+    "runtime_guard_dirs": _getenv("RUNTIME_GUARD_DIRS", ""),
+    "runtime_guard_source": _getenv("RUNTIME_GUARD_SOURCE", "auto"),   # fanotify, watchdog
+    "runtime_guard_window_seconds": _env_float("RUNTIME_GUARD_WINDOW_SECONDS", 10),
+    "runtime_guard_encrypted_files": _env_int("RUNTIME_GUARD_ENCRYPTED_FILES", 10),
+    "runtime_guard_note_files": _env_int("RUNTIME_GUARD_NOTE_FILES", 3),
+    "runtime_guard_mode": _getenv("RUNTIME_GUARD_MODE", "suspend"),    # or "terminate"
+    "runtime_guard_exclude": _getenv("RUNTIME_GUARD_EXCLUDE", ""),     # extra process names
+    "runtime_guard_response": _getenv("RUNTIME_GUARD_RESPONSE", ""),   # e.g. lock_folders
+
     "report_directory": str(REPORT_DIR),
     "scan_interval_hours": _env_int("SCAN_INTERVAL_HOURS", 6),
 }

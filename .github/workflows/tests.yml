@@ -113,6 +113,19 @@ jobs:
           done
           exit $status
 
+      # Runtime protection's exact source (fanotify) needs root, which the suite
+      # above does not have. Run its tests again as root on Linux, where a skip
+      # is a failure (AEGIS_REQUIRE_FANOTIFY). They only overwrite throwaway files
+      # in a new temporary folder and may stop only the simulator they started.
+      - name: Runtime protection with fanotify (Linux, root)
+        if: runner.os == 'Linux'
+        env:
+          LLM_PROVIDER: none
+          AEGIS_REQUIRE_FANOTIFY: "1"
+        run: |
+          sudo -E env "PATH=$PATH" "$(command -v python)" -m pytest -q -rs -p no:cacheprovider \
+            tests/test_runtime_fanotify.py
+
       - name: No API or fuzz test skipped for a missing package (PR-05)
         run: |
           if grep -E "^SKIPPED .*(fastapi|hypothesis|httpx|jsonschema)" pytest.log; then

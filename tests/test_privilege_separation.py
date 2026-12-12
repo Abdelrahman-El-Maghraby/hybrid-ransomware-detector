@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-CONTAINMENT = ("core.containment", "core.response")
+CONTAINMENT = ("core.containment", "core.response", "core.runtime_guard", "core.runtime_sources")
 
 
 def _run(code: str, tmp_path) -> dict:
@@ -90,7 +90,7 @@ def test_containment_is_only_reached_from_desktop_entry_points(module):
         if f"core.{name} import" in text or f"from core import {name}" in text:
             users.append(path.relative_to(ROOT).as_posix())
     allowed = {"RansomwareScanner.py", "engine/protection.py", "engine/validation.py",
-               "core/response.py"}
+               "core/response.py", "core/runtime_guard.py", "core/runtime_sources.py"}
     assert set(users) <= allowed, users
 
 

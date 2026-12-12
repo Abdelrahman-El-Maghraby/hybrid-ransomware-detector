@@ -209,6 +209,33 @@ def canary_alert(report: Any) -> Dict[str, Any]:
             "webhook": webhook, "email": email}
 
 
+def runtime_alert(verdict: Any, outcome: Mapping[str, Any]) -> Dict[str, Any]:
+    """The outbox entry for a runtime-protection trip (core/runtime_guard.py): which
+    process, what it wrote and what was done to it; never file content. Goes to
+    every configured channel, like a canary trip."""
+    files = [str(p) for p in list(getattr(verdict, "encrypted_files", []) or [])]
+    notes = [str(p) for p in list(getattr(verdict, "notes", []) or [])]
+    when = time.strftime("%Y-%m-%d %H:%M:%S")
+    pid = int(getattr(verdict, "pid", 0) or 0)
+    alert_id = _alert_id("runtime", when, pid, tuple(files[:20]))
+    process = clean_text(str(getattr(verdict, "process", "") or ""), 80)
+    summary = clean_text(verdict.summary(), 500) if hasattr(verdict, "summary") else ""
+    first = os.path.basename(files[0]) if files else ""
+    email = {"alert_id": alert_id, "kind": "runtime", "verdict": "Critical",
+             "risk_band": "80-100", "sha256": "", "file_name": clean_text(first, 120),
+             "time": when, "scan_id": "", "reason_codes": ["runtime_encryption"]
+             + (["runtime_ransom_note"] if notes else [])}
+    webhook = {"source": "aegis-sentinel", "alert_id": alert_id, "kind": "runtime",
+               "verdict": "Critical", "checked_at": when, "summary": summary,
+               "process": {"pid": pid, "name": process},
+               "action": {k: [clean_text(str(x), 200) for x in (outcome.get(k) or [])][:10]
+                          for k in ("stopped", "skipped", "failed")},
+               "mode": str(outcome.get("mode") or ""),
+               "files": files[:200], "notes": notes[:20]}
+    return {"id": alert_id, "kind": "runtime", "verdict": "Critical",
+            "webhook": webhook, "email": email}
+
+
 # ------------------------------------------------------------------ flush lock
 # Every queue_and_send() builds its own Outbox, and the GUI, the background
 # service, the CLI and the API's alert threads can flush the same folder at the
@@ -567,7 +594,7 @@ def channels_for(alert: Mapping[str, Any], config: Mapping[str, Any],
     incomplete-scan (L-D7 ii) or failed-scan (H6 a) notice is not a verdict: every
     configured channel."""
     rank = RANK.get(str(alert.get("verdict")), 0)
-    canary = alert.get("kind") in ("canary", "incomplete_scan", "scan_failed")
+    canary = alert.get("kind") in ("canary", "runtime", "incomplete_scan", "scan_failed")
     out = []
     if config.get("webhook_url") and (
             canary or rank >= RANK.get(str(config.get("webhook_min_verdict") or "High"), 3)):

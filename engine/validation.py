@@ -62,6 +62,9 @@ NUMBERS: Dict[str, Tuple[str, Optional[float], Optional[float]]] = {
     "watch_settle_seconds": ("WATCH_SETTLE_SECONDS", 0.2, 3_600),
     "watch_max_queue": ("WATCH_MAX_QUEUE", 1, 1_000_000),
     "watch_retry_minutes": ("WATCH_RETRY_MINUTES", 0.1, 1_440),
+    "runtime_guard_window_seconds": ("RUNTIME_GUARD_WINDOW_SECONDS", 1, 600),
+    "runtime_guard_encrypted_files": ("RUNTIME_GUARD_ENCRYPTED_FILES", 2, 10_000),
+    "runtime_guard_note_files": ("RUNTIME_GUARD_NOTE_FILES", 1, 10_000),
     "cloud_spool_days": ("CLOUD_SPOOL_DAYS", 1, 365),
     "cloud_spool_max_mb": ("CLOUD_SPOOL_MAX_MB", 1, 1_048_576),
 }
@@ -74,6 +77,8 @@ CHOICES: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "webhook_min_verdict": ("WEBHOOK_MIN_VERDICT", VERDICTS),
     "auto_quarantine": ("AUTO_QUARANTINE", ("", "off", "medium", "high", "critical")),
     "canary_contain_mode": ("CANARY_CONTAIN_MODE", ("suspend", "terminate")),
+    "runtime_guard_mode": ("RUNTIME_GUARD_MODE", ("suspend", "terminate")),
+    "runtime_guard_source": ("RUNTIME_GUARD_SOURCE", ("auto", "fanotify", "watchdog")),
     "smtp_security": ("SMTP_SECURITY", ("tls", "starttls")),         # no plaintext option
     "alert_email_min_verdict": ("ALERT_EMAIL_MIN_VERDICT", VERDICTS),
 }
@@ -235,6 +240,40 @@ def _watch(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> No
     for d in dirs:
         if not os.path.isdir(d):
             warnings.append(f"WATCH_DIRS: {d} is not a folder (not watched)")
+
+
+def _runtime_guard(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> None:
+    """Runtime protection (core/runtime_guard.py): desktop only, like containment."""
+    if not cfg.get("runtime_guard"):
+        return
+    production = str(cfg.get("profile") or "").strip().lower() == "production"
+    if _with_intel(cfg) or production:
+        errors.append("RUNTIME_GUARD suspends or kills processes on the host; it is part of "
+                      "the desktop builds only, outside the Docker edition and the production "
+                      "profile")
+        return
+    from core.folder_watch import split_dirs
+    dirs = split_dirs(cfg.get("runtime_guard_dirs")) or split_dirs(cfg.get("watch_dirs"))
+    if not dirs:
+        errors.append("RUNTIME_GUARD is on but there is no folder to watch: set "
+                      "RUNTIME_GUARD_DIRS (or WATCH_DIRS)")
+    for d in dirs:
+        if not os.path.isdir(d):
+            warnings.append(f"RUNTIME_GUARD_DIRS: {d} is not a folder (not watched)")
+    source = str(cfg.get("runtime_guard_source") or "auto").lower()
+    root = hasattr(os, "geteuid") and os.geteuid() == 0
+    if source == "fanotify" and not (sys.platform.startswith("linux") and root):
+        errors.append("RUNTIME_GUARD_SOURCE=fanotify needs Linux and root (CAP_SYS_ADMIN)")
+    elif source != "watchdog" and not (sys.platform.startswith("linux") and root):
+        warnings.append("Runtime protection without fanotify (Linux as root): processes are "
+                        "found from file events and open files, best effort; a fast "
+                        "encryptor can be missed (docs/RUNTIME_PROTECTION.md)")
+    for a in (n.strip().lower() for n in str(cfg.get("runtime_guard_response") or "").split(",")):
+        if a:
+            from core.response import ACTIONS
+            if a not in ACTIONS:
+                errors.append(f"RUNTIME_GUARD_RESPONSE has an unknown action {a!r}; known: "
+                              f"{', '.join(ACTIONS)}")
 
 
 _BUCKET = r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
@@ -438,6 +477,7 @@ def _intel(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> No
 
 
 Check = Callable[[Mapping[str, Any], List[str], List[str]], None]
-CHECKS: Tuple[Check, ...] = (_numbers, _choices, _urls, _canary, _imap, _email, _watch, _cloud,
+CHECKS: Tuple[Check, ...] = (_numbers, _choices, _urls, _canary, _imap, _email, _watch,
+                             _runtime_guard, _cloud,
                              _sandbox_wait,
                              _paths, _conflicts, _worker_memory, _profile, _intel)

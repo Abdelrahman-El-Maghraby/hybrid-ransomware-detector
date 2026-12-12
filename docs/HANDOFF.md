@@ -1,5 +1,19 @@
 # Current task handoff
 
+## Branch `dev/runtime-guard-claude-duet` (runtime protection, from main `83ee95c`)
+
+- Scope: runtime protection (owner's improvement item 1). Design and status:
+  `docs/RUNTIME_PROTECTION.md`. Built: tracker and guard (`core/runtime_guard.py`),
+  fanotify and file-event sources (`core/runtime_sources.py`), `contain_pids` in
+  `core/containment.py`, alert kind `runtime`, `RUNTIME_GUARD_*` settings and
+  checks, harmless simulator `tools/encryption_simulator.py`, CI step running the
+  fanotify tests as root. Designed only: Windows ETW / minifilter, macOS
+  Endpoint Security, fanotify permission (blocking) mode.
+- No existing weight, threshold, YARA rule or result field changed. New
+  thresholds of this layer: 10 encrypted-looking files in 10 s, 3 with a note.
+- Not merged; the owner reviews. Planned next on other branches: file
+  recovery, central console, PE trust and unpacking signals, small gaps.
+
 - Status: active, Stage 5. Stage 4, parts 5.1 to 5.5 and the AppleDouble fix (#89) are merged into main (2026-12-10). Part 5.6 is PR #91, not merged; 5.7 to 5.12 are not started.
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).

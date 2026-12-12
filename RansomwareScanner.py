@@ -1089,6 +1089,7 @@ def _scan_or_schedule(args, scanner) -> None:
         monitor = monitor_from_config(scanner, CONFIG)      # WATCH_DIRS (desktop, F1)
         if monitor is not None:
             monitor.start()
+        watchers = [w for w in (monitor, _start_runtime_guard()) if w is not None]
 
         previous = _stop_on_sigterm()
         try:
@@ -1105,8 +1106,17 @@ def _scan_or_schedule(args, scanner) -> None:
             service_jobs.stop()
             canary_jobs.stop()
             watcher.stop()
-            if monitor is not None:
-                monitor.stop()
+            for w in watchers:
+                w.stop()
+
+
+def _start_runtime_guard():
+    """RUNTIME_GUARD (desktop only): the running guard, or None."""
+    if not CONFIG.get("runtime_guard"):
+        return None
+    from core.runtime_guard import guard_from_config
+    guard = guard_from_config(CONFIG)
+    return guard if guard is not None and guard.start() else None
 
 
 class _ServiceStop(Exception):

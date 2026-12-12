@@ -34,7 +34,7 @@ from email.utils import formatdate
 from typing import Any, Callable, Deque, Dict, List, Mapping, Optional
 
 VERDICTS = ("Clean", "Low", "Medium", "High", "Critical")
-KINDS = ("verdict", "canary", "incomplete_scan", "scan_failed")
+KINDS = ("verdict", "canary", "runtime", "incomplete_scan", "scan_failed")
 _ALERT_ID = re.compile(r"^[0-9a-f]{32}$")
 _SCAN_ID = re.compile(r"^([0-9a-f]{16})?$")
 _SHA256 = re.compile(r"^([0-9a-f]{64})?$")
@@ -110,6 +110,7 @@ def email_configured(config: Mapping[str, Any]) -> bool:
 
 SUBJECTS = {"verdict": "Aegis Sentinel alert: {verdict} - {file_name}",
             "canary": "Aegis Sentinel alert: ransomware tripwire triggered",
+            "runtime": "Aegis Sentinel alert: a process was stopped while encrypting files",
             "incomplete_scan": "Aegis Sentinel notice: incomplete scan (not a detection) - "
                                "{file_name}",
             "scan_failed": "Aegis Sentinel notice: scan failed (not a detection) - {file_name}"}
@@ -117,6 +118,9 @@ SUBJECTS = {"verdict": "Aegis Sentinel alert: {verdict} - {file_name}",
 INTROS = {"incomplete_scan": "Aegis Sentinel could not inspect part of a file. This is not a "
                              "malware detection:\nthe verdict below covers only what was "
                              "inspected (help-file content over a read or member limit).",
+          "runtime": "Aegis Sentinel's runtime protection saw a process write encrypted-looking\n"
+                     "files at ransomware speed and stopped it. Check the host's log for the\n"
+                     "process, the files it wrote and how to resume it if this was a false alarm.",
           # H6 (a)
           "scan_failed": "Aegis Sentinel could not finish scanning a file (time-out, a stopped "
                          "worker or a scan error).\nThis is an incomplete scan, not a malware "
