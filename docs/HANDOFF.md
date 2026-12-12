@@ -1,5 +1,19 @@
 # Current task handoff
 
+## Branch `dev/central-console-claude-duet` (Claude Duet test, item 3 of 5)
+
+- Base: main `83ee95c` (does not need the runtime or recovery branches).
+- Built and tested: `api/console.py` (server, `aegis-console` script),
+  `core/console_client.py` (agent), outbox channel `console`, settings
+  `CONSOLE_*`, validation `_console`, secret `CONSOLE_TOKEN`, heartbeat job in
+  the background service. Tests: `tests/test_console.py` (15). A manual run of
+  `aegis-console serve` on localhost took a real agent's alert and heartbeat.
+- Not done: user roles, commands back to agents, scaling past SQLite. See
+  `docs/CONSOLE.md` section "Not done yet".
+- New defaults for owner review are listed in `docs/CONSOLE.md` (Settings).
+  No existing weight, threshold, YARA rule or result-schema field changed; the
+  outbox gained a third channel in a backward-compatible way.
+
 - Status: active, Stage 5. Stage 4, parts 5.1 to 5.5 and the AppleDouble fix (#89) are merged into main (2026-12-10). Part 5.6 is PR #91, not merged; 5.7 to 5.12 are not started.
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).

@@ -62,6 +62,7 @@ NUMBERS: Dict[str, Tuple[str, Optional[float], Optional[float]]] = {
     "watch_settle_seconds": ("WATCH_SETTLE_SECONDS", 0.2, 3_600),
     "watch_max_queue": ("WATCH_MAX_QUEUE", 1, 1_000_000),
     "watch_retry_minutes": ("WATCH_RETRY_MINUTES", 0.1, 1_440),
+    "console_heartbeat_minutes": ("CONSOLE_HEARTBEAT_MINUTES", 1, 1_440),
     "cloud_spool_days": ("CLOUD_SPOOL_DAYS", 1, 365),
     "cloud_spool_max_mb": ("CLOUD_SPOOL_MAX_MB", 1, 1_048_576),
 }
@@ -72,13 +73,14 @@ CHOICES: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "llm_provider": ("LLM_PROVIDER", ("auto", "ollama", "openai", "none")),
     "sandbox_submit": ("SANDBOX_SUBMIT", ("suspicious", "all")),
     "webhook_min_verdict": ("WEBHOOK_MIN_VERDICT", VERDICTS),
+    "console_min_verdict": ("CONSOLE_MIN_VERDICT", VERDICTS),
     "auto_quarantine": ("AUTO_QUARANTINE", ("", "off", "medium", "high", "critical")),
     "canary_contain_mode": ("CANARY_CONTAIN_MODE", ("suspend", "terminate")),
     "smtp_security": ("SMTP_SECURITY", ("tls", "starttls")),         # no plaintext option
     "alert_email_min_verdict": ("ALERT_EMAIL_MIN_VERDICT", VERDICTS),
 }
 
-URLS = {"ollama_host": "OLLAMA_HOST", "webhook_url": "WEBHOOK_URL",
+URLS = {"ollama_host": "OLLAMA_HOST", "webhook_url": "WEBHOOK_URL", "console_url": "CONSOLE_URL",
         "sandbox_url": "SANDBOX_URL", "chatgpt_api_url": ""}
 
 
@@ -148,6 +150,26 @@ def _urls(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> Non
     if hook and not cfg.get("webhook_secret"):
         warnings.append("WEBHOOK_URL is set without WEBHOOK_SECRET: the receiver cannot "
                         "verify that alerts come from this scanner")
+
+
+def _console(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> None:
+    """Central console agent (core/console_client.py): HTTPS, a token, desktop."""
+    url = str(cfg.get("console_url") or "").strip()
+    token = str(cfg.get("console_token") or "")
+    if not url and not token:
+        return
+    if not url or not token:
+        errors.append("CONSOLE_URL and CONSOLE_TOKEN go together (the token comes from "
+                      "`aegis-console add-agent` on the console)")
+        return
+    if url.lower().startswith("http://") and not _is_local(url):
+        errors.append("CONSOLE_URL uses plain http to a remote host: the agent token and "
+                      "the alerts would travel unencrypted; use https")
+    if _with_intel(cfg):
+        errors.append("CONSOLE_URL is a desktop setting; the Docker edition has no route "
+                      "to the console yet")
+    if any(ch.isspace() or not ch.isprintable() for ch in token):
+        errors.append("CONSOLE_TOKEN contains spaces or control characters")
 
 
 def _is_local(url: str) -> bool:
@@ -438,6 +460,6 @@ def _intel(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> No
 
 
 Check = Callable[[Mapping[str, Any], List[str], List[str]], None]
-CHECKS: Tuple[Check, ...] = (_numbers, _choices, _urls, _canary, _imap, _email, _watch, _cloud,
+CHECKS: Tuple[Check, ...] = (_numbers, _choices, _urls, _console, _canary, _imap, _email, _watch, _cloud,
                              _sandbox_wait,
                              _paths, _conflicts, _worker_memory, _profile, _intel)

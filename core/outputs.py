@@ -117,10 +117,12 @@ def deliver(results: List[Dict], config: Dict, jsonl_path: Optional[str] = None)
             logger.error("JSON Lines output %s could not be written: %s", path, e,
                          extra={"event": "jsonl_error"})
             outcome["jsonl_error"] = f"{type(e).__name__}: {e}"[:300]
+    from .console_client import console_configured
     from .intel_client import intel_configured
     from .mailer import email_configured
     from .outbox import outbox_for, queue_and_send, results_alerts
-    if config.get("webhook_url") or email_configured(config) or intel_configured(config):
+    if config.get("webhook_url") or email_configured(config) or intel_configured(config) \
+            or console_configured(config):
         queue_and_send(results_alerts(results), config)
         try:
             outcome["alerts_undelivered"] = int(outbox_for(config).status()["pending"])
