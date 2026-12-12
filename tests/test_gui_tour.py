@@ -44,8 +44,11 @@ def test_the_tour_imports_nothing_from_the_app_until_it_runs():
                     reason="GUI tests are opt-in (RUN_GUI_TESTS=1 with a display)")
 def test_the_tour_keeps_only_screenshots_of_its_window_and_removes_its_folder(tmp_path):
     before = set(Path(tempfile.gettempdir()).glob("aegis_gui_tour_*"))
+    env = ROOT / ".env"                    # the app saves scan settings to .env (M28)
+    env_before = env.read_bytes() if env.is_file() else None
     tour.main(tmp_path / "out")
     assert set(Path(tempfile.gettempdir()).glob("aegis_gui_tour_*")) == before
+    assert (env.read_bytes() if env.is_file() else None) == env_before
     shots = sorted((tmp_path / "out").glob("*.png"))
     assert shots
     for path in shots:

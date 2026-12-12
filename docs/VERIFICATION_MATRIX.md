@@ -2724,3 +2724,30 @@ the test checks; nothing is skipped.
 | `tests/test_sandbox_provisional.py`, twice | 52 passed, 52 passed |
 | Product code | unchanged |
 
+**CI on draft PR #100 (part 5.12b, head `442e76b`):** 14 of 14 checks green.
+
+### Part 5.12c: GUI tests leave no .env next to the code (branch `dev/5.12c-gui-test-env-cleanup-claude-duet`, draft PR #101, Claude Duet test run)
+
+Owner's word (2026-12-12): make the GUI smoke test clean up after itself. The app saves
+its scan folders, file types and interval to `ENV_FILE` (M28), the `.env` next to the
+code. `tests/test_gui_smoke.py` built the app without redirecting it, and so did
+`.github/desktop/gui_tour.py`, which `tests/test_gui_tour.py` and the desktop workflow
+run: after a run with `RUN_GUI_TESTS=1` the checkout held a `.env`, and later runs from
+it skipped the end-to-end tests (part 5.8 guard).
+
+Fix: the smoke test's `app` fixture and the tour point the `ENV_FILE` of every loaded GUI
+module (`gui`, `aegis_gui.*`) at their own temporary folder; the tour restores the old
+values when it ends. An autouse fixture in the smoke test, and the tour test, assert that
+the `.env` next to the code is not created, changed or deleted.
+
+| Run | Result |
+|---|---|
+| Smoke tests, with the old fixture | the new check fails (a `.env` is created) |
+| Smoke tests, fixed, no `.env` before | 5 passed, no `.env` after |
+| Smoke tests, fixed, a `.env` already there (one harmless line) | 5 passed, same SHA-256 before and after |
+| Smoke and tour tests together, old tour | tour test fails on the new check, `.env` created |
+| Smoke and tour tests together, fixed | 11 passed, no `.env` |
+| Full suite (worktree with no `.env`, `xvfb-run`, GUI tests on), with a plugin that stops the run if a `.env` appears after any test | **2,927 passed, 86 skipped, 0 failed**; no `.env` appeared |
+| `ruff check` on the changed files | clean |
+| Product code | unchanged |
+
