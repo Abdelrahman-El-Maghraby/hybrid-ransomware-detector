@@ -11,8 +11,14 @@
   Endpoint Security, fanotify permission (blocking) mode.
 - No existing weight, threshold, YARA rule or result field changed. New
   thresholds of this layer: 10 encrypted-looking files in 10 s, 3 with a note.
-- Not merged; the owner reviews. Planned next on other branches: file
-  recovery, central console, PE trust and unpacking signals, small gaps.
+- Not merged; the owner reviews (draft PR #103).
+
+## Branch `dev/file-recovery-claude-duet` (stacked on `dev/runtime-guard-claude-duet`)
+
+- File recovery store `core/recovery.py` fed by the guard (`RECOVERY_*`),
+  `--recover` / `--recover-list`, docs section 7 of `docs/RUNTIME_PROTECTION.md`.
+- Planned next on branches from main: central console, PE trust and unpacking
+  signals, small gaps.
 
 - Status: active, Stage 5. Stage 4, parts 5.1 to 5.5 and the AppleDouble fix (#89) are merged into main (2026-12-10). Part 5.6 is PR #91, not merged; 5.7 to 5.12 are not started.
 - Active task: code review, functional checks and development of the scanner.

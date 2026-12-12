@@ -17,6 +17,9 @@ Status (this pull request):
 | macOS | FSEvents + `lsof` lookup | Built and tested, best effort |
 | macOS | Endpoint Security | **Designed only**; needs an Apple entitlement (below) |
 
+File recovery (section 7) keeps the last good copy of each protected file, so
+the files encrypted before the stop can be brought back.
+
 It is off by default (`RUNTIME_GUARD=1` turns it on in background mode) and
 belongs to the desktop builds only: like the canary containment, its modules are
 left out of the server image and refused by the production profile.
@@ -190,7 +193,7 @@ So: fanotify stops an encryptor running at hundreds of files per second within
 the first dozen files. An encryptor that finishes the whole folder in tens of
 milliseconds finishes before any notification-mode monitor can act; only a
 blocking hook (fanotify permission events, a minifilter, Endpoint Security
-`AUTH` events) prevents that, which is why file recovery is the next part.
+`AUTH` events) prevents that, which is why file recovery (section 7) exists.
 
 ## 5. Safety of the tests
 
@@ -217,3 +220,56 @@ blocking hook (fanotify permission events, a minifilter, Endpoint Security
 | `RUNTIME_GUARD_MODE` | `suspend` | or `terminate` |
 | `RUNTIME_GUARD_EXCLUDE` | empty | Extra process names never to stop |
 | `RUNTIME_GUARD_RESPONSE` | empty | Canary actions to run after a trip |
+
+## 7. File recovery
+
+`RECOVERY_STORE=1` (with `RUNTIME_GUARD=1`) keeps a copy of the protected files
+so the files encrypted before the stop can be restored (`core/recovery.py`).
+
+- **Baseline.** When the guard starts, it copies the files in the protected
+  folders, newest first, until `RECOVERY_MAX_MB` is used. Files that already look
+  encrypted and files over `RECOVERY_MAX_FILE_MB` are skipped. A restart copies
+  only what changed since the last copy.
+- **While running.** Every finished write that does not look encrypted is copied
+  again in a background thread (a bounded queue: under a flood, copies are
+  dropped and counted, the guard never waits). Encrypted-looking writes are
+  never stored.
+- **Half-encrypted files.** A file the encryptor was still writing can pass the
+  randomness test (part random, part the old text). When the guard stops a
+  process, every copy that process wrote is dropped, so the copy that is
+  restored is the one from before it touched the file. The tests use a simulator
+  that writes each file in four pieces to check exactly this.
+- **Storage.** Content-addressed (SHA-256), zlib-compressed copies in a private
+  folder (0700; files 0600) with a SQLite index. Identical content is stored once.
+  At most `RECOVERY_VERSIONS` copies per file; over the budget the oldest copies
+  go first and a file's only copy goes last. Every copy is checked against its
+  SHA-256 when it is read back.
+- **Restore.** `--recover-list` shows the files that are now missing or
+  encrypted-looking and have a copy; `--recover DEST` writes those copies into the
+  new, empty folder `DEST`, mirroring the original paths. Nothing is overwritten;
+  you check the files and move them back. `--recover-under DIR` limits both to
+  one folder.
+
+Measured with the simulator: with fanotify, the 10 files encrypted before the stop
+(of 200) came back byte for byte; with the best-effort source, the same for the
+10 to 14 files it lost.
+
+Limits:
+
+- **Not a backup.** The copies are on the same disk. Ransomware running as the
+  same user can delete or encrypt the store too, unless the guard runs as another
+  user: in fanotify mode it runs as root, so the store is root-owned and out of a
+  user-level encryptor's reach. On a single-user desktop, keep real backups.
+- `RECOVERY_DIR` must be outside the protected folders (the configuration check
+  refuses it inside).
+- A file created and encrypted before the guard ever saw a good version of it
+  (for example, during a burst that filled the queue) has no copy.
+- Files larger than `RECOVERY_MAX_FILE_MB` (32 MB) are not kept.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `RECOVERY_STORE` | off | Keep copies (needs `RUNTIME_GUARD`) |
+| `RECOVERY_DIR` | app data folder `/recovery` | Where copies are kept; outside the protected folders |
+| `RECOVERY_MAX_MB` | 1024 | Total budget |
+| `RECOVERY_MAX_FILE_MB` | 32 | Larger files are not kept |
+| `RECOVERY_VERSIONS` | 3 | Copies per file |
