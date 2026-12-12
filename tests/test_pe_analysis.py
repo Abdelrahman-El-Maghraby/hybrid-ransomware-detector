@@ -226,7 +226,9 @@ def test_certificate_is_not_overlay():
     cert = win_certificate(os.urandom(4000))
     r = analyze(make_pe(cert=cert))
     assert r.signature_present and r.overlay_size == 0 and not r.overlay_encrypted
-    assert "signature present (not verified)" in r.detail
+    # the stub is not a real PKCS#7 block: present, and reported as unreadable
+    assert r.authenticode["status"] == "malformed" and not r.as_dict()["signature_verified"]
+    assert "Authenticode signature unreadable" in r.detail
     assert r.as_dict()["signature_verified"] is False
     assert not analyze(make_pe(cert=cert, overlay=b"")).overlay_executable
 

@@ -228,7 +228,8 @@ class DetailWindow(ctk.CTkToplevel):
         body = self._section("Windows program — sections, imports, overlay")
         bad = any(pe.get(k) for k in ("packed", "injection_apis", "ransomware_apis",
                                       "recovery_inhibition", "overlay_executable",
-                                      "malformed"))
+                                      "malformed")) or (pe.get("authenticode") or {}).get(
+            "status") in ("digest_mismatch", "bad_signature")
         self._line(body, pe.get("detail") or "—", RED_SOFT if bad else ACCENT_SOFT,
                    self.app.font_ui, (10, 2))
         for s in (pe.get("sections") or [])[:12]:
