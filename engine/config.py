@@ -251,6 +251,14 @@ CONFIG: Dict[str, Any] = {
     "webhook_url": _getenv("WEBHOOK_URL", ""),
     "webhook_secret": _getenv("WEBHOOK_SECRET", ""),
     "webhook_min_verdict": _getenv("WEBHOOK_MIN_VERDICT", "High"),
+    # Central console (api/console.py; agent side core/console_client.py): this
+    # machine's alerts and a heartbeat go to one server for many machines.
+    # Desktop builds only. CONSOLE_TOKEN is the token `aegis-console add-agent`
+    # printed for this machine.
+    "console_url": _getenv("CONSOLE_URL", ""),
+    "console_token": _getenv("CONSOLE_TOKEN", ""),
+    "console_min_verdict": _getenv("CONSOLE_MIN_VERDICT", "Medium"),
+    "console_heartbeat_minutes": _env_int("CONSOLE_HEARTBEAT_MINUTES", 5),
     # E-mail alerts (core/mailer.py): metadata only, SMTP with TLS; the password
     # comes from the secret store (SMTP_PASSWORD). In Docker these belong to the
     # intel service, which sends for the analysis service.

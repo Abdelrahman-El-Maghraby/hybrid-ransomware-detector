@@ -35,7 +35,7 @@ from .mailer import RateLimited, clean_text
 
 logger = logging.getLogger("RansomwareScanner")
 
-CHANNELS = ("webhook", "email")
+CHANNELS = ("webhook", "email", "console")
 RANK = {"Clean": 0, "Low": 1, "Medium": 2, "High": 3, "Critical": 4}
 FIRST_RETRY_SECONDS = 30.0
 MAX_RETRY_SECONDS = 3_600.0
@@ -47,6 +47,8 @@ TMP_MAX_AGE_SECONDS = 3_600.0      # a `.alert.*.tmp` older than this was left b
 WEBHOOK_TEMPORARY_4XX = frozenset({401, 403, 408, 409, 425, 429})
 # Intel /v1/alert/email: 403 = e-mail not configured there, 422 = fields refused.
 INTEL_FINAL = frozenset({403, 422})
+# the central console (api/console.py) refusing an alert it will never take
+CONSOLE_FINAL = frozenset({400, 413, 422})
 Sender = Callable[[Dict[str, Any]], None]
 
 
@@ -565,7 +567,8 @@ def channels_for(alert: Mapping[str, Any], config: Mapping[str, Any],
     """Which channels this alert goes to under `config`: a canary trip on every
     configured channel; a verdict at or above each channel's minimum. An
     incomplete-scan (L-D7 ii) or failed-scan (H6 a) notice is not a verdict: every
-    configured channel."""
+    configured channel. The central console (CONSOLE_URL) gets every notice and
+    the verdicts at or above CONSOLE_MIN_VERDICT."""
     rank = RANK.get(str(alert.get("verdict")), 0)
     canary = alert.get("kind") in ("canary", "incomplete_scan", "scan_failed")
     out = []
@@ -575,6 +578,11 @@ def channels_for(alert: Mapping[str, Any], config: Mapping[str, Any],
     if email_available and (
             canary or rank >= RANK.get(str(config.get("alert_email_min_verdict") or "High"), 3)):
         out.append("email")
+    from .console_client import console_configured
+    if console_configured(config) and alert.get("webhook") and (
+            alert.get("kind") != "verdict"
+            or rank >= RANK.get(str(config.get("console_min_verdict") or "Medium"), 2)):
+        out.append("console")
     return out
 
 
@@ -600,6 +608,9 @@ def _final_status(channel: str, e: BaseException) -> int:
     from .intel_client import IntelError
     if isinstance(e, IntelError):
         return status if status in INTEL_FINAL else 0
+    from .console_client import ConsoleError
+    if channel == "console" and isinstance(e, ConsoleError):
+        return status if status in CONSOLE_FINAL else 0
     from .outputs import WebhookError
     if channel == "webhook" and isinstance(e, WebhookError):
         return status if 400 <= status < 500 and status not in WEBHOOK_TEMPORARY_4XX else 0
@@ -658,7 +669,11 @@ def senders_for(config: Mapping[str, Any]) -> Dict[str, Optional[Sender]]:
     """The delivery functions under `config`: the signed webhook, and e-mail
     either directly (desktop) or through the intel service (Docker)."""
     from .outputs import post_alert
-    out: Dict[str, Optional[Sender]] = {"webhook": None, "email": None}
+    out: Dict[str, Optional[Sender]] = {"webhook": None, "email": None, "console": None}
+    from .console_client import console_configured
+    if console_configured(config):
+        from .console_client import sender
+        out["console"] = sender(config)
     if config.get("webhook_url"):
         url, secret = str(config["webhook_url"]), str(config.get("webhook_secret") or "")
         out["webhook"] = lambda payload: post_alert(payload, url, secret)
@@ -701,6 +716,8 @@ def queue_and_send(alerts: Iterable[Dict[str, Any]], config: Mapping[str, Any]) 
         box = outbox_for(config)
         for alert in alerts:
             wanted = channels_for(alert, config, usable(senders["email"]))
+            if "console" in wanted and "console" not in alert:   # the webhook payload
+                alert = dict(alert, console=alert["webhook"])
             try:
                 box.enqueue(alert, wanted)
             except Exception as e:  # the others are still queued, and what is due is sent

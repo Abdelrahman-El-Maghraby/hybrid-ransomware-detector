@@ -50,7 +50,7 @@ The report ends with the verdict (`Clean` for this file), the scan completeness 
 | How it is built | [Architecture overview](docs/ARCHITECTURE.md) · [eleven diagrams, explained in text](docs/architecture/README.md) · [all diagrams on one page](docs/architecture/ARCHITECTURE_UML_DIAGRAMS.html) (HTML; download and open it in a browser) · [technical overview (PDF)](docs/security-overview/README.md) |
 | Detection design | [Detection v4](docs/DETECTION_v4.md) · [v3](docs/DETECTION_v3.md) · [weights](detectors/indicators.yaml) |
 | Security model | [Threat model](docs/THREAT_MODEL.md) · [data policy](docs/DATA_POLICY.md) |
-| Deploying and running | [Deployment](docs/DEPLOYMENT.md) (Docker, API, TLS, systemd) · [Kubernetes (optional)](docs/KUBERNETES.md) · [operations](docs/OPERATIONS.md) · [runbooks](docs/RUNBOOKS.md) · [`.env.example`](.env.example) |
+| Deploying and running | [Deployment](docs/DEPLOYMENT.md) (Docker, API, TLS, systemd) · [Kubernetes (optional)](docs/KUBERNETES.md) · [central console for many machines](docs/CONSOLE.md) · [operations](docs/OPERATIONS.md) · [runbooks](docs/RUNBOOKS.md) · [`.env.example`](.env.example) |
 | API contract | [Result JSON schema](api/scan_result.schema.json) · [API limits and health checks](docs/DEPLOYMENT.md#2-the-rest-api-behind-a-tls-reverse-proxy) |
 | Detection content | [Rule packs](docs/RULE_PACKS.md) · [YARA rules](rules/) |
 | Support | [Reporting a false positive or a miss](docs/SUPPORT.md) |
@@ -608,6 +608,7 @@ cp .env.example .env        # Windows: copy .env.example .env
 | `ALERT_EMAIL_FROM`, `ALERT_EMAIL_TO`, `ALERT_EMAIL_MIN_VERDICT` | empty, empty, `High` | sender, comma-separated recipients, verdict threshold |
 | `ALERT_EMAIL_PER_HOUR`, `ALERT_EMAIL_PER_DAY` | `20`, `100` | delivery caps |
 | `OUTBOX_DIR`, `OUTBOX_MAX_AGE_HOURS`, `OUTBOX_MAX_PENDING` | app outbox, `24`, `10000` | persistent pending alerts, expiry, and how many may wait |
+| `CONSOLE_URL`, `CONSOLE_TOKEN`, `CONSOLE_MIN_VERDICT`, `CONSOLE_HEARTBEAT_MINUTES` | empty, empty, `Medium`, `5` | send this machine's alerts and a heartbeat to a [central console](docs/CONSOLE.md) for many machines; the token comes from `aegis-console add-agent` |
 | `CLOUD_UPLOAD`, `CLOUD_ENDPOINT`, `CLOUD_REGION`, `CLOUD_BUCKET`, `CLOUD_PREFIX` | `false`, empty, `us-east-1`, empty, `aegis` | optional desktop report/log uploads to HTTPS S3-compatible storage |
 | `CLOUD_ACCESS_KEY_ID`, `CLOUD_SECRET_ACCESS_KEY`, `CLOUD_CA_BUNDLE` | empty | restricted upload credentials and optional private CA |
 | `CLOUD_CONDITIONAL_WRITES`, `CLOUD_UPLOAD_FULL` | `true`, `false` | create-only writes; explicit full-result opt-in with privacy warning |
@@ -934,7 +935,7 @@ hybrid-ransomware-detector/
 │   ├── cloud.py                 # optional report / log upload to S3-compatible storage
 │   ├── intel_client.py          # the Docker edition's client of the intel service
 │   ├── cache.py, http.py
-├── api/                         # result JSON schema + optional REST API (FastAPI) + abuse limits; intel.py: the intel service
+├── api/                         # result JSON schema + optional REST API (FastAPI) + abuse limits; intel.py: the intel service; console.py: the central console for many machines
 ├── deploy/                      # Caddyfile, deployment check, isolation check, backup and restore
 │   └── kubernetes/              # optional Kustomize base, example overlay, manifest check, cluster verification
 ├── Dockerfile, docker-compose.yml  # the Docker edition (analysis, intel, proxy, content tool)
@@ -1025,6 +1026,7 @@ Being explicit about what the tool does *not* do:
 - **Detection rate on real malware is not measured yet.** The false-alarm figure of 0.7% High/Critical on 3,713 benign files (including 401 Windows binaries) was measured at 4.6.0; the rules changed in 4.8 and it has not been measured again. `tools/evaluate.py` measures both on your own labelled samples ([procedure](docs/DATASET_PLAN.md#part-3-reproducible-evaluation-procedure)).
 - **Worker isolation is a reliability boundary, not a security sandbox.** Scan workers stop a hanging or memory-hungry parser and keep a crash away from the main program, but on a desktop they run as the same user, with the same file and network access. The Docker deployment adds the operating-system boundaries (no network, read-only file system, no capabilities); a parser exploit is covered in the [threat model](docs/THREAT_MODEL.md).
 - **Folder monitoring scans files after they are written.** It cannot block a write or stop ransomware before its first file; it reports and (with `AUTO_QUARANTINE`) quarantines what it finds once a file has settled.
+- **The central console only collects.** One process with SQLite and one admin token: it shows alerts and status from many machines, but has no user roles and sends no commands back. Put it behind a TLS reverse proxy ([details](docs/CONSOLE.md)).
 
 ---
 

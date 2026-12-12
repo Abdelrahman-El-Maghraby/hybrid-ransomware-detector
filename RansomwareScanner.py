@@ -1182,6 +1182,12 @@ def _schedule_background_jobs(scanner, watcher, config) -> None:
     # alerts a receiver did not take yet (core/outbox.py) are retried every minute
     from core.outbox import flush_pending
     SERVICE_JOBS.every(1).minutes.do(_guarded("alert_outbox", lambda: flush_pending(config)))
+    # central console (core/console_client.py): this machine's status, if configured
+    from core.console_client import console_configured, send_heartbeat
+    if console_configured(config):
+        _guarded("console_heartbeat", lambda: send_heartbeat(config))()
+        SERVICE_JOBS.every(int(config.get("console_heartbeat_minutes") or 5)).minutes.do(
+            _guarded("console_heartbeat", lambda: send_heartbeat(config)))
     imap_minutes = int(config.get("imap_check_minutes", 0) or 0)
     if imap_minutes > 0 and config.get("imap_host"):
         logger.info("Mailbox %s checked every %d minute(s).", config["imap_folder"], imap_minutes)

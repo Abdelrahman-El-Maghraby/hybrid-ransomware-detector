@@ -6,6 +6,22 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (central console, Claude Duet test)
+
+- `aegis-console` (`api/console.py`): one server that collects alerts and a
+  heartbeat from many machines. FastAPI and SQLite (the existing `[api]`
+  extra, no new dependency). One admin token reads everything; each machine
+  gets its own agent token (`add-agent`, stored as a SHA-256 hash,
+  `revoke-agent`). Reuses the scan API's abuse limits. HTML overview with
+  every value escaped and a strict Content-Security-Policy.
+- Agent side (`core/console_client.py`): a third alert-outbox channel,
+  `console`, beside the webhook and e-mail, so alerts survive a console outage.
+  New settings `CONSOLE_URL`, `CONSOLE_TOKEN` (a secret, keyring-capable),
+  `CONSOLE_MIN_VERDICT` (default `Medium`) and `CONSOLE_HEARTBEAT_MINUTES`
+  (default 5). Validation refuses plain http to a remote console. Off unless
+  both URL and token are set; no existing weight, threshold, rule or result
+  field changed. See `docs/CONSOLE.md`.
+
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 
 Indicator registry `2026.12.08-1`. Evidence: `docs/VERIFICATION_MATRIX.md`
