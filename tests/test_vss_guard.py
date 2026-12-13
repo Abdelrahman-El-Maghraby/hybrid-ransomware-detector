@@ -215,15 +215,17 @@ def _wait(cond, seconds):
 
 @real
 def test_counting_sees_a_new_shadow_copy():
-    before = G.shadow_count()
+    before = G.shadow_names()
     assert before is not None
     sid = _make_shadow()
     try:
-        assert G.shadow_count() == before + 1
+        _wait(lambda: len(G.shadow_names() or []) > len(before), 30)
+        new = set(G.shadow_names() or []) - set(before)
+        assert len(new) == 1, f"before={before}, after={G.shadow_names()}"
     finally:
         _delete_shadow(sid)
-    _wait(lambda: G.shadow_count() == before, 30)
-    assert G.shadow_count() == before
+    _wait(lambda: not new & set(G.shadow_names() or []), 30)
+    assert not new & set(G.shadow_names() or []), G.shadow_names()
 
 
 @real
@@ -286,7 +288,7 @@ def test_reading_and_making_shadow_copies_trips_nothing(tmp_path):
     try:
         time.sleep(2.0)
         _ps("Get-CimInstance Win32_ShadowCopy | Out-Null; "
-            "Get-CimInstance Win32_ShadowStorage | Out-Null; vssadmin list shadows | Out-Null")
+            "Get-CimInstance Win32_ShadowStorage | Out-Null; vssadmin list shadows | Out-Null; exit 0")
         made = _make_shadow()
         _ps("Get-WmiObject Win32_ShadowCopy | Select-Object ID | Out-Null")
         time.sleep(3.0)

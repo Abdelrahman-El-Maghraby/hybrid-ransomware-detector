@@ -178,8 +178,8 @@ def shadow_names(directory: str = "\\Device") -> Optional[List[str]]:
                 if not info.Name.Length:
                     break
                 n = ctypes.wstring_at(info.Name.Buffer, info.Name.Length // 2)
-                if n.lower().startswith("harddiskvolumeshadowcopy"):
-                    out.append(n)
+                if n.lower().startswith("harddiskvolumeshadowcopy") and n not in out:
+                    out.append(n)          # paged queries can repeat an entry
                 i += 1
     finally:
         getattr(ctypes, "windll").kernel32.CloseHandle(handle)  # noqa: B009
