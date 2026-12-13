@@ -397,6 +397,11 @@ CONFIG: Dict[str, Any] = {
     "recovery_max_mb": _env_int("RECOVERY_MAX_MB", 1024),
     "recovery_max_file_mb": _env_int("RECOVERY_MAX_FILE_MB", 32),
     "recovery_versions": _env_int("RECOVERY_VERSIONS", 3),
+    # --- Tamper protection (core/tamper.py, docs/TAMPER_PROTECTION.md) --------
+    # Where the background service keeps its run markers and heartbeats. The
+    # system service (--install-service) sets it to a folder only root /
+    # Administrators can write (/var/lib/aegis-sentinel and the like).
+    "service_state_dir": _getenv("SERVICE_STATE_DIR", str(DATA_DIR)),
 
     "report_directory": str(REPORT_DIR),
     "scan_interval_hours": _env_int("SCAN_INTERVAL_HOURS", 6),

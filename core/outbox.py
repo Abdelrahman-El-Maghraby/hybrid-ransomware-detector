@@ -594,7 +594,8 @@ def channels_for(alert: Mapping[str, Any], config: Mapping[str, Any],
     incomplete-scan (L-D7 ii) or failed-scan (H6 a) notice is not a verdict: every
     configured channel."""
     rank = RANK.get(str(alert.get("verdict")), 0)
-    canary = alert.get("kind") in ("canary", "runtime", "incomplete_scan", "scan_failed")
+    canary = alert.get("kind") in ("canary", "runtime", "tamper", "incomplete_scan",
+                                   "scan_failed")
     out = []
     if config.get("webhook_url") and (
             canary or rank >= RANK.get(str(config.get("webhook_min_verdict") or "High"), 3)):

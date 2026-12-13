@@ -593,6 +593,17 @@ def _build_parser() -> argparse.ArgumentParser:
                         help="Run automatically at login/startup (Windows, macOS, or Linux)")
     parser.add_argument("--remove-autostart", action="store_true",
                         help="Remove the autostart entry created on this machine")
+    parser.add_argument("--install-service", action="store_true",
+                        help="Tamper protection (administrator / root): run the background "
+                             "service as a system service that ordinary users cannot stop or "
+                             "remove, restarted and alerted on when killed or frozen")
+    parser.add_argument("--remove-service", action="store_true",
+                        help="Stop and remove the protection service (administrator / root)")
+    parser.add_argument("--service-env", metavar="NAME=VALUE", action="append", default=[],
+                        help="With --install-service: a setting for the service "
+                             "(repeatable), e.g. RUNTIME_GUARD=1")
+    parser.add_argument("--service-run", action="store_true",
+                        help=argparse.SUPPRESS)       # what the installed service runs
     parser.add_argument("--create-shortcut", action="store_true",
                         help="Create a desktop shortcut/launcher (Windows/Linux)")
     parser.add_argument("--import-database",
@@ -763,6 +774,7 @@ def _standalone_command(args) -> bool:
 def _is_utility_mode(args) -> bool:
     """A one-off maintenance command (no banner, no API-key warning)."""
     return bool(args.background or args.setup_autostart or args.remove_autostart
+                    or args.install_service or args.remove_service or args.service_run
                     or args.create_shortcut or args.import_database
                     or args.deploy_canaries is not None or args.verify_canaries
                     or args.remove_canaries or args.quarantine or args.list_quarantine
@@ -804,9 +816,17 @@ def _print_banner() -> None:
 
 
 def _setup_command(args) -> bool:
-    """Autostart, shortcut and database import. True when one ran."""
+    """Autostart, protection service, shortcut and database import. True when one ran."""
     if args.setup_autostart:
         setup_autostart()
+        return True
+
+    if args.install_service or args.remove_service:
+        _service_setup(args)
+        return True
+
+    if args.service_run:
+        _run_service()
         return True
 
     if args.remove_autostart:
@@ -1186,6 +1206,7 @@ def _scan_or_schedule(args, scanner) -> None:
         watchers = [w for w in (monitor, _start_runtime_guard()) if w is not None]
 
         previous = _stop_on_sigterm()
+        tamper = _start_worker_tamper()
         try:
             if not args.scan_now:
                 _guarded("scan", scanner.run_scan)()
@@ -1202,6 +1223,7 @@ def _scan_or_schedule(args, scanner) -> None:
             watcher.stop()
             for w in watchers:
                 w.stop()
+            _stop_worker_tamper(tamper)
 
 
 def _start_runtime_guard():
@@ -1211,6 +1233,168 @@ def _start_runtime_guard():
     from core.runtime_guard import guard_from_config
     guard = guard_from_config(CONFIG)
     return guard if guard is not None and guard.start() else None
+
+
+# ---------------------------------------------------------------------------
+# Tamper protection (core/tamper.py, core/service_install.py)
+# ---------------------------------------------------------------------------
+
+FINGERPRINT_FILE = "service_fingerprint.json"
+
+
+def _service_state_dir() -> Path:
+    return Path(CONFIG.get("service_state_dir") or DATA_DIR)
+
+
+def _own_fingerprint() -> Dict[str, str]:
+    from core.tamper import program_fingerprint
+    if FROZEN:
+        import hashlib
+        try:
+            return {Path(sys.executable).name: hashlib.sha256(
+                Path(sys.executable).read_bytes()).hexdigest()}
+        except OSError:
+            return {}
+    return program_fingerprint(Path(__file__).resolve().parent)
+
+
+def _service_setup(args) -> None:
+    """--install-service / --remove-service."""
+    from core import service_install
+    if args.remove_service:
+        ok, detail = service_install.remove_service()
+        print(("✅ Protection service: " if ok else "❌ Protection service: ") + detail)
+        if not ok:
+            sys.exit(EXIT_INPUT_ERROR)
+        return
+    try:
+        env = service_install.parse_env(args.service_env)
+    except ValueError as e:
+        print(f"❌ --service-env: {e}")
+        sys.exit(EXIT_INPUT_ERROR)
+    if not service_install.is_admin():
+        print("❌ Installing the protection service needs administrator / root rights.")
+        sys.exit(EXIT_INPUT_ERROR)
+    python_exe, script_path = _resolve_python_and_script()
+    state = Path(env.get("SERVICE_STATE_DIR") or service_install.system_state_dir())
+    service_install.prepare_state_dir(state)
+    env["SERVICE_STATE_DIR"] = str(state)
+    (state / FINGERPRINT_FILE).write_text(json.dumps(_own_fingerprint(), sort_keys=True),
+                                          encoding="utf-8")
+    from core.tamper import writable_by_others
+    for warning in ([f"{p} can be changed by a non-root user, who could then change the "
+                     "service's code. Install the program in a folder owned by root."
+                     for p in writable_by_others(service_install.program_paths(script_path))]
+                    + [w for w in [service_install.windows_unprotected_location(
+                        script_path or sys.executable)] if w]):
+        print(f"⚠️  {warning}")
+    ok, detail = service_install.install_service(python_exe, script_path, env, str(LOG_FILE))
+    if not ok:
+        print(f"❌ Protection service not installed: {detail}")
+        sys.exit(EXIT_INPUT_ERROR)
+    print(f"✅ Protection service installed and started: {detail}")
+    print("   Ordinary users cannot stop or remove it; it restarts when killed and alerts.")
+    print("   Remove the per-user autostart (--remove-autostart) so only one copy runs.")
+
+
+def _check_own_files(alert) -> None:
+    """Alert when the program's files differ from the fingerprint taken at
+    --install-service (code swapped, deleted or added)."""
+    from core.tamper import compare_fingerprints
+    path = _service_state_dir() / FINGERPRINT_FILE
+    try:
+        baseline = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    diff = compare_fingerprints(baseline, _own_fingerprint())
+    if any(diff.values()):
+        alert("integrity_changed", {k: ", ".join(v[:5]) for k, v in diff.items() if v})
+
+
+def _linux_shutting_down() -> bool:
+    if not shutil.which("systemctl"):
+        return False
+    try:
+        result = subprocess.run(["systemctl", "is-system-running"], capture_output=True,
+                                text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.stdout.strip() == "stopping"
+
+
+def _make_supervisor():
+    from core.tamper import Supervisor, make_alerter
+    alert = make_alerter(CONFIG)
+    _check_own_files(alert)
+    python_exe, script_path = _resolve_python_and_script()
+    command = [python_exe] + ([script_path] if script_path else []) + ["--background"]
+    return Supervisor(command, _service_state_dir(), alert)
+
+
+def _run_service() -> None:
+    """--service-run: what the installed service runs (the supervisor)."""
+    if sys.platform == "win32":
+        from core import winservice
+        if winservice.run_as_service(_make_supervisor):
+            return
+    supervisor = _make_supervisor()
+
+    def stop(signum, frame):
+        if signum == signal.SIGINT:
+            supervisor.orderly_stop_reason = ""
+        elif sys.platform.startswith("linux"):
+            supervisor.orderly_stop_reason = ("system_shutdown" if _linux_shutting_down()
+                                              else "service_manager_stop")
+        supervisor.stop()
+
+    signal.signal(signal.SIGINT, stop)
+    if sys.platform != "win32":
+        signal.signal(signal.SIGTERM, stop)
+    supervisor.run()
+
+
+def _start_worker_tamper():
+    """The background worker's side: its run marker and heartbeat, the alert for
+    an unclean previous stop (when no supervisor reports it) and the watch on
+    the supervisor that started it."""
+    from core.tamper import Heartbeat, RunMarker, SupervisorWatch, make_alerter, supervisor_from_env
+    marker = RunMarker(_service_state_dir(), "worker")
+    try:
+        previous = marker.begin()
+    except OSError as e:
+        logger.warning("Tamper protection: no run marker (%s).", e)
+        return None
+    supervisor = supervisor_from_env()
+    if previous is not None and not supervisor:
+        make_alerter(CONFIG)("service_unclean_stop", {
+            "role": "background", "previous_pid": previous.get("pid"),
+            "last_heartbeat": previous.get("heartbeat")})
+    beat = Heartbeat(marker).start()
+    watch = SupervisorWatch(supervisor, _on_supervisor_lost).start() if supervisor else None
+    return marker, beat, watch
+
+
+def _on_supervisor_lost() -> None:
+    """End the worker in order (the SIGTERM path; Ctrl+C on Windows), and for
+    good after 15 s if a job does not let it."""
+    import _thread
+    if sys.platform != "win32":
+        os.kill(os.getpid(), signal.SIGTERM)
+    else:
+        _thread.interrupt_main()
+    timer = threading.Timer(15.0, os._exit, args=(0,))
+    timer.daemon = True
+    timer.start()
+
+
+def _stop_worker_tamper(parts) -> None:
+    if not parts:
+        return
+    marker, beat, watch = parts
+    if watch is not None:
+        watch.stop()
+    beat.stop()
+    marker.end()
 
 
 class _ServiceStop(Exception):

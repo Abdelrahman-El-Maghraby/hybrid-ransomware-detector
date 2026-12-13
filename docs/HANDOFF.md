@@ -1,5 +1,23 @@
 # Current task handoff
 
+## Branch `dev/tamper-protection-claude-duet` (Claude Duet test, stacked on #110)
+
+- Built: `core/tamper.py` (run markers, heartbeat, supervisor, alert kind
+  `tamper`), `core/service_install.py` (systemd unit, LaunchDaemon),
+  `core/winservice.py` (Windows SCM with ctypes: failure actions, service
+  DACL, service dispatcher), `--install-service`, `--remove-service`,
+  `--service-env`, hidden `--service-run`. Design and limits:
+  `docs/TAMPER_PROTECTION.md`.
+- Tests: `tests/test_tamper.py` (also in host-protection CI) and
+  `tests/test_tamper_service.py` (CI only, AEGIS_SERVICE_TEST=1: installs the
+  real service on each runner, kills and freezes it, checks the webhook
+  alerts, removes it).
+- Design only: PPL/ELAM, a minifilter / ObRegisterCallbacks, BPF-LSM, macOS
+  Endpoint Security AUTH_SIGNAL.
+- Next queued items (owner's requests): partial encryption detection, SMB
+  remote encryption, VSS deletion via COM/WMI, console mTLS/auth review, macOS
+  Endpoint Security + FSEvents fallback, fileless / in-memory coverage.
+
 ## Branch `dev/windows-vss-claude-duet` (Claude Duet test, stacked on the ETW PR)
 
 - Built: shadow-deletion trip in `core/runtime_etw.py` (process starts +

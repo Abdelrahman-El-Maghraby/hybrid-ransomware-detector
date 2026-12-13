@@ -6,6 +6,24 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (tamper protection, Claude Duet test)
+
+- `--install-service` / `--remove-service` (administrator / root): the
+  background mode as a system service (systemd unit, LaunchDaemon, Windows
+  service as LocalSystem with a security descriptor that lets only SYSTEM and
+  Administrators stop, change or delete it). It restarts when killed.
+  `--service-env NAME=VALUE` sets its settings. ctypes only on Windows, no new
+  dependency.
+- `core/tamper.py`: the `--service-run` supervisor restarts the worker with
+  backoff, resumes or replaces a frozen worker (heartbeat), and the run
+  markers report an unclean stop at the next start. New alert kind `tamper`
+  (additive) to every channel: `service_unclean_stop`, `service_stopped`,
+  `worker_exited`, `worker_frozen`, `integrity_changed`. New setting
+  `SERVICE_STATE_DIR`; new thresholds in docs/TAMPER_PROTECTION.md section 4.
+  No existing weight, threshold, YARA rule or result field changed.
+  Kernel-level self-protection (PPL/ELAM, BPF-LSM, Endpoint Security) is design
+  only.
+
 ### Added (Windows shadow copies, Claude Duet test)
 
 - The ETW runtime guard also watches process starts

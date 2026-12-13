@@ -122,8 +122,16 @@ jobs:
           mkdir -p "$RUNNER_TEMP/host-evidence"
           python -m pytest -v -rfs tests/test_containment.py tests/test_worker_limits.py \
             tests/test_helper_cleanup.py tests/test_escaped_helpers.py \
-            tests/test_background_scheduler.py tests/test_background_reliability.py 2>&1 \
+            tests/test_background_scheduler.py tests/test_background_reliability.py \
+            tests/test_tamper.py 2>&1 \
             | tee "$RUNNER_TEMP/host-evidence/pytest.txt"
+      - name: Tamper protection (installs, kills and removes its own test service)
+        env:
+          AEGIS_SERVICE_TEST: "1"
+        run: |
+          set -o pipefail
+          python -m pytest -v -rfs -s tests/test_tamper_service.py 2>&1 \
+            | tee "$RUNNER_TEMP/host-evidence/tamper-service.txt"
       - name: Controlled Folder Access (Windows, restored afterwards)
         if: runner.os == 'Windows'
         run: python .github/desktop/windows_cfa.py "$RUNNER_TEMP/host-evidence/controlled-folder-access.txt"
