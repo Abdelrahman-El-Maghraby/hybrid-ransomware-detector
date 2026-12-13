@@ -136,18 +136,23 @@ def test_never_block_list_bad_addresses_and_ipv6(tmp_path):
 
 def test_windows_cut_off_closes_the_session_and_adds_a_firewall_rule(tmp_path):
     run = FakeRun()
-    s = R.RemoteSession("smb", "::1", "PC\\runner", "77")
+    s = R.RemoteSession("smb", "10.0.0.9", "PC\\runner", "77")
     out = R.cut_off([s], {"containment_state_file": str(tmp_path / "s.json")},
                     system="Windows", runner=run)
     scripts = [c[-1] for c in run.calls]
     assert scripts[0] == "Close-SmbSession -SessionId 77 -Force"
-    assert "New-NetFirewallRule" in scripts[1] and "-RemoteAddress '::1'" in scripts[1]
+    assert "New-NetFirewallRule" in scripts[1] and "-RemoteAddress '10.0.0.9'" in scripts[1]
     assert "-LocalPort 445,139" in scripts[1]
     assert not out["failed"]
     assert "bad session id" in R.end_session(R.RemoteSession("smb", "x", session_id="7;x"),
                                              system="Windows", runner=run)
     done, _ = R.unblock_recorded(tmp_path / "s.json", runner=run)
-    assert done == ["::1"] and "Remove-NetFirewallRule" in run.calls[-1][-1]
+    assert done == ["10.0.0.9"] and "Remove-NetFirewallRule" in run.calls[-1][-1]
+    # loopback: Windows Firewall does not filter it, so only the session is ended
+    out = R.cut_off([R.RemoteSession("smb", "::1", "PC\\runner", "78")], {},
+                    system="Windows", runner=run)
+    assert not any("New-NetFirewallRule" in c[-1] for c in run.calls[-1:])
+    assert any("loopback" in x for x in out["skipped"]), out
 
 
 def test_runtime_alert_names_the_remote_client_and_stays_valid():

@@ -49,6 +49,8 @@ killed, which ends that one connection, but no block is added.
 3. Cut-off: `Close-SmbSession -SessionId N -Force`, then a Windows Firewall
    inbound block rule for the client address on the SMB ports, in the rule
    group "Aegis Sentinel remote block". Recorded and removed the same way.
+   A loopback client gets no rule: Windows Firewall does not filter loopback,
+   so ending its session is all that is done.
 
 ## 2. Settings (new; defaults for the owner's review)
 
@@ -73,7 +75,7 @@ existing receivers keep working.
 |---|---|
 | smbstatus / Get-SmbOpenFile parsing, attribution, cut-off commands, records, unblock, alert payload | unit tests, every platform |
 | Linux: a real `smbd` (own config, free port, temp folder) and an `smbclient` uploading random bytes | built and tested: the guard ends that client's `smbd` child after 5 files, the main `smbd` keeps running, the client cannot reconnect, `--unblock-remote` code restores access (CI: Linux, Python 3.12) |
-| Windows: a new temporary share written through `\\localhost` | built, tested in CI: session ended, firewall rule added and removed. Loopback is not filtered by Windows Firewall, so the block itself is not proven there |
+| Windows: a new temporary share written through `\\localhost` | built, tested in CI: the guard ends the session (the client is loopback there, so no rule, by design); a firewall rule for a documentation-range address (192.0.2.77) is added, checked and removed. Whether the rule stops real traffic from another machine is not proven in CI |
 
 No real malware; the "encryptor" writes random bytes into a temporary folder.
 The tests stop only their own `smbd` children / SMB session.

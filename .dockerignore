@@ -57,3 +57,4 @@ core/runtime_guard.py
 core/runtime_sources.py
 core/runtime_etw.py
 core/shadow_copies.py
+core/remote_sessions.py

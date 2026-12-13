@@ -233,6 +233,10 @@ def block_client(client: str, config: Mapping[str, Any], system: str = "",
         return None, f"not an IP address: {client!r}"
     if client in never_block(config):
         return None, f"{client} is in REMOTE_GUARD_NEVER_BLOCK"
+    if system == "Windows" and ipaddress.ip_address(client).is_loopback:
+        # Windows Firewall does not filter loopback traffic; ending the session
+        # is all that can be done for a local client reaching the share.
+        return None, f"{client} is loopback, which Windows Firewall does not filter"
     port_list = ports(config)
     try:
         if system == "Linux":
@@ -249,7 +253,8 @@ def block_client(client: str, config: Mapping[str, Any], system: str = "",
                                            p=",".join(map(str, port_list)), c=client)
             res = _powershell(script, runner)
             if res.returncode != 0:
-                return None, f"New-NetFirewallRule failed: {(res.stderr or '').strip()[:200]}"
+                first = next((ln for ln in (res.stderr or "").splitlines() if ln.strip()), "")
+                return None, f"New-NetFirewallRule failed: {first.strip()[:300]}"
             return {"system": "Windows", "rule": name, "client": client, "ports": port_list}, ""
     except (OSError, subprocess.SubprocessError) as e:
         return None, f"{type(e).__name__}: {e}"

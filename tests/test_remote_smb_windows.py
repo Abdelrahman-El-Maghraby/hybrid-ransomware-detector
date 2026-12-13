@@ -94,12 +94,29 @@ def test_smb_session_writing_encrypted_files_is_ended_and_blocked(share):
         client = remote["client"]
         assert client in ("::1", "127.0.0.1") or client.startswith("fe80"), remote
         assert any(s.startswith("ended SMB session") for s in outcome["stopped"]), outcome
-        assert any(s.startswith(f"blocked {client}") for s in outcome["stopped"]), outcome
-        rule = f"{R.WINDOWS_RULE_GROUP} {client}"
-        assert _ps(f"Get-NetFirewallRule -DisplayName '{rule}'").returncode == 0
+        # The runner can only reach its own share over loopback, which Windows
+        # Firewall does not filter: the block is skipped with that reason.
+        assert any("loopback" in s for s in outcome["skipped"]), outcome
     finally:
         guard.stop()
 
-    done, problems = R.unblock_recorded(state)
-    assert done == [client] and not problems, problems
-    assert _ps(f"Get-NetFirewallRule -DisplayName '{rule}'").returncode != 0
+
+def test_firewall_rule_for_a_remote_client_is_added_and_removed(tmp_path):
+    """The block a non-loopback client gets, with an address from the
+    documentation range (192.0.2.0/24) that no real client uses."""
+    client = "192.0.2.77"
+    cfg = {"remote_guard_ports": "445,139"}
+    record, problem = R.block_client(client, cfg)
+    assert record is not None, problem
+    rule = record["rule"]
+    try:
+        shown = _ps(f"Get-NetFirewallRule -DisplayName '{rule}' | "
+                    "Get-NetFirewallAddressFilter | Select-Object -ExpandProperty RemoteAddress")
+        assert shown.returncode == 0 and client in shown.stdout, shown.stdout
+        state = tmp_path / "state.json"
+        R.record_blocks(state, [record])
+        done, problems = R.unblock_recorded(state)
+        assert done == [client] and not problems, problems
+        assert _ps(f"Get-NetFirewallRule -DisplayName '{rule}'").returncode != 0
+    finally:
+        _ps(f"Remove-NetFirewallRule -DisplayName '{rule}' -ErrorAction SilentlyContinue")
