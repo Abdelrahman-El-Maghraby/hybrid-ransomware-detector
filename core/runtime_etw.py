@@ -332,7 +332,14 @@ class FileWrites:
     def __init__(self, roots: Sequence[str], devices: Dict[str, str],
                  settle: float = SETTLE_SECONDS, own_pid: Optional[int] = None,
                  mtime: Callable[[str], Optional[float]] = _mtime):
-        self.roots = [os.path.normcase(os.path.abspath(r)).rstrip("\\/") for r in roots]
+        # The kernel names files by their long, final path; a root given in
+        # 8.3 form (C:\\Users\\RUNNER~1\\...) or through a junction is matched by
+        # its real path too, and reported paths keep the root as it was given.
+        self.roots: List[Tuple[str, str]] = []
+        for r in roots:
+            given = os.path.abspath(r).rstrip("\\/")
+            for key in {os.path.normcase(given), os.path.normcase(os.path.realpath(r)).rstrip("\\/")}:
+                self.roots.append((key, given))
         self.devices = devices
         self.settle = settle
         self.own = os.getpid() if own_pid is None else own_pid
@@ -342,9 +349,14 @@ class FileWrites:
         self._opened: Dict[Tuple[int, int], float] = {}   # (pid, FileObject) -> open time
         self._closed: List[Tuple[int, str, float, float]] = []  # open, no write seen
 
-    def _inside(self, path: str) -> bool:
+    def _inside(self, path: str) -> str:
+        """`path` under the root it falls in, spelled as that root was given;
+        "" when it is outside every root."""
         p = os.path.normcase(path)
-        return any(p == r or p.startswith(r + os.sep) for r in self.roots)
+        for key, given in self.roots:
+            if p == key or p.startswith(key + os.sep):
+                return given + path[len(key):]
+        return ""
 
     def feed(self, event_id: int, pid: int, file_object: int, name: str, now: float,
              wall: float = 0.0) -> None:
@@ -353,7 +365,8 @@ class FileWrites:
         mine = pid in SYSTEM_PIDS or pid == self.own
         if event_id in (EV_CREATE, EV_CREATE_NEW_FILE):
             path = dos_path(name, self.devices) if name else ""
-            if path and self._inside(path):
+            path = self._inside(path) if path else ""
+            if path:
                 if len(self._names) >= MAX_OPEN_OBJECTS:
                     for k in list(self._names)[: MAX_OPEN_OBJECTS // 2]:
                         del self._names[k]

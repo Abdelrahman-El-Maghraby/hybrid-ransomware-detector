@@ -149,7 +149,8 @@ Two ways to learn the writer's PID before the next poll:
   covers the coarse file clock). A process that only reads a file changed
   before it opened it is not named. Writes by System (pid 4: the lazy writer) and by
   this tool are ignored. Kernel names (`\Device\HarddiskVolumeN\...`) are
-  mapped to drive letters with `QueryDosDevice`. A
+  mapped to drive letters with `QueryDosDevice`, and a protected folder given in
+  8.3 form or through a junction is matched by its real path. A
   real-time session (`StartTrace` / `EnableTraceEx2` / `OpenTrace` /
   `ProcessTrace`) delivers `Write` and `Close` events with the process ID and a
   `FileObject` key that maps to a name from `Create` events. It needs
