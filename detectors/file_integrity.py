@@ -203,24 +203,176 @@ LUKS_MAGIC = b"LUKS\xba\xbe"                        # LUKS1/LUKS2 encrypted volu
 OPENSSL_SALTED = b"Salted__"                        # `openssl enc` output
 
 
-def is_openpgp_message(head: bytes) -> bool:
-    """A binary OpenPGP message: first packet is a public-key (tag 1) or
-    symmetric-key (tag 3) encrypted session key with a valid version byte.
-    Validating the structure (not just one byte) keeps a fake 1-byte prefix
-    from hiding ransomware output."""
-    if len(head) < 4 or not head[0] & 0x80:
-        return False
-    b0 = head[0]
+# OpenPGP (RFC 4880, LibrePGP, RFC 9580) values an encrypted message can use.
+_PGP_SYM = frozenset({1, 2, 3, 4, 7, 8, 9, 10, 11, 12, 13})     # IDEA .. Camellia-256
+_PGP_HASH = frozenset({1, 2, 3, 8, 9, 10, 11, 12, 14})          # MD5 .. SHA3-512
+_PGP_PK_ENCRYPT = frozenset({1, 2, 16, 18, 25, 26})             # RSA, Elgamal, ECDH, X25519, X448
+_PGP_AEAD_IV = {1: 16, 2: 15, 3: 12}                            # EAX, OCB, GCM nonce sizes
+_PGP_S2K_LEN = {0: 2, 1: 10, 3: 11}                             # simple, salted, iterated
+_PGP_ARGON2 = 4                                                  # RFC 9580 only (v6), 20 bytes
+_PGP_AFTER_ESK = frozenset({1, 3, 9, 18, 20})                   # more key packets, then data
+# ECDH ephemeral points, MPI bit count: first byte: Curve25519 and X448 in
+# native form, NIST P-256/384/521 and Brainpool P-256/384/512 uncompressed.
+_PGP_ECDH_POINTS = {263: 0x40, 455: 0x40, 515: 0x04, 771: 0x04, 1027: 0x04, 1059: 0x04}
+
+
+def _pgp_packet(head: bytes, off: int) -> Optional[Tuple[int, int, int]]:
+    """(tag, body offset, body length) of the packet at `off`, or None. Partial
+    and indeterminate lengths return length -1 (allowed only for data packets)."""
+    if off >= len(head) or not head[off] & 0x80:
+        return None
+    b0 = head[off]
     if b0 & 0x40:                                   # new packet format
-        tag, l1 = b0 & 0x3F, head[1]
-        lenlen = 1 if l1 < 192 else 2 if l1 < 224 else 5 if l1 == 255 else 1
-    else:                                           # old packet format
-        tag = (b0 >> 2) & 0x0F
-        lenlen = {0: 1, 1: 2, 2: 4, 3: 0}[b0 & 0x03]
-    if 1 + lenlen >= len(head):
+        if off + 1 >= len(head):
+            return None
+        tag, l1 = b0 & 0x3F, head[off + 1]
+        if l1 < 192:
+            return tag, off + 2, l1
+        if l1 < 224:
+            if off + 2 >= len(head):
+                return None
+            return tag, off + 3, ((l1 - 192) << 8) + head[off + 2] + 192
+        if l1 == 255:
+            if off + 5 >= len(head):
+                return None
+            return tag, off + 6, int.from_bytes(head[off + 2:off + 6], "big")
+        return tag, off + 2, -1                     # partial body length
+    tag, kind = (b0 >> 2) & 0x0F, b0 & 0x03         # old packet format
+    if kind == 3:
+        return tag, off + 1, -1                     # indeterminate length
+    n = (1, 2, 4)[kind]
+    if off + n >= len(head):
+        return None
+    return tag, off + 1 + n, int.from_bytes(head[off + 1:off + 1 + n], "big")
+
+
+def _pgp_mpi(body: bytes, at: int, length: int) -> Optional[int]:
+    """Byte size of a well-formed MPI at `at`: its bit count fits the packet and
+    agrees with its first byte (checked when that byte is in the sample). None
+    when malformed, -1 when the sample ends before its 2-byte bit count."""
+    if at + 3 > length:
+        return None
+    if at + 2 > len(body):
+        return -1
+    bits = int.from_bytes(body[at:at + 2], "big")
+    size = 2 + (bits + 7) // 8
+    if not 1 <= bits <= 16384 or at + size > length:
+        return None
+    if at + 2 < len(body) and body[at + 2].bit_length() != (bits - 1) % 8 + 1:
+        return None
+    return size
+
+
+def _pgp_s2k(body: bytes, at: int, argon2: bool) -> Optional[int]:
+    """Size of a valid string-to-key specifier at `at`, or None."""
+    if at >= len(body):
+        return None
+    kind = body[at]
+    if kind == _PGP_ARGON2:
+        return 20 if argon2 else None
+    if kind not in _PGP_S2K_LEN or at + 1 >= len(body) or body[at + 1] not in _PGP_HASH:
+        return None
+    return _PGP_S2K_LEN[kind]
+
+
+def _pgp_skesk(body: bytes, length: int) -> bool:
+    """Symmetric-key encrypted session key packet (tag 3), versions 4, 5 and 6."""
+    ver = body[0]
+    if ver == 4:                                    # RFC 4880
+        if body[1] not in _PGP_SYM:
+            return False
+        s2k = _pgp_s2k(body, 2, argon2=False)
+        # optionally followed by an encrypted session key: algorithm + 8..32 bytes
+        return s2k is not None and (length == 2 + s2k or 2 + s2k + 9 <= length <= 2 + s2k + 33)
+    if ver == 5:                                    # LibrePGP (GnuPG 2.3+ AEAD)
+        if len(body) < 4 or body[1] not in _PGP_SYM or body[2] not in _PGP_AEAD_IV:
+            return False
+        s2k = _pgp_s2k(body, 3, argon2=False)
+        # IV, encrypted session key (8..32 bytes) and a 16-byte tag follow
+        return s2k is not None and 3 + s2k + _PGP_AEAD_IV[body[2]] + 24 <= length <= 3 + s2k + _PGP_AEAD_IV[body[2]] + 48
+    if ver == 6:                                    # RFC 9580
+        if len(body) < 6 or body[2] not in _PGP_SYM or body[3] not in _PGP_AEAD_IV:
+            return False
+        s2k = _pgp_s2k(body, 5, argon2=True)
+        iv = _PGP_AEAD_IV[body[3]]
+        return (s2k is not None and body[4] == s2k and body[1] == 3 + s2k + iv
+                and 2 + body[1] + 24 <= length <= 2 + body[1] + 48)
+    return False
+
+
+def _pgp_pkesk(body: bytes, length: int) -> bool:
+    """Public-key encrypted session key packet (tag 1), versions 3 and 6."""
+    ver = body[0]
+    if ver == 3:                                    # key ID (8), algorithm, key material
+        at = 10
+        if len(body) <= at or body[9] not in _PGP_PK_ENCRYPT:
+            return False
+        algo = body[9]
+    elif ver == 6:                                  # RFC 9580: [key version + fingerprint]
+        n = body[1] if len(body) > 1 else -1
+        if n not in (0, 21, 33) or (n and len(body) <= 2) or (n and body[2] != (4 if n == 21 else 6)):
+            return False
+        at = 2 + n + 1
+        if len(body) < at or body[at - 1] not in _PGP_PK_ENCRYPT:
+            return False
+        algo = body[at - 1]
+    else:
         return False
-    version = head[1 + lenlen]
-    return (tag == 1 and version in (3, 6)) or (tag == 3 and version in (4, 5, 6))
+    if algo in (25, 26):                            # X25519 / X448: fixed-size point
+        # then a 1-byte size and the AES-wrapped key (24, 32 or 40 bytes), which
+        # v3 prefixes with the cleartext symmetric algorithm
+        wrapped = {24, 32, 40} if ver == 6 else {25, 33, 41}
+        point = 32 if algo == 25 else 56
+        if length not in {at + point + 1 + n for n in wrapped}:
+            return False
+        return len(body) <= at + point or at + point + 1 + body[at + point] == length
+    first = _pgp_mpi(body, at, length)
+    if first is None:
+        return False
+    if first < 0:
+        return True                                 # ran past the sample; what we saw holds
+    if algo in (1, 2):                              # RSA: exactly one MPI
+        return length == at + first
+    if algo == 16:                                  # Elgamal: two MPIs, both modulo p,
+        if abs(length - at - 2 * first) > 8:        # so about the same size
+            return False
+        second = _pgp_mpi(body, at + first, length)
+        return second is not None and (second < 0 or length == at + first + second)
+    # ECDH: an elliptic-curve point (native 0x40 or uncompressed 0x04 form),
+    # then the AES-wrapped key with a 1-byte size
+    bits = int.from_bytes(body[at:at + 2], "big")
+    if bits not in _PGP_ECDH_POINTS or (at + 2 < len(body) and body[at + 2] != _PGP_ECDH_POINTS[bits]):
+        return False
+    if len(body) <= at + first:
+        return length > at + first + 1
+    return length == at + first + 1 + body[at + first]
+
+
+def is_openpgp_message(head: bytes) -> bool:
+    """A binary OpenPGP message: it starts with a public-key (tag 1) or
+    symmetric-key (tag 3) encrypted session key packet whose fields hold: a valid
+    version, a known algorithm, a well-formed string-to-key or key material, and
+    a body length that matches them. When the whole first packet fits in `head`,
+    the next packet must be another key packet or the encrypted data.
+
+    Validating the structure (not just one byte) keeps a fake prefix from hiding
+    ransomware output. Before 2026-12-13 only the tag and version were checked,
+    and about 1 random buffer in 2,000 passed; now no random buffer passes in
+    10 million (tests/test_encrypted_containers.py)."""
+    pkt = _pgp_packet(head, 0)
+    if pkt is None:
+        return False
+    tag, start, length = pkt
+    if tag not in (1, 3) or length < 4:
+        return False
+    body = head[start:start + length]
+    if not (_pgp_pkesk(body, length) if tag == 1 else _pgp_skesk(body, length)):
+        return False
+    nxt = start + length
+    if nxt < len(head):                             # the next packet's tag is in its first byte
+        b0 = head[nxt]
+        return bool(b0 & 0x80) and (b0 & 0x3F if b0 & 0x40 else (b0 >> 2) & 0x0F) in _PGP_AFTER_ESK
+    return True
 
 
 VAULT_EXTENSIONS = {"kdbx": frozenset({".kdbx", ".kdb"}),

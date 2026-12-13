@@ -6,6 +6,24 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed (2026-12-13, owner's decision: strict OpenPGP header check)
+
+- `detectors/file_integrity.is_openpgp_message` now validates the whole first
+  OpenPGP packet (algorithms, string-to-key, key material, body length and the
+  next packet) instead of only its tag and version. About 1 random buffer in
+  2,600 used to pass for a PGP message, so a ransomware-encrypted file could
+  read as a legitimate PGP file: the ML layer trusted it when it was named
+  `.gpg`/`.pgp`, and the runtime guard and file recovery (draft PRs #103,
+  #104) would not count it as encrypted whatever its name. Now none of 20
+  million random samples passes. All real GnuPG 2.4 messages tried still pass.
+  No weight, threshold, indicator, YARA rule or result field changed.
+- Measured: 188,676 files on the test machine: no real PGP message among them
+  and no file whose check result changed except 8 test leftovers with
+  synthetic headers. 17 real GnuPG messages (`.gpg`): Clean before and after.
+  20 random files that start like an old-style PGP header: named `.gpg`, Clean
+  (0) before and Low (11) after; named `.docx.locked` (Low 11) or `.pdf`
+  (High 70), unchanged.
+
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 
 Indicator registry `2026.12.08-1`. Evidence: `docs/VERIFICATION_MATRIX.md`
