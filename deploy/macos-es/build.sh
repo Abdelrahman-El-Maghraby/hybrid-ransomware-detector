@@ -40,7 +40,7 @@ clang "${cflags[@]}" -o "$out/es_events_test" "$here/src/es_events.c" "$here/src
 # The helper: one binary for both modes (child of the Python service, or
 # system extension started by sysextd).
 clang "${cflags[@]}" -o "$out/aegis-es-helper" "$here/src/main.c" "$here/src/es_events.c" \
-  -framework EndpointSecurity -lbsm
+  -lEndpointSecurity -lbsm
 
 # The host app that asks macOS to activate the extension.
 swiftc -O -target "$(uname -m)-apple-macos11.0" -o "$out/aegis-sentinel-es" "$here/host/main.swift"

@@ -69,7 +69,8 @@ def _real_roots(roots: Sequence[str]) -> List[str]:
 
 
 def _under(path: str, roots: Sequence[str]) -> bool:
-    return any(path == r or path.startswith(r.rstrip("/") + "/") for r in roots)
+    seps = {"/", os.sep}
+    return any(path == r or any(path.startswith(r.rstrip(s) + s) for s in seps) for r in roots)
 
 
 class HelperError(Exception):
