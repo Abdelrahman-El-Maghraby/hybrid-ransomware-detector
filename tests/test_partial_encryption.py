@@ -195,3 +195,24 @@ def test_formats_without_a_verdict_are_left_alone(tmp_path: Path):
     path.write_bytes(_xor(buf.getvalue(), [(KEEP, len(buf.getvalue()))]))
     res = A.analyze_file(path)
     assert res.magic_ok is True and not res.encrypted_likely
+
+
+def test_zip_naming_a_newer_zip_version_gives_no_verdict(tmp_path: Path, monkeypatch):
+    """Python 3.9 raises NotImplementedError for a central directory that names a
+    newer ZIP version (found by the fuzz test); that must not crash the scan."""
+    path = tmp_path / "report.docx"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", "<Types/>" * 50)
+        zf.writestr("word/document.xml", "<w:document/>" * 50)
+    data = bytearray(path.read_bytes())
+    at = data.find(b"PK\x01\x02")
+    data[at + 6:at + 8] = struct.pack("<H", 64)        # "version needed to extract" 6.4
+    path.write_bytes(bytes(data))
+    res = FileIntegrityAnalyzer().analyze_file(path)
+    assert not res.encrypted_likely
+
+    def refuse(*_a, **_k):
+        raise NotImplementedError("zip file version 6.4")
+
+    monkeypatch.setattr(pe.zipfile, "ZipFile", refuse)
+    assert pe._zip_verdict(path, [(0, 4096)], len(data)) is None

@@ -135,6 +135,10 @@ def _zip_verdict(path: Path, blocks: Sequence[Span], size: int) -> Optional[str]
         if cd and any(_overlaps(b, cd) for b in blocks):
             return "the ZIP central directory is unreadable and holds random bytes"
         return None
+    except NotImplementedError:
+        # Python 3.9 refuses a central directory that names a newer ZIP
+        # version; the directory was readable, so there is no verdict.
+        return None
     with zf:
         infos = sorted(zf.infolist(), key=lambda i: i.header_offset)
         if not infos:
