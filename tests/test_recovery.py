@@ -166,6 +166,28 @@ def test_partly_encrypted_file_is_found(tmp_path):
     assert [Path(p).read_bytes() for p in res["restored"]] == [TEXT, TEXT]
 
 
+def test_random_bytes_that_happen_to_look_like_pgp_still_count(tmp_path):
+    """About 1 in 2,000 random buffers starts like a PGP packet. A plain file
+    overwritten with such bytes is still damaged; a real container that changed
+    is not."""
+    from detectors.file_integrity import encrypted_container_format
+    lucky = next(b for b in iter(lambda: os.urandom(len(TEXT)), None)
+                 if encrypted_container_format(b))
+    assert not R._looks_encrypted(lucky)
+    root = tmp_path / "docs"
+    root.mkdir()
+    plain, sealed = root / "plain.txt", root / "sealed.gpg"
+    plain.write_bytes(TEXT)
+    sealed.write_bytes(lucky)
+    s = store(tmp_path)
+    s.baseline([str(root)])
+    plain.write_bytes(lucky)
+    sealed.write_bytes(next(b for b in iter(lambda: os.urandom(len(TEXT)), None)
+                            if encrypted_container_format(b)))
+    items = s.damaged([str(root)])
+    assert [(Path(i.path).name, i.state) for i in items] == [("plain.txt", "partial")]
+
+
 def test_damaged_and_restore_never_overwrite(tmp_path):
     root = tmp_path / "docs"
     root.mkdir()

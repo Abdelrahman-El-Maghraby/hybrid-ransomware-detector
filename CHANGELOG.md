@@ -55,7 +55,9 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   one restored. `--recover-list` and `--recover DEST` (into a new folder, never
   overwriting) also list `partial` files whose start became random in part
   (intermittent encryption, or an encryptor stopped mid-file), and files that
-  were emptied (an encryptor stopped after truncating, before writing). New defaults: 1024 MB total, 32 MB per file, 3 copies per file.
+  were emptied (an encryptor stopped after truncating, before writing), and
+  plain files now full of random bytes that happen to start like a PGP packet
+  (about 1 in 2,000 random buffers). New defaults: 1024 MB total, 32 MB per file, 3 copies per file.
 
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 
