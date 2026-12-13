@@ -1,5 +1,22 @@
 # Current task handoff
 
+## Claude Duet test: remote encryption over SMB (branch dev/remote-encryption-claude-duet, from dev/windows-vss-claude-duet)
+
+- New `core/remote_sessions.py`; `make_stopper` routes a file-server writer
+  to `cut_off` (end session + firewall block). Windows: second guard
+  `SmbSessionSource` (`remote_guard_from_config`). `--unblock-remote`.
+- Tests: `tests/test_remote_sessions.py` (unit), `tests/test_remote_samba.py`
+  (real smbd + smbclient, root; CI step with AEGIS_REQUIRE_SAMBA=1),
+  `tests/test_remote_smb_windows.py` (real share, AEGIS_SMB_TEST=1 in CI).
+- Note for anyone running the Samba test by hand: start smbd in its own
+  session (the test does); smbd signals its whole process group when it stops.
+- Doc: `docs/REMOTE_ENCRYPTION.md` (NFS, macOS sharing, SMB server ETW and
+  network firewalls are design only). Not merged; draft PR for the owner.
+- Full suite (Linux, root, Samba test included): 2738 passed, 100 skipped
+  before two test-list updates (privilege separation now lists
+  core.remote_sessions; the CLI helper is `_start_runtime_guards`), both
+  re-run green.
+
 ## Branch `dev/windows-vss-claude-duet` (Claude Duet test, stacked on the ETW PR)
 
 - Built: shadow-deletion trip in `core/runtime_etw.py` (process starts +

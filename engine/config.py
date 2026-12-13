@@ -388,6 +388,14 @@ CONFIG: Dict[str, Any] = {
     "runtime_guard_mode": _getenv("RUNTIME_GUARD_MODE", "suspend"),    # or "terminate"
     "runtime_guard_exclude": _getenv("RUNTIME_GUARD_EXCLUDE", ""),     # extra process names
     "runtime_guard_response": _getenv("RUNTIME_GUARD_RESPONSE", ""),   # e.g. lock_folders
+    # Remote encryption over SMB (core/remote_sessions.py): end the client's
+    # session and block its address when the writer is the file server.
+    "remote_guard": _env_bool("REMOTE_GUARD", True),
+    "remote_guard_block": _env_bool("REMOTE_GUARD_BLOCK", True),
+    "remote_guard_ports": _getenv("REMOTE_GUARD_PORTS", "445,139"),
+    "remote_guard_never_block": _getenv("REMOTE_GUARD_NEVER_BLOCK", ""),
+    "remote_guard_poll_seconds": _env_float("REMOTE_GUARD_POLL_SECONDS", 0.5),
+    "samba_conf": _getenv("SAMBA_CONF", ""),
     # --- File recovery store (core/recovery.py; fed by runtime protection) -----
     # Keeps the last good copy of files in the protected folders so files
     # encrypted before the guard stopped the process can be restored with

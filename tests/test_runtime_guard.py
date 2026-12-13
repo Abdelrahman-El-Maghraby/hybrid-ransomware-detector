@@ -475,4 +475,4 @@ def test_contain_pids_stops_a_child_and_its_children():
 def test_background_service_starts_no_guard_when_off(monkeypatch):
     import RansomwareScanner as RS
     monkeypatch.setitem(RS.CONFIG, "runtime_guard", False)
-    assert RS._start_runtime_guard() is None
+    assert RS._start_runtime_guards() == []

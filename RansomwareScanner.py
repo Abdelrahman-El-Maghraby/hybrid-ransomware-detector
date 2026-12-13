@@ -638,6 +638,9 @@ def _build_parser() -> argparse.ArgumentParser:
                              "(after you checked they are not ransomware); others are refused")
     parser.add_argument("--unlock-folders", action="store_true",
                         help="Give back the write access the lock_folders response removed")
+    parser.add_argument("--unblock-remote", action="store_true",
+                        help="Remove the firewall blocks runtime protection put on SMB "
+                             "clients that encrypted shared files")
     parser.add_argument("--recover", metavar="DEST",
                         help="Write the last good copy of every file the recovery store "
                              "finds missing or encrypted into the new folder DEST "
@@ -768,6 +771,7 @@ def _is_utility_mode(args) -> bool:
                     or args.remove_canaries or args.quarantine or args.list_quarantine
                     or args.restore or args.clear_cache or args.export_key
                     or args.import_key or args.resume_pid or args.unlock_folders
+                    or args.unblock_remote
                     or args.recover or args.recover_list or args.recover_shadows)
 
 
@@ -848,7 +852,7 @@ def _pid_list(text: str) -> str:
 
 
 def _release_containment(args) -> None:
-    """--resume-pid / --unlock-folders: undo the canary containment actions."""
+    """--resume-pid / --unlock-folders / --unblock-remote: undo containment actions."""
     import getpass
 
     from core.containment import resume_recorded, unlock_folders
@@ -869,6 +873,18 @@ def _release_containment(args) -> None:
         logger.warning("UNLOCKED %d file(s) / folder(s) locked by the tripwire, by %s",
                        restored, who, extra={"event": "containment_unlock"})
         print(f"✅ Write access restored on {restored} file(s) / folder(s).")
+        for p in problems:
+            failed = True
+            print(f"❌ {p}")
+    if args.unblock_remote:
+        from core.remote_sessions import unblock_recorded
+        done, problems = unblock_recorded(state_file)
+        logger.warning("UNBLOCKED %d SMB client address(es) blocked by runtime protection, by %s",
+                       len(done), who, extra={"event": "remote_unblock"})
+        for client in done:
+            print(f"✅ Unblocked {client}.")
+        if not done and not problems:
+            print("No remote client is blocked.")
         for p in problems:
             failed = True
             print(f"❌ {p}")
@@ -983,7 +999,7 @@ def _protection_command(args, scanner) -> bool:
         print(("✅ " if not (removal.kept or removal.renamed) else "⚠️  ") + removal.summary())
         return True
 
-    if args.resume_pid or args.unlock_folders:
+    if args.resume_pid or args.unlock_folders or args.unblock_remote:
         _release_containment(args)
         return True
 
@@ -1183,7 +1199,7 @@ def _scan_or_schedule(args, scanner) -> None:
         monitor = monitor_from_config(scanner, CONFIG)      # WATCH_DIRS (desktop, F1)
         if monitor is not None:
             monitor.start()
-        watchers = [w for w in (monitor, _start_runtime_guard()) if w is not None]
+        watchers = [w for w in (monitor, *_start_runtime_guards()) if w is not None]
 
         previous = _stop_on_sigterm()
         try:
@@ -1204,13 +1220,18 @@ def _scan_or_schedule(args, scanner) -> None:
                 w.stop()
 
 
-def _start_runtime_guard():
-    """RUNTIME_GUARD (desktop only): the running guard, or None."""
+def _start_runtime_guards():
+    """RUNTIME_GUARD (desktop only): the running guards (the main one and, on
+    Windows with REMOTE_GUARD, the SMB-session one); empty when off."""
     if not CONFIG.get("runtime_guard"):
-        return None
-    from core.runtime_guard import guard_from_config
-    guard = guard_from_config(CONFIG)
-    return guard if guard is not None and guard.start() else None
+        return []
+    from core.runtime_guard import guard_from_config, remote_guard_from_config
+    out = []
+    for make in (guard_from_config, remote_guard_from_config):
+        guard = make(CONFIG)
+        if guard is not None and guard.start():
+            out.append(guard)
+    return out
 
 
 class _ServiceStop(Exception):

@@ -126,6 +126,21 @@ jobs:
           sudo -E env "PATH=$PATH" "$(command -v python)" -m pytest -q -rs -p no:cacheprovider \
             tests/test_runtime_fanotify.py
 
+      # Remote encryption over a network share (Linux): the test starts its own
+      # smbd on a free port in a new temporary folder, lets smbclient upload
+      # random bytes through it, and expects the guard to end only that client's
+      # smbd child and add (then remove) an iptables rule for that port only.
+      - name: Remote encryption over SMB (Linux, Samba, root)
+        if: runner.os == 'Linux' && matrix.python == '3.12'
+        timeout-minutes: 10
+        env:
+          LLM_PROVIDER: none
+          AEGIS_REQUIRE_SAMBA: "1"
+        run: |
+          sudo apt-get install -y samba smbclient
+          sudo -E env "PATH=$PATH" "$(command -v python)" -m pytest -q -rs -p no:cacheprovider \
+            tests/test_remote_samba.py
+
       # The Windows exact source (ETW) needs administrator rights, which GitHub's
       # Windows runners have, so the suite above already ran it; run it again
       # where a skip is a failure (AEGIS_REQUIRE_ETW). Same limits as above:
@@ -138,6 +153,17 @@ jobs:
           # throwaway runner: the VSS test may make one shadow copy and deletes it
           AEGIS_VSS_TEST: "1"
         run: python -m pytest -q -rs -p no:cacheprovider tests/test_runtime_etw.py tests/test_shadow_copies.py
+
+      # Remote encryption over SMB (Windows): shares a new temporary folder,
+      # writes to it through \\localhost, and expects the guard to end that SMB
+      # session and add (then remove) a firewall rule; the share is removed.
+      - name: Remote encryption over SMB (Windows, administrator)
+        if: runner.os == 'Windows' && matrix.python == '3.12'
+        timeout-minutes: 10
+        env:
+          LLM_PROVIDER: none
+          AEGIS_SMB_TEST: "1"
+        run: python -m pytest -q -rs -p no:cacheprovider tests/test_remote_smb_windows.py
 
       - name: No API or fuzz test skipped for a missing package (PR-05)
         run: |
