@@ -58,3 +58,4 @@ core/runtime_sources.py
 core/runtime_etw.py
 core/shadow_copies.py
 core/runtime_macos.py
+core/runtime_es.py

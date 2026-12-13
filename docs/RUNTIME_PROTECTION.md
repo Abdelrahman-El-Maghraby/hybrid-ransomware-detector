@@ -17,7 +17,7 @@ Status (this pull request):
 | Windows | minifilter driver (blocks before the write) | **Designed only** (below) |
 | macOS | FSEvents + libproc sampling (`fsevents` source) | **Built and tested** in macOS CI with the simulator, best effort (3.5) |
 | macOS | FSEvents + `lsof` lookup (`watchdog` source) | Built and tested, best effort |
-| macOS | Endpoint Security | **Designed only**; needs an Apple entitlement (below) |
+| macOS | Endpoint Security helper (`endpointsecurity` source) | **Built**; compiles, signs ad-hoc and reports `not_entitled` in macOS CI. Kernel events untested until Apple grants the entitlement (3.4, docs/MACOS_ENDPOINT_SECURITY.md) |
 
 File recovery (section 7) keeps the last good copy of each protected file, so
 the files encrypted before the stop can be brought back.
@@ -196,30 +196,23 @@ line, is not seen; a process that ends before its command line is read is
 reported in the log only. Administrators who run these commands on purpose
 should stop the guard first or use `RUNTIME_GUARD_EXCLUDE`.
 
-### 3.4 macOS: Endpoint Security (designed, not built)
+### 3.4 macOS: Endpoint Security (built, needs Apple's entitlement to run)
 
 The supported way to see file writes with the writer's identity on macOS is the
-**Endpoint Security** framework (`es_new_client`, `es_subscribe` to
-`ES_EVENT_TYPE_NOTIFY_CLOSE` with `modified == true`, `NOTIFY_RENAME`,
-`NOTIFY_UNLINK`, and `ES_EVENT_TYPE_AUTH_OPEN` to block). Each message carries
-an audit token (PID, code-signing identity).
+**Endpoint Security** framework. `deploy/macos-es` holds a small C helper that
+subscribes to `NOTIFY_CLOSE` (modified files), `NOTIFY_RENAME` and
+`NOTIFY_EXEC` (only `tmutil` and `diskutil`, for snapshot deletion), packaged as
+a system extension with a host app that activates it. `core/runtime_es.py`
+(`EsSource`) reads its JSON lines from the extension's root-only socket, or
+starts it as a child when `RUNTIME_ES_HELPER` names it. `auto` tries it first on
+macOS and falls back to 3.5 when it is not installed or not entitled.
 
-Plainly: **this cannot ship from this project as it stands.**
-
-- The client must be signed with the
-  `com.apple.developer.endpoint-security.client` entitlement, which Apple grants
-  on request to a registered Developer ID team; without it `es_new_client`
-  returns `ES_NEW_CLIENT_RESULT_ERR_NOT_ENTITLED`.
-- It must run as root, and the user must grant the app Full Disk Access
-  (`ES_NEW_CLIENT_RESULT_ERR_NOT_PERMITTED` otherwise).
-- It is a C API with blocks; a Python process would need a small signed helper
-  (Swift or C) that forwards events, packaged and notarized as a system
-  extension or a launch daemon.
-- `AUTH_OPEN` must answer within a deadline or the system kills the client, so
-  blocking mode needs the same care as fanotify permission events.
-
-Until the project has an Apple Developer account and a signed helper, macOS uses
-the sampling source below (3.5).
+What stands between this and real Macs is Apple, not code: the
+`com.apple.developer.endpoint-security.client` entitlement (granted on request
+to a Developer ID team), Developer ID signing with provisioning profiles,
+notarization, user approval and Full Disk Access. The steps, what CI tests and
+what it cannot test: docs/MACOS_ENDPOINT_SECURITY.md. Blocking with
+`AUTH_OPEN` stays designed only.
 
 ### 3.5 macOS without the entitlement: FSEvents plus libproc sampling (built)
 
@@ -301,7 +294,8 @@ blocking hook (fanotify permission events, a minifilter, Endpoint Security
 |---|---|---|
 | `RUNTIME_GUARD` | off | Run the guard in background mode |
 | `RUNTIME_GUARD_DIRS` | `WATCH_DIRS` | Folders to protect (`;`, also `:` outside Windows) |
-| `RUNTIME_GUARD_SOURCE` | `auto` | `fanotify`, `etw`, `fsevents`, `watchdog` or `auto` (fanotify or ETW if it works; `fsevents` on macOS) |
+| `RUNTIME_GUARD_SOURCE` | `auto` | `fanotify`, `etw`, `endpointsecurity`, `fsevents`, `watchdog` or `auto` (fanotify or ETW if it works; on macOS Endpoint Security if installed and entitled, else `fsevents`) |
+| `RUNTIME_ES_HELPER` | empty | macOS: the Endpoint Security helper to start as a child when the system extension's socket is absent |
 | `RUNTIME_GUARD_WINDOW_SECONDS` | 10 | Sliding window per process |
 | `RUNTIME_GUARD_ENCRYPTED_FILES` | 10 | Encrypted-looking files that trip |
 | `RUNTIME_GUARD_NOTE_FILES` | 3 | ... when the same process also wrote a ransom note |

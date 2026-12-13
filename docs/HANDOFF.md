@@ -1,5 +1,18 @@
 # Current task handoff
 
+## Branch `dev/macos-endpoint-security-claude-duet` (Claude Duet test, stacked on the FSEvents branch)
+
+- Built: `deploy/macos-es` (C Endpoint Security helper, system extension
+  bundle, Swift host app, `build.sh`) and `core/runtime_es.py` (`EsSource`,
+  `RUNTIME_GUARD_SOURCE=endpointsecurity`, `RUNTIME_ES_HELPER`). `auto` on
+  macOS tries it before FSEvents. New defaults for review: the macOS
+  recovery-inhibition patterns (`tmutil delete|deletelocalsnapshots|
+  thinlocalsnapshots|disable`, `diskutil apfs deleteSnapshot`).
+- Tested: `tests/test_runtime_es.py` (fake producer everywhere; on macOS the
+  real build, ad-hoc signature, helper's `not_entitled` exit 3, and the C JSON
+  writer). Not tested: kernel events, activation, Full Disk Access; these need
+  Apple's entitlement (docs/MACOS_ENDPOINT_SECURITY.md). Blocking: design only.
+
 ## Branch `dev/macos-fsevents-guard-claude-duet` (Claude Duet test, stacked on #110)
 
 - Built: `core/runtime_macos.py` (`FsEventsSource`, `WriterSampler`,

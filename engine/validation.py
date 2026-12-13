@@ -81,7 +81,7 @@ CHOICES: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "auto_quarantine": ("AUTO_QUARANTINE", ("", "off", "medium", "high", "critical")),
     "canary_contain_mode": ("CANARY_CONTAIN_MODE", ("suspend", "terminate")),
     "runtime_guard_mode": ("RUNTIME_GUARD_MODE", ("suspend", "terminate")),
-    "runtime_guard_source": ("RUNTIME_GUARD_SOURCE", ("auto", "fanotify", "etw", "fsevents", "watchdog")),
+    "runtime_guard_source": ("RUNTIME_GUARD_SOURCE", ("auto", "fanotify", "etw", "endpointsecurity", "fsevents", "watchdog")),
     "smtp_security": ("SMTP_SECURITY", ("tls", "starttls")),         # no plaintext option
     "alert_email_min_verdict": ("ALERT_EMAIL_MIN_VERDICT", VERDICTS),
 }
@@ -275,10 +275,15 @@ def _runtime_guard(cfg: Mapping[str, Any], errors: List[str], warnings: List[str
         errors.append("RUNTIME_GUARD_SOURCE=fanotify needs Linux and root (CAP_SYS_ADMIN)")
     elif source == "etw" and not win_admin:
         errors.append("RUNTIME_GUARD_SOURCE=etw needs Windows and administrator rights")
-    elif source == "fsevents" and sys.platform != "darwin":
-        errors.append("RUNTIME_GUARD_SOURCE=fsevents needs macOS")
+    elif source in ("fsevents", "endpointsecurity") and sys.platform != "darwin":
+        errors.append(f"RUNTIME_GUARD_SOURCE={source} needs macOS")
+    elif source == "endpointsecurity" and not root:
+        errors.append("RUNTIME_GUARD_SOURCE=endpointsecurity needs root, Apple's Endpoint "
+                      "Security entitlement and Full Disk Access "
+                      "(docs/MACOS_ENDPOINT_SECURITY.md)")
     elif sys.platform == "darwin" and source in ("auto", "fsevents"):
-        warnings.append("Runtime protection on macOS without the Endpoint Security client: "
+        warnings.append("Runtime protection on macOS: when the Endpoint Security helper is not "
+                        "installed and entitled, "
                         "writers are found by sampling (FSEvents and libproc), best effort, "
                         "and observe-only" + ("" if root else "; without root only your own "
                                               "processes are seen")
