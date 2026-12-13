@@ -121,7 +121,11 @@ def _newly_random(now: bytes, before: bytes) -> bool:
     """True when a 1 KiB block at the start of `now` is random although the same
     block of the good copy `before` was not: a file that was encrypted only in
     part, as intermittent encryption does, or that a writer was stopped in the
-    middle of. Only an unknown-format file counts, as in _looks_encrypted."""
+    middle of. Only an unknown-format file counts, as in _looks_encrypted. An
+    encrypted-container header counts only if the good copy had one too: about
+    1 in 2,000 random buffers starts like a PGP packet, and a file that was not
+    encrypted before is not a PGP file now just because its random first bytes
+    say so."""
     from detectors.file_integrity import (
         HEAD_BYTES,
         MIN_RANDOMNESS_SAMPLE,
@@ -130,7 +134,9 @@ def _newly_random(now: bytes, before: bytes) -> bool:
         looks_random,
     )
     now, before = now[:HEAD_BYTES], before[:HEAD_BYTES]
-    if not now or encrypted_container_format(now) or detect_format(now) != "unknown":
+    if not now or detect_format(now) != "unknown":
+        return False
+    if encrypted_container_format(now) and encrypted_container_format(before):
         return False
     step = MIN_RANDOMNESS_SAMPLE
     for off in range(0, len(now) - step + 1, step):
