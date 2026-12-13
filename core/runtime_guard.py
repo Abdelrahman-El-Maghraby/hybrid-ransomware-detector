@@ -110,6 +110,17 @@ def read_head(path: str, limit: int = HEAD_BYTES) -> Optional[bytes]:
 
 
 INHIBIT_REASON = "ran a command that deletes shadow copies or backups (T1490)"
+INHIBIT_WMI_REASON = "deleted shadow copies through WMI (T1490)"
+INHIBIT_API_REASON = "deleted shadow copies through the VSS API (T1490)"
+
+
+def inhibit_reason(what: str) -> str:
+    """The verdict reason for an "inhibit" event (core/vss_guard.py labels its own)."""
+    if what.startswith("WMI: "):
+        return INHIBIT_WMI_REASON
+    if what.startswith("VSS API: "):
+        return INHIBIT_API_REASON
+    return INHIBIT_REASON
 
 
 # ------------------------------------------------------------------ events
@@ -176,7 +187,7 @@ class BehaviourTracker:
             self.tripped.add(event.pid)
             self.forget(event.pid)
             return Verdict(event.pid, event.process or self._names.get(event.pid, ""),
-                           INHIBIT_REASON, [], [], self.window, 0.0, event.path)
+                           inhibit_reason(event.path), [], [], self.window, 0.0, event.path)
         signal = self._signal(event)
         if event.process:
             self._names[event.pid] = event.process

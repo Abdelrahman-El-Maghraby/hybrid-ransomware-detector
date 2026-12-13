@@ -137,7 +137,7 @@ jobs:
           AEGIS_REQUIRE_ETW: "1"
           # throwaway runner: the VSS test may make one shadow copy and deletes it
           AEGIS_VSS_TEST: "1"
-        run: python -m pytest -q -rs -p no:cacheprovider tests/test_runtime_etw.py tests/test_shadow_copies.py
+        run: python -m pytest -q -rs -p no:cacheprovider tests/test_runtime_etw.py tests/test_shadow_copies.py tests/test_vss_guard.py
 
       - name: No API or fuzz test skipped for a missing package (PR-05)
         run: |

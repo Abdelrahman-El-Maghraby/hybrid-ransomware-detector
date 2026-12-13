@@ -40,6 +40,7 @@ import time
 import uuid
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
+from core import vss_guard
 from core.runtime_guard import EventSource, FileEvent, encrypted_looking, read_head
 
 logger = logging.getLogger("RansomwareScanner.runtime")
@@ -73,6 +74,8 @@ KERNEL_PROCESS = uuid.UUID("22FB2CD6-0E7B-422B-A0C7-2FAD1FD0E716")
 KW_PROCESS = 0x10
 EV_PROCESS_START = 1
 EV_INHIBIT = -1             # internal: a started process whose command line deletes backups
+EV_VSSAPI = -2              # internal: a process loaded vssapi.dll
+EV_WMI_DELETE = -3          # internal: a WMI operation that deletes shadow copies
 
 SETTLE_SECONDS = 0.5        # a written file with no Cleanup counts after this quiet time
 MTIME_SLACK = 0.05          # file times tick about every 16 ms; allow this much before an open
@@ -560,6 +563,14 @@ class TdhReader:
         return raw.decode("utf-16-le", "replace").split("\x00", 1)[0]
 
 
+def _alive(pid: int) -> bool:
+    from core.containment import process_table
+    try:
+        return pid in process_table()
+    except Exception:
+        return False
+
+
 # ------------------------------------------------------------------ the source
 class EtwSource(EventSource):
     """Kernel-named writers on Windows (administrator)."""
@@ -579,6 +590,11 @@ class EtwSource(EventSource):
         self._thread: Optional[threading.Thread] = None
         self._names: Dict[int, str] = {}
         self._proc_guid = b""
+        self._wmi_guid = b""
+        # Shadow copies deleted through WMI or the VSS API (core/vss_guard.py)
+        self.api_watch = vss_guard.ApiDeletionWatch()
+        self.count_shadows: Callable[[], Optional[int]] = vss_guard.shadow_count
+        self._next_count = 0.0
 
     def available(self) -> bool:
         if sys.platform != "win32":
@@ -596,11 +612,26 @@ class EtwSource(EventSource):
         try:
             r = rec.contents
             eid = r.EventHeader.EventDescriptor.Id
-            if eid == EV_PROCESS_START and bytes(r.EventHeader.ProviderId) == self._proc_guid:
-                pid = self._tdh.number(rec, "ProcessID") or 0
-                cmd = command_line(pid) if pid else ""    # read now: such tools exit fast
-                if cmd and inhibits_recovery(cmd):
-                    self._raw.put_nowait((EV_INHIBIT, pid, 0, cmd, time.monotonic(), 0.0))
+            provider = bytes(r.EventHeader.ProviderId)
+            if provider == self._proc_guid:
+                if eid == EV_PROCESS_START:
+                    pid = self._tdh.number(rec, "ProcessID") or 0
+                    cmd = command_line(pid) if pid else ""    # read now: such tools exit fast
+                    if cmd and inhibits_recovery(cmd):
+                        self._raw.put_nowait((EV_INHIBIT, pid, 0, cmd, time.monotonic(), 0.0))
+                elif eid == vss_guard.EV_IMAGE_LOAD and \
+                        vss_guard.is_vssapi(self._tdh.text(rec, "ImageName")):
+                    pid = self._tdh.number(rec, "ProcessID") or 0
+                    self._raw.put_nowait((EV_VSSAPI, pid, 0, "", time.monotonic(), 0.0))
+                return
+            if provider == self._wmi_guid:
+                if eid == vss_guard.EV_WMI_OPERATION_START:
+                    op = self._tdh.text(rec, "Operation")
+                    if vss_guard.wmi_deletes_shadows(op):
+                        pid = self._tdh.number(rec, "ClientProcessId") or 0
+                        local = self._tdh.number(rec, "IsLocal")
+                        self._raw.put_nowait((EV_WMI_DELETE, pid if local != 0 else 0, 0,
+                                              op.strip()[:300], time.monotonic(), 0.0))
                 return
             if eid not in FILE_EVENTS:
                 return
@@ -622,9 +653,11 @@ class EtwSource(EventSource):
     def _start(self) -> bool:
         self._tdh = TdhReader()
         self._proc_guid = bytes(GUID.of(KERNEL_PROCESS))
+        self._wmi_guid = bytes(GUID.of(vss_guard.WMI_ACTIVITY))
         providers = [(KERNEL_FILE, FILE_KEYWORDS)]
         if self.watch_processes:
-            providers.append((KERNEL_PROCESS, KW_PROCESS))
+            providers.append((KERNEL_PROCESS, KW_PROCESS | vss_guard.KW_IMAGE))
+            providers.extend(vss_guard.providers())
         session = EtwSession()
         if not session.start(providers):
             self.error = session.error
@@ -662,8 +695,19 @@ class EtwSource(EventSource):
                 if eid == EV_INHIBIT:
                     self._names.pop(pid, None)          # a new process: look its name up
                     batch.append(FileEvent(pid, name, ts, "inhibit", None, self._name_of(pid)))
+                elif eid == EV_VSSAPI:
+                    self._names.pop(pid, None)
+                    self.api_watch.load(pid, ts)
+                elif eid == EV_WMI_DELETE:
+                    if pid > 4:
+                        batch.append(FileEvent(pid, f"WMI: {name}", ts, "inhibit", None,
+                                               self._name_of(pid)))
+                    else:
+                        logger.critical("Shadow copies deleted through WMI from another "
+                                        "machine or an unknown process: %s", name)
                 else:
                     writes.feed(eid, pid, fo, name, ts, wall)
+            batch.extend(self._api_deletions())
             seen: Set[Tuple[int, str]] = set()
             for pid, path in writes.ready(time.monotonic()):
                 if (pid, path) in seen:
@@ -675,6 +719,20 @@ class EtwSource(EventSource):
                                        self._name_of(pid)))
             if batch:
                 yield batch
+
+    def _api_deletions(self) -> List[FileEvent]:
+        """Every COUNT_INTERVAL_SECONDS: did the shadow copy count drop?"""
+        now = time.monotonic()
+        if not self.watch_processes or now < self._next_count:
+            return []
+        self._next_count = now + vss_guard.COUNT_INTERVAL_SECONDS
+        try:
+            count = self.count_shadows()
+        except Exception:
+            count = None
+        hits = self.api_watch.tick(count, now, self._name_of, _alive)
+        return [FileEvent(pid, f"VSS API: {what}", now, "inhibit", None, self._name_of(pid))
+                for pid, what in hits]
 
     def close(self) -> None:
         if self._session is not None:

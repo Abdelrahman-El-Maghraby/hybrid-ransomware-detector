@@ -1,5 +1,16 @@
 # Current task handoff
 
+
+## Claude Duet test: shadow copy deletion via WMI / VSS API (branch dev/vss-api-deletion-claude-duet, from dev/windows-vss-claude-duet)
+
+- New `core/vss_guard.py`; `core/runtime_etw.py` adds WMI-Activity and
+  Kernel-Process image loads to its session and counts shadow devices once a
+  second; `inhibit_reason()` in `core/runtime_guard.py` names the route.
+- Tests: `tests/test_vss_guard.py` (unit everywhere; real WMI and VSS API
+  simulators on Windows CI with AEGIS_VSS_TEST=1, each deleting only its own
+  shadow copy). Doc: RUNTIME_PROTECTION.md section 3.3.2.
+- Not merged; draft PR for the owner.
+
 ## Branch `dev/windows-vss-claude-duet` (Claude Duet test, stacked on the ETW PR)
 
 - Built: shadow-deletion trip in `core/runtime_etw.py` (process starts +
