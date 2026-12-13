@@ -56,4 +56,5 @@ core/response.py
 core/runtime_guard.py
 core/runtime_sources.py
 core/runtime_etw.py
+core/fileless.py
 core/shadow_copies.py

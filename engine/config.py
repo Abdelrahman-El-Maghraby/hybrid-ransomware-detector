@@ -388,6 +388,12 @@ CONFIG: Dict[str, Any] = {
     "runtime_guard_mode": _getenv("RUNTIME_GUARD_MODE", "suspend"),    # or "terminate"
     "runtime_guard_exclude": _getenv("RUNTIME_GUARD_EXCLUDE", ""),     # extra process names
     "runtime_guard_response": _getenv("RUNTIME_GUARD_RESPONSE", ""),   # e.g. lock_folders
+    # Fileless / in-memory checks (core/fileless.py), part of runtime protection:
+    # script-host and LOLBin command lines, memfd programs, executable memory
+    # without a file, YARA rules in rules/memory/ on flagged processes' memory.
+    "runtime_fileless": _env_bool("RUNTIME_FILELESS", True),
+    "runtime_fileless_yara": _env_bool("RUNTIME_FILELESS_YARA", True),
+    "runtime_fileless_interval": _env_float("RUNTIME_FILELESS_INTERVAL", 1.0),
     # --- File recovery store (core/recovery.py; fed by runtime protection) -----
     # Keeps the last good copy of files in the protected folders so files
     # encrypted before the guard stopped the process can be restored with

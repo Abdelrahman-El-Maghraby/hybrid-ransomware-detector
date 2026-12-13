@@ -73,7 +73,7 @@ aegis_sentinel_rules = "rules"
 [tool.setuptools.package-data]
 detectors = ["indicators.yaml"]
 api = ["*.json"]
-aegis_sentinel_rules = ["*.yar", "*.yara"]
+aegis_sentinel_rules = ["*.yar", "*.yara", "memory/*.yar"]
 
 # ------------------------------------------------------------------ tooling
 [tool.pytest.ini_options]
