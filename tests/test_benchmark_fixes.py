@@ -39,6 +39,25 @@ def test_program_named_as_program_is_not_masquerading(tmp_path):
 
 
 @pytest.mark.skipif(not YARA_AVAILABLE, reason="yara-python not installed")
+@pytest.mark.parametrize("name, fires", [
+    ("gcc-amd64-mingw-exec", False),     # Go's MinGW test programs: High before
+    ("line-gcc-win.bin", False),
+    ("vmlinuz-4.15.0-47-generic", False),
+    (".hidden", False), ("payload.dat", False),
+    ("photo.jpg", True), ("report.docx", True), ("notes.txt", True), ("song.mp3", True),
+    ("holiday.webp", True), ("backup.7z", True), ("Invoice.PDF", True),
+    ("tool.EXE", False), ("invoice.pdf.exe", False),
+])
+def test_only_a_document_name_is_masquerading(tmp_path, name, fires):
+    # 2026-12-13, owner's decision: only a name that claims a document, picture,
+    # media file, archive or message is masquerading; the PE layer judges the rest.
+    p = tmp_path / name
+    p.write_bytes(_pe_bytes(4096))
+    rules = {m.rule for m in YaraEngine("rules").scan_file(str(p)).matches}
+    assert ("Embedded_Executable_In_Document" in rules) is fires
+
+
+@pytest.mark.skipif(not YARA_AVAILABLE, reason="yara-python not installed")
 def test_macro_words_in_a_manual_page_do_not_match(tmp_path):
     engine = YaraEngine("rules")
     text = "Sub AutoOpen() Shell \"cmd.exe\" URLDownloadToFile http://x.example/a"

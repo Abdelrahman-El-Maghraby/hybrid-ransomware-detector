@@ -6,6 +6,21 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed (2026-12-13, owner's decision: YARA masquerading rule)
+
+- `Embedded_Executable_In_Document` (`rules/office_dropper.yar`) now fires only
+  when the file's name claims a document, picture, media file, archive or
+  message (new private rule `Document_Claiming_Extension`, list in the rule
+  file). Before, any Windows program not named as a program matched, so Go's
+  4 MinGW test programs (3 with no extension, 1 named `.bin`) and a Linux
+  kernel image with a version suffix scored High. A program with no extension
+  or a neutral one is now judged by the PE layer alone. Severity, weight and
+  every other rule are unchanged.
+- Measured: 106 Windows programs (Go toolchain test data, PyPI wheels): the 4
+  MinGW programs High (65) to Clean, the kernel image High (75) to Low (10),
+  no other change. Disk-wide sweep of the test machine: only those files
+  stopped matching; no file started matching.
+
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 
 Indicator registry `2026.12.08-1`. Evidence: `docs/VERIFICATION_MATRIX.md`
