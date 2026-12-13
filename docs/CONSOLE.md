@@ -75,16 +75,26 @@ CONSOLE_CLIENT_KEY=/etc/aegis/laptop-01.key
 `CONSOLE_CA_FILE` also lets an agent trust a private CA or a self-signed
 console certificate without adding it to the system's store.
 
-One way to make the files (OpenSSL; any private CA works):
+One way to make the files (OpenSSL 3; any private CA works). Python 3.13 and
+later check certificates strictly, so the CA needs a key usage and each
+certificate its key identifiers; the commands below set them:
 
 ```
 openssl req -x509 -newkey rsa:3072 -nodes -days 825 -subj "/CN=Aegis agents CA" \
+  -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
   -keyout agents-ca.key -out agents-ca.crt
 openssl req -newkey rsa:3072 -nodes -subj "/CN=laptop-01" \
   -keyout laptop-01.key -out laptop-01.csr
+printf '%s\n' "basicConstraints=critical,CA:FALSE" "keyUsage=critical,digitalSignature" \
+  "extendedKeyUsage=clientAuth" "subjectKeyIdentifier=hash" "authorityKeyIdentifier=keyid" \
+  > agent.ext
 openssl x509 -req -in laptop-01.csr -CA agents-ca.crt -CAkey agents-ca.key \
-  -CAcreateserial -days 825 -out laptop-01.crt
+  -CAcreateserial -days 825 -extfile agent.ext -out laptop-01.crt
+openssl verify -x509_strict -CAfile agents-ca.crt laptop-01.crt   # should print OK
 ```
+
+The console's own certificate is made the same way, with
+`extendedKeyUsage=serverAuth` and a `subjectAltName` naming its host.
 
 Revoking a certificate means replacing the CA (there is no CRL check);
 `revoke-agent` cuts the token off at once and is the quick way.
