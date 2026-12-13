@@ -1,5 +1,18 @@
 # Current task handoff
 
+## Claude Duet test: partial encryption with the header kept (branch dev/partial-encryption-claude-duet, from main)
+
+- New `detectors/partial_encryption.py`, called by `FileIntegrityAnalyzer`;
+  sets the existing `encrypted_likely`. Doc: `docs/PARTIAL_ENCRYPTION.md`.
+- Tests: `tests/test_partial_encryption.py` (simulators in tmp_path only).
+- Measured: 35,391 benign files, 1 newly flagged (Pillow's deliberately
+  broken PNG); simulator 364/364 for "rest after 4 KiB".
+- Full suite: 2678 passed, 88 skipped, 1 failed:
+  `test_7z_with_encrypted_names_and_unknown_password` (archive code, untouched
+  here; passed 3/3 alone and 150/150 in a loop, so it looks like a rare flaky
+  case under load, also possible on main).
+- Not merged; draft PR for the owner's review.
+
 - Status: active, Stage 5. Stage 4, parts 5.1 to 5.5 and the AppleDouble fix (#89) are merged into main (2026-12-10). Part 5.6 is PR #91, not merged; 5.7 to 5.12 are not started.
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).
