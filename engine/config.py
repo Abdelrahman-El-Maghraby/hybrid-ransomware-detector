@@ -257,6 +257,10 @@ CONFIG: Dict[str, Any] = {
     # printed for this machine.
     "console_url": _getenv("CONSOLE_URL", ""),
     "console_token": _getenv("CONSOLE_TOKEN", ""),
+    # Optional TLS pinning and mutual TLS for the console (docs/CONSOLE.md)
+    "console_ca_file": _getenv("CONSOLE_CA_FILE", ""),
+    "console_client_cert": _getenv("CONSOLE_CLIENT_CERT", ""),
+    "console_client_key": _getenv("CONSOLE_CLIENT_KEY", ""),
     "console_min_verdict": _getenv("CONSOLE_MIN_VERDICT", "Medium"),
     "console_heartbeat_minutes": _env_int("CONSOLE_HEARTBEAT_MINUTES", 5),
     # E-mail alerts (core/mailer.py): metadata only, SMTP with TLS; the password

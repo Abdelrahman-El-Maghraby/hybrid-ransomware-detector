@@ -94,8 +94,9 @@ def default_db() -> Path:
 class ConsoleStore:
     """The console's SQLite database. One lock; every query is parameterised."""
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, max_events_per_agent: int = 0):
         self.path = Path(path)
+        self.max_events_per_agent = max(0, int(max_events_per_agent or 0))
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._db = sqlite3.connect(str(self.path), check_same_thread=False)
@@ -111,6 +112,7 @@ class ConsoleStore:
                 kind TEXT NOT NULL, verdict TEXT NOT NULL, received REAL NOT NULL,
                 payload TEXT NOT NULL, UNIQUE (agent_id, alert_id));
             CREATE INDEX IF NOT EXISTS events_received ON events (received);
+            CREATE INDEX IF NOT EXISTS events_agent ON events (agent_id, id);
         """)
         self._db.commit()
         try:
@@ -200,6 +202,12 @@ class ConsoleStore:
             except sqlite3.IntegrityError:
                 return False
             self._db.execute("UPDATE agents SET last_seen=? WHERE id=?", (time.time(), agent_id))
+            if self.max_events_per_agent:
+                # keep each agent's newest events only: one agent cannot fill the disk
+                self._db.execute(
+                    "DELETE FROM events WHERE agent_id=? AND id <= (SELECT id FROM events "
+                    "WHERE agent_id=? ORDER BY id DESC LIMIT 1 OFFSET ?)",
+                    (agent_id, agent_id, self.max_events_per_agent))
             self._db.commit()
         return True
 
@@ -261,9 +269,16 @@ class _ConsoleAuth:
     def __init__(self, store: ConsoleStore, admin_token: str, trust_proxy: bool):
         from api.limits import AuthGuard, TokenBuckets, env_number
         self.store, self.admin_token, self.trust_proxy = store, admin_token, trust_proxy
-        self.guard = AuthGuard(int(env_number("AEGIS_CONSOLE_AUTH_FAILURES", 5)),
-                               env_number("AEGIS_CONSOLE_AUTH_WINDOW_SECONDS", 300, positive=True),
-                               env_number("AEGIS_CONSOLE_AUTH_LOCKOUT_SECONDS", 900, positive=True))
+
+        def guard() -> AuthGuard:
+            return AuthGuard(int(env_number("AEGIS_CONSOLE_AUTH_FAILURES", 5)),
+                             env_number("AEGIS_CONSOLE_AUTH_WINDOW_SECONDS", 300, positive=True),
+                             env_number("AEGIS_CONSOLE_AUTH_LOCKOUT_SECONDS", 900, positive=True))
+        # Two lock-out tables. Behind a reverse proxy without TRUST_PROXY every
+        # client shares one address, so one table would let anyone lock every
+        # agent out (and an agent's success would reset the admin's count).
+        self.guard = guard()             # admin token
+        self.agent_guard = guard()       # agent tokens
         self.quota = TokenBuckets(env_number("AEGIS_CONSOLE_RATE_PER_MINUTE", 300),
                                   int(env_number("AEGIS_CONSOLE_BURST", 60)))
 
@@ -277,15 +292,15 @@ class _ConsoleAuth:
         return HTTPException(status_code=status, detail=detail,
                              headers={"Retry-After": str(max(1, int(wait + 0.999)))})
 
-    def _locked(self, request: Any) -> None:
-        wait = self.guard.locked_for(self._ip(request))
+    def _locked(self, request: Any, guard: Any = None) -> None:
+        wait = (guard or self.guard).locked_for(self._ip(request))
         if wait > 0:
             raise self._wait(429, "too many failed authentication attempts", wait)
 
-    def _refuse(self, request: Any, basic: bool):
+    def _refuse(self, request: Any, basic: bool, guard: Any = None):
         from fastapi import HTTPException
         ip = self._ip(request)
-        if self.guard.failure(ip):
+        if (guard or self.guard).failure(ip):
             logger.warning("Console: %s locked out after repeated wrong tokens", ip,
                            extra={"event": "auth_lockout", "client": ip})
         headers = {"WWW-Authenticate": 'Basic realm="Aegis console"' if basic else "Bearer"}
@@ -305,11 +320,17 @@ class _ConsoleAuth:
         self._pass(request, "admin")
 
     def agent(self, request: Any, authorization: str) -> Tuple[int, str]:
-        self._locked(request)
+        # Agent tokens are 256-bit random values: guessing one is not feasible,
+        # so a valid one is served even from a locked address (a shared proxy
+        # address must not let one client cut every agent off). Wrong tokens
+        # from that address are still refused and counted.
         agent = self.store.agent_for(_bearer(authorization))
         if agent is None:
-            raise self._refuse(request, False)
-        self._pass(request, f"agent:{agent[0]}")
+            self._locked(request, self.agent_guard)
+            raise self._refuse(request, False, self.agent_guard)
+        wait = self.quota.take(f"agent:{agent[0]}")
+        if wait > 0:
+            raise self._wait(429, "too many requests", wait)
         return agent
 
 
@@ -388,7 +409,9 @@ def create_app(store: ConsoleStore, admin_token: str, keep_days: float = 90.0):
         require_admin(request, authorization, basic=True)
         return HTMLResponse(render_overview(store.agents(), store.events(limit=100)),
                             headers={"Content-Security-Policy":
-                                     "default-src 'none'; style-src 'unsafe-inline'",
+                                     "default-src 'none'; style-src 'unsafe-inline'; "
+                                     "frame-ancestors 'none'; form-action 'none'",
+                                     "X-Frame-Options": "DENY",
                                      "X-Content-Type-Options": "nosniff",
                                      "Cache-Control": "no-store",
                                      "Referrer-Policy": "no-referrer"})
@@ -445,6 +468,56 @@ th{{background:#f3f5f7}} .silent td:nth-child(2){{color:#9a6700}}
 </table></body></html>"""
 
 
+# ---------------------------------------------------------------- TLS
+LOOPBACK = ("127.0.0.1", "::1", "localhost")
+MAX_EVENTS_PER_AGENT = 50_000          # default of AEGIS_CONSOLE_MAX_EVENTS_PER_AGENT
+
+
+def tls_options(env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    """uvicorn's TLS arguments from AEGIS_CONSOLE_TLS_CERT / _KEY and, for mutual
+    TLS, AEGIS_CONSOLE_TLS_CLIENT_CA (agents must then present a certificate
+    signed by that CA). Empty when TLS is off. Raises RuntimeError on a half or
+    unreadable setting."""
+    import ssl
+    env = dict(os.environ) if env is None else env
+    cert = env.get("AEGIS_CONSOLE_TLS_CERT", "").strip()
+    key = env.get("AEGIS_CONSOLE_TLS_KEY", "").strip()
+    ca = env.get("AEGIS_CONSOLE_TLS_CLIENT_CA", "").strip()
+    if not (cert or key or ca):
+        return {}
+    if not (cert and key):
+        raise RuntimeError("AEGIS_CONSOLE_TLS_CERT and AEGIS_CONSOLE_TLS_KEY go together"
+                           + (" (mutual TLS needs the server's own certificate too)"
+                              if ca else ""))
+    for name, path in (("AEGIS_CONSOLE_TLS_CERT", cert), ("AEGIS_CONSOLE_TLS_KEY", key),
+                       ("AEGIS_CONSOLE_TLS_CLIENT_CA", ca)):
+        if path and not os.path.isfile(path):
+            raise RuntimeError(f"{name}: no such file {path}")
+    try:                                         # fail now, not on the first connection
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(cert, key)
+        if ca:
+            ctx.load_verify_locations(ca)
+    except (ssl.SSLError, OSError) as e:
+        raise RuntimeError(f"the console's TLS files cannot be used: {e}") from None
+    out: Dict[str, Any] = {"ssl_certfile": cert, "ssl_keyfile": key}
+    if ca:
+        out.update(ssl_ca_certs=ca, ssl_cert_reqs=int(ssl.CERT_REQUIRED))
+    return out
+
+
+def check_bind(host: str, tls: Dict[str, Any], allow_plain: bool) -> None:
+    """Refuse to serve plain HTTP on anything but loopback, where agent tokens
+    and alerts would cross the network unencrypted, unless the operator says a
+    TLS proxy on another interface terminates it (AEGIS_CONSOLE_ALLOW_PLAIN_HTTP)."""
+    if tls or allow_plain or host in LOOPBACK:
+        return
+    raise RuntimeError(f"refusing plain HTTP on {host}: set AEGIS_CONSOLE_TLS_CERT and "
+                       "AEGIS_CONSOLE_TLS_KEY, bind to 127.0.0.1 behind a TLS proxy, or set "
+                       "AEGIS_CONSOLE_ALLOW_PLAIN_HTTP=1 if a TLS proxy reaches it over a "
+                       "private link")
+
+
 # ---------------------------------------------------------------- command line
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="aegis-console",
@@ -460,7 +533,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     serve.add_argument("--host", default=os.getenv("AEGIS_CONSOLE_HOST", "127.0.0.1"))
     serve.add_argument("--port", type=int, default=int(os.getenv("AEGIS_CONSOLE_PORT", "8766")))
     args = parser.parse_args(argv)
-    store = ConsoleStore(Path(args.db) if args.db else default_db())
+    from api.limits import env_number
+    try:
+        cap = int(env_number("AEGIS_CONSOLE_MAX_EVENTS_PER_AGENT", MAX_EVENTS_PER_AGENT))
+    except RuntimeError as e:
+        print(f"aegis-console: {e}", file=sys.stderr)
+        return 2
+    store = ConsoleStore(Path(args.db) if args.db else default_db(), cap)
     try:
         if args.command == "add-agent":
             try:
@@ -483,10 +562,12 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 0
         import uvicorn
 
-        from api.limits import env_number
+        tls = tls_options()
+        check_bind(args.host, tls, os.getenv("AEGIS_CONSOLE_ALLOW_PLAIN_HTTP", "").strip()
+                   .lower() in ("1", "true", "yes"))
         app = create_app(store, os.getenv("AEGIS_CONSOLE_ADMIN_TOKEN", ""),
                          env_number("AEGIS_CONSOLE_KEEP_DAYS", 90, positive=True))
-        uvicorn.run(app, host=args.host, port=args.port, workers=1)
+        uvicorn.run(app, host=args.host, port=args.port, workers=1, **tls)
         return 0
     except RuntimeError as e:
         print(f"aegis-console: {e}", file=sys.stderr)

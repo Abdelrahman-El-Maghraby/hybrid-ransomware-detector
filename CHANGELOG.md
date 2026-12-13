@@ -6,6 +6,21 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed (central console: TLS, mutual TLS and auth review, Claude Duet test)
+
+- The console can serve TLS itself (`AEGIS_CONSOLE_TLS_CERT`/`_KEY`) and
+  require client certificates from an agents CA (`AEGIS_CONSOLE_TLS_CLIENT_CA`,
+  mutual TLS). Agents can pin the console's CA (`CONSOLE_CA_FILE`) and present
+  a certificate (`CONSOLE_CLIENT_CERT`/`_KEY`).
+- `aegis-console serve` refuses plain HTTP on a non-loopback address unless
+  `AEGIS_CONSOLE_ALLOW_PLAIN_HTTP=1`.
+- Separate lock-out tables for admin and agent tokens; a valid agent token is
+  served from a locked address (a shared proxy address can no longer be used
+  to cut every agent off), and agent successes no longer reset the admin
+  failure count.
+- Each agent keeps at most `AEGIS_CONSOLE_MAX_EVENTS_PER_AGENT` (50,000)
+  alerts, oldest removed first. The admin page refuses framing.
+
 ### Added (central console, Claude Duet test)
 
 - `aegis-console` (`api/console.py`): one server that collects alerts and a

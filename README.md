@@ -609,6 +609,7 @@ cp .env.example .env        # Windows: copy .env.example .env
 | `ALERT_EMAIL_PER_HOUR`, `ALERT_EMAIL_PER_DAY` | `20`, `100` | delivery caps |
 | `OUTBOX_DIR`, `OUTBOX_MAX_AGE_HOURS`, `OUTBOX_MAX_PENDING` | app outbox, `24`, `10000` | persistent pending alerts, expiry, and how many may wait |
 | `CONSOLE_URL`, `CONSOLE_TOKEN`, `CONSOLE_MIN_VERDICT`, `CONSOLE_HEARTBEAT_MINUTES` | empty, empty, `Medium`, `5` | send this machine's alerts and a heartbeat to a [central console](docs/CONSOLE.md) for many machines; the token comes from `aegis-console add-agent` |
+| `CONSOLE_CA_FILE`, `CONSOLE_CLIENT_CERT`, `CONSOLE_CLIENT_KEY` | empty | pin the console's CA; this machine's certificate when the console requires mutual TLS |
 | `CLOUD_UPLOAD`, `CLOUD_ENDPOINT`, `CLOUD_REGION`, `CLOUD_BUCKET`, `CLOUD_PREFIX` | `false`, empty, `us-east-1`, empty, `aegis` | optional desktop report/log uploads to HTTPS S3-compatible storage |
 | `CLOUD_ACCESS_KEY_ID`, `CLOUD_SECRET_ACCESS_KEY`, `CLOUD_CA_BUNDLE` | empty | restricted upload credentials and optional private CA |
 | `CLOUD_CONDITIONAL_WRITES`, `CLOUD_UPLOAD_FULL` | `true`, `false` | create-only writes; explicit full-result opt-in with privacy warning |
@@ -1026,7 +1027,7 @@ Being explicit about what the tool does *not* do:
 - **Detection rate on real malware is not measured yet.** The false-alarm figure of 0.7% High/Critical on 3,713 benign files (including 401 Windows binaries) was measured at 4.6.0; the rules changed in 4.8 and it has not been measured again. `tools/evaluate.py` measures both on your own labelled samples ([procedure](docs/DATASET_PLAN.md#part-3-reproducible-evaluation-procedure)).
 - **Worker isolation is a reliability boundary, not a security sandbox.** Scan workers stop a hanging or memory-hungry parser and keep a crash away from the main program, but on a desktop they run as the same user, with the same file and network access. The Docker deployment adds the operating-system boundaries (no network, read-only file system, no capabilities); a parser exploit is covered in the [threat model](docs/THREAT_MODEL.md).
 - **Folder monitoring scans files after they are written.** It cannot block a write or stop ransomware before its first file; it reports and (with `AUTO_QUARANTINE`) quarantines what it finds once a file has settled.
-- **The central console only collects.** One process with SQLite and one admin token: it shows alerts and status from many machines, but has no user roles and sends no commands back. Put it behind a TLS reverse proxy ([details](docs/CONSOLE.md)).
+- **The central console only collects.** One process with SQLite and one admin token: it shows alerts and status from many machines, but has no user roles and sends no commands back. Give it TLS, its own or a reverse proxy's; it can require client certificates from the agents (mutual TLS) and refuses plain HTTP off loopback ([details](docs/CONSOLE.md)).
 
 ---
 

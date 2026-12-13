@@ -170,6 +170,18 @@ def _console(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> 
                       "to the console yet")
     if any(ch.isspace() or not ch.isprintable() for ch in token):
         errors.append("CONSOLE_TOKEN contains spaces or control characters")
+    ca = str(cfg.get("console_ca_file") or "").strip()
+    cert = str(cfg.get("console_client_cert") or "").strip()
+    key = str(cfg.get("console_client_key") or "").strip()
+    for name, path in (("CONSOLE_CA_FILE", ca), ("CONSOLE_CLIENT_CERT", cert),
+                       ("CONSOLE_CLIENT_KEY", key)):
+        if path and not os.path.isfile(path):
+            errors.append(f"{name}: no such file {path}")
+    if key and not cert:
+        errors.append("CONSOLE_CLIENT_KEY is set without CONSOLE_CLIENT_CERT")
+    if (ca or cert) and url.lower().startswith("http://"):
+        warnings.append("CONSOLE_CA_FILE / CONSOLE_CLIENT_CERT have no effect on a plain "
+                        "http CONSOLE_URL")
 
 
 def _is_local(url: str) -> bool:

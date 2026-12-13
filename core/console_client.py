@@ -15,7 +15,7 @@ import json
 import logging
 import platform
 import socket
-from typing import Any, Dict, Mapping
+from typing import Any, Dict, Mapping, Optional
 
 logger = logging.getLogger("RansomwareScanner")
 
@@ -36,7 +36,24 @@ def _endpoint(config: Mapping[str, Any], path: str) -> str:
     return str(config.get("console_url") or "").rstrip("/") + path
 
 
-def _post(url: str, token: str, body: Dict[str, Any], session=None) -> None:
+def tls_kwargs(config: Mapping[str, Any]) -> Dict[str, Any]:
+    """requests' TLS arguments: CONSOLE_CA_FILE pins the console's own CA (a
+    private CA, or the console's self-signed certificate) instead of the system
+    store; CONSOLE_CLIENT_CERT / CONSOLE_CLIENT_KEY present this machine's
+    certificate when the console requires mutual TLS."""
+    out: Dict[str, Any] = {}
+    ca = str(config.get("console_ca_file") or "").strip()
+    cert = str(config.get("console_client_cert") or "").strip()
+    key = str(config.get("console_client_key") or "").strip()
+    if ca:
+        out["verify"] = ca
+    if cert:
+        out["cert"] = (cert, key) if key else cert
+    return out
+
+
+def _post(url: str, token: str, body: Dict[str, Any], session=None,
+          tls: Optional[Mapping[str, Any]] = None) -> None:
     import requests
     http = session or requests
     data = json.dumps(body, ensure_ascii=False).encode("utf-8")
@@ -46,7 +63,7 @@ def _post(url: str, token: str, body: Dict[str, Any], session=None) -> None:
     host = url.split("://", 1)[-1].split("/", 1)[0]
     try:
         resp = http.post(url, data=data, headers=headers, timeout=TIMEOUT_SECONDS,
-                         allow_redirects=False)
+                         allow_redirects=False, **dict(tls or {}))
     except Exception as e:
         # the message names the host only: the token never reaches a log
         raise ConsoleError(f"console {host} unreachable ({type(e).__name__})") from None
@@ -59,7 +76,8 @@ def sender(config: Mapping[str, Any], session=None):
     """The outbox sender for the "console" channel."""
     url = _endpoint(config, "/v1/events")
     token = str(config.get("console_token") or "")
-    return lambda payload: _post(url, token, payload, session)
+    tls = tls_kwargs(config)
+    return lambda payload: _post(url, token, payload, session, tls)
 
 
 def heartbeat_body(config: Mapping[str, Any]) -> Dict[str, Any]:
@@ -82,7 +100,7 @@ def send_heartbeat(config: Mapping[str, Any], session=None) -> bool:
         return False
     try:
         _post(_endpoint(config, "/v1/heartbeat"), str(config["console_token"]),
-              heartbeat_body(config), session)
+              heartbeat_body(config), session, tls_kwargs(config))
         return True
     except ConsoleError as e:
         logger.warning("Console heartbeat not delivered: %s", e,

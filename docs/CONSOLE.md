@@ -40,8 +40,54 @@ aegis-console revoke-agent laptop-01
 aegis-console serve                # 127.0.0.1:8766
 ```
 
-Put a TLS reverse proxy in front of it before other machines reach it. Set
-`AEGIS_CONSOLE_TRUST_PROXY=1` only when that proxy sets `X-Forwarded-For`.
+Before other machines reach it, give it TLS: either a reverse proxy in front
+(keep it on 127.0.0.1; set `AEGIS_CONSOLE_TRUST_PROXY=1` only when that proxy
+sets `X-Forwarded-For`), or its own certificate:
+
+```
+export AEGIS_CONSOLE_TLS_CERT=/etc/aegis/console.crt
+export AEGIS_CONSOLE_TLS_KEY=/etc/aegis/console.key
+export AEGIS_CONSOLE_TLS_CLIENT_CA=/etc/aegis/agents-ca.crt   # optional: mutual TLS
+aegis-console serve --host 0.0.0.0
+```
+
+The server refuses to serve plain HTTP on any address but loopback; set
+`AEGIS_CONSOLE_ALLOW_PLAIN_HTTP=1` only when a TLS proxy reaches it over a
+private link.
+
+### Mutual TLS
+
+With `AEGIS_CONSOLE_TLS_CLIENT_CA` set, the TLS handshake itself refuses any
+client without a certificate signed by that CA, before a token is read. Each
+agent then has two things to lose instead of one: its certificate and its
+token. The token still says which agent it is (the certificate is not mapped
+to an agent name). The admin's browser or script needs a client certificate
+too, or uses the console from the machine itself through an SSH tunnel.
+
+On each agent:
+
+```
+CONSOLE_CA_FILE=/etc/aegis/console-ca.crt      # trust only the console's CA
+CONSOLE_CLIENT_CERT=/etc/aegis/laptop-01.crt   # mutual TLS
+CONSOLE_CLIENT_KEY=/etc/aegis/laptop-01.key
+```
+
+`CONSOLE_CA_FILE` also lets an agent trust a private CA or a self-signed
+console certificate without adding it to the system's store.
+
+One way to make the files (OpenSSL; any private CA works):
+
+```
+openssl req -x509 -newkey rsa:3072 -nodes -days 825 -subj "/CN=Aegis agents CA" \
+  -keyout agents-ca.key -out agents-ca.crt
+openssl req -newkey rsa:3072 -nodes -subj "/CN=laptop-01" \
+  -keyout laptop-01.key -out laptop-01.csr
+openssl x509 -req -in laptop-01.csr -CA agents-ca.crt -CAkey agents-ca.key \
+  -CAcreateserial -days 825 -out laptop-01.crt
+```
+
+Revoking a certificate means replacing the CA (there is no CRL check);
+`revoke-agent` cuts the token off at once and is the quick way.
 
 On each machine, in its `.env` (or the OS keyring: `CONSOLE_TOKEN` is a secret
 like `WEBHOOK_SECRET`):
@@ -87,7 +133,19 @@ heartbeat or alert came from it for 15 minutes.
 * The HTML page escapes every value an agent sent and is served with
   `Content-Security-Policy: default-src 'none'`, so a compromised machine
   cannot script the admin's browser through a crafted file name.
-* Alerts older than `AEGIS_CONSOLE_KEEP_DAYS` days are deleted.
+* Alerts older than `AEGIS_CONSOLE_KEEP_DAYS` days are deleted, and each agent
+  keeps at most `AEGIS_CONSOLE_MAX_EVENTS_PER_AGENT` alerts (its oldest go
+  first), so one compromised machine cannot fill the console's disk or push
+  out other machines' alerts.
+* Two lock-out tables: wrong admin tokens lock the address out of the admin
+  endpoints; wrong agent tokens lock it out for unknown tokens only. A valid
+  agent token (256 random bits) is still served from a locked address, so a
+  client behind the same proxy address cannot cut every agent off, and an
+  agent's success never resets the admin's failure count.
+* The admin page also refuses to be framed (`frame-ancestors 'none'`,
+  `X-Frame-Options: DENY`).
+* Transport: native TLS and mutual TLS (above), or a TLS proxy. Plain HTTP is
+  refused off loopback unless explicitly allowed.
 * The Docker scan service does not send to the console (its alerts come from
   the API caller); validation reports `CONSOLE_URL` there as an error.
 
@@ -108,6 +166,12 @@ New defaults, all documented here and in `.env.example`:
 | `AEGIS_CONSOLE_RATE_PER_MINUTE`, `AEGIS_CONSOLE_BURST` (per token) | `300`, `60` | server |
 | `AEGIS_CONSOLE_IP_RATE_PER_MINUTE`, `AEGIS_CONSOLE_IP_BURST` (per address) | `600`, `100` | server |
 | `AEGIS_CONSOLE_TRUST_PROXY` | off | server |
+| `AEGIS_CONSOLE_TLS_CERT`, `AEGIS_CONSOLE_TLS_KEY` | empty (no TLS of its own) | server |
+| `AEGIS_CONSOLE_TLS_CLIENT_CA` | empty (no mutual TLS) | server |
+| `AEGIS_CONSOLE_ALLOW_PLAIN_HTTP` | off | server |
+| `AEGIS_CONSOLE_MAX_EVENTS_PER_AGENT` | `50000` | server |
+| `CONSOLE_CA_FILE` | empty (system CAs) | agent |
+| `CONSOLE_CLIENT_CERT`, `CONSOLE_CLIENT_KEY` | empty | agent |
 
 ## Not done yet
 
@@ -115,4 +179,6 @@ New defaults, all documented here and in `.env.example`:
 * One process with SQLite: fine for tens of machines, not thousands.
 * The console only collects. It does not send commands back (no remote scan,
   no remote containment); that would need its own threat model first.
-* No TLS of its own: it expects a reverse proxy.
+* A client certificate is not tied to an agent name, and there is no CRL or
+  OCSP check: revoke the token, or replace the CA.
+* The admin token is one shared secret (no per-person admin accounts).

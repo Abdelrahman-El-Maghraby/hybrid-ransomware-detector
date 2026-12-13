@@ -1,5 +1,18 @@
 # Current task handoff
 
+
+## Claude Duet test: console TLS/mTLS and auth review (branch dev/console-hardening-claude-duet, from dev/central-console-claude-duet)
+
+- Review of #105 found: no TLS of its own (plain HTTP could be served on any
+  address), no mutual TLS, one lock-out table shared by admin and agents (a
+  stranger behind the proxy address could lock every agent out; agent
+  successes reset the admin count), no per-agent storage cap, page framable.
+- Fixed in `api/console.py` (tls_options, check_bind, two AuthGuards, per-agent
+  cap, headers) and `core/console_client.py` (tls_kwargs). Tests:
+  `tests/test_console_tls.py` (real uvicorn with TLS and mTLS on loopback).
+- Not fixed (documented in docs/CONSOLE.md): certificate not tied to an agent
+  name, no CRL/OCSP, single admin token. Not merged; draft PR for the owner.
+
 ## Branch `dev/central-console-claude-duet` (Claude Duet test, item 3 of 5)
 
 - Base: main `83ee95c` (does not need the runtime or recovery branches).
