@@ -297,3 +297,13 @@ def test_reading_and_making_shadow_copies_trips_nothing(tmp_path):
         guard.stop()
         if made:
             _delete_shadow(made)
+
+
+def test_each_shadow_copy_is_counted_once():
+    both = ["HarddiskVolumeShadowCopy{fdf04d69-f6b5-11f1-9a94-7ced8d872bf0}",
+            "HarddiskVolumeShadowCopy1", "HarddiskVolumeShadowCopy2",
+            "HarddiskVolumeShadowCopy{fdf04d5f-f6b5-11f1-9a94-7ced8d872bf0}"]
+    assert G._one_name_each(both) == ["HarddiskVolumeShadowCopy1", "HarddiskVolumeShadowCopy2"]
+    guids = ["HarddiskVolumeShadowCopy{fdf04d69-f6b5-11f1-9a94-7ced8d872bf0}"]
+    assert G._one_name_each(guids) == guids
+    assert G._one_name_each([]) == []

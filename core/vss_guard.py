@@ -183,7 +183,17 @@ def shadow_names(directory: str = "\\Device") -> Optional[List[str]]:
                 i += 1
     finally:
         getattr(ctypes, "windll").kernel32.CloseHandle(handle)  # noqa: B009
-    return out
+    return _one_name_each(out)
+
+
+_PREFIX = "harddiskvolumeshadowcopy"
+
+
+def _one_name_each(names: List[str]) -> List[str]:
+    """Newer Windows lists each shadow copy twice, as a numbered device and as
+    a GUID-named one. Keep the numbered names when there are any."""
+    numbered = [n for n in names if n[len(_PREFIX):].isdigit()]
+    return numbered if numbered else names
 
 
 def shadow_count() -> Optional[int]:
