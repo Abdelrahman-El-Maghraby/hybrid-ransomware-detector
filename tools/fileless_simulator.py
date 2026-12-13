@@ -7,9 +7,11 @@ no downloaded code, and only sleeps.
   marker   put Aegis Sentinel's memory test marker (rules/memory, like EICAR
            for memory) in an anonymous executable region (RWX where the OS
            allows it), print "ready", then sleep.
-  memfd    Linux: copy the system's `sleep` program into a memfd and run it
-           from there, so the process has no program file (as fileless ELF
-           loaders do). Prints "ready" before the exec.
+  memfd    Linux: copy this Python interpreter into a memfd and run it from
+           there (it only sleeps), so the process has no program file (as
+           fileless ELF loaders do). Prints "ready" before the exec. Python is
+           used, not `sleep`, because newer coreutils builds (uutils on
+           Ubuntu 26.04) refuse to run under a name other than their own.
 
     python tools/fileless_simulator.py marker --seconds 30
     python tools/fileless_simulator.py memfd --seconds 30
@@ -21,7 +23,6 @@ import argparse
 import ctypes
 import mmap
 import os
-import shutil
 import sys
 import time
 from typing import Any, List
@@ -72,18 +73,17 @@ def place_marker() -> str:
 def run_from_memfd(seconds: float) -> None:
     if not hasattr(os, "memfd_create"):
         raise SystemExit("memfd needs Linux")
-    sleep = shutil.which("sleep")
-    if not sleep:
-        raise SystemExit("no sleep program")
+    program = os.path.realpath(sys.executable)
     fd = os.memfd_create("aegis-fileless-sim", 0)
-    with open(sleep, "rb") as src:
+    with open(program, "rb") as src:
         while True:
             chunk = src.read(1 << 16)
             if not chunk:
                 break
             os.write(fd, chunk)
     print("ready", flush=True)
-    os.execv(f"/proc/self/fd/{fd}", ["sleep", str(int(max(1, seconds)))])  # nosec B606
+    code = f"import time; time.sleep({max(1.0, seconds)!r})"
+    os.execv(f"/proc/self/fd/{fd}", ["python3", "-I", "-S", "-c", code])  # nosec B606
 
 
 def main(argv: List[str]) -> int:
