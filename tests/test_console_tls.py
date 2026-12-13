@@ -45,7 +45,21 @@ def _cert(cn: str, issuer: Tuple[Any, Any] = None, ca: bool = False, server: boo
          .public_key(key.public_key()).serial_number(x509.random_serial_number())
          .not_valid_before(now - datetime.timedelta(minutes=5))
          .not_valid_after(now + datetime.timedelta(days=2))
-         .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True))
+         .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
+         # Python 3.13+ verifies with VERIFY_X509_STRICT: key identifiers and
+         # key usage must be present, as in any real certificate.
+         .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()),
+                        critical=False)
+         .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(
+             issuer[1].public_key() if issuer else key.public_key()), critical=False)
+         .add_extension(x509.KeyUsage(
+             digital_signature=not ca, content_commitment=False, key_encipherment=False,
+             data_encipherment=False, key_agreement=False, key_cert_sign=ca, crl_sign=ca,
+             encipher_only=False, decipher_only=False), critical=True))
+    if not ca:
+        usage = x509.oid.ExtendedKeyUsageOID
+        b = b.add_extension(x509.ExtendedKeyUsage(
+            [usage.SERVER_AUTH] if server else [usage.CLIENT_AUTH]), critical=False)
     if server:
         b = b.add_extension(x509.SubjectAlternativeName(
             [x509.DNSName("localhost"), x509.IPAddress(__import__("ipaddress")
