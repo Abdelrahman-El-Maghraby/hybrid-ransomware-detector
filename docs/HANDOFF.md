@@ -8,6 +8,17 @@
 - Tests: `tests/test_shadow_copies.py` (a real shadow copy only on the Windows
   CI runner with AEGIS_VSS_TEST=1, deleting only the one it made) and the
   ETW test that stops a harmless process with a deletion-like command line.
+- State 2026-12-13: #104, #109 and #110 all CI 14/14 green, drafts, not merged.
+  Windows CI (admin) ran the real ETW stop of the simulator, recovery after it,
+  the fake `vssadmin` stop and a real shadow copy restore.
+- Lessons from the Windows runs, now in the code: ETW needs the millisecond
+  flush timer (100 ms), cached fast I/O writes log no Write event (a file's
+  modified time inside a process's Create..Cleanup counts instead), and the
+  runner's temp folder is an 8.3 name (`RUNNER~1`) that must be matched by its
+  real path.
+- Not covered: deletion through the VSS COM API with no command line; a
+  minifilter (blocking before the write) is design only.
+- Next: owner review of #103 → #104 → #109 → #110 (stacked, merge in order).
 
 ## Branch `dev/windows-etw-guard-claude-duet` (Claude Duet test, stacked on #104)
 
@@ -16,8 +27,7 @@
 - Tests: `tests/test_runtime_etw.py`; the session tests run only on Windows as
   administrator; CI step "Runtime protection with ETW" sets AEGIS_REQUIRE_ETW=1.
 - Designed only: the minifilter driver (docs/RUNTIME_PROTECTION.md 3.3).
-- Next: VSS (shadow-copy deletion watch and recovery from shadow copies), a
-  separate draft PR stacked on this one.
+- VSS work is the next branch above (#110).
 
 ## Branch `dev/runtime-guard-claude-duet` (runtime protection, from main `83ee95c`)
 
