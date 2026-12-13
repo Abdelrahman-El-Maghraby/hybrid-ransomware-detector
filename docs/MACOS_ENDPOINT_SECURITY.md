@@ -65,7 +65,7 @@ patterns are new defaults of this layer:
 |---|---|
 | Helper, extension bundle and host app compile on macOS CI (clang, swiftc, `EndpointSecurity.framework`) | Built and tested |
 | Ad-hoc signature, `codesign --verify --deep --strict` on the app | Tested |
-| Helper started for real on CI: first line `not_entitled`, exit 3 | Tested |
+| Helper started for real on CI: first line `not_privileged`, exit 5 (runner is not root; as root it would be `not_entitled`, exit 3) | Tested |
 | JSON escaping (quotes, control bytes, invalid UTF-8) and folder filter in C | Tested (`es_events_test`) |
 | `EsSource` parsing, filtering, own-pid skip, errors, timeout, shutdown, socket mode, guard trip | Tested everywhere with a fake producer |
 | Kernel events from an entitled helper | **Not tested**: needs Apple's entitlement |

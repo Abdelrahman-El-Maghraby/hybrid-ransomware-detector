@@ -9,7 +9,7 @@
   recovery-inhibition patterns (`tmutil delete|deletelocalsnapshots|
   thinlocalsnapshots|disable`, `diskutil apfs deleteSnapshot`).
 - Tested: `tests/test_runtime_es.py` (fake producer everywhere; on macOS the
-  real build, ad-hoc signature, helper's `not_entitled` exit 3, and the C JSON
+  real build, ad-hoc signature, helper's clean refusal on CI (`not_privileged` exit 5, runner is not root), and the C JSON
   writer). Not tested: kernel events, activation, Full Disk Access; these need
   Apple's entitlement (docs/MACOS_ENDPOINT_SECURITY.md). Blocking: design only.
 

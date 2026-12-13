@@ -17,7 +17,7 @@ Status (this pull request):
 | Windows | minifilter driver (blocks before the write) | **Designed only** (below) |
 | macOS | FSEvents + libproc sampling (`fsevents` source) | **Built and tested** in macOS CI with the simulator, best effort (3.5) |
 | macOS | FSEvents + `lsof` lookup (`watchdog` source) | Built and tested, best effort |
-| macOS | Endpoint Security helper (`endpointsecurity` source) | **Built**; compiles, signs ad-hoc and reports `not_entitled` in macOS CI. Kernel events untested until Apple grants the entitlement (3.4, docs/MACOS_ENDPOINT_SECURITY.md) |
+| macOS | Endpoint Security helper (`endpointsecurity` source) | **Built**; compiles, signs ad-hoc and refuses cleanly in macOS CI (`not_privileged`, since the runner is not root). Kernel events untested until Apple grants the entitlement (3.4, docs/MACOS_ENDPOINT_SECURITY.md) |
 
 File recovery (section 7) keeps the last good copy of each protected file, so
 the files encrypted before the stop can be brought back.

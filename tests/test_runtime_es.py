@@ -265,18 +265,22 @@ def test_json_writer_and_filter_in_c(built):
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="macOS")
 def test_helper_reports_not_entitled(built, tmp_path):
+    """Without Apple's entitlement the helper refuses cleanly. macOS checks for
+    root before the entitlement, so a non-root CI runner sees not_privileged
+    (exit 5) and root sees not_entitled (exit 3)."""
     helper = built / "aegis-es-helper"
     run = subprocess.run([str(helper), "--", str(tmp_path)], capture_output=True, text=True,
                          timeout=30)
     first = json.loads(run.stdout.splitlines()[0])
-    assert first["type"] == "error" and first["code"] == "not_entitled", run.stdout
-    assert run.returncode == 3
+    expected = ("not_entitled", 3) if os.geteuid() == 0 else ("not_privileged", 5)
+    assert first["type"] == "error" and first["code"] == expected[0], run.stdout
+    assert run.returncode == expected[1]
     usage = subprocess.run([str(helper), "relative/path"], capture_output=True, text=True,
                            timeout=30)
     assert usage.returncode == 2 and json.loads(usage.stdout)["code"] == "usage"
     src = E.EsSource([str(tmp_path)], helper=str(helper),
                      socket_path=str(tmp_path / "absent.sock"))
-    assert not src.available() and src.error.startswith("not_entitled")
+    assert not src.available() and src.error.startswith(expected[0])
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="macOS")
