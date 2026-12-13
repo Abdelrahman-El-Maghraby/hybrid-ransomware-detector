@@ -133,14 +133,13 @@ Other limits of what is built:
 
 ## 6. Tests
 
-- `tests/test_tamper.py` (every platform, also in the host-protection CI
-  job): run markers, the supervisor with fake children and clocks, the alert
+- `tests/test_tamper.py` (every platform and Python in the tests CI job): run markers, the supervisor with fake children and clocks, the alert
   shapes, the service definitions, the Windows security descriptor check,
   the worker glue, and two real-process tests that start a tiny worker
   stand-in of their own and kill it (restart and alert) or SIGSTOP it
   (resumed, not replaced).
 - `tests/test_tamper_service.py` (CI runners only, `AEGIS_SERVICE_TEST=1`;
-  Linux, macOS and Windows): installs the real system service with a webhook
+  Linux, macOS and Windows, the Python 3.12 jobs of the tests workflow): installs the real system service with a webhook
   receiver on 127.0.0.1 and an empty scan folder (runtime protection, canaries
   and the mailbox off), then checks: an ordinary user cannot signal its
   processes or stop it (Linux, macOS; the runner user is not root); on

@@ -139,6 +139,19 @@ jobs:
           AEGIS_VSS_TEST: "1"
         run: python -m pytest -q -rs -p no:cacheprovider tests/test_runtime_etw.py tests/test_shadow_copies.py
 
+      # Tamper protection (docs/TAMPER_PROTECTION.md): install the real system
+      # service on this throwaway runner, try to stop it as the runner user, kill
+      # and freeze it as administrator, check the alerts it sends to a receiver on
+      # 127.0.0.1, then remove it. It scans only an empty temporary folder and
+      # touches only the service it installed. Python 3.12 jobs (it takes minutes).
+      - name: Tamper protection service (installs, kills and removes its own test service)
+        if: matrix.python == '3.12'
+        timeout-minutes: 10
+        env:
+          LLM_PROVIDER: none
+          AEGIS_SERVICE_TEST: "1"
+        run: python -m pytest -v -rfs -s -p no:cacheprovider tests/test_tamper_service.py
+
       - name: No API or fuzz test skipped for a missing package (PR-05)
         run: |
           if grep -E "^SKIPPED .*(fastapi|hypothesis|httpx|jsonschema)" pytest.log; then

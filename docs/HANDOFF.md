@@ -8,7 +8,7 @@
   DACL, service dispatcher), `--install-service`, `--remove-service`,
   `--service-env`, hidden `--service-run`. Design and limits:
   `docs/TAMPER_PROTECTION.md`.
-- Tests: `tests/test_tamper.py` (also in host-protection CI) and
+- Tests: `tests/test_tamper.py` and
   `tests/test_tamper_service.py` (CI only, AEGIS_SERVICE_TEST=1: installs the
   real service on each runner, kills and freezes it, checks the webhook
   alerts, removes it).
