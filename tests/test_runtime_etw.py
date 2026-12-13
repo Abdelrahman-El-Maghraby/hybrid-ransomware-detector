@@ -98,6 +98,24 @@ def test_a_set_end_of_file_or_rename_counts_as_a_write(tmp_path, monkeypatch):
     assert sorted(w.ready(0.2)) == [(500, a), (500, b)]
 
 
+def test_a_root_is_matched_by_its_real_path_and_reported_as_given(tmp_path, monkeypatch):
+    """The kernel names the long, final path. A root given in 8.3 form or
+    through a link still matches, and events keep the root's own spelling."""
+    monkeypatch.setattr(E, "dos_path", lambda name, devices: name)
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    try:
+        os.symlink(real, link, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("no symlinks here")
+    w = E.FileWrites([str(link)], {}, own_pid=1)
+    w.feed(E.EV_CREATE, 500, 0xA0, str(real / "a.docx"), 0.0)
+    w.feed(E.EV_WRITE, 500, 0xA0, "", 0.1)
+    w.feed(E.EV_CLEANUP, 500, 0xA0, "", 0.2)
+    assert w.ready(0.2) == [(500, str(link / "a.docx"))]
+
+
 def test_a_cached_write_with_no_write_event_is_found_by_the_file_time(tmp_path, monkeypatch):
     """Fast I/O writes log no Write event. A file whose modified time falls
     while a process had it open was written by it; a reader of a file that
