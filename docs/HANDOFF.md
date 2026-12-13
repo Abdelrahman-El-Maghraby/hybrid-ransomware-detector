@@ -1,5 +1,21 @@
 # Current task handoff
 
+## Branch `dev/macos-fsevents-guard-claude-duet` (Claude Duet test, stacked on #110)
+
+- Built: `core/runtime_macos.py` (`FsEventsSource`, `WriterSampler`,
+  `Libproc`): FSEvents for what changed, libproc samples for who wrote it.
+  `best_source` picks it on macOS for `auto` and `fsevents`; validation knows
+  the value. `tools/encryption_simulator.py --walk`.
+- libproc layout used (checked by `test_libproc_layout_matches_this_kernel` on
+  the macOS runner): `vnode_fdinfowithpath` 1200 bytes, path at 176, open flags
+  at 0 (FWRITE 2); `proc_vnodepathinfo` 2352, cwd path at 152;
+  `rusage_info_v4` 296, `ri_logical_writes` at 232.
+- Tests: `tests/test_runtime_macos.py` (fake libproc everywhere; on macOS the
+  real layout, the simulator holding files and the fast `--walk` simulator,
+  and ordinary writes that must not trip). They run in the normal macOS jobs.
+- Not covered: blocking; a writer never sampled with something open in the
+  folder; other users' processes without root.
+
 ## Branch `dev/windows-vss-claude-duet` (Claude Duet test, stacked on the ETW PR)
 
 - Built: shadow-deletion trip in `core/runtime_etw.py` (process starts +

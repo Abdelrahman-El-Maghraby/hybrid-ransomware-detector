@@ -15,7 +15,8 @@ Status (this pull request):
 | Windows | file events + Restart Manager lookup | Built and tested, best effort |
 | Windows, administrator | ETW kernel-file provider (kernel names the writer) | **Built and tested** (CI runs it on the Windows runner, as administrator) |
 | Windows | minifilter driver (blocks before the write) | **Designed only** (below) |
-| macOS | FSEvents + `lsof` lookup | Built and tested, best effort |
+| macOS | FSEvents + libproc sampling (`fsevents` source) | **Built and tested** in macOS CI with the simulator, best effort (3.5) |
+| macOS | FSEvents + `lsof` lookup (`watchdog` source) | Built and tested, best effort |
 | macOS | Endpoint Security | **Designed only**; needs an Apple entitlement (below) |
 
 File recovery (section 7) keeps the last good copy of each protected file, so
@@ -218,7 +219,52 @@ Plainly: **this cannot ship from this project as it stands.**
   blocking mode needs the same care as fanotify permission events.
 
 Until the project has an Apple Developer account and a signed helper, macOS uses
-the best-effort source (FSEvents plus `lsof`).
+the sampling source below (3.5).
+
+### 3.5 macOS without the entitlement: FSEvents plus libproc sampling (built)
+
+`core/runtime_macos.FsEventsSource` (`RUNTIME_GUARD_SOURCE=fsevents`, and what
+`auto` picks on macOS) is the unsigned fallback. FSEvents still says *what*
+changed. *Who* changed it comes from the kernel through libproc, in-process,
+instead of starting `lsof` (half a second to several seconds per call on a busy
+Mac, so a writer that opens, writes and closes a file in milliseconds was mostly
+gone before it was asked):
+
+1. **Write counters.** Every 1 s, one `proc_pid_rusage` call per process reads
+   its logical write counter (`ri_logical_writes`, `RUSAGE_INFO_V4`). Cheap; it
+   only keeps a baseline.
+2. **Hot sampling.** For 3 s after FSEvents reports a change under a protected
+   folder, the pass repeats every 50 ms. Only processes whose counter grew are
+   looked at closely: their open files and folder handles
+   (`PROC_PIDLISTFDS`, `PROC_PIDFDVNODEPATHINFO`, with the open-for-writing flag)
+   and their working folder (`PROC_PIDVNODEPATHINFO`). A slow pass stretches the
+   interval so sampling stays under a quarter of one core.
+3. **Attribution.** A changed file goes to the process seen holding it open for
+   writing in the last 5 s; else to the only process that was writing and had a
+   file, a folder handle or its working folder in that file's folder in the last
+   5 s. Then the shared rules of 3.2 apply (protected processes left out, one
+   writer per folder).
+
+Tested on the macOS CI runners (`tests/test_runtime_macos.py`): the libproc
+structure sizes against the running kernel, the simulator holding each file
+40 ms, the simulator writing each file in one go while walking the folder
+(`--walk`, the folder stays open as in real encryptors), and 150 ordinary text
+files written, renamed and appended to by another process, which must not trip.
+
+Limits, plainly:
+
+- **Observe only.** Like fanotify notification mode and ETW, it acts after the
+  writes; files encrypted before the trip come back through file recovery.
+- **Sampling can miss.** A writer is named only if a sample catches it with
+  something open in the folder (or working in it) while its counter grows. An
+  encryptor that lists the folder first, closes it, then opens, writes and
+  closes each file in under a millisecond from a working folder elsewhere can
+  slip between samples. The Endpoint Security client (3.4) has no such gap.
+- **Rights.** Without root, libproc shows only the user's own processes; as a
+  LaunchDaemon (root) it sees all. Encryptors usually run as the user, so the
+  per-user mode still covers the common case.
+- **FSEvents latency.** Events can arrive tens of milliseconds late and are
+  coalesced; only the folder-level fact matters here.
 
 ## 4. Measured behaviour
 
@@ -255,7 +301,7 @@ blocking hook (fanotify permission events, a minifilter, Endpoint Security
 |---|---|---|
 | `RUNTIME_GUARD` | off | Run the guard in background mode |
 | `RUNTIME_GUARD_DIRS` | `WATCH_DIRS` | Folders to protect (`;`, also `:` outside Windows) |
-| `RUNTIME_GUARD_SOURCE` | `auto` | `fanotify`, `etw`, `watchdog` or `auto` (fanotify or ETW if it works) |
+| `RUNTIME_GUARD_SOURCE` | `auto` | `fanotify`, `etw`, `fsevents`, `watchdog` or `auto` (fanotify or ETW if it works; `fsevents` on macOS) |
 | `RUNTIME_GUARD_WINDOW_SECONDS` | 10 | Sliding window per process |
 | `RUNTIME_GUARD_ENCRYPTED_FILES` | 10 | Encrypted-looking files that trip |
 | `RUNTIME_GUARD_NOTE_FILES` | 3 | ... when the same process also wrote a ransom note |

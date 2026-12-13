@@ -6,6 +6,21 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (macOS runtime protection without the entitlement, Claude Duet test)
+
+- `core/runtime_macos.FsEventsSource` (`RUNTIME_GUARD_SOURCE=fsevents`, picked
+  by `auto` on macOS): FSEvents for what changed, libproc in-process for who
+  wrote it (write counters, open files with their write flag, folder handles,
+  working folder), sampled every 50 ms while files change. Replaces the `lsof`
+  lookup there, which was too slow for writers that open, write and close a
+  file in milliseconds. Observes only; needs no entitlement; without root it
+  sees only the user's own processes.
+- `tools/encryption_simulator.py --walk`: overwrite each file as the folder
+  listing reaches it, keeping the folder open, as walking encryptors do.
+- New constants (documented defaults): `IDLE_INTERVAL` 1 s, `HOT_INTERVAL`
+  0.05 s, `HOT_SECONDS` 3 s, `MEMORY_SECONDS` 5 s, `MAX_CPU_SHARE` 0.25. No
+  existing weight or threshold changed; no new dependency.
+
 ### Added (Windows shadow copies, Claude Duet test)
 
 - The ETW runtime guard also watches process starts

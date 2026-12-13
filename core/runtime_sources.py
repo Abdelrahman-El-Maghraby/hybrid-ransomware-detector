@@ -22,6 +22,10 @@ back to watchdog. A Windows minifilter driver (blocking) and macOS Endpoint
 Security are designed in docs/RUNTIME_PROTECTION.md; they need a signed driver
 or an Apple entitlement and are not built here.
 
+FsEventsSource  macOS, no entitlement (core/runtime_macos.py). FSEvents for what
+                changed, libproc samples (write counters, open files, working
+                folder) for who wrote it; replaces the lsof lookup there.
+
 Nothing here acts on a process: sources only report who wrote what.
 """
 
@@ -389,6 +393,14 @@ def best_source(roots: Sequence[str], wanted: str = "auto") -> Optional[EventSou
             return None
         logger.info("Runtime protection: fanotify unavailable (%s); using file events "
                     "with best-effort attribution.", fan.error)
+    if wanted in ("auto", "fsevents") and (sys.platform == "darwin" or wanted == "fsevents"):
+        from core.runtime_macos import FsEventsSource
+        fse = FsEventsSource(roots)
+        if fse.available():
+            return fse
+        if wanted == "fsevents":
+            logger.warning("Runtime protection: FSEvents with libproc unavailable here")
+            return None
     if wanted in ("auto", "watchdog"):
         src = WatchdogSource(roots)
         return src if src.available() else None
