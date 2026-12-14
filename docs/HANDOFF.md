@@ -195,6 +195,33 @@
 - Planned next on branches from main: central console, PE trust and unpacking
   signals, small gaps.
 
+
+## Claude Duet test: console TLS/mTLS and auth review (branch dev/console-hardening-claude-duet, from dev/central-console-claude-duet)
+
+- Review of #105 found: no TLS of its own (plain HTTP could be served on any
+  address), no mutual TLS, one lock-out table shared by admin and agents (a
+  stranger behind the proxy address could lock every agent out; agent
+  successes reset the admin count), no per-agent storage cap, page framable.
+- Fixed in `api/console.py` (tls_options, check_bind, two AuthGuards, per-agent
+  cap, headers) and `core/console_client.py` (tls_kwargs). Tests:
+  `tests/test_console_tls.py` (real uvicorn with TLS and mTLS on loopback).
+- Not fixed (documented in docs/CONSOLE.md): certificate not tied to an agent
+  name, no CRL/OCSP, single admin token. Not merged; draft PR for the owner.
+
+## Branch `dev/central-console-claude-duet` (Claude Duet test, item 3 of 5)
+
+- Base: main `83ee95c` (does not need the runtime or recovery branches).
+- Built and tested: `api/console.py` (server, `aegis-console` script),
+  `core/console_client.py` (agent), outbox channel `console`, settings
+  `CONSOLE_*`, validation `_console`, secret `CONSOLE_TOKEN`, heartbeat job in
+  the background service. Tests: `tests/test_console.py` (15). A manual run of
+  `aegis-console serve` on localhost took a real agent's alert and heartbeat.
+- Not done: user roles, commands back to agents, scaling past SQLite. See
+  `docs/CONSOLE.md` section "Not done yet".
+- New defaults for owner review are listed in `docs/CONSOLE.md` (Settings).
+  No existing weight, threshold, YARA rule or result-schema field changed; the
+  outbox gained a third channel in a backward-compatible way.
+
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).
 - Active agent: none. The second Claude Duet session (Claude Duet test run) finished

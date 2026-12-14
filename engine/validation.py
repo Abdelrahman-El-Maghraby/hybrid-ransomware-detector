@@ -69,6 +69,7 @@ NUMBERS: Dict[str, Tuple[str, Optional[float], Optional[float]]] = {
     "recovery_max_mb": ("RECOVERY_MAX_MB", 16, 1_048_576),
     "recovery_max_file_mb": ("RECOVERY_MAX_FILE_MB", 1, 4096),
     "recovery_versions": ("RECOVERY_VERSIONS", 1, 100),
+    "console_heartbeat_minutes": ("CONSOLE_HEARTBEAT_MINUTES", 1, 1_440),
     "cloud_spool_days": ("CLOUD_SPOOL_DAYS", 1, 365),
     "cloud_spool_max_mb": ("CLOUD_SPOOL_MAX_MB", 1, 1_048_576),
 }
@@ -79,6 +80,7 @@ CHOICES: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "llm_provider": ("LLM_PROVIDER", ("auto", "ollama", "openai", "none")),
     "sandbox_submit": ("SANDBOX_SUBMIT", ("suspicious", "all")),
     "webhook_min_verdict": ("WEBHOOK_MIN_VERDICT", VERDICTS),
+    "console_min_verdict": ("CONSOLE_MIN_VERDICT", VERDICTS),
     "auto_quarantine": ("AUTO_QUARANTINE", ("", "off", "medium", "high", "critical")),
     "canary_contain_mode": ("CANARY_CONTAIN_MODE", ("suspend", "terminate")),
     "runtime_guard_mode": ("RUNTIME_GUARD_MODE", ("suspend", "terminate")),
@@ -87,7 +89,7 @@ CHOICES: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "alert_email_min_verdict": ("ALERT_EMAIL_MIN_VERDICT", VERDICTS),
 }
 
-URLS = {"ollama_host": "OLLAMA_HOST", "webhook_url": "WEBHOOK_URL",
+URLS = {"ollama_host": "OLLAMA_HOST", "webhook_url": "WEBHOOK_URL", "console_url": "CONSOLE_URL",
         "sandbox_url": "SANDBOX_URL", "chatgpt_api_url": ""}
 
 
@@ -157,6 +159,38 @@ def _urls(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> Non
     if hook and not cfg.get("webhook_secret"):
         warnings.append("WEBHOOK_URL is set without WEBHOOK_SECRET: the receiver cannot "
                         "verify that alerts come from this scanner")
+
+
+def _console(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> None:
+    """Central console agent (core/console_client.py): HTTPS, a token, desktop."""
+    url = str(cfg.get("console_url") or "").strip()
+    token = str(cfg.get("console_token") or "")
+    if not url and not token:
+        return
+    if not url or not token:
+        errors.append("CONSOLE_URL and CONSOLE_TOKEN go together (the token comes from "
+                      "`aegis-console add-agent` on the console)")
+        return
+    if url.lower().startswith("http://") and not _is_local(url):
+        errors.append("CONSOLE_URL uses plain http to a remote host: the agent token and "
+                      "the alerts would travel unencrypted; use https")
+    if _with_intel(cfg):
+        errors.append("CONSOLE_URL is a desktop setting; the Docker edition has no route "
+                      "to the console yet")
+    if any(ch.isspace() or not ch.isprintable() for ch in token):
+        errors.append("CONSOLE_TOKEN contains spaces or control characters")
+    ca = str(cfg.get("console_ca_file") or "").strip()
+    cert = str(cfg.get("console_client_cert") or "").strip()
+    key = str(cfg.get("console_client_key") or "").strip()
+    for name, path in (("CONSOLE_CA_FILE", ca), ("CONSOLE_CLIENT_CERT", cert),
+                       ("CONSOLE_CLIENT_KEY", key)):
+        if path and not os.path.isfile(path):
+            errors.append(f"{name}: no such file {path}")
+    if key and not cert:
+        errors.append("CONSOLE_CLIENT_KEY is set without CONSOLE_CLIENT_CERT")
+    if (ca or cert) and url.lower().startswith("http://"):
+        warnings.append("CONSOLE_CA_FILE / CONSOLE_CLIENT_CERT have no effect on a plain "
+                        "http CONSOLE_URL")
 
 
 def _is_local(url: str) -> bool:
@@ -526,7 +560,7 @@ def _intel(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> No
 
 
 Check = Callable[[Mapping[str, Any], List[str], List[str]], None]
-CHECKS: Tuple[Check, ...] = (_numbers, _choices, _urls, _canary, _imap, _email, _watch,
-                             _runtime_guard, _recovery, _cloud,
+CHECKS: Tuple[Check, ...] = (_numbers, _choices, _urls, _console, _canary, _imap, _email,
+                             _watch, _runtime_guard, _recovery, _cloud,
                              _sandbox_wait,
                              _paths, _conflicts, _worker_memory, _profile, _intel)

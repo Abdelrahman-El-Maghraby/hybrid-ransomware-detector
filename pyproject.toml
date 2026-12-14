@@ -55,6 +55,7 @@ hrd-scanner = "RansomwareScanner:main"
 hrd-scanner-gui = "gui:main"
 aegis-api = "api.server:main"
 aegis-intel = "api.intel:main"
+aegis-console = "api.console:main"
 
 [project.urls]
 Repository = "https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector"

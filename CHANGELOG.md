@@ -265,6 +265,37 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   plain files now full of random bytes that happen to start like a PGP packet
   (about 1 in 2,000 random buffers). New defaults: 1024 MB total, 32 MB per file, 3 copies per file.
 
+### Changed (central console: TLS, mutual TLS and auth review, Claude Duet test)
+
+- The console can serve TLS itself (`AEGIS_CONSOLE_TLS_CERT`/`_KEY`) and
+  require client certificates from an agents CA (`AEGIS_CONSOLE_TLS_CLIENT_CA`,
+  mutual TLS). Agents can pin the console's CA (`CONSOLE_CA_FILE`) and present
+  a certificate (`CONSOLE_CLIENT_CERT`/`_KEY`).
+- `aegis-console serve` refuses plain HTTP on a non-loopback address unless
+  `AEGIS_CONSOLE_ALLOW_PLAIN_HTTP=1`.
+- Separate lock-out tables for admin and agent tokens; a valid agent token is
+  served from a locked address (a shared proxy address can no longer be used
+  to cut every agent off), and agent successes no longer reset the admin
+  failure count.
+- Each agent keeps at most `AEGIS_CONSOLE_MAX_EVENTS_PER_AGENT` (50,000)
+  alerts, oldest removed first. The admin page refuses framing.
+
+### Added (central console, Claude Duet test)
+
+- `aegis-console` (`api/console.py`): one server that collects alerts and a
+  heartbeat from many machines. FastAPI and SQLite (the existing `[api]`
+  extra, no new dependency). One admin token reads everything; each machine
+  gets its own agent token (`add-agent`, stored as a SHA-256 hash,
+  `revoke-agent`). Reuses the scan API's abuse limits. HTML overview with
+  every value escaped and a strict Content-Security-Policy.
+- Agent side (`core/console_client.py`): a third alert-outbox channel,
+  `console`, beside the webhook and e-mail, so alerts survive a console outage.
+  New settings `CONSOLE_URL`, `CONSOLE_TOKEN` (a secret, keyring-capable),
+  `CONSOLE_MIN_VERDICT` (default `Medium`) and `CONSOLE_HEARTBEAT_MINUTES`
+  (default 5). Validation refuses plain http to a remote console. Off unless
+  both URL and token are set; no existing weight, threshold, rule or result
+  field changed. See `docs/CONSOLE.md`.
+
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 
 Indicator registry `2026.12.08-1`. Evidence: `docs/VERIFICATION_MATRIX.md`
