@@ -216,3 +216,18 @@ def test_zip_naming_a_newer_zip_version_gives_no_verdict(tmp_path: Path, monkeyp
 
     monkeypatch.setattr(pe.zipfile, "ZipFile", refuse)
     assert pe._zip_verdict(path, [(0, 4096)], len(data)) is None
+
+
+def test_stored_media_before_a_small_intact_directory_is_not_partial(tmp_path: Path):
+    """The last sampled block of a .docx whose last member is stored random
+    media is random enough to pass, and also reaches into the small central
+    directory after it. The directory parsed, so that is no verdict (about 1 in
+    70 such files was flagged before)."""
+    path = tmp_path / "photos.docx"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as zf:
+        zf.writestr("[Content_Types].xml", "<Types/>")
+        zf.writestr("word/media/image1.png", os.urandom(300_000))
+    size = path.stat().st_size
+    with zipfile.ZipFile(path) as zf:
+        assert size - zf.start_dir < 1024                  # a small directory
+    assert pe._zip_verdict(path, [(size - 4096, size)], size) is None
