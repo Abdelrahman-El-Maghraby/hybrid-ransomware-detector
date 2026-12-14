@@ -77,6 +77,20 @@ TEXT_LIMITS = {"name": 64, "host": 128, "platform": 64, "version": 32, "kind": 3
 AGENT_TOKEN_PREFIX = "agt_"  # noqa: S105 - a marker, not a secret
 
 
+MAX_STATUS_JSON = 4000
+
+
+def _no_constant(name: str) -> Any:
+    # NaN and Infinity are not JSON (RFC 8259); stored, they made every later
+    # JSON answer that held them fail (self-pentest F1, docs/SELF_PENTEST.md).
+    raise ValueError(f"{name} is not allowed")
+
+
+def _stored(text: str) -> Any:
+    """A stored JSON column; NaN/Infinity kept by an older version read as null."""
+    return json.loads(text, parse_constant=lambda _name: None)
+
+
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
@@ -94,9 +108,10 @@ def default_db() -> Path:
 class ConsoleStore:
     """The console's SQLite database. One lock; every query is parameterised."""
 
-    def __init__(self, path: Path, max_events_per_agent: int = 0):
+    def __init__(self, path: Path, max_events_per_agent: int = 0, max_bytes_per_agent: int = 0):
         self.path = Path(path)
         self.max_events_per_agent = max(0, int(max_events_per_agent or 0))
+        self.max_bytes_per_agent = max(0, int(max_bytes_per_agent or 0))
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._db = sqlite3.connect(str(self.path), check_same_thread=False)
@@ -154,7 +169,10 @@ class ConsoleStore:
 
     def heartbeat(self, agent_id: int, body: Dict[str, Any]) -> None:
         status = body.get("status") if isinstance(body.get("status"), dict) else {}
-        status_json = json.dumps(status, ensure_ascii=False)[:4000]
+        status_json = json.dumps(status, ensure_ascii=False, allow_nan=False)
+        if len(status_json) > MAX_STATUS_JSON:
+            # cutting the text would store invalid JSON and show no status at all
+            status_json = json.dumps({"status_too_large": True})
         with self._lock:
             self._db.execute("UPDATE agents SET last_seen=?, host=?, platform=?, version=?, "
                              "status=? WHERE id=?",
@@ -175,7 +193,7 @@ class ConsoleStore:
         out = []
         for r in rows:
             try:
-                status = json.loads(r[7])
+                status = _stored(r[7])
             except ValueError:
                 status = {}
             out.append({"name": r[0], "revoked": bool(r[1]), "created": r[2],
@@ -198,7 +216,7 @@ class ConsoleStore:
                 self._db.execute("INSERT INTO events (agent_id, alert_id, kind, verdict, "
                                  "received, payload) VALUES (?, ?, ?, ?, ?, ?)",
                                  (agent_id, alert_id, kind, verdict, time.time(),
-                                  json.dumps(payload, ensure_ascii=False)))
+                                  json.dumps(payload, ensure_ascii=False, allow_nan=False)))
             except sqlite3.IntegrityError:
                 return False
             self._db.execute("UPDATE agents SET last_seen=? WHERE id=?", (time.time(), agent_id))
@@ -208,8 +226,31 @@ class ConsoleStore:
                     "DELETE FROM events WHERE agent_id=? AND id <= (SELECT id FROM events "
                     "WHERE agent_id=? ORDER BY id DESC LIMIT 1 OFFSET ?)",
                     (agent_id, agent_id, self.max_events_per_agent))
+            if self.max_bytes_per_agent:
+                self._trim_bytes(agent_id)
             self._db.commit()
         return True
+
+    def _trim_bytes(self, agent_id: int) -> None:
+        """Keep this agent's stored alerts under max_bytes_per_agent, oldest first
+        out: 50,000 alerts of 256 KiB would be 12.5 GiB from one stolen agent
+        token (self-pentest F5). Caller holds the lock."""
+        used = self._db.execute("SELECT COALESCE(SUM(LENGTH(payload)), 0) FROM events "
+                                "WHERE agent_id=?", (agent_id,)).fetchone()[0]
+        while used > self.max_bytes_per_agent:
+            rows = self._db.execute(
+                "SELECT id, LENGTH(payload) FROM events WHERE agent_id=? AND id < "
+                "(SELECT MAX(id) FROM events WHERE agent_id=?) ORDER BY id LIMIT 100",
+                (agent_id, agent_id)).fetchall()
+            if not rows:
+                return                         # only the alert just stored is left
+            drop = []
+            for row_id, n in rows:
+                if used <= self.max_bytes_per_agent:
+                    break
+                drop.append((row_id,))
+                used -= n
+            self._db.executemany("DELETE FROM events WHERE id=?", drop)
 
     def events(self, agent: str = "", kind: str = "", min_verdict: str = "",
                limit: int = 100) -> List[Dict[str, Any]]:
@@ -231,7 +272,7 @@ class ConsoleStore:
         with self._lock:
             rows = self._db.execute(sql, args).fetchall()
         return [{"id": r[0], "agent": r[1], "kind": r[2], "verdict": r[3], "received": r[4],
-                 "alert": json.loads(r[5])} for r in rows]
+                 "alert": _stored(r[5])} for r in rows]
 
     def prune(self, keep_days: float) -> int:
         with self._lock:
@@ -360,9 +401,12 @@ def create_app(store: ConsoleStore, admin_token: str, keep_days: float = 90.0):
         if len(raw) > MAX_EVENT_BYTES:
             raise HTTPException(status_code=413, detail="too large")
         try:
-            body = json.loads(raw.decode("utf-8"))
+            body = json.loads(raw.decode("utf-8"), parse_constant=_no_constant)
         except (ValueError, UnicodeDecodeError):
             raise HTTPException(status_code=400, detail="the body is not JSON") from None
+        except RecursionError:
+            # deeply nested arrays/objects: refused, not a 500 (self-pentest F2)
+            raise HTTPException(status_code=400, detail="the body is nested too deeply") from None
         if not isinstance(body, dict):
             raise HTTPException(status_code=400, detail="the body must be a JSON object")
         return body
@@ -471,6 +515,7 @@ th{{background:#f3f5f7}} .silent td:nth-child(2){{color:#9a6700}}
 # ---------------------------------------------------------------- TLS
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
 MAX_EVENTS_PER_AGENT = 50_000          # default of AEGIS_CONSOLE_MAX_EVENTS_PER_AGENT
+MAX_MB_PER_AGENT = 256                 # default of AEGIS_CONSOLE_MAX_MB_PER_AGENT
 
 
 def tls_options(env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
@@ -536,10 +581,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     from api.limits import env_number
     try:
         cap = int(env_number("AEGIS_CONSOLE_MAX_EVENTS_PER_AGENT", MAX_EVENTS_PER_AGENT))
+        cap_bytes = int(env_number("AEGIS_CONSOLE_MAX_MB_PER_AGENT", MAX_MB_PER_AGENT)
+                        * 1024 * 1024)
     except RuntimeError as e:
         print(f"aegis-console: {e}", file=sys.stderr)
         return 2
-    store = ConsoleStore(Path(args.db) if args.db else default_db(), cap)
+    store = ConsoleStore(Path(args.db) if args.db else default_db(), cap, cap_bytes)
     try:
         if args.command == "add-agent":
             try:

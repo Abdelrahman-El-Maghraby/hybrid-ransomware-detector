@@ -251,3 +251,69 @@ def test_validation():
     assert not any("CONSOLE" in e for e in errors)
     errors, _ = validate_config(dict(CFG, console_min_verdict="Loud"))
     assert any("CONSOLE_MIN_VERDICT" in e for e in errors)
+
+
+# ------------------------------------------------------ self-pentest findings
+def test_nan_or_infinity_in_an_alert_is_refused_and_cannot_break_the_api(tmp_path, monkeypatch):
+    """F1: one alert with NaN made every later GET /v1/events answer 500."""
+    client, store = make_client(tmp_path, monkeypatch)
+    token = store.add_agent("laptop-01")
+    for bad in (b'{"alert_id":"n1","risk_score":NaN}', b'{"alert_id":"n2","x":-Infinity}',
+                b'{"status":{"runtime_guard":Infinity}}'):
+        url = "/v1/heartbeat" if b"status" in bad else "/v1/events"
+        assert client.post(url, content=bad, headers=bearer(token)).status_code == 400
+    assert client.post("/v1/events", json=alert("ok"), headers=bearer(token)).status_code == 201
+    assert client.get("/v1/events", headers=bearer(ADMIN)).status_code == 200
+    assert client.get("/v1/agents", headers=bearer(ADMIN)).status_code == 200
+
+
+def test_rows_stored_with_nan_by_an_older_version_still_read(tmp_path):
+    s = ConsoleStore(tmp_path / "c.sqlite3")
+    a = s.agent_for(s.add_agent("a"))[0]
+    s._db.execute("INSERT INTO events (agent_id, alert_id, kind, verdict, received, payload) "
+                  "VALUES (?, 'old', 'verdict', 'High', ?, ?)",
+                  (a, time.time(), '{"risk_score": NaN}'))
+    s._db.execute("UPDATE agents SET status=? WHERE id=?", ('{"runtime_guard": Infinity}', a))
+    s._db.commit()
+    assert s.events()[0]["alert"] == {"risk_score": None}
+    assert s.agents()[0]["status"] == {"runtime_guard": None}
+    json.dumps(s.events(), allow_nan=False)
+
+
+def test_deeply_nested_json_is_a_400_not_a_server_error(tmp_path, monkeypatch):
+    """F2: a 100 KB body of nested arrays raised RecursionError (HTTP 500)."""
+    client, store = make_client(tmp_path, monkeypatch)
+    token = store.add_agent("laptop-01")
+    deep = b'{"a":' + b"[" * 50_000 + b"]" * 50_000 + b"}"
+    for url in ("/v1/events", "/v1/heartbeat"):
+        r = client.post(url, content=deep, headers=bearer(token))
+        assert r.status_code == 400, (url, r.status_code)
+
+
+def test_an_oversized_status_is_marked_not_silently_emptied(tmp_path):
+    """F4: the status JSON was cut at 4,000 characters, which is invalid JSON,
+    so the console showed no protections at all."""
+    s = ConsoleStore(tmp_path / "c.sqlite3")
+    a = s.agent_for(s.add_agent("a"))[0]
+    s.heartbeat(a, {"status": {f"k{i}": True for i in range(1000)}})
+    assert s.agents()[0]["status"] == {"status_too_large": True}
+    s.heartbeat(a, {"status": {"runtime_guard": True}})
+    assert s.agents()[0]["status"] == {"runtime_guard": True}
+
+
+def test_one_agent_cannot_store_more_than_its_byte_budget(tmp_path):
+    """F5: 50,000 alerts of 256 KiB would be 12.5 GiB from one stolen token."""
+    s = ConsoleStore(tmp_path / "c.sqlite3", max_bytes_per_agent=1_000_000)
+    a = s.agent_for(s.add_agent("a"))[0]
+    b = s.agent_for(s.add_agent("b"))[0]
+    s.add_event(b, alert("keep"))
+    for i in range(40):
+        assert s.add_event(a, alert(str(i), pad="x" * 100_000))
+    used = s._db.execute("SELECT SUM(LENGTH(payload)) FROM events WHERE agent_id=?",
+                         (a,)).fetchone()[0]
+    assert used <= 1_000_000
+    ids = [e["alert"]["alert_id"] for e in s.events(agent="a", limit=1000)]
+    assert ids[0] == "39" and "0" not in ids                  # oldest went first
+    assert [e["alert"]["alert_id"] for e in s.events(agent="b")] == ["keep"]
+    s.add_event(a, alert("huge", pad="y" * 2_000_000))        # alone over budget: kept
+    assert [e["alert"]["alert_id"] for e in s.events(agent="a")] == ["huge"]
