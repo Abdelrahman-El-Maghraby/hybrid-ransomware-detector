@@ -104,9 +104,16 @@ def test_a_full_scan_scores_the_harmful_example(scanners, tmp_path, rule, name, 
 
 def test_the_old_rules_are_unchanged_and_the_b1_blocks_are_last(tmp_path):
     old = _rules_without_b1(tmp_path / "old_rules")
-    names = {line.split()[1] for p in old.glob("*.yar")
-             for line in p.read_text(encoding="utf-8").splitlines() if line.startswith("rule ")}
-    assert len(names) == 23 and names.isdisjoint(NEW_RULES)       # public rules
+    def rule_names(folder: Path) -> set:
+        return {line.split()[1] for p in folder.glob("*.yar")
+                for line in p.read_text(encoding="utf-8").splitlines() if line.startswith("rule ")}
+
+    # Cutting each file at its B1 header removes exactly the B1 rules and nothing
+    # else, so they are last and every other rule is untouched. (Compared with the
+    # bundled set, not a fixed count, so other PRs may add rule files.)
+    names = rule_names(old)
+    assert names.isdisjoint(NEW_RULES)
+    assert names == rule_names(RULES) - NEW_RULES and len(names) >= 23
 
 
 def _outcome(result):
