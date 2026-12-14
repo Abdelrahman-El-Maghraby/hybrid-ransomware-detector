@@ -6,6 +6,7 @@ quarantine + canary flows. Run with an X display (e.g. under xvfb-run):
 """
 
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -29,6 +30,18 @@ def _pump(app, seconds=0.3):
         time.sleep(0.02)
 
 
+@pytest.fixture(autouse=True)
+def _checkout_env_untouched():
+    """The app saves its scan settings to the .env next to the code (M28). No test
+    here may create, change or delete that file: a stray .env makes later runs from
+    the checkout skip the end-to-end tests, and an existing one holds the user's keys."""
+    real = Path(RS.ENV_FILE)
+    before = real.read_bytes() if real.is_file() else None
+    yield
+    after = real.read_bytes() if real.is_file() else None
+    assert after == before, f"a GUI test changed {real}"
+
+
 @pytest.fixture
 def app(tmp_path, monkeypatch):
     downloads = tmp_path / "Downloads"
@@ -44,6 +57,10 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setitem(RS.CONFIG, "keystore_dir", str(tmp_path / "keys"))
     monkeypatch.setitem(RS.CONFIG, "canary_registry", str(tmp_path / "canaries.json"))
     monkeypatch.setattr(gui, "SETTINGS_FILE", tmp_path / "gui_settings.json")
+    # every GUI module that imported ENV_FILE writes to the test's own .env instead
+    for name, module in list(sys.modules.items()):
+        if (name == "gui" or name.startswith("aegis_gui")) and hasattr(module, "ENV_FILE"):
+            monkeypatch.setattr(module, "ENV_FILE", tmp_path / ".env")
     monkeypatch.setattr(gui.messagebox, "showinfo", lambda *a, **k: None)
     monkeypatch.setattr(gui.messagebox, "showwarning", lambda *a, **k: None)
     a = gui.App()

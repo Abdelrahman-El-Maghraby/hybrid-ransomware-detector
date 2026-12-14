@@ -117,6 +117,92 @@ _FROM_B64 = re.compile(r"frombase64string\s*\(\s*['\"]([a-z0-9+/]{16,}={0,2})['\
 _URL = re.compile(r"https?://[^\s'\"<>)]{4,200}", _I)
 
 
+# ------------------------------------------------------------ literal pre-check
+# D1 (part 5.9): each marker pattern above scans the whole text, so a large
+# script costs one full pass per pattern (about 50-115 ms each on 3 MiB, case-
+# insensitive). Most patterns need a fixed word ("vssadmin", "invoke-expression"):
+# when the text is ASCII and none of a pattern's required words is in its lower-
+# case form, the pattern cannot match and its search is skipped. ASCII only:
+# there, IGNORECASE matching of a letter is exactly lower-case equality (Unicode
+# folds such as the Kelvin sign or the long s cannot occur). The required words
+# are read from the pattern's own parse tree, so they follow any change to the
+# patterns; a pattern with a shape the reader does not handle is always searched.
+# The result is identical: a skipped search is one that could not have matched.
+try:                                                    # Python 3.11+
+    from re import _parser as _sre_parse  # type: ignore[attr-defined]
+except ImportError:                                     # pragma: no cover - 3.9, 3.10
+    import sre_parse as _sre_parse  # type: ignore[no-redef]
+
+_Need = Optional[Tuple[str, ...]]
+
+
+def _need_of_items(items) -> _Need:
+    """Lower-case ASCII words, one of which every match of `items` contains."""
+    best: _Need = None
+    run: List[str] = []
+
+    def better(a: _Need, b: _Need) -> _Need:
+        if a is None or b is None:
+            return a or b
+        return a if min(map(len, a)) >= min(map(len, b)) else b
+
+    def end_run() -> None:
+        nonlocal best
+        if run:
+            best = better(best, ("".join(run),))
+            run.clear()
+
+    for op, av in items:
+        if op == _sre_parse.LITERAL and av < 128:
+            run.append(chr(av).lower())
+            continue
+        end_run()
+        if op == _sre_parse.SUBPATTERN:
+            best = better(best, _need_of_items(av[-1]))
+        elif op == _sre_parse.BRANCH:
+            words: set = set()
+            for branch in av[1]:
+                need = _need_of_items(branch)
+                if not need:                # an alternative that needs no word
+                    break
+                words.update(need)
+            else:
+                if words:
+                    best = better(best, tuple(sorted(words)))
+        elif op in (_sre_parse.MAX_REPEAT, _sre_parse.MIN_REPEAT) and av[0] >= 1:
+            best = better(best, _need_of_items(av[2]))
+    end_run()
+    return best
+
+
+def _need(rx: re.Pattern) -> _Need:
+    try:
+        return _need_of_items(_sre_parse.parse(rx.pattern, rx.flags))
+    except Exception:                       # an unexpected shape: always search
+        return None
+
+
+def _searchable(patterns) -> Dict[re.Pattern, Tuple[str, ...]]:
+    return {rx: need for rx in patterns if (need := _need(rx))}
+
+
+_NEEDS = _searchable([rx for _cat, pats in _COMPILED for _label, rx in pats]
+                     + [rx for _label, rx in _OBFUSCATION])
+
+
+def _lower_ascii(text: str) -> Optional[str]:
+    return text.lower() if text.isascii() else None
+
+
+def _search(rx: re.Pattern, text: str, lowered: Optional[str]) -> bool:
+    """`rx.search(text)` as a truth value, skipped when it cannot match."""
+    if lowered is not None:
+        need = _NEEDS.get(rx)
+        if need is not None and not any(word in lowered for word in need):
+            return False
+    return rx.search(text) is not None
+
+
 # ---------------------------------------------------------------- Script Encoder
 # Windows Script Encoder (screnc) output, as in .vbe / .jse files and encoded
 # blocks inside .hta / .wsf. The substitution table and the 64-step selector
@@ -465,12 +551,14 @@ class ScriptAnalyzer:
         inner, res.decoded_layers = deobfuscate(text)
         res.decoded_fragments = len(inner)
         full = "\n".join([text] + inner)
+        low_full = _lower_ascii(full)
 
         for cat, pats in _COMPILED:
-            hits = [label for label, rx in pats if rx.search(full)]
+            hits = [label for label, rx in pats if _search(rx, full, low_full)]
             if hits:
                 res.categories[cat] = hits
-        res.obfuscation = [label for label, rx in _OBFUSCATION if rx.search(text)]
+        low_text = _lower_ascii(text)
+        res.obfuscation = [label for label, rx in _OBFUSCATION if _search(rx, text, low_text)]
         if res.encoded:
             res.obfuscation.insert(0, "Script Encoder output (#@~^)")
         if res.decoded_layers >= 2:

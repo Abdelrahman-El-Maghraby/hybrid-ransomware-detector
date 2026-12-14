@@ -85,6 +85,19 @@ filterwarnings = [
 [tool.coverage.run]
 source = ["engine", "detectors", "core", "api"]
 omit = ["*/__init__.py"]
+# A1 (part 5.7): scan workers start with "spawn"; measure them too. Each process
+# writes its own .coverage.* file (parallel), a worker ended by SIGTERM still
+# saves its data (sigterm), and pytest-cov or "coverage combine" merges them.
+# "thread" stays listed: naming "multiprocessing" alone would stop tracing
+# threads. A worker stopped with SIGKILL (scan time or memory limit) saves nothing.
+concurrency = ["multiprocessing", "thread"]
+parallel = true
+sigterm = true
+# sys.monitoring (Python 3.12+; the default from 3.14): with the older C tracer a
+# worker took about 12 s instead of 2 s to start, which broke the wall-clock
+# bounds of the worker tests. Python 3.9 to 3.11 fall back to the C tracer.
+core = "sysmon"
+disable_warnings = ["no-sysmon"]
 
 [tool.coverage.report]
 fail_under = 85

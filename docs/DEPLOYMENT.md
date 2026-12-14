@@ -8,8 +8,10 @@ Kubernetes is an optional alternative with its own guide,
 [KUBERNETES](KUBERNETES.md): one Pod with the analysis service and the TLS proxy
 and no egress; external services only with the optional intel component, reached
 over TLS on one port (a different isolation contract from Docker's
-`network_mode: none`). Docker Compose (below) stays the reference deployment; the
-Kubernetes manifests have not been run on a cluster.
+`network_mode: none`). Docker Compose (below) stays the reference deployment. The
+Kubernetes manifests passed `verify-cluster.sh` on kind clusters and GitHub-hosted
+runners (kindnet, Calico, Cilium; VERIFICATION_MATRIX sections 32 to 36); managed
+clusters (EKS, GKE, AKS) are not verified.
 
 ## 0. Docker: the supported deployment
 

@@ -1,12 +1,32 @@
 # Current task handoff
 
-- Status: active, Stage 5. Stage 4, parts 5.1 to 5.5 and the AppleDouble fix (#89) are merged into main (2026-12-10). Part 5.6 is PR #91, not merged; 5.7 to 5.12 are not started.
+- Status: paused for the owner's review, Stage 5. Stage 4, parts 5.1 to 5.6 and the AppleDouble fix (#89) are merged into main (`83ee95c`). Parts 5.7 (#93), 5.7b (#94), 5.8 (#95), 5.9 (#96), 5.10 (#97), 5.11 (#98) 5.12 C3 (#99) and the test fixes 5.12b (#100) and 5.12c (#101) and the docs fix 5.12d (#102) are done as Claude Duet test runs: stacked draft PRs, not reviewed, not merged. Decision 7: C1 waits on the owner's Microsoft test tenant; B2 and C2 wait for the final real-malware test. Waiting for the owner's review of #93 to #102.
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).
-- Active agent: Claude. No other agent is working on this branch.
-- Branch: `review/code-review-2026-12-07`, fast-forwarded to main `5751769`.
-  Base branch: main. Open pull requests: #91 (part 5.6, into the review branch).
-- Code baseline: main `5751769`. Main before the merges: `7f9a850`; the
+- Active agent: none. The second Claude Duet session (Claude Duet test run) finished
+  5.9 to 5.11 and, on the owner's decision 7, part 5.12 C3, and released the task on
+  2026-12-11; it took over that day from the first one, which stopped at a usage
+  limit after pushing `34647b9`. Owner's word on 2026-12-11: "continue the remaining work" and, for
+  5.10, "don't postpone". Scope: finish 5.9, then 5.10 and 5.11; 5.12 stays with
+  the owner. Each part on its own `-claude-duet` branch stacked on the previous one.
+  Last: 5.12d, Kubernetes docs, on `dev/5.12d-kubernetes-docs-claude-duet` (draft PR
+  #102, base: the 5.12c branch). Earlier: 5.12c, GUI tests leave no `.env`, on
+  `dev/5.12c-gui-test-env-cleanup-claude-duet` (#101, base: the 5.12b branch); 5.12b, a test-timing fix, on
+  `dev/5.12b-sandbox-stall-timing-claude-duet` (#100, base: the 5.12 branch); 5.12 C3 on
+  `dev/5.12-linux-memory-cap-claude-duet` (#99, base: the 5.11 branch); 5.11 on `dev/5.11-module-split-review-claude-duet` (#98, base:
+  the 5.10 branch); 5.10 on `dev/5.10-yara-rules-claude-duet` (#97, base: the 5.9
+  branch); 5.9 on `dev/5.9-layer-speed-claude-duet` (draft PR #96, base: the 5.8
+  branch); 5.8 on `dev/5.8-e2e-tests-claude-duet` (#95); 5.7b on
+  `dev/5.7b-worker-coverage-rest-claude-duet` (#94).
+- Branch: `dev/5.7-worker-coverage-claude-duet` (Claude Duet test run), from
+  the review branch `ad56573` (main `83ee95c` plus one handoff commit).
+  Base branch: main. Open pull request: #93 (draft, "[Claude Duet test]",
+  not reviewed; do not merge). No `claude-duet-test` label exists, so none was added.
+- Conflict noted: the previous next action said to start 5.7 after
+  2026-12-14 and from the review branch; the owner started it on 2026-12-11
+  and asked for a branch from updated main. The review branch tip contains main
+  unchanged plus this file's update, so the branch starts there.
+- Code baseline: main `83ee95c`. Main before the merges: `7f9a850`; the
   review branch before them is tagged `pre-merge-2026-12-09` (`200824a`).
 - Approval boundary: the owner accepted the plan on 2026-12-07 on one condition:
   one part at a time (brief section 11). After each part: record, commit, push,
@@ -66,17 +86,212 @@ archive read Low, risk 15, or `unsupported` because of its `._name` members;
 then #90 into main `5751769` (CI 14 of 14; the macOS job needed a rerun for a
 runner that never started).
 
+## Part 5.7 (Claude Duet test run, 2026-12-11)
+
+- Done: worker coverage permanent in CI (`pyproject.toml`: concurrency
+  multiprocessing and thread, parallel, sigterm, `core = "sysmon"`;
+  `quality.yml`: absolute `COVERAGE_FILE`, `coverage combine --append`, report and
+  XML after pytest). 67 tests for `engine/helper_processes.py`,
+  `core/containment.py`, `detectors/qr_scanner.py`, `engine/fsutil.py`,
+  `engine/scanner.py` and `core/http.py`. No product code changed.
+- Results (Linux, Python 3.12.3): before 2,641 passed, 86 skipped, 0 failed,
+  93.25% with workers; after 2,708 passed, 86 skipped, 0 failed, 94.43%.
+  Details and per-module figures: VERIFICATION_MATRIX section 39, part 5.7.
+- Last implementation commit: `f31381a` (the guard test); the docs commits follow.
+- Checks: `ruff check .` clean, `mypy` 99 files clean, bandit `-ll` clean. Full
+  suite command in VERIFICATION_MATRIX section 39, part 5.7. CI on `4deef33`: 14 of 14
+  jobs green; the coverage job reports 2,802 passed, 11 skipped, 94.53%.
+- Not run: the suite on macOS or Windows locally; the runaway-memory test and
+  `tests/test_fuzz_parsers.py` (excluded by rule); kubectl checks (73 skips here).
+
+## Part 5.7b (Claude Duet test run, 2026-12-11)
+
+- Done on `dev/5.7b-worker-coverage-rest-claude-duet`, draft PR #94 (base: the
+  5.7 branch). Tests and docs only.
+- The workers `_shutdown` kills when measured are replacement workers still
+  starting (2.0 s old, not ready, not scanning): no scan code is lost.
+- 80 tests: `macos_packages` 87% to 99%, `container_extractor` 88% to 91.5%,
+  `quarantine` 89% to 98.7%. Full suite 2,788 passed, 86 skipped, 0 failed;
+  94.43% to 95.10%. ruff, mypy (99 files), bandit clean. Details:
+  VERIFICATION_MATRIX section 39, part 5.7b.
+- CI on #94 (head `910a1b6`): 14/14 green; coverage job 2,882 passed,
+  11 skipped, 95.21%. The macOS lock job needed a third attempt (no runner).
+
+## Part 5.8 (Claude Duet test run, 2026-12-11)
+
+- Done on `dev/5.8-e2e-tests-claude-duet`, draft PR #95 (base: the 5.7b
+  branch). Tests and docs only.
+- 19 end-to-end tests built from the Stage 2 evidence (the drivers were never
+  committed): `test_e2e_cli.py` (9), `test_e2e_folder_scan.py` (3),
+  `test_e2e_api.py` (6), `test_e2e_monitor.py` (1); shared set-up in
+  `tests/e2e_support.py`. Each starts a real entry point in a child process with
+  a temporary home; they skip in a checkout that has a `.env`.
+- Full suite (worktree without `.env`): 2,807 passed, 86 skipped, 0 failed;
+  coverage unchanged at 95.10% (child processes are not measured). ruff, mypy
+  (99 files), bandit clean. No new CR finding. Details: VERIFICATION_MATRIX
+  section 39, part 5.8.
+- Last implementation commit: `0de1f4a` (the monitor test).
+- CI on #95 (`0de1f4a`): 14/14 green; the end-to-end tests ran (none skipped) on
+  Linux, macOS and Windows; coverage job 2,901 passed, 11 skipped, 95.21%.
+
+## Part 5.9 (Claude Duet test run, 2026-12-11)
+
+- Done on `dev/5.9-layer-speed-claude-duet`, draft PR #96 (base: the 5.8 branch).
+- `detectors/script_analysis.py`: a marker search is skipped on ASCII text that
+  holds none of the words every match needs (read from the pattern's parse tree);
+  non-ASCII text is always searched. Last implementation commit: `34647b9` (short
+  test ids for Windows); the product change is `1de2992`.
+- Results identical on 552 files (whole scan and the script layer's own result);
+  a 3.2 MB PowerShell file 1.49 s to 0.42 s. Full suite 2,828 passed, 86 skipped,
+  0 failed; ruff, mypy (99 files), bandit clean. Details: VERIFICATION_MATRIX
+  section 39, part 5.9.
+- CI on #96 (`34647b9`): 14/14 green on the first attempt; coverage job 2,922
+  passed, 11 skipped, 95.25%.
+
+## Part 5.10 (Claude Duet test run, 2026-12-11)
+
+- Done on `dev/5.10-yara-rules-claude-duet`, draft PR #97 (base: the 5.9 branch).
+  Rules and tests: `e61f277`.
+- Six new public YARA rules (B1), appended under a `B1 (part 5.10` header to
+  `rules/delivery_techniques.yar` and `rules/ransomware_behaviour.yar`: ClickFix
+  paste-and-run pages, `.url` shortcuts to a remote share or program download,
+  `search-ms:` WebDAV links, `.msc` consoles that run a script, ESXi VM shutdown
+  before encryption (all high), data-theft extortion notes (medium). 29 public and
+  2 private rules in five files. No weight, threshold, indicator or layer changed.
+- Inert synthetic examples only (`tests/b1_examples.py`); 70 tests in
+  `tests/test_yara_b1_rules.py`. 552 files before and after: only the 14 B1
+  harmful examples changed (12 Clean to High 65, 2 Clean to Medium 40, 1 High 65
+  to 73); no new false positive. Raw sweep over 174,376 benign files: 0 matches.
+- Full suite 2,898 passed, 86 skipped, 0 failed (19 end-to-end tests rerun after
+  removing a `.env` that a GUI test had left, see Waiting for owner); coverage
+  95.14%; ruff, mypy, bandit clean. Details: VERIFICATION_MATRIX section 39, part 5.10.
+- **Not measured on real samples.** That waits on RELEASE_READINESS M1 in the
+  isolated VM; the rules are a starting point to tune.
+- CI on #97 (`2608bf7`): 14/14 green on the first attempt; Linux 3.12 to 3.14
+  2,986 passed, 13 skipped; coverage job 2,992 passed, 11 skipped, 95.25%.
+
+## Part 5.11 (Claude Duet test run, 2026-12-11)
+
+- Done on `dev/5.11-module-split-review-claude-duet`, draft PR #98 (base: the 5.10
+  branch). Documentation only: **no split**.
+- Stage 3 (parts 3.8 to 3.11) read the four largest modules and recorded only
+  CR-33, CR-34 and CR-35 (fixed in Stage 4 as local changes), no size or
+  complexity cost, so the tracker's A4 criterion is not met. No function passes the
+  CI complexity limit (19). Measurements and where a split would start if a later
+  review records a cost: VERIFICATION_MATRIX section 39, part 5.11.
+
+- CI on #98 (`705505d`): 14/14 green.
+
+## Part 5.12, C3 (Claude Duet test run, 2026-12-11)
+
+- Decision 7 (owner's word, 2026-12-11): fix C3 (PR-M1 option C); C1: the owner
+  creates the Microsoft 365 test tenant and app registration himself, nothing built;
+  B2 (P1 to P3) and C2 (isolated VM, M1): deferred to the final real-malware test.
+- Done on `dev/5.12-linux-memory-cap-claude-duet`, draft PR #99 (base: the 5.11
+  branch). `engine/workers.py`: on Linux the parent reads the resident memory of each
+  busy worker's process group from `/proc` four times a second and stops the group
+  when it is over the limit on two reads in a row (a just-forked helper counts the
+  worker's pages twice for a moment); RLIMIT_AS stays. macOS and Windows unchanged.
+- Real Linux checks: worker 256 MB + helper 768 MB under a 1024 MB limit is now
+  stopped (`MemoryError`), helper gone; a 1 GB worker starting short helpers is not.
+  Full suite 2,909 passed, 86 skipped, 0 failed; coverage 95.15%; ruff, mypy, bandit
+  clean; regression corpus unchanged. CI first run on #99 (`79bea17`): 12/14, both
+  Windows jobs failed on the fake-`/proc` test (`os.sysconf`); test fixed in a follow-up
+  commit. Second run (`a9392cb`): 14/14 after one re-run of macOS 3.9, whose first try
+  failed the sandbox stall test's time bound by 0.25 s (fixed in 5.12b). Details:
+  VERIFICATION_MATRIX section 39, part 5.12.
+
+## Part 5.12b, sandbox stall test timing (Claude Duet test run, 2026-12-12)
+
+- Owner's word (2026-12-12): fix it. `tests/test_sandbox_provisional.py::
+  test_a_stall_the_worker_cannot_bound_keeps_the_static_verdict` failed once on macOS
+  3.9 (#99): 10.25 s against `4 + 6`. That wall-clock time also counts starting and
+  shutting down a worker process (2.8 s here), not only the stop.
+- Done on `dev/5.12b-sandbox-stall-timing-claude-duet`, draft PR #100 (base: the 5.12
+  branch). The test now checks the result's own `scan_duration_ms` (hand-off to stop)
+  under 6 s (measured 4.03 s), stricter than before for the bound it is about, and the
+  whole call under 14 s. Test-only; no product code changed. CI on #100 (`442e76b`):
+  14/14 green.
+
+## Part 5.12c, GUI tests leave no .env (Claude Duet test run, 2026-12-12)
+
+- Owner's word (2026-12-12): make the GUI smoke test clean up after itself (waiting
+  item 10 of 5.10). Done on `dev/5.12c-gui-test-env-cleanup-claude-duet`, draft PR
+  #101 (base: the 5.12b branch). Test and CI-tool only; no product code changed.
+- Cause: the app saves its scan settings to `ENV_FILE` (M28); `tests/test_gui_smoke.py`
+  and `.github/desktop/gui_tour.py` (run by `tests/test_gui_tour.py` and the desktop
+  workflow) built the app without redirecting it, so a `.env` appeared next to the code.
+- Fix: both point every GUI module's `ENV_FILE` at their own temporary folder (the tour
+  restores it at the end). Both tests now fail if the `.env` next to the code is
+  created, changed or deleted; each check failed before its fix.
+- Full suite with GUI tests on, checking for a `.env` after every test: 2,927 passed,
+  86 skipped, 0 failed; no `.env` left. Details: VERIFICATION_MATRIX section 39, 5.12c.
+  CI on #101 (`d5a2a31`): 14/14 green.
+
+## Part 5.12d, Kubernetes docs (Claude Duet test run, 2026-12-12)
+
+- Owner's word (2026-12-12): fix the docs that still said the Kubernetes deployment
+  was never run on a cluster. Done on `dev/5.12d-kubernetes-docs-claude-duet`, draft
+  PR #102 (base: the 5.12c branch). Docs only.
+- FINDINGS_REGISTER (the Kubernetes limits bullet; RV-11, K8S-1, K8S-R3),
+  VERIFICATION_MATRIX section 2 (Kubernetes rows), DEPLOYMENT, README and
+  architecture/README now match KUBERNETES "Status" and sections 32 to 36. Still
+  unverified: managed clusters (EKS, GKE, AKS), other plugins and CSI drivers, and the
+  image's `find` on its own (the start command goes on if `find` fails). Release notes
+  for past versions (CHANGELOG 4.x, RELEASING) are left as they were.
+
+## Waiting for owner
+
+1. Review the Claude Duet test PR #93; merge or close it. It targets main, not the
+   review branch.
+2. The two settings that differ from the 5.7 prompt: `"thread"` kept next to
+   `"multiprocessing"`, and `core = "sysmon"` (measured reasons in the matrix).
+3. The prompt said to branch from updated main; the previous handoff said from the
+   review branch and after 2026-12-14. The branch starts at the review branch tip,
+   which is main plus one handoff commit.
+4. 5.7b is done (PR #94, into the 5.7 branch). Review it with or after #93.
+5. Product question from 5.7b (not changed): `_replace` in `engine/workers.py`
+   starts a replacement worker after a stop even when no file is pending; the
+   pool then kills it at shutdown. Skipping the replacement when nothing is
+   pending would save a worker start per stopped worker. A product change: needs
+   your word and its own part.
+6. 5.8 is done (PR #95, into the 5.7b branch). Review it after #94.
+   5.9 is done (PR #96, into the 5.8 branch). Review it after #95.
+   5.10 is done (PR #97, into the 5.9 branch). Review it after #96.
+   5.11 is done (PR #98, into the 5.10 branch, docs only). Review it after #97.
+   5.12 C3 is done (PR #99, into the 5.11 branch). Review it after #98.
+   5.12b is done (PR #100, into the 5.12 branch, test only). Review it after #99.
+   5.12c is done (PR #101, into the 5.12b branch, tests only). Review it after #100.
+   5.12d is done (PR #102, into the 5.12c branch, docs only). Review it after #101.
+7. The GitHub tooling of these cloud sessions appends a "Generated by" line to
+   every PR description it sends (#93 to #102), against AGENTS.md; removing it
+   through the API did not stick. Delete it by hand if wanted.
+8. Parts 5.7 and 5.7b ran the full suite in a checkout with a `.env`; existing
+   tests such as `test_cli_inputs.py` start the CLI from it. The file was not
+   rewritten (its modification time predates the runs). Giving those older tests
+   the same `.env` guard as the 5.8 tests is test-only work for a later part, if
+   you want it.
+9. From 5.10 (not changed): `.url` and `.msc` are not in `SUPPORTED_EXTENSIONS`,
+   so a folder scan skips them and the new shortcut and console rules reach them
+   only through a single-file scan, the API, archive members and mail
+   attachments. Adding them widens inspection coverage: your call.
+10. Fixed in 5.12c (#101). From 5.10: with `RUN_GUI_TESTS=1`,
+   `tests/test_gui_smoke.py::test_full_gui_flow` followed by any other test in that
+   file writes a `.env` (scan folders, file types, interval) next to the code; the
+   `app` fixture does not redirect `ENV_FILE`. Later runs from that checkout then
+   skip the end-to-end tests. Delete a stray `.env` in a worktree before a run; a
+   fixture fix can be a later part.
+
 ## Next steps
 
-1. PR #91, part 5.6 (A2): mypy covers `aegis_gui`, `tools` and
-   `RansomwareScanner.py`, 99 files instead of 71; the 37 errors were type
-   descriptions, not behaviour. Suite 2,716 passed. Waits for the owner's
-   approval to merge.
-2. Stage 5 parts 5.7 (A1), 5.8 (A3), 5.9 (D1), 5.10 (B1), 5.11 (A4); 5.12 (B2,
-   C1, C2, C3) needs the owner's input.
+1. The owner reviews #93 to #102 in order (each targets the previous
+   part's branch; #93 targets main). Before the work reaches main, reset this file to
+   idle as the last commit (AI_WORKFLOW.md).
+2. The rest of 5.12 (decision 7): C1 once the owner has the Microsoft test tenant and
+   app registration (design first); B2 and C2 with the final real-malware test (M1).
 
-Exact next action: the owner decides on #91; then part 5.7 on its own branch
-from the review branch.
+Exact next action: none for an agent. The owner reviews #93 to #102 and answers the
+questions above.
 
 Technical task state only. Update this file on the task branch, never directly
 on main. Reset it to idle as the last commit before the owner merges the task's

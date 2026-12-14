@@ -157,3 +157,102 @@ rule PowerShell_Defender_Tampering
         ($mp1 and any of ($d*)) or ($mp2 and ($x2 or $x3)) or $reg
         or ($mp2 and $x1 and ($root or any of ($b*) or any of ($dl*)))
 }
+
+
+/*
+    B1 (part 5.10, Claude Duet test run, 2026-12-11): delivery techniques that
+    current phishing uses instead of macros and plain attachments: ClickFix
+    paste-and-run pages, Internet shortcuts to remote programs, search-ms links
+    to remote WebDAV folders, and Management Console (.msc) files that run
+    script. Each rule fires on the inert examples in tests/b1_examples.py and on
+    none of the benign ones there or in a sweep of 174,638 benign files. Not yet
+    measured on real lures (RELEASE_READINESS M1, in the isolated VM): a
+    starting point, to be tuned on real samples.
+*/
+rule ClickFix_Paste_And_Run_Lure
+{
+    meta:
+        author      = "hybrid-ransomware-detector"
+        description = "Page that copies a download-and-run command to the clipboard and tells the reader to paste it into the Windows Run dialog (fake CAPTCHA or fix-it lure)"
+        severity    = "high"
+        mitre       = "T1204.004"
+    strings:
+        $cb1 = "clipboard.writeText"    nocase ascii wide
+        $cb2 = /execCommand\s*\(\s*["']copy["']/ nocase ascii wide
+        $cb3 = "clipboardData.setData"  nocase ascii wide
+        // what the pasted command does: fetch and run something
+        $d1  = /\b(iex|iwr|irm|Invoke-Expression|Invoke-WebRequest|Invoke-RestMethod|DownloadString|DownloadFile|Start-BitsTransfer)\b/ nocase ascii wide
+        $d2  = /mshta(\.exe)?\s+["']?https?:\/\// nocase ascii wide
+        $d3  = /powershell(\.exe)?[^\r\n"'`]{0,60}\s-(e|ec|en|enc|enco|encodedcommand)\s+[A-Za-z0-9+\/=]{20,}/ nocase ascii wide
+        $d4  = /msiexec(\.exe)?\s+[^\r\n]{0,20}https?:\/\// nocase ascii wide
+        // where the reader is told to paste it
+        $r1  = /\bWin(dows)?\b[^\r\n+<]{0,24}\+\s*["']?R\b/ nocase ascii wide
+        $r2  = /\bWin(dows)?\b[^\r\n+<]{0,24}\+\s*["']?X\b/ nocase ascii wide
+        $r3  = "Run dialog"             nocase ascii wide
+    condition:
+        filesize < 5MB and any of ($cb*) and any of ($d*) and any of ($r*)
+}
+
+rule Internet_Shortcut_Remote_Payload
+{
+    meta:
+        author      = "hybrid-ransomware-detector"
+        description = "Internet shortcut (.url) that opens a file on a remote share or a program over the web, or loads its icon from a remote share"
+        severity    = "high"
+        mitre       = "T1204.002"
+    strings:
+        $hdr = "[InternetShortcut]" nocase ascii wide
+        $u1  = /\bURL\s*=\s*file:(\/\/|\\\\)[^\/\\\r\n]/ nocase ascii wide
+        $u2  = /\bURL\s*=\s*\\\\[^\\\r\n]/ nocase ascii wide
+        $u3  = /\bURL\s*=\s*https?:\/\/[^\r\n?#]{1,300}\.(exe|scr|com|pif|hta|vbs|vbe|js|jse|wsf|bat|cmd|ps1|msi|cpl|dll|lnk)(["'?#]|\s|$)/ nocase ascii wide
+        $i1  = /\bIconFile\s*=\s*(\\\\|file:(\/\/|\\\\)[^\/\\\r\n])/ nocase ascii wide
+    condition:
+        filesize < 64KB and $hdr in (0..1024) and any of ($u*, $i1)
+}
+
+rule Search_MS_Remote_WebDAV_Location
+{
+    meta:
+        author      = "hybrid-ransomware-detector"
+        description = "search-ms: link that opens Windows Search on a remote WebDAV folder (files shown as if local)"
+        severity    = "high"
+        mitre       = "T1204.002"
+    strings:
+        $s1 = "search-ms:"            nocase ascii wide
+        $s2 = "search:query="         nocase ascii wide
+        $l1 = /crumb=location:\s*(\\\\|%5C%5C)[^&"'\s<]{0,200}(@SSL|@[0-9]{2,5}|DavWWWRoot)/ nocase ascii wide
+        $l2 = /crumb=location:\s*(https?:|%68%74%74%70)/ nocase ascii wide
+    condition:
+        filesize < 5MB and any of ($s*) and any of ($l*)
+}
+
+rule MSC_Console_Runs_Script_Or_Command
+{
+    meta:
+        author      = "hybrid-ransomware-detector"
+        description = "Management Console file (.msc) that runs script through apds.dll or a javascript: link, or a command-line task that starts a script host to fetch or decode"
+        severity    = "high"
+        mitre       = "T1218.014"
+    strings:
+        $mmc  = "<MMC_ConsoleFile"     nocase ascii wide
+        $apds = "apds.dll"             nocase ascii wide
+        $js   = "javascript:"          nocase ascii wide
+        // a command-line task counts when it starts a script host that fetches
+        // or decodes something; "cmd /c gpupdate" or "powershell -File" does not
+        $task = /<Task\s[^>]{0,200}Type\s*=\s*["']CommandLine["']/ nocase ascii wide
+        $h1   = "powershell"           nocase ascii wide
+        $h2   = "mshta"                nocase ascii wide
+        $h3   = "wscript"              nocase ascii wide
+        $h4   = "cscript"              nocase ascii wide
+        $h5   = "rundll32"             nocase ascii wide
+        $h6   = "certutil"             nocase ascii wide
+        $h7   = "curl"                 nocase ascii wide
+        $x1   = "http://"              nocase ascii wide
+        $x2   = "https://"             nocase ascii wide
+        $x3   = " -enc"                nocase ascii wide
+        $x4   = "DownloadString"       nocase ascii wide
+        $x5   = /\b(iex|iwr|irm)\b/   nocase ascii wide
+    condition:
+        filesize < 10MB and $mmc in (0..1024)
+        and ($apds or $js or ($task and any of ($h*) and any of ($x*)))
+}

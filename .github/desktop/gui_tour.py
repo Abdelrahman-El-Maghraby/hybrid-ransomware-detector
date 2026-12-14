@@ -18,7 +18,8 @@ clipped.
 Screenshots are uploaded as CI evidence, so a screenshot is taken with the window
 held in front and kept only when it shows the app's own colours: an image of
 whatever else is on the screen is never saved (CR-23). The temporary folder is
-removed at the end.
+removed at the end, and the app's scan settings go to a .env in that folder, never
+to the one next to the code.
 """
 
 import json
@@ -149,6 +150,13 @@ def _tour(out, scale, tmp):
                      quarantine_dir=str(tmp / "vault"), keystore_dir=str(tmp / "keys"),
                      canary_registry=str(tmp / "canaries.json"))
     gui.SETTINGS_FILE = tmp / "gui_settings.json"
+    # The app saves its scan settings to ENV_FILE (M28); every GUI module that
+    # imported it writes to the tour's own .env until the tour ends.
+    env_owners = [m for n, m in list(sys.modules.items())
+                  if (n == "gui" or n.startswith("aegis_gui")) and hasattr(m, "ENV_FILE")]
+    saved_env = [(m, m.ENV_FILE) for m in env_owners]
+    for m in env_owners:
+        m.ENV_FILE = tmp / ".env"
     gui.messagebox.showinfo = lambda *a, **k: None
     gui.messagebox.showwarning = lambda *a, **k: None
 
@@ -206,6 +214,8 @@ def _tour(out, scale, tmp):
             detail.destroy()
     finally:
         app.destroy()
+        for m, env_file in saved_env:
+            m.ENV_FILE = env_file
 
     summary = {"platform": platform.platform(), "python": platform.python_version(),
                "scale": scale, "notes": notes, "verdicts": verdicts, "screenshots": shots,

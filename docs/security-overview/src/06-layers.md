@@ -142,7 +142,7 @@ fails, and what it cannot see. "Partial" means the layer's gap makes the file's
 | | |
 |---|---|
 | Code | `YaraLayer`; `detectors/yara_engine.py` |
-| Mechanism | the compiled rules in `YARA_RULES_DIR` (25 bundled rules in five files: delivery techniques, Office droppers, ransomware behaviour, generic ransomware, recovery inhibition) or the active signed rule pack; the file extension is passed as an external variable |
+| Mechanism | the compiled rules in `YARA_RULES_DIR` (31 bundled rules in five files: delivery techniques, Office droppers, ransomware behaviour, generic ransomware, recovery inhibition) or the active signed rule pack; the file extension is passed as an external variable |
 | Produces | `yara` (rule name, severity, tags, matched string identifiers, never the bytes); `YaraSignal(matched, top_severity, rules)` |
 | Scoring | `yara_match` by top severity: critical {{fact:w_yara_critical}}, high 65, medium {{fact:w_yara_medium}}, low 18; +8 per extra rule |
 | Limits and failure | 60 s match timeout; a timeout or error becomes an `error` field (`partial`); a missing rules directory loads zero rules with a warning (the production profile refuses it) |

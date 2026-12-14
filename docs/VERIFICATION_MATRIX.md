@@ -58,11 +58,11 @@ available), **history** (an earlier revision only).
 |---|---|
 | Base and example overlay render (`kubectl kustomize`, client 1.36.1, Kustomize 5.8.1, offline) | passed here |
 | `check_manifests.py` invariants; the checker rejects weakened copies; the gate's classification; scripts refuse to run without context and namespace | passed here (`tests/test_kubernetes.py`, 61 tests) |
-| Schema validation against a server, admission (`restricted`) | pending: no cluster; no offline schema validator installed |
-| NetworkPolicy enforcement, isolation gate in a Pod, `fsGroup` on real storage, probes, shutdown, `content-update.sh`, `verify-cluster.sh` | pending: needs an approved test cluster; procedure in [KUBERNETES](KUBERNETES.md#verify) (disposable labelled namespaces, positive controls, drift and restart tests) |
+| Schema validation against a server, admission (`restricted`) | passed on clusters: the API server (Kubernetes 1.37) accepted every manifest on apply, in namespaces with `restricted` enforced, on kind with kindnet and Calico and on GitHub-hosted runners with Calico and Cilium (sections 32 to 36). Managed clusters (EKS, GKE, AKS) not run |
+| NetworkPolicy enforcement, isolation gate in a Pod, `fsGroup` on real storage, probes, shutdown, `content-update.sh`, `verify-cluster.sh` | passed: `verify-cluster.sh` every check, exit 0, on kind with kindnet (one node 2026-12-05, two nodes 2026-12-07) and Calico 3.33, and at the base resources on GitHub-hosted runners with Calico 3.33 and Cilium 1.20, each with `local-path` and `csi-driver-host-path`; content update, shutdown during a scan and certificate rotation included (sections 32 to 36). `fsGroup`: `local-path` ignores it, `csi-driver-host-path` applies it (section 35). Not run: managed clusters (EKS, GKE, AKS), other network plugins, other CSI drivers |
 | `verify-cluster.sh` refusals (shared namespaces, unlabelled namespace for changing checks, Kubernetes before 1.29) and that only read-only calls happen then | passed here with a recording kubectl stand-in (no cluster) |
-| Image provides `sh` and `find` for the analysis start command | pending: Docker not running here |
-| Intel on Kubernetes (option E, `components/intel`) | implemented; transport tested against a real TLS server on 127.0.0.1 and the manifests checked statically (section 7); **pending on a cluster**: NetworkPolicy on ClusterIP traffic, the TLS proxy in the intel Pod, certificate rotation, `verify-cluster.sh`'s intel checks |
+| Image provides `sh` and `find` for the analysis start command | `sh`: shown, the start command (`sh -c`) ran in every cluster run (sections 32 to 36). `find`: pending, not checked on its own; the command goes on to start the server even if `find` fails, so a Ready Pod does not prove it |
+| Intel on Kubernetes (option E, `components/intel`) | implemented; transport tested against a real TLS server on 127.0.0.1 and the manifests checked statically (section 7); on clusters: NetworkPolicy on ClusterIP traffic (Calico and Cilium translate the Service address before policy), the TLS proxy in the intel Pod, certificate rotation and `verify-cluster.sh`'s intel checks passed (sections 32 to 36); managed clusters not run |
 
 ### Real integrations
 
@@ -2306,3 +2306,460 @@ files) clean, and 2,460 tests collect. Full suite: 2,451 passed, 10 skipped, 0 f
 (pytest's summary line). bandit: clean. Pull request
 [#87](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/pull/87), base
 `review/code-review-2026-12-07`, not merged.
+
+### Part 5.7: coverage inside scan workers; tests for the weakest modules, A1 (branch `dev/5.7-worker-coverage-claude-duet`, Claude Duet test run)
+
+Linux container (Ubuntu 24.04, x86_64, 4 CPUs, 15 GiB, as root), Python 3.12.3 venv from
+`requirements.lock` plus the coverage job's test packages (coverage 7.18.0). 7-Zip, unar,
+zbar, Tk and xvfb as in the CI coverage job. Command, from a checkout with no `.env`:
+`xvfb-run -a python -m pytest -p no:cacheprovider -q -rfE -rs --tb=short -o
+faulthandler_timeout=300 --ignore=tests/test_fuzz_parsers.py --deselect
+tests/test_workers.py::test_memory_limit_stops_runaway_allocation --cov tests` with
+`LLM_PROVIDER=none`, `RUN_GUI_TESTS=1` and `COVERAGE_FILE` set to an absolute path. A
+scratch pytest plugin, not committed, counted the workers started and those stopped by
+SIGKILL while alive.
+
+Configuration committed (`pyproject.toml`, `quality.yml`): `concurrency =
+["multiprocessing", "thread"]`, `parallel`, `sigterm`, `core = "sysmon"` (with
+`disable_warnings = ["no-sysmon"]`); the CI coverage job sets `COVERAGE_FILE` to an absolute
+path and runs `coverage combine --append` (when worker files are left), `coverage report` and
+`coverage xml` after pytest. Two deviations from the 5.7 prompt, both measured:
+
+- `"thread"` stays next to `"multiprocessing"`: coverage.py traces threads only when
+  `"thread"` is listed or the list is empty, so `["multiprocessing"]` alone would drop code
+  run in threads.
+- `core = "sysmon"`: with the C tracer a spawned worker took 11.4 to 12.5 s to start instead
+  of 1.5 to 2.0 s (2.0 s with sysmon), and six wall-clock tests of the worker limits failed
+  (17.4 to 17.5 s against a 10 s bound): the four `test_a_stall_the_worker_cannot_bound_keeps_the_static_verdict`
+  cases in `tests/test_sandbox_provisional.py` and the two
+  `test_a_stalled_service_keeps_the_static_verdict` cases in `tests/test_slow_layer_deadline.py`.
+  With sysmon they passed in 7.9 to 8.6 s. Python 3.9 to 3.11 have no `sys.monitoring` and
+  fall back to the C tracer; CI measures coverage on 3.12 only.
+
+| Run | Result |
+|---|---|
+| Before, main process only (the old settings) | 2,641 passed, 86 skipped, 0 failed; 93% (15,789 statements, 1,108 missed); 909 s |
+| Before, workers with the C tracer | 2,635 passed, 6 failed (above), 86 skipped; 1,065 missed; 2,221 s |
+| Before, workers with sysmon (the new test files ignored) | **2,641 passed, 86 skipped, 0 failed; 93.25% (1,065 missed)**; 858 s |
+| After, workers with sysmon, all tests | **2,708 passed, 86 skipped, 0 failed; 94.43% (880 missed)**; 844 s |
+
+Skips (86): 73 `kubectl not installed` (`tests/test_kubernetes.py`; the GitHub Ubuntu runners
+have kubectl), 2 real Job Object, 1 each for Restart Manager, icacls, box-js, OpenCV, the
+Tesseract and poppler tools, real libproc, the macOS audit-token API, macOS descendant
+discovery, the real macOS watchdog, and 2 POSIX-permission tests that cannot hold as root.
+The regression corpus test passed in every run (no product code changed).
+
+Workers measured (before / after run with sysmon): 199 started; 118 / 119 were stopped by
+SIGKILL while alive and wrote no coverage data: 33 at the scan time limit, 1 at the memory
+limit, 3 after an invalid reply, 36 that were not ready or had stopped answering, 3 by
+`wait_ready`, 36 / 37 by `_shutdown` when they did not exit within its 2 s join, and 6 others
+(tests stopping a worker directly, `close()`, a rejected final reply). In the
+main-process-only run `_shutdown` killed 6, so with measured workers about 30 more lose their
+data at the end: more worker code may run than the figure shows (5.7b). 10 more were already
+dead when killed. No `.coverage.*` file was left after any run.
+
+Modules whose numbers the workers change (main process only, then with workers):
+`engine/workers.py` 92 to 62 missed (90.27% to 93.45%), `detectors/scoring.py` 25 to 16
+(93.46% to 95.81%), `core/sandbox.py` 10 to 7, `engine/layers.py` 5 to 4.
+
+The lowest six with workers measured were `engine/helper_processes.py` 68.38%,
+`core/containment.py` 80.63%, `detectors/qr_scanner.py` 85.02%, `engine/fsutil.py` 85.37%,
+`detectors/macos_packages.py` 87.07% and `detectors/container_extractor.py` 88.02%. The
+older list (`core/http.py` 31%, `detectors/macro_analysis.py` 58%, `engine/validation.py`
+76%) was stale: 89.86%, 100% and 96.83% before this part. New tests (67, synthetic
+inputs and stand-ins only; nothing signalled, sent or downloaded):
+
+| Module | Statements | Missed, before to after | Coverage |
+|---|---|---|---|
+| `engine/helper_processes.py` | 117 | 37 to 4 | 68.38% to 96.58% |
+| `core/containment.py` | 542 | 105 to 32 | 80.63% to 94.10% |
+| `detectors/qr_scanner.py` | 247 | 37 to 16 | 85.02% to 93.52% |
+| `engine/fsutil.py` | 41 | 6 to 0 | 85.37% to 100% |
+| `engine/scanner.py` | 344 | 40 to 2 | 88.37% to 99.42% |
+| `core/http.py` | 138 | 14 to 0 | 89.86% to 100% |
+
+Test files: `test_helper_processes_libproc.py` (macOS libproc over a fake library),
+`test_containment_windows_ctypes.py` (Toolhelp, suspend and terminate, start times, Restart
+Manager over fake DLLs), `test_qr_edges.py`, `test_fsutil_errors.py`, `test_scanner_edges.py`,
+`test_http_edges.py`, `test_ci_worker_coverage.py` (guards the settings above). No test
+exposed a bug; no xfail, no new CR finding. Lowest after: `detectors/macos_packages.py` 87.07%,
+`detectors/container_extractor.py` 88.02%, `api/intel.py` 88.56% (its uncovered `main()` is an
+entry point, left to 5.8), `core/quarantine.py` 89.07%.
+
+`ruff check .` clean; `mypy` no issues in 99 files; bandit `-ll` clean. Once, a mistyped
+command started the full suite without the two local exclusions (the runaway-memory test
+and `tests/test_fuzz_parsers.py`) for up to 10 minutes on this 15 GiB container; it was
+stopped and its result discarded.
+
+CI on `4deef33` (PR #93): 14 of 14 jobs green, among them tests on Ubuntu, Windows and macOS (3.9 to 3.14), the regression corpus and the deployment check. The coverage job (quality run 48828515735) passed: 2,802 passed, 11 skipped; 94.53% with workers measured (15,789 statements, 863 missed; `engine/workers.py` 93.55%). No worker data file was left for `coverage combine`. The job's existing annotation filter also marks the line saying the 85 % requirement was *reached* as an error; it is not a failure.
+
+### Part 5.7b: the workers killed at shutdown; tests for three more modules, A1 (branch `dev/5.7b-worker-coverage-rest-claude-duet`, Claude Duet test run)
+
+Same platform, venv and command as part 5.7 (Linux, Python 3.12.3, coverage 7.18.0, sysmon
+core). The branch is cut from the 5.7 branch; no product code, configuration or workflow
+changed: the diff is tests and docs only.
+
+**The workers killed by `_shutdown`.** The 22 test files that start workers were run twice
+with a scratch plugin (not committed) recording each worker `_shutdown` killed: with the old
+main-process-only settings, 1 kill; with workers measured, 24. Every one of the 25 was 2.0 s
+old (exactly `_shutdown`'s join), not ready and not scanning. They are the replacement
+workers `_replace` starts after a worker is stopped at a limit, started even when no file is
+left: the pool shuts down at once and the replacement is still importing modules when the
+join ends. Measured, a worker needs about 2 s to start, so it misses the join and is killed
+with SIGKILL. Such a worker has run only start-up code that every other worker runs too,
+so the coverage figure loses nothing that matters. Not starting a replacement when nothing
+is pending would change `engine/workers.py` (product code): recorded as a question for the
+owner in HANDOFF, not changed. The diagnostic runs covered only those 22 files, so their
+totals (57.93% and 59.00%) fall below the 85% gate; they were not gate runs.
+
+| Run | Result |
+|---|---|
+| Before (the 5.7 "after" run) | 2,708 passed, 86 skipped, 0 failed; 94.43% (880 missed) |
+| After, all tests | **2,788 passed, 86 skipped, 0 failed; 95.10% (774 missed)**; 845 s |
+
+| Module | Statements | Missed, before to after | Coverage |
+|---|---|---|---|
+| `detectors/macos_packages.py` | 294 | 38 to 3 | 87.07% to 98.98% |
+| `detectors/container_extractor.py` | 993 | 119 to 84 | 88.02% to 91.54% |
+| `core/quarantine.py` | 375 | 41 to 5 | 89.07% to 98.67% |
+
+New tests (80, generated inputs and stand-ins only): `test_macos_packages_edges.py` (26:
+compressed streams, pbzx, cpio, XAR, DMG trailer, the 7-Zip member wrapper over a stand-in
+process), `test_quarantine_edges.py` (22: keys, ids, refused files, seven kinds of damaged
+vault file, a restore that does not match), `test_container_extractor_edges.py` (32: member
+names, the bounded tar stream, RAR discovery and RAR members over a stand-in `rarfile`, ZIP
+member errors, limits). No test exposed a bug; no xfail, no new CR finding. What
+`container_extractor.py` still misses is mostly the 7z, ISO and real-RAR extraction paths.
+Lowest after: `api/intel.py` 88.56% (its `main()` is an entry point, left to 5.8),
+`engine/own_temp.py` 89.66%, `core/canary.py` 90.10%.
+
+`ruff check .` clean; `mypy` no issues in 99 files; bandit `-ll` clean. While the 22-file
+diagnostic runs were going, short module runs (a few seconds to 2.5 minutes) ran next to
+them; the diagnostic runs' results are counts of kills, not pass or fail evidence.
+
+**CI on draft PR #94** (head `910a1b6`): 14 of 14 checks green. The coverage job: 2,882
+passed, 11 skipped; 95.21% combined (gate 85%). The two Windows test jobs first failed only
+on the RAR codec probe test, which assumed no 7-Zip was found; on those runners discovery
+finds the real 7-Zip, so the test now expects the path discovery chose (nothing is run).
+`lock-install-macos-py314` got no macOS arm64 runner twice ("not acquired"); the
+rerun-unstarted workflow re-ran it and the third attempt passed.
+
+### Part 5.8: end-to-end tests from the Stage 2 drivers, A3 (branch `dev/5.8-e2e-tests-claude-duet`, Claude Duet test run)
+
+The Stage 2 driver scripts were never committed (brief section 6), so the tests are
+rebuilt from the evidence recorded for parts 2.1, 2.2, 2.11, 2.14 and 2.15. Tests and
+docs only: no product code, configuration, workflow, rule or weight changed. Branch
+cut from the 5.7b branch; draft PR #95 with the 5.7b branch as base.
+
+Each test starts a real entry point (`RansomwareScanner.py` or `python -m api.server`)
+in a child process, with HOME and USERPROFILE in a temporary folder, the null keyring,
+`LLM_PROVIDER=none` and no external service. Inputs are the synthetic regression
+corpus (`build_corpus`) and generated inert files. Every setting named in
+`.env.example` is removed from the child's environment. The tests skip when the
+checkout has a `.env` (`tests/e2e_support.py`): entry points read it, and the first run
+may move its secrets to the keyring and rewrite it. They ran here from a detached
+worktree with no `.env`; in the main checkout (which has one) all 19 skip.
+
+| File | Stage 2 part | Tests | Checks |
+|---|---|---|---|
+| `tests/test_e2e_cli.py` | 2.1, 2.11 | 9 | `--version`; `--capabilities` (22 layers; `llm`, `virustotal`, `sandbox` not up, each with a reason); `--scan-file --jsonl` on `notes.txt`, `setup.exe`, `parcel.zip`, `lure.eml` equal to `EXPECTED` and valid against the schema, report written; a benign HTML page `Clean`, `complete`, no layer errors; `--quarantine` (original removed, `HRDQV1`, no plaintext, metadata SHA-256, private files), `--list-quarantine`, `--restore` beside a newer file, a flipped bit refused (exit 1), an unknown id (exit 1), a missing file (exit 1); `--export-key` (a short passphrase refused, `HRDQK1`, raw key not inside, private file), `--import-key` with a wrong passphrase (exit 1) and the right one, then `--restore --restore-to` in a second home with the same SHA-256 |
+| `tests/test_e2e_folder_scan.py` | 2.2 | 3 | `--scan-now --jsonl` over three overlapping `SCAN_DIRECTORIES`: no path twice, the 13 corpus results equal to `EXPECTED`, an Arabic-named copy scanned like its original, an excluded extension not scanned, text and JSON reports written, every record valid; `AUTO_QUARANTINE=off` moves nothing; `high` moves exactly the High and Critical files, and the vault SHA-256 values equal the sources' |
+| `tests/test_e2e_api.py` | 2.15 | 6 | `/health` and `/ready` 200 without a token (`/ready` only `{"ready": true}`; more with the token); `/version`, `/schema`, `/metrics` 401 without or with a wrong token, 200 with it; `/scan` answers 401 after 1 KB of a 900 KB upload with no or a wrong token, 413 after 1 KB of a 3 MiB upload with or without the token, 401 for 1.1 MB with no token and 413 "larger than 1 MB" with it; six corpus files over HTTP equal to `EXPECTED`, `file_name` and `file_path` the upload's name, no `aegis_api_` path, valid records |
+| `tests/test_e2e_monitor.py` | 2.14 | 1 | `--background` with `WATCH_DIRS` and a 1 s settle time: a new file scanned once; a touch not rescanned; a rename rescanned under the new name; a content change rescanned (`Clean`); a file written in three parts scanned once, whole; a `.tmp` file not scanned; SIGTERM logs "stopped by the service manager" (POSIX; CR-19) |
+
+The API test first sent the large uploads whole; the server answers early and closes,
+so the client sometimes saw a connection reset instead of the status (1 run in 3). The
+uploads over the cap and without a token now send the headers and 1 KB, as the part
+2.15 driver did; 15 runs after that passed. Limits that are not under test (lockout,
+rate) are set high for the test server, so the wrong-token probes cannot lock it.
+
+| Run (Linux, Python 3.12.3, worktree, same command as part 5.7) | Result |
+|---|---|
+| Before (the 5.7b "after" run) | 2,788 passed, 86 skipped, 0 failed; 95.10% (774 missed) |
+| After | **2,807 passed, 86 skipped, 0 failed; 95.10% (774 missed)**; 961 s |
+| The new files alone, in the worktree | 19 passed: CLI 49 s, folder scan 19 s, API 11 s, monitor 35 s |
+
+Coverage does not move: the entry points run in child processes that coverage does
+not follow. What these tests add is the behaviour of the real entry points together,
+not line coverage. No test exposed a bug; no xfail, no new CR finding. `ruff check .`
+clean; `mypy` no issues in 99 files; bandit `-ll` clean.
+
+Note on parts 5.7 and 5.7b: their full-suite runs used the main checkout, which has a
+`.env`, and existing tests (`test_cli_inputs.py` and others) start the CLI from it.
+The file's modification time predates every run (it was not rewritten). This part's
+runs use a worktree without it.
+
+**CI on draft PR #95** (code head `0de1f4a`): 14 of 14 checks green on the first attempt.
+None of the 19 end-to-end tests skipped in any job: Linux 3.9 2,889 passed, 19 skipped;
+macOS 3.12 2,823 and 85; macOS 3.9 2,817 and 91; Windows 3.12 2,772 and 136; Windows 3.9
+2,766 and 142. The coverage job: 2,901 passed, 11 skipped; 95.21% combined (gate 85%).
+
+### Part 5.9: skip script-marker searches that cannot match, D1 (branch `dev/5.9-layer-speed-claude-duet`, Claude Duet test run)
+
+Branch cut from the 5.8 branch (`fedd979`); draft PR #96 with the 5.8 branch as base.
+One product change, in `detectors/script_analysis.py` (`1de2992`): each script marker
+pattern used to search the whole text, one full pass per pattern on a large script. The
+words every match of a pattern needs are now read from the pattern's own parse tree;
+on ASCII text that holds none of them (lower-case comparison) the search is skipped.
+Non-ASCII text, and patterns with no such word or a shape the reader does not handle,
+are always searched, so a skipped search is one that could not have matched. No weight,
+threshold, rule, pattern or inspection limit changed. 21 tests in
+`tests/test_script_precheck.py` compare the pre-check with the real search on generated
+texts (including the non-ASCII letters that IGNORECASE folds onto ASCII ones) and on
+whole analyses, and check that a skipped search is never run. Commit `34647b9` shortened
+their parametrized test ids: the first CI run failed on Windows Python 3.9 only, because
+an id was too long for the test-id environment variable.
+
+Checked again by a second Claude Duet session (Linux container, Ubuntu 24.04, x86_64,
+Python 3.12.3 venv from `requirements.lock` plus the coverage job's test packages; inputs
+built outside the repository, as for part 5.10):
+
+| Check | Before (`fedd979`) | After (`34647b9`) |
+|---|---|---|
+| 552 files (regression corpus, `fp_examples`, `sy_examples`, the 5.10 examples, `tests/data`, 468 benign files from the container): verdict, risk, status, indicators, YARA rules | | identical for all 552 |
+| The same 552 files through `ScriptAnalyzer.analyze_file`, whole result compared as JSON | | identical for all 552 |
+| A synthetic 3.2 MB PowerShell file (40,000 `Get-ChildItem` lines), script layer, two runs | 1.49 s, 1.49 s | 0.42 s, 0.43 s |
+
+| Run (worktree with no `.env`, same command as part 5.7) | Result |
+|---|---|
+| Full suite on `34647b9` | **2,828 passed, 86 skipped, 0 failed**; 799 s |
+| `ruff check .` / `mypy` / bandit `-ll` | clean / no issues in 99 files / no medium or high finding |
+
+The command's `--cov tests` measures the test files together with the code, so this run's
+total (72%) is not comparable with the code-only figures above; the CI coverage job below
+gives the code-only figure. The 86 skips are the same as part 5.7's.
+
+**CI on draft PR #96** (head `34647b9`): 14 of 14 checks green on the first attempt.
+Linux 3.9 2,910 passed, 19 skipped; Linux 3.12, 3.13 and 3.14 2,916 and 13; macOS 3.12
+2,844 and 85; macOS 3.9 2,838 and 91; Windows 3.12 2,793 and 136; Windows 3.9 2,787 and
+142. The coverage job: 2,922 passed, 11 skipped; 95.25% combined (gate 85%). The
+regression-corpus job: 30 passed.
+
+
+### Part 5.10: YARA rules for current phishing delivery and ESXi extortion, B1 (branch `dev/5.10-yara-rules-claude-duet`, Claude Duet test run)
+
+Owner's request for B1: decision 6, second answer ("all of it", 2026-12-09), and on
+2026-12-11 "don't postpone" 5.10. Branch cut from the 5.9 branch (`203e81a`); draft PR
+with the 5.9 branch as base (#97). Six new public rules, appended under a `B1 (part 5.10`
+header to two existing files, so `rules/` keeps five files (23 public and 2 private
+rules before, 29 and 2 after). No weight, threshold, indicator, layer or inspection
+limit changed; the YARA weights (`W_YARA`, `W_YARA_EXTRA`) score the new matches as
+they score any rule of the same severity.
+
+| Rule | File | Severity | Fires on | Does not fire on |
+|---|---|---|---|---|
+| `ClickFix_Paste_And_Run_Lure` (T1204.004) | `delivery_techniques.yar` | high | a page that writes to the clipboard, holds a command that fetches or decodes something (`iex`/`iwr`/`irm`, `DownloadString`, `mshta http`, `powershell -enc`, `msiexec http`) and tells the reader to press Win+R or Win+X or use the Run dialog | an install page that copies a download one-liner with no Run-dialog step; a help page with Win+R and a copy button for `ipconfig /flushdns`; an article that describes the lure and copies nothing |
+| `Internet_Shortcut_Remote_Payload` (T1204.002) | `delivery_techniques.yar` | high | an `[InternetShortcut]` whose `URL` is a remote `file://` or UNC path or an `http(s)` link ending in a program or script extension, or whose `IconFile` is on a remote share | a shortcut to a web page; to a local `file:///` document; to `setup.exe.html` |
+| `Search_MS_Remote_WebDAV_Location` (T1204.002) | `delivery_techniques.yar` | high | a `search-ms:` or `search:` link whose `crumb=location:` is a WebDAV share (`@SSL`, `@port`, `DavWWWRoot`) or an `http(s)` address | a saved search on a local folder; a search on an intranet SMB share |
+| `MSC_Console_Runs_Script_Or_Command` (T1218.014) | `delivery_techniques.yar` | high | an `.msc` console (`<MMC_ConsoleFile` in the first 1 KB) that loads `apds.dll` or holds `javascript:`, or has a command-line task that starts a script host which fetches or decodes something | a console with snap-ins only; command-line tasks `cmd /c gpupdate /force` and `powershell -File C:\Scripts\report.ps1` |
+| `ESXi_VM_Shutdown_Before_Encryption` (T1486) | `ransomware_behaviour.yar` | high | `esxcli vm process kill` or `vim-cmd vmsvc/power.off`, with a VM listing or VM disk files, and "encrypt" and a ransom contact (`.onion`, "ransom", "bitcoin", "Tox ID") | a patch script that powers off every VM; a backup script that powers them off and encrypts its copies with `gpg` |
+| `Data_Theft_Extortion_Note` (T1657) | `ransomware_behaviour.yar` | medium | "we (have) downloaded/exfiltrated/stolen/copied", addressed to "your", a threat to publish, leak or sell, and an anonymous contact (a v3 `.onion` address, a Tox ID, qTox, Session ID) | a news article about a leak; an IT notice that "we have copied your files" with a helpdesk Session ID |
+
+Inputs (all inert, synthetic): `tests/b1_examples.py`, 14 harmful examples (two or three per
+rule), 14 benign examples and one near miss per rule (the first harmful example without one
+part of its condition). Hosts are `.invalid` names or TEST-NET 203.0.113.0/24 addresses; the
+one "program" is an ELF-shaped byte string with no code. No real sample was used or opened.
+
+`tests/test_yara_b1_rules.py` (70 tests): each rule fires on its harmful examples, not on
+its near miss, and no new rule fires on any benign example; a full scan (in this process,
+LLM off) scores every harmful example `Medium` or higher with a `yara_match` and a
+`complete` status; a full scan of every benign example and near miss gives the same
+verdict, score, status and indicators with and without the B1 rules (a copy of `rules/`
+cut at the B1 headers); the cut copy holds the 23 older public rules.
+
+**Before and after, full scan** (Linux, Python 3.12.3; code at `203e81a`; YARA rules before:
+the 5.9 branch's; after: this branch's). 552 files, built outside the repository: the
+regression corpus (13), `fp_examples` (14), `sy_examples` (20), the B1 examples (34),
+`tests/data` (3) and 468 benign files copied from the container with a fixed seed (HTML 32,
+SVG 60, JavaScript 22, shell 40, XML 40, text 60, Python 60, the repository's `docs/*.md` 54,
+PDF/Office/ZIP/gzip/EML 40, ELF programs 60). Verdict, risk, status, indicators and YARA rules
+compared file by file:
+
+| Files | Changed |
+|---|---|
+| 538 (all but the B1 harmful examples) | none |
+| 14 B1 harmful examples | 12 `Clean` 0 to `High` 65; `READ_ME.txt` and `leak_notice.html` `Clean` 0 to `Medium` 40; `fix-error.html` `High` 65 to `High` 73 (it already matched `LOLBin_Download_Command`; +8 for a second rule) |
+
+12 of the 14 harmful examples were `Clean` before: no layer saw ClickFix pages, remote
+`.url` shortcuts, `search-ms:` WebDAV links, `.msc` consoles, ESXi encryptors or
+extortion-only notes. The `.url` and `.msc` extensions are not in `SUPPORTED_EXTENSIONS`,
+so a folder scan does not pick such files up; the rules apply to `--scan-file`, the API,
+archive members and mail attachments (adding the extensions would widen inspection
+coverage and is left to the owner).
+
+**False-positive sweep** (raw YARA, only the six new rules): 174,376 files in this container
+(`/usr`, `/etc`, `/opt`, the project venv's packages, the main checkout without the new test
+files, `/root/.local`): **0 matches**. An earlier sweep of the draft rules over 174,638 files
+also gave 0.
+
+**Limit:** these rules were written and checked against synthetic examples and benign files
+only. They were not measured on real lures or real encryptors; that waits on
+RELEASE_READINESS M1 in the isolated VM. Treat them as a starting point to tune on real
+samples, as their header comment in `rules/` says.
+
+| Run (worktree with no `.env`, LLM off, `xvfb-run`, GUI tests on) | Result |
+|---|---|
+| Full suite on `e61f277` (`--cov` on the code) | 2,879 passed, 105 skipped, 0 failed; 702 s; coverage 95.14% (gate 85%) |
+| The 19 end-to-end tests again, after removing a `.env` that an earlier run's GUI test had left (see below) | 19 passed |
+| Together | **2,898 passed, 86 skipped, 0 failed** (part 5.9's 2,828 and the 70 new tests; the 86 skips are part 5.7's) |
+| `ruff check .` / `mypy` / bandit `-ll` (CI's paths) | clean / no issues in 99 files / no medium or high finding |
+
+**Found while running the suite (not changed, no CR number yet):** with `RUN_GUI_TESTS=1`,
+`tests/test_gui_smoke.py::test_full_gui_flow` followed by any other test in that file writes
+a `.env` (`SCAN_DIRECTORIES`, `FILE_EXTENSIONS`, `SCAN_INTERVAL_HOURS`) next to the code: the
+`app` fixture does not point `ENV_FILE` at a temporary file, and the next window saves the
+scan settings it finds unsaved. The file then makes the 19 end-to-end tests skip in every
+later run from that checkout. Part 5.9's suite run created it after its end-to-end tests had
+run, so part 5.9's numbers stand; this part's first run skipped them, hence the rerun above.
+A fix in the fixture is a test-only change, left to the owner.
+
+### Part 5.11: should the largest modules be split, A4 (branch `dev/5.11-module-split-review-claude-duet`, Claude Duet test run)
+
+Owner's word on 2026-12-11 to continue the remaining parts. The tracker's criterion for A4:
+split the largest modules **only where Stage 3 shows a real cost**, with the behaviour
+locked by tests and the corpus first. Result: **no split**. No code changed in this part.
+
+What Stage 3 recorded (parts 3.8 to 3.11, this section): each of the four modules was read
+in full. The findings were CR-33 (worker reply number checks), CR-34 (hash import and
+start-up entry gaps) and CR-35 (deep MIME nesting), all fixed in Stage 4 (#77, #78) as
+local changes with tests. None of them came from a module's size or layout, and no part
+records a size, readability or complexity cost.
+
+Measured now (branch head, after parts 5.1 to 5.10):
+
+| Module | Lines at Stage 3 | Lines now | Branch coverage now | Functions over complexity 15 (CI limit 19) |
+|---|---|---|---|---|
+| `engine/workers.py` | 1,465 | 1,481 | 93% | `_worker_main` 19, `_step` 17, `check_reply` 16 |
+| `detectors/container_extractor.py` | 1,172 | 1,417 | 92% | `_walk_7z` 19 |
+| `RansomwareScanner.py` | 1,139 | 1,271 | not in the coverage report (the CLI runs as a script) | `_scan_or_schedule` 19, `_protection_command` 18 |
+| `detectors/mail_analyzer.py` | 1,079 | 1,133 | 96% | `_embedded_msg_to_eml` 17 |
+
+- `ruff`'s McCabe limit (19) is enforced in CI and no function in the repository passes it.
+  At a limit of 15, 18 functions outside the tests pass it, 7 of them in these modules;
+  at 12, 45 (tests not counted). Complexity sits in a few dispatch functions, not in the size of the files.
+- 17 commits changed these four files between the Stage 3 reads and main `83ee95c`,
+  among them the Stage 4 fixes and the tar and gzip support (part 5.1, +245 lines in
+  `container_extractor.py`); each stayed inside one module. No commit in parts 5.7 to 5.10
+  touched them.
+- A split would move about 5,300 lines without fixing a recorded problem, would change
+  import paths that tests and the frozen builds use, and would make every later diff in
+  these areas harder to review.
+
+Where a split would start if a later review records a cost: the per-format walkers of
+`container_extractor.py` (`_walk_7z`, `_walk_pkg`, the tar and image walkers), which grow
+with every new format, and the platform process code of `engine/workers.py` (macOS
+descendants, POSIX process groups, Windows Job Objects), as the tracker's A4 entry names.
+
+| Run | Result |
+|---|---|
+| Code change | none (documentation only) |
+| Suite | not rerun: no code or test changed since part 5.10 (2,898 passed, 86 skipped, 0 failed) |
+
+**CI on draft PR #97 (part 5.10, head `2608bf7`):** 14 of 14 checks green on the first
+attempt. Linux 3.9 2,980 passed, 19 skipped; Linux 3.12, 3.13 and 3.14 2,986 and 13; macOS
+3.12 2,914 and 85; macOS 3.9 2,908 and 91; Windows 3.12 2,863 and 136; Windows 3.9 2,857 and
+142 (each 70 more than on #96: the B1 tests). The coverage job: 2,992 passed, 11 skipped;
+95.25% combined (gate 85%). The regression-corpus job: 30 passed.
+
+**CI on draft PR #98 (part 5.11, head `705505d`):** 14 of 14 checks green.
+
+### Part 5.12, C3: one memory limit for the worker and its helpers on Linux, PR-M1 option C (branch `dev/5.12-linux-memory-cap-claude-duet`, draft PR #99, Claude Duet test run)
+
+Decision 7 (owner's word, 2026-12-11): fix C3. Before: on Linux each process had its own
+RLIMIT_AS, so a worker and the helper programs it starts (7-Zip, unar, pdftoppm,
+Tesseract, box-js) could together use several times `WORKER_MEMORY_MB`; Windows (Job
+Object) and macOS (watchdog with tracked helpers) already shared one limit.
+
+Approach: the parent's watchdog, which ran on macOS only, now runs on Linux too. Four times
+a second it reads, from one pass over `/proc/<pid>/stat`, the resident memory of every
+process group; each worker leads its own group (`setpgid(0, 0)`, L-E5) and its helpers
+inherit it, so the group's total is the worker's plus its helpers'. A group over the limit
+is stopped the way a timed-out worker is (`killpg`), and the file ends as `scan_failed`
+with a `MemoryError` reason. RLIMIT_AS stays inside each process. Chosen over a per-worker
+cgroup v2 `memory.max`, which needs a delegated, writable cgroup that an unprivileged
+desktop process or most containers do not have, and would still need this watchdog as a
+fallback; the Docker and Kubernetes deployments keep their container limit on top.
+
+| Check | Result |
+|---|---|
+| Real, Linux (`test_linux_worker_and_helper_share_one_memory_limit`): worker holds 256 MB, its inert helper grows to 768 MB, limit 1024 MB (each process under its own RLIMIT_AS) | before: neither is stopped; the scan would run to its time limit. After: `MemoryError: the worker used ... MB` in under 45 s, the helper is gone |
+| Real, Linux (`test_linux_helpers_starting_beside_a_large_worker_do_not_stop_it`): worker holds 1 GB (limit 2048 MB) and starts short helpers for 3 s | scan completes, `Clean` |
+| Why the group must be over the limit on two reads in a row before it is stopped (`GROUP_SAMPLES = 2`): a process holding 1 GB started `/bin/true` in a loop while `/proc` was read without pause | Python 3.12.3: 4 of 7,269 reads (0.06%) counted the 1 GB twice (a just-forked child shares the parent's pages until `exec`); the highest read was 2,084 MB. Python 3.13: none. A single high read is ignored; the worker alone over the limit is still stopped at once |
+| Cost of one pass over `/proc` (this container) | 0.48 ms with 90 processes; 3.15 ms with 499. One pass serves every worker checked in the same 0.125 s |
+| Unit tests (fake `/proc`, fake readers) | group totals with odd process names, short, vanished and non-numeric entries; stopped on the second high read, not the first; one high read followed by a normal one resets; worker alone over: at once, no `/proc` pass; unknown group (before ready): worker only; one pass for two workers; a macOS tracker is used instead of the group; Linux, macOS and Windows reader choice |
+| Regression corpus, helper clean-up and escaped-helper tests | 27 passed, 2 skipped (macOS only) |
+| `test_memory_limit_stops_runaway_allocation` (deselected in the suite command) run alone | passed |
+
+| Run (worktree with no `.env`, LLM off, `xvfb-run`, GUI tests on) | Result |
+|---|---|
+| Full suite on the branch (`--cov` on the code) | **2,909 passed, 86 skipped, 0 failed**; 799 s; coverage 95.15% (`engine/workers.py` 94%). Part 5.10's 2,898 and 11 new tests |
+| `ruff check .` / `mypy` / bandit `-ll` (CI's paths) | clean / no issues in 99 files / no medium or high finding |
+| CI on draft PR #99, first run (`79bea17`) | 12/14 green, including regression corpus and all four Linux jobs; both Windows jobs failed on one test only: the fake-`/proc` parser test called `os.sysconf`, which Windows lacks. Fixed by passing the page size in the test (`linux_group_rss(page=...)`); product code on Linux unchanged |
+
+| CI on draft PR #99, second run (`a9392cb`) | 14/14 green after one re-run of macOS 3.9: its first try failed `test_a_stall_the_worker_cannot_bound_keeps_the_static_verdict[redirects]` at 10.25 s against a 10 s wall-clock bound; the re-run passed (part 5.12b fixes the bound) |
+
+Not changed: weights, thresholds, YARA rules, the result schema, Windows and macOS.
+Remaining (as on macOS): a helper that leaves the worker's process group is neither counted
+nor stopped (L-E5; none of the bundled helpers does), and memory can pass the limit for up
+to two reads (about 0.5 s) before the group is stopped. The behaviour change of part 25
+now applies on Linux too: a file whose helpers legitimately need much memory (a large
+7-Zip extraction, OCR) can end as `scan_failed` with a memory reason.
+
+### Part 5.12b: sandbox stall test timing (branch `dev/5.12b-sandbox-stall-timing-claude-duet`, draft PR #100, Claude Duet test run)
+
+Owner's word (2026-12-12): fix the timing failure seen on #99's macOS 3.9 job.
+`test_a_stall_the_worker_cannot_bound_keeps_the_static_verdict` asserted that the whole
+`scan_isolated` call took under `4 + 6` s. That call starts a worker process, waits for it
+to be ready, hands it the file, stops it at the 4 s limit and shuts the pool down; only the
+middle part is what the test is about. On a slow macOS runner the rest took over 6 s.
+
+The test now asserts the result's `scan_duration_ms` (measured by the parent from the
+hand-off to the stop) under 6,000 ms, and the whole call under 14 s, which only guards
+against a stop or shutdown that hangs. The first is stricter than before for the bound
+the test checks; nothing is skipped.
+
+| Run | Result |
+|---|---|
+| Probe, all four stall kinds (Linux, this container) | `scan_duration_ms` 4,026 to 4,027; whole call 6.71 to 6.80 s |
+| `tests/test_sandbox_provisional.py`, twice | 52 passed, 52 passed |
+| Product code | unchanged |
+
+**CI on draft PR #100 (part 5.12b, head `442e76b`):** 14 of 14 checks green.
+
+### Part 5.12c: GUI tests leave no .env next to the code (branch `dev/5.12c-gui-test-env-cleanup-claude-duet`, draft PR #101, Claude Duet test run)
+
+Owner's word (2026-12-12): make the GUI smoke test clean up after itself. The app saves
+its scan folders, file types and interval to `ENV_FILE` (M28), the `.env` next to the
+code. `tests/test_gui_smoke.py` built the app without redirecting it, and so did
+`.github/desktop/gui_tour.py`, which `tests/test_gui_tour.py` and the desktop workflow
+run: after a run with `RUN_GUI_TESTS=1` the checkout held a `.env`, and later runs from
+it skipped the end-to-end tests (part 5.8 guard).
+
+Fix: the smoke test's `app` fixture and the tour point the `ENV_FILE` of every loaded GUI
+module (`gui`, `aegis_gui.*`) at their own temporary folder; the tour restores the old
+values when it ends. An autouse fixture in the smoke test, and the tour test, assert that
+the `.env` next to the code is not created, changed or deleted.
+
+| Run | Result |
+|---|---|
+| Smoke tests, with the old fixture | the new check fails (a `.env` is created) |
+| Smoke tests, fixed, no `.env` before | 5 passed, no `.env` after |
+| Smoke tests, fixed, a `.env` already there (one harmless line) | 5 passed, same SHA-256 before and after |
+| Smoke and tour tests together, old tour | tour test fails on the new check, `.env` created |
+| Smoke and tour tests together, fixed | 11 passed, no `.env` |
+| Full suite (worktree with no `.env`, `xvfb-run`, GUI tests on), with a plugin that stops the run if a `.env` appears after any test | **2,927 passed, 86 skipped, 0 failed**; no `.env` appeared |
+| `ruff check` on the changed files | clean |
+| Product code | unchanged |
+
+**CI on draft PR #101 (part 5.12c, head `d5a2a31`):** 14 of 14 checks green.
+
+### Part 5.12d: Kubernetes rows brought in line with sections 32 to 36 (branch `dev/5.12d-kubernetes-docs-claude-duet`, draft PR #102, Claude Duet test run)
+
+Docs only. Section 2's Kubernetes rows, the FINDINGS_REGISTER Kubernetes limits and the
+K8S-1, RV-11 and K8S-R3 rows, DEPLOYMENT, README and architecture/README still said the
+deployment had not been run on a cluster. They now point to sections 32 to 36. Left
+pending: managed clusters (EKS, GKE, AKS), other network plugins and CSI drivers, and
+the image's `find` on its own: the analysis start command is
+`find /tmp ... -delete; exec python -m api.server`, so a Ready Pod shows `sh` ran but
+not that `find` exists.
+

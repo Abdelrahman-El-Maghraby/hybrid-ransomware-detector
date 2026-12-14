@@ -46,6 +46,31 @@ class MisbehavingScanner(RansomwareScanner):
             with open(file_path + ".helper", "w") as fh:
                 fh.write(str(child.pid))
             time.sleep(600)
+        if name.startswith("grouphog"):
+            # PR-M1 option C (Linux): the worker holds 256 MB and its inert helper
+            # 768 MB, each under the 1024 MB limit (and its own RLIMIT_AS), together over
+            import subprocess
+            import sys
+            held = [b"\x01" * (64 * 1024 * 1024) for _ in range(4)]   # touched pages
+            grow = ("import time\nhoard = []\nfor _ in range(12):\n"
+                    "    hoard.append(b'\\x01' * (64 * 1024 * 1024)); time.sleep(0.1)\n"
+                    "time.sleep(600)\n")
+            child = subprocess.Popen([sys.executable, "-c", grow])
+            with open(file_path + ".helper", "w") as fh:
+                fh.write(str(child.pid))
+            time.sleep(600)
+            del held
+        if name.startswith("forker"):
+            # PR-M1 option C: a worker holding 1 GB (with Python, over half its 2048 MB
+            # limit) starts short helpers for 3 s; a just-forked helper shares its
+            # pages until it starts its program, which must not stop the scan
+            import subprocess
+            import sys
+            held = [b"\x01" * (64 * 1024 * 1024) for _ in range(16)]
+            end = time.monotonic() + 3
+            while time.monotonic() < end:
+                subprocess.run([sys.executable, "-c", "pass"], check=True)
+            del held
         if name.startswith("helper"):            # L-E5: an inert helper program of the scan
             import subprocess
             import sys
