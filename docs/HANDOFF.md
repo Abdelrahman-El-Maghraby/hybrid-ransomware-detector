@@ -14,7 +14,13 @@
   the ETW internal event id of the fileless check (#120 used -2, already
   EV_VSSAPI from #115; here EV_FILELESS = -4) and the runtime doc section
   number (#120's fileless section is 3.6 here, after #119's 3.5).
-- Two fixes pushed to original PRs, both test-only:
+- Three fixes pushed to original PRs:
+  - #114 (product code, its own new layer): a .docx whose last member is
+    stored random media was flagged partly encrypted about 1 time in 70,
+    because the last sampled block also reached into the small, intact
+    central directory. A directory that zipfile parsed now needs 1 KiB of
+    random bytes inside it (MIN_OVERLAP, as for members). Found by CI on this
+    branch (`test_high_entropy_office_files_are_not_flagged`).
   - #97's B1 rule test counted 23 rules outside the B1 blocks; #108 adds a
     rule file with 4 more, so it now compares with the bundled set instead
     (commit on `dev/5.10-yara-rules-claude-duet`).
