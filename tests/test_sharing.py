@@ -12,6 +12,7 @@ import requests
 
 import RansomwareScanner as RS
 from api import load_schema
+from tests.e2e_support import needs_no_env_file
 from tests.test_scanner_integration import _config
 
 STATS = (b'{"data": {"attributes": {"last_analysis_stats": '
@@ -140,6 +141,7 @@ def test_production_profile_needs_an_explicit_llm_choice():
         assert not any("LLM_PROVIDER=auto" in e for e in validate_config(ok, ())[0]), ok
 
 
+@needs_no_env_file
 def test_intel_refuses_to_start_with_a_bad_setting(tmp_path):
     """A5-2: the intel service validates its own configuration at start."""
     pytest.importorskip("fastapi")

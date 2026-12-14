@@ -22,6 +22,7 @@ from core.response import (
     configured_actions,
     respond,
 )
+from tests.e2e_support import needs_no_env_file
 
 ROOT = Path(__file__).resolve().parent.parent
 POSIX = os.name == "posix"
@@ -424,6 +425,7 @@ def test_respond_runs_the_new_actions(monkeypatch):
 
 
 # ------------------------------------------------------------- CLI
+@needs_no_env_file
 def test_cli_resume_and_unlock(tmp_path):
     env = dict(os.environ, HOME=str(tmp_path), USERPROFILE=str(tmp_path),
                PYTHONIOENCODING="utf-8")

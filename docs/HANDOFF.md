@@ -1,5 +1,18 @@
 # Current task handoff
 
+## Branch `dev/cli-test-env-guard-claude-duet` (Claude Duet test, 2026-12-14)
+
+- Base: `dev/5.12d-kubernetes-docs-claude-duet` (#102), which has the 5.8
+  `needs_no_env_file` mark in `tests/e2e_support.py`.
+- Test-only: the 11 older tests that start an entry point in a child process
+  (`test_capabilities`, `test_cli_inputs` x2, `test_config_runtime`,
+  `test_containment`, `test_key_backup`, `test_scanner_integration` x2,
+  `test_sharing`, `test_v41_integration` x2) now skip in a checkout with a
+  `.env`. `tests/test_entry_point_env_guard.py` finds tests that start
+  `RansomwareScanner.py`, `api.server` or `api.intel` (directly or through a
+  module helper) and fails when one is not marked. Checked: with a placeholder
+  `.env` the 11 skip; without it all 39 selected tests pass.
+
 - Status: paused for the owner's review, Stage 5. Stage 4, parts 5.1 to 5.6 and the AppleDouble fix (#89) are merged into main (`83ee95c`). Parts 5.7 (#93), 5.7b (#94), 5.8 (#95), 5.9 (#96), 5.10 (#97), 5.11 (#98) 5.12 C3 (#99) and the test fixes 5.12b (#100) and 5.12c (#101) and the docs fix 5.12d (#102) are done as Claude Duet test runs: stacked draft PRs, not reviewed, not merged. Decision 7: C1 waits on the owner's Microsoft test tenant; B2 and C2 wait for the final real-malware test. Waiting for the owner's review of #93 to #102.
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).
@@ -270,7 +283,10 @@ runner that never started).
    tests such as `test_cli_inputs.py` start the CLI from it. The file was not
    rewritten (its modification time predates the runs). Giving those older tests
    the same `.env` guard as the 5.8 tests is test-only work for a later part, if
-   you want it.
+   you want it. Done on the owner's ask (2026-12-14) on
+   `dev/cli-test-env-guard-claude-duet`: the 11 older tests that start
+   `RansomwareScanner.py` or `api.intel` are marked `needs_no_env_file`, and
+   `tests/test_entry_point_env_guard.py` fails if a new one is not.
 9. From 5.10 (not changed): `.url` and `.msc` are not in `SUPPORTED_EXTENSIONS`,
    so a folder scan skips them and the new shortcut and console rules reach them
    only through a single-file scan, the API, archive members and mail
