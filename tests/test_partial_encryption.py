@@ -99,8 +99,9 @@ def _jpeg(size: int = 512) -> bytes:
 
 def _doc(encrypted_flag: bool = False) -> bytes:
     flags = 0x0100 if encrypted_flag else 0
-    fib = struct.pack("<HHHHHH", 0xA5EC, 0x00C1, 0, 0x0409, 0, flags).ljust(1472, b"\x00")
     text = ("Quarterly report. " * 4000).encode("cp1252")
+    fib = struct.pack("<HHHHHH", 0xA5EC, 0x00C1, 0, 0x0409, 0, flags).ljust(24, b"\x00")
+    fib = (fib + struct.pack("<II", 1472, 1472 + len(text))).ljust(1472, b"\x00")   # fcMin, fcMac
     return write_cfb({"WordDocument": fib + text, "1Table": b"\x00" * 8192})
 
 
@@ -171,16 +172,91 @@ def test_word_document_encrypted_by_word_is_not_flagged(tmp_path: Path):
         assert A.analyze_file(path).encrypted_likely is expected
 
 
-def test_small_damaged_chunk_beside_random_data_is_not_encryption(tmp_path: Path):
-    """A PNG whose 700-byte iCCP chunk fails its CRC, next to random IDAT data
-    (Pillow ships such a test image): the random block is mostly intact data."""
+def _png_with_chunk(body: bytes, crc_delta: int = 0, ctype: bytes = b"iCCP") -> bytes:
+    """A PNG with one extra chunk after IHDR whose stored CRC is off by `crc_delta`."""
     png = _png(40)
-    ihdr_end = 8 + 25
-    bad = b"iCCP" + os.urandom(700)
-    chunk = struct.pack(">I", 700) + bad + struct.pack(">I", (zlib.crc32(bad) + 1) & 0xFFFFFFFF)
+    bad = ctype + body
+    crc = (zlib.crc32(bad) + crc_delta) & 0xFFFFFFFF
+    return png[:33] + struct.pack(">I", len(body)) + bad + struct.pack(">I", crc) + png[33:]
+
+
+def test_a_png_chunk_with_one_flipped_bit_is_not_encryption(tmp_path: Path):
+    """Pillow ships a PNG whose iCCP chunk had one bit edited: CRC-32 shows that
+    one flipped bit explains the failure, so it is damage, not encryption."""
+    body = bytearray(os.urandom(700))
+    good = _png_with_chunk(bytes(body))
+    at = good.index(bytes(body))
+    data = bytearray(good)
+    data[at + 350] ^= 0x10
     path = tmp_path / "icc.png"
-    path.write_bytes(png[:ihdr_end] + chunk + png[ihdr_end:])
+    path.write_bytes(bytes(data))
     assert not A.analyze_file(path).encrypted_likely
+
+
+def test_a_png_chunk_failing_its_crc_in_many_bits_is_flagged(tmp_path: Path):
+    path = tmp_path / "icc.png"
+    path.write_bytes(_png_with_chunk(os.urandom(700), crc_delta=0x1234567))
+    res = A.analyze_file(path)
+    assert res.encrypted_likely and "iCCP chunk" in res.detail, res.detail
+
+
+@pytest.mark.parametrize("length", [16, 64, 256])
+def test_a_tiny_chunk_in_compressed_png_data_is_found(tmp_path: Path, length: int):
+    """Compressed image data of a simple picture does not look random, so the
+    CRC alone decides: even 16 changed bytes are found."""
+    pil = pytest.importorskip("PIL.Image")
+    buf = io.BytesIO()
+    pil.new("RGB", (600, 600), (10, 120, 200)).save(buf, "PNG")
+    data = buf.getvalue()
+    at = data.index(b"IDAT") + 40
+    path = tmp_path / "plain.png"
+    path.write_bytes(data)
+    assert not A.analyze_file(path).encrypted_likely
+    path.write_bytes(_xor(data, [(at, at + length)]))
+    res = A.analyze_file(path)
+    assert res.encrypted_likely and "IDAT chunk" in res.detail, res.detail
+
+
+def test_a_png_whose_chunks_all_fail_their_crc_is_not_judged():
+    """A writer that stores wrong CRCs everywhere (Go ships such a test file)."""
+    data = bytearray(_png(64))
+    pos = 8
+    while pos + 12 <= len(data):
+        length = struct.unpack(">I", data[pos:pos + 4])[0]
+        end = pos + 12 + length
+        data[end - 4:end] = bytes(4)
+        pos = end
+    assert pe._png_verdict(bytes(data)) is None
+
+
+def test_a_cut_off_png_is_not_judged():
+    data = _png(256)
+    at = len(data) // 2
+    broken = _xor(data, [(at, at + 64)])
+    assert pe._png_verdict(broken) is not None
+    assert pe._png_verdict(broken[:len(broken) - 100]) is None
+
+
+def test_a_cut_off_png_patched_with_a_short_tail_is_not_judged():
+    """Pillow's broken_data_stream.png: the image data fails its CRC, IEND is
+    gone and a few hundred stray bytes follow: a cut-off file, not encryption."""
+    data = _png(256)
+    iend = data.rindex(b"IEND") - 4
+    idat = data.index(b"IDAT") - 4
+    length = struct.unpack(">I", data[idat:idat + 4])[0]
+    short = (data[:idat] + struct.pack(">I", length - 600) + data[idat + 4:iend - 600]
+             + os.urandom(500))
+    assert pe._png_verdict(short) is None
+
+
+def test_a_png_whose_tail_and_iend_were_encrypted_is_flagged(tmp_path: Path):
+    """Exactly one IEND's worth of bytes after the last chunk: an encrypted
+    IEND, not a cut-off file."""
+    data = _png(100)
+    at = data.rindex(b"IEND") - 2000
+    path = tmp_path / "tail.png"
+    path.write_bytes(_xor(data, [(at, len(data))]))
+    assert A.analyze_file(path).encrypted_likely
 
 
 def test_zip_with_many_small_members_is_checked_member_by_member(tmp_path: Path):
@@ -633,3 +709,103 @@ def test_a_jpeg_with_an_appended_thumbnail_or_video_is_not_encryption(tmp_path: 
     assert not A.analyze_file(path).encrypted_likely
     path.write_bytes(photo + b"\x00\x00\x00\x18ftypmp42" + os.urandom(64_000))
     assert not A.analyze_file(path).encrypted_likely
+
+
+# ---------------------------------------------------------------- small Office
+def _tiny_xlsx() -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", "<Types>" + "<Default Extension='xml'/>" * 30 + "</Types>")
+        zf.writestr("xl/workbook.xml", "<workbook>" + "<sheet name='s' sheetId='1'/>" * 60 + "</workbook>")
+        zf.writestr("xl/worksheets/sheet1.xml", "<row><c><v>1</v></c></row>" * 400)
+        zf.writestr("docProps/core.xml", "<cp:coreProperties>" + "<dc:title>t</dc:title>" * 40)
+        zf.writestr("xl/styles.xml", "<styleSheet>" + "<font><sz val='11'/></font>" * 50)
+    return buf.getvalue()
+
+
+def test_a_tiny_chunk_in_a_small_compressed_member_is_found(tmp_path: Path):
+    """Members under 1 KiB compressed have no 1 KiB window to test for
+    randomness; a member that no longer inflates or fails its CRC counts at
+    any size."""
+    data = _tiny_xlsx()
+    path = tmp_path / "small.xlsx"
+    path.write_bytes(data)
+    assert not A.analyze_file(path).encrypted_likely
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        info = zf.getinfo("xl/workbook.xml")
+    assert info.compress_size < 1024
+    start = info.header_offset + 30 + len(info.filename) + 20
+    path.write_bytes(_xor(data, [(start, start + 64)]))
+    res = A.analyze_file(path)
+    assert res.encrypted_likely and "workbook.xml" in res.detail, res.detail
+
+
+def test_one_flipped_bit_in_a_small_stored_member_is_not_encryption(tmp_path: Path):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as zf:
+        zf.writestr("[Content_Types].xml", "<Types/>")
+        zf.writestr("notes.txt", "meeting notes " * 40)
+    data = bytearray(buf.getvalue())
+    at = bytes(data).index(b"meeting notes") + 100
+    path = tmp_path / "notes.docx"
+    data[at] ^= 0x04
+    path.write_bytes(bytes(data))
+    assert not A.analyze_file(path).encrypted_likely
+    data[at:at + 64] = os.urandom(64)
+    path.write_bytes(bytes(data))
+    assert A.analyze_file(path).encrypted_likely
+
+
+# ------------------------------------------------------------------------- OLE
+def _cfb(streams) -> bytes:
+    return write_cfb(streams)
+
+
+def _biff() -> bytes:
+    records = [struct.pack("<HH", 0x0809, 16) + bytes(16)]
+    for i in range(1500):
+        body = struct.pack("<HHH", i, 0, 15) + struct.pack("<d", float(i))
+        records.append(struct.pack("<HH", 0x0203, len(body)) + body)   # NUMBER
+    records.append(struct.pack("<HH", 0x000A, 0))                       # EOF
+    return b"".join(records)
+
+
+def _ppt() -> bytes:
+    atoms = b"".join(struct.pack("<HHI", 0, 4000, 24) + bytes(24) for _ in range(400))
+    container = struct.pack("<HHI", 0x000F, 1000, len(atoms)) + atoms
+    return container + struct.pack("<HHI", 0, 0x0FF5, 28) + bytes(28)
+
+
+@pytest.mark.parametrize("build,name", [
+    (lambda: _cfb({"Workbook": _biff()}), "book.xls"),
+    (lambda: _cfb({"PowerPoint Document": _ppt(), "Current User": b"\x00" * 64}), "deck.ppt"),
+    (lambda: _doc(), "report.doc"),
+])
+def test_a_tiny_chunk_anywhere_in_an_ole_file_structure_is_found(tmp_path: Path, build, name):
+    """The whole compound file is checked, not sampled: FAT, directory, the
+    Excel record chain, the PowerPoint record tree and Word's text (in 1 KiB
+    windows, so a chunk in Word's text must be about 1 KiB to show)."""
+    data = build()
+    path = tmp_path / name
+    path.write_bytes(data)
+    assert not A.analyze_file(path).encrypted_likely, A.analyze_file(path).detail
+    found = 0
+    chunk = 1536 if name.endswith(".doc") else 64
+    trials = list(range(KEEP, len(data) - chunk, max(64, (len(data) - KEEP) // 40)))
+    for at in trials:
+        path.write_bytes(_xor(data, [(at, at + chunk)]))
+        found += A.analyze_file(path).encrypted_likely
+    assert found >= len(trials) * 0.8, (found, len(trials))
+
+
+def test_a_garbled_fat_sector_is_found():
+    data = bytearray(_cfb({"Workbook": _biff()}))
+    first_fat = struct.unpack("<I", data[76:80])[0]
+    off = (first_fat + 1) * 512 + 100
+    data[off:off + 16] = os.urandom(16)
+    assert "FAT sector" in (pe._ole_damage(bytes(data), looks_random) or "")
+
+
+def test_ole_files_on_disk_stay_clean():
+    assert pe._ole_damage(_cfb({"Workbook": _biff()}), looks_random) is None
+    assert pe._ole_damage(_doc(encrypted_flag=True), looks_random) is None
