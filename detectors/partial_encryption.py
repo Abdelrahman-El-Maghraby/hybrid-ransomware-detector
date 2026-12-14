@@ -18,7 +18,10 @@ Compressed data is random-looking too: ZIP members, PDF Flate streams, PNG
 IDAT, JPEG scan data. So a random block is only the *candidate*; the verdict
 comes from the format's own structure at that place:
 
-* text (.txt, .csv, .html, .eml, scripts, ...): text is never random.
+* text (.txt, .csv, .html, .eml, scripts, ...): text is never random. Files
+  up to MAX_FULL_READ are read whole: a 1 KiB random window where control
+  bytes are, or TEXT_MIN_CLUSTERS clusters of control bytes that are also
+  invalid UTF-8 (chunks of about 50 bytes), with no other control bytes.
 * ZIP / Office Open XML / OpenDocument: judged by the container's own
   structure, never by randomness alone. Every member (not only the sampled
   ones) must still decompress (stored, deflate, bzip2, LZMA) to the size and
@@ -29,7 +32,10 @@ comes from the format's own structure at that place:
   member up to it is intact and the bytes where it breaks are random.
 * PDF: random bytes outside every stream are impossible; inside a stream whose
   only filter is FlateDecode the stream must still inflate (skipped when the PDF
-  is itself password-encrypted).
+  is itself password-encrypted). Files up to MAX_FULL_READ are checked whole:
+  every such stream is inflated (within PDF_INFLATE_BUDGET), the object syntax
+  between streams is looked at for random 1 KiB windows, and random bytes where
+  a stream's direct /Length says it ends (over `endstream`) count too.
 * PNG: every chunk's CRC is checked; a failing chunk counts when the sampled
   random block or a 1 KiB random window lies inside it.
 * JPEG: entropy-coded data never holds `FF xx` with xx in 01..BF; random bytes
@@ -45,8 +51,8 @@ check), and a block that only hits a stream this module cannot verify (a JPEG
 inside a PDF, an Excel or PowerPoint stream, ...) gives no verdict either.
 
 Sampling: all 16 blocks of the first 64 KiB (already read), 32 blocks spread
-evenly over the rest, and the last block. ZIP members, PNG chunks and JPEG scan
-data are checked in full (within budgets); PDF and OLE are judged at the
+evenly over the rest, and the last block. ZIP members, PNG chunks, JPEG scan
+data, text and PDF are checked in full (within budgets); OLE is judged at the
 sampled blocks, so a few small chunks between them can be missed there.
 """
 
@@ -59,16 +65,21 @@ import struct
 import zipfile
 import zlib
 from pathlib import Path
-from typing import Any, BinaryIO, Callable, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, BinaryIO, Callable, List, Optional, Sequence, Set, Tuple
 
 # Thresholds and budgets (new defaults, documented in docs/PARTIAL_ENCRYPTION.md).
 BLOCK = 4 * 1024                  # size of one sampled block
 SPREAD_BLOCKS = 32                # blocks spread evenly after the first 64 KiB
-MAX_FULL_READ = 64 * 1024 * 1024  # PDF / PNG / OLE are read whole only up to this size
+MAX_FULL_READ = 64 * 1024 * 1024  # text / PDF / PNG / JPEG / OLE are read whole only up to this size
 ZIP_CHECK_BUDGET = 64 * 1024 * 1024  # compressed bytes of ZIP members checked per file
 ZIP_OUTPUT_BUDGET = 256 * 1024 * 1024  # decompressed bytes of ZIP members checked per file
+PDF_INFLATE_BUDGET = 256 * 1024 * 1024  # decompressed bytes of PDF Flate streams per file
 SMALL_WINDOW = 1024               # bytes tested for randomness where a structure broke
 RANDOM_SCAN_WINDOWS = 1024        # 1 KiB windows tested inside one failing member or PNG chunk
+TEXT_CLUSTER_GAP = 48             # control bytes this close belong to one cluster in a text file
+TEXT_CLUSTER_MIN_CONTROL = 4      # control bytes a random cluster in text must hold
+TEXT_CLUSTER_MIN_INVALID = 3      # invalid UTF-8 sequences in and around that cluster
+TEXT_MIN_CLUSTERS = 2             # random clusters a text file needs for a verdict
 JPEG_MIN_BAD_MARKERS = 4          # FF xx pairs (xx in 01..BF) a random JPEG block must hold
 MIN_OVERLAP = 1024                # random bytes a failing PNG chunk must hold
 
@@ -260,16 +271,16 @@ class _Zip:
             return True
         return self._window(offset, min(SMALL_WINDOW, self.size - offset))
 
-    def random_inside(self, start: int, length: int) -> bool:
+    def random_inside(self, start: int, length: int, stride: int = SMALL_WINDOW) -> bool:
         """At least one 1 KiB window of [start, start + length) looks random, or
-        the 1 KiB from `start` does for a smaller span (every window up to
-        RANDOM_SCAN_WINDOWS, evenly spread beyond that)."""
+        the 1 KiB from `start` does for a smaller span. Windows start `stride`
+        bytes apart (every one up to RANDOM_SCAN_WINDOWS, evenly spread beyond)."""
         if _hits(self.blocks, (start, start + length)):
             return True
-        count = max(1, length // SMALL_WINDOW)
+        count = max(1, (length - SMALL_WINDOW) // stride + 1)
         step = max(1, count // RANDOM_SCAN_WINDOWS)
         for i in range(0, count, step):
-            if self.random_at(start + i * SMALL_WINDOW):
+            if self.random_at(start + i * stride):
                 return True
         return False
 
@@ -316,6 +327,17 @@ _TRUNCATED = "truncated"
 _INTACT_TO_DIRECTORY = "intact"
 
 
+_KNOWN_METHODS = frozenset({0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 12, 14, 18, 19, 93, 94, 95, 96, 97, 98, 99})
+_NAME_CONTROL = re.compile(rb"[\x00-\x1f\x7f]")
+
+
+def _plausible_header(method: int, raw_name: bytes, n_len: int, csize: int, size: int) -> bool:
+    """A local header a ZIP writer could have written: a known method, a name
+    of printable characters that is all there, a size not beyond 4 GiB."""
+    return (method in _KNOWN_METHODS and 0 < n_len <= 4096 and len(raw_name) == n_len
+            and not _NAME_CONTROL.search(raw_name) and csize < 0xFFFFFFFF)
+
+
 def _walk_local_headers(z: _Zip) -> Optional[str]:
     """No readable directory: walk the local headers from the start instead.
     A reason; _TRUNCATED when an intact member runs past the end of the file (a
@@ -338,9 +360,15 @@ def _walk_local_headers(z: _Zip) -> Optional[str]:
         _sig, _ver, flags, method, _t, _d, crc, csize, usize, n_len, e_len = _LOCAL.unpack(raw)
         if flags & 0x8 or csize == 0xFFFFFFFF:
             return None                        # sizes live elsewhere: cannot walk on
+        raw_name = fh.read(n_len)
+        if not _plausible_header(method, raw_name, n_len, csize, size):
+            # Random bytes over a header give random sizes too: that is not a
+            # cut-off download, whatever the recorded size says.
+            if z.random_inside(at, min(size - at, 65536), SMALL_WINDOW // 4):
+                return "a ZIP local header is garbled and the directory is unreadable"
+            return None
         if at + _LOCAL.size + n_len + e_len + csize > size:
             return _TRUNCATED
-        raw_name = fh.read(n_len)
         name = raw_name.decode("utf-8" if flags & 0x800 else "cp437", "replace")
         verdict = _member_verdict(z, name, raw_name, at, csize, method, crc, usize, flags)
         if verdict:
@@ -412,7 +440,11 @@ def _unreadable_directory(path: Path, z: _Zip) -> Optional[str]:
         # Every member passed and the end record is still in place, so the file
         # is complete, yet its directory breaks off where random bytes start.
         where = _directory_break(z) if cd is not None else None
-        if where is not None and z.random_at(where):
+        # Directory records are never random, so a dense scan of the whole
+        # directory finds a random chunk wherever it starts (a random record
+        # length can make the break look later than the chunk).
+        if where is not None and cd is not None and z.random_inside(
+                cd[0], cd[1] - cd[0], SMALL_WINDOW // 4):
             return "the ZIP central directory breaks off where its bytes are random"
         verdict = None
     if verdict:
@@ -471,33 +503,89 @@ def _zip_verdict(path: Path, blocks: Sequence[Span], size: int,
 
 # --------------------------------------------------------------------- PDF
 _STREAM = re.compile(rb"(?<!end)stream(?:\r\n|\n|\r)")
+_LENGTH = re.compile(rb"/Length\s+(\d{1,10})(?!\d)(?!\s+\d+\s+R)")
 _FLATE_ONLY = re.compile(rb"/Filter\s*(?:/FlateDecode|\[\s*/FlateDecode\s*\])")
 
 
-def _pdf_verdict(data: bytes, blocks: Sequence[Span]) -> Optional[str]:
+class _Inflate:
+    """Inflates PDF FlateDecode streams within one output budget per file
+    (PDF_INFLATE_BUDGET), so a deflate bomb costs bounded time."""
+
+    def __init__(self) -> None:
+        self.left = PDF_INFLATE_BUDGET
+
+    def check(self, data: bytes, start: int, end: int) -> Tuple[Optional[bool], int]:
+        """(True, real end) when the stream inflates to its end, (False, end)
+        when it does not, (None, end) when the budget ran out first. The real
+        end matters when random bytes overwrote the `endstream` keyword: the
+        stream would otherwise stretch to the end of the file."""
+        d = zlib.decompressobj()
+        tail = data[start:end]
+        try:
+            while tail and not d.eof:
+                if self.left <= 0:
+                    return None, end
+                out = d.decompress(tail, _CHUNK)
+                self.left -= len(out)
+                tail = d.unconsumed_tail
+        except zlib.error:
+            return False, end
+        return True, (end - len(d.unused_data) if d.eof else end)
+
+
+def _pdf_verdict(data: bytes, blocks: Sequence[Span],
+                 looks_random: Optional[Callable[[bytes], bool]] = None) -> Optional[str]:
+    """A random sampled block outside every stream or inside a FlateDecode
+    stream that no longer inflates; with `looks_random`, every FlateDecode
+    stream is inflated and the object syntax between streams is looked at
+    whole, so chunks between the sampled blocks count too."""
+    inflate = _Inflate()
+    encrypted_pdf = b"/Encrypt" in data
     streams: List[Tuple[int, int, bool]] = []
+    broken: Optional[int] = None
     for m in _STREAM.finditer(data):
         end = data.find(b"endstream", m.end())
         if end < 0:
             end = len(data)
         dict_start = data.rfind(b"obj", max(0, m.start() - 4096), m.start())
         header = data[dict_start if dict_start >= 0 else max(0, m.start() - 4096):m.start()]
-        streams.append((m.end(), end, bool(_FLATE_ONLY.search(header))))
-    encrypted_pdf = b"/Encrypt" in data
+        if looks_random is not None:
+            # Random bytes over `endstream`: the stream's own /Length says where
+            # it ends, and a cut-off download stops before that point.
+            n = _LENGTH.search(header)
+            if n:
+                stop = m.end() + int(n.group(1))
+                if (stop + SMALL_WINDOW <= len(data)
+                        and not data[stop:stop + 32].lstrip(b"\r\n \t").startswith(b"endstream")
+                        and looks_random(data[stop:stop + SMALL_WINDOW])):
+                    return (f"random bytes where the PDF stream at offset {m.end():,} "
+                            "should end")
+        flate = bool(_FLATE_ONLY.search(header)) and not encrypted_pdf
+        if flate:
+            ok, end = inflate.check(data, m.end(), end)
+            if ok is False and broken is None:
+                broken = m.end()
+            flate = ok is False
+        streams.append((m.end(), end, flate))     # flate: a stream that fails to inflate
     for b in blocks:
         inside = [s for s in streams if _overlaps(b, (s[0], s[1]))]
         if not inside:
             return f"random bytes outside every PDF stream at offset {b[0]:,}"
-        if encrypted_pdf:
-            continue
-        for start, end, flate in inside:
+        for start, end, failed in inside:
             # Fully contained in one Flate stream: it must still inflate.
-            if flate and start <= b[0] and b[1] <= end:
-                try:
-                    zlib.decompressobj().decompress(data[start:end])
-                except zlib.error:
-                    return f"a FlateDecode stream at offset {start:,} no longer inflates"
-    return None
+            if failed and start <= b[0] and b[1] <= end:
+                return f"a FlateDecode stream at offset {start:,} no longer inflates"
+    if looks_random is None:
+        return None
+    if broken is not None:
+        # Every stream whose only filter is FlateDecode must inflate, not only
+        # those a sampled block lands in.
+        return f"a FlateDecode stream at offset {broken:,} no longer inflates"
+    # Random bytes in the object syntax between streams.
+    spans = [(a, b) for a, b, _failed in streams]
+    at = _random_window_at_control_bytes(
+        data, looks_random, lambda a, b: not any(_overlaps((a, b), s) for s in spans))
+    return None if at is None else f"random bytes outside every PDF stream at offset {at:,}"
 
 
 # --------------------------------------------------------------------- PNG
@@ -510,6 +598,82 @@ def _random_window_in(data: bytes, start: int, end: int,
     starts = range(start, end - SMALL_WINDOW + 1, SMALL_WINDOW // 2)
     step = max(1, len(starts) // RANDOM_SCAN_WINDOWS)
     return any(looks_random(data[o:o + SMALL_WINDOW]) for o in starts[::step])
+
+
+_CONTROL = re.compile(rb"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _random_window_at_control_bytes(data: bytes, looks_random: Callable[[bytes], bool],
+                                    allowed: Callable[[int, int], bool] = lambda a, b: True
+                                    ) -> Optional[int]:
+    """Offset of a random SMALL_WINDOW window, looked for only where control
+    bytes are: text and PDF object syntax hold none, random bytes hold one in
+    ten. Each window starts just before such a byte (so a random chunk is
+    tested from its start) and must satisfy `allowed`; at most
+    RANDOM_SCAN_WINDOWS windows are tested."""
+    tested, next_free = 0, -1
+    for m in _CONTROL.finditer(data):
+        at = m.start()
+        if at < next_free:
+            continue
+        start = max(0, at - 16)
+        end = start + SMALL_WINDOW
+        next_free = at + SMALL_WINDOW // 4
+        if end > len(data) or not allowed(start, end):
+            continue
+        if looks_random(data[start:end]):
+            return start
+        tested += 1
+        if tested >= RANDOM_SCAN_WINDOWS:
+            break
+    return None
+
+
+def _invalid_utf8(chunk: bytes) -> int:
+    """Number of invalid UTF-8 sequences in `chunk`."""
+    bad, i = 0, 0
+    while i < len(chunk):
+        try:
+            chunk[i:].decode("utf-8")
+            return bad
+        except UnicodeDecodeError as e:
+            bad += 1
+            i += e.start + max(1, e.end - e.start)
+    return bad
+
+
+def _garbled_text_clusters(data: bytes) -> Optional[int]:
+    """Offset of the first of at least TEXT_MIN_CLUSTERS clusters of control
+    bytes that are also invalid UTF-8, in a text file whose other control bytes
+    all belong to such clusters. This finds random chunks far smaller than a
+    SMALL_WINDOW window (about 50 bytes), which a 1% pattern leaves in small
+    files; text with escape codes or form feeds has valid UTF-8 there, and
+    legacy 8-bit text has invalid UTF-8 but no control bytes."""
+    clusters: List[Tuple[int, int, int]] = []
+    start = last = -1
+    count = 0
+    for m in _CONTROL.finditer(data):
+        at = m.start()
+        if start >= 0 and at - last <= TEXT_CLUSTER_GAP:
+            last, count = at, count + 1
+            continue
+        if start >= 0:
+            clusters.append((start, last + 1, count))
+        start = last = at
+        count = 1
+    if start >= 0:
+        clusters.append((start, last + 1, count))
+    hits: List[int] = []
+    stray = 0
+    for a, b, n in clusters:
+        around = data[max(0, a - 8):b + 8]
+        if n >= TEXT_CLUSTER_MIN_CONTROL and _invalid_utf8(around) >= TEXT_CLUSTER_MIN_INVALID:
+            hits.append(a)
+        else:
+            stray += n
+    if len(hits) >= TEXT_MIN_CLUSTERS and stray <= len(hits):
+        return hits[0]
+    return None
 
 
 def _png_verdict(data: bytes, blocks: Sequence[Span],
@@ -556,12 +720,28 @@ def _jpeg_scan_start(head: bytes) -> Optional[int]:
 _BAD_MARKER = re.compile(rb"\xff[\x01-\xbf]")
 
 
+def _jpeg_segment_end(data: bytes, at: int) -> Optional[int]:
+    """End of the marker segment at `at` when it is a plausible one: SOS with
+    the length its component count gives, or any other segment followed by
+    another marker. None for a marker that random bytes happened to form."""
+    n = len(data)
+    if at + 4 > n:
+        return None
+    length = struct.unpack(">H", data[at + 2:at + 4])[0]
+    end = at + 2 + length
+    if length < 2 or end > n:
+        return None
+    if data[at + 1] == 0xDA:                   # SOS: 6 + 2 * components
+        return end if at + 4 < n and 1 <= data[at + 4] <= 4 and length == 6 + 2 * data[at + 4] else None
+    return end if end < n and data[end] == 0xFF else None
+
+
 def _jpeg_bad_markers(data: bytes, pos: int) -> Tuple[int, int]:
     """Walk the image from the first scan to EOI, as a decoder would: entropy
-    data, then each marker segment by its length. Returns (FF xx pairs with xx
-    in 01..BF found inside entropy data, offset of the first one or -1).
-    Such a pair never occurs in a valid JPEG; random bytes hold about one per
-    343 bytes."""
+    data, then each marker segment by its length. Returns (byte pairs no JPEG
+    encoder writes inside entropy data, offset of the first one or -1): FF xx
+    with xx in 01..BF, or a marker whose segment does not hold together.
+    Random bytes hold about one FF 01..BF pair per 343 bytes."""
     bad, first, n = 0, -1, len(data)
     while pos < n:
         at = data.find(b"\xff", pos)
@@ -571,16 +751,15 @@ def _jpeg_bad_markers(data: bytes, pos: int) -> Tuple[int, int]:
         if nxt == 0x00 or 0xD0 <= nxt <= 0xD7 or nxt == 0xFF:
             pos = at + 1 if nxt == 0xFF else at + 2   # stuffing, restart, fill
             continue
-        if nxt <= 0xBF:
+        if nxt == 0xD9:
+            break                              # EOI: the image ends here
+        end = None if nxt <= 0xBF else _jpeg_segment_end(data, at)
+        if end is None:
             bad += 1
             first = at if first < 0 else first
             pos = at + 2
-            continue
-        if nxt == 0xD9:
-            break                              # EOI: the image ends here
-        if at + 4 > n:
-            break
-        pos = at + 2 + struct.unpack(">H", data[at + 2:at + 4])[0]  # DHT, SOS, DRI ...
+        else:
+            pos = end                          # DHT, DQT, SOS, DRI, APPn, COM ...
     return bad, first
 
 
@@ -591,9 +770,10 @@ def _jpeg_verdict(fh: BinaryIO, head: bytes, blocks: Sequence[Span],
         return None
     if size <= MAX_FULL_READ:
         # The whole image is walked, so small chunks between the samples count.
+        # The walk stops at EOI itself, so it reads the whole file: a random
+        # chunk can fool the end-of-image parser into an early end.
         fh.seek(0)
-        data = fh.read(image_end if image_end is not None else size)
-        bad, first = _jpeg_bad_markers(data, scan)
+        bad, first = _jpeg_bad_markers(fh.read(), scan)
         if bad >= JPEG_MIN_BAD_MARKERS:
             return (f"random bytes inside the JPEG image data from offset {first:,} "
                     f"({bad} byte pairs no JPEG encoder writes)")
@@ -694,10 +874,21 @@ def check(path: Path, fmt: str, ext: str, size: int, head: bytes,
                 # Judged by structure: every member is checked even when no
                 # sampled block looks random.
                 return _zip_verdict(path, blocks, size, looks_random)
-            if not blocks and fmt != "jpeg":
-                return None
             if text:
-                return f"random bytes inside a text file at offset {blocks[0][0]:,}"
+                if blocks:
+                    return f"random bytes inside a text file at offset {blocks[0][0]:,}"
+                if size > MAX_FULL_READ:
+                    return None
+                # Text is never random: the whole file is looked at, so a chunk
+                # between the sampled blocks is found too.
+                fh.seek(0)
+                whole = fh.read()
+                at = _random_window_at_control_bytes(whole, looks_random)
+                if at is None:
+                    at = _garbled_text_clusters(whole)
+                return None if at is None else f"random bytes inside a text file at offset {at:,}"
+            if not blocks and fmt not in ("jpeg", "pdf"):
+                return None
             if fmt == "jpeg":
                 end = None
                 if size <= MAX_FULL_READ:
@@ -714,9 +905,9 @@ def check(path: Path, fmt: str, ext: str, size: int, head: bytes,
             data = fh.read()
     except OSError:
         return None
-    verdicts: Dict[str, Callable[[bytes, Sequence[Span]], Optional[str]]] = {
-        "pdf": _pdf_verdict, "ole": _ole_verdict}
-    return verdicts[fmt](data, blocks)
+    if fmt == "pdf":
+        return _pdf_verdict(data, blocks, looks_random)
+    return _ole_verdict(data, blocks)
 
 
 def whole_text_encrypted(ext: str, fmt: str, head: bytes,

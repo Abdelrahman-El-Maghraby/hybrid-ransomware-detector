@@ -28,8 +28,15 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   bzip2 and LZMA members are decompressed and judged like deflate, with a
   decompression cap against zip bombs. A failing member counts only when it
   holds random bytes. PNG chunk CRCs and JPEG scan data are checked in full.
-  "10 chunks of 1 %" on 143 real documents: 142 caught (51 before); still 0
+  "10 chunks of 1 %" on 143 real documents: 138 caught (51 before); still 0
   false positives on 1,400 generated and 42,329 real files.
+- Text and PDF files (up to 64 MiB) are now checked whole too: text by random
+  windows and by small clusters of control bytes that are invalid UTF-8, PDF by
+  inflating every FlateDecode stream, scanning the syntax between streams and
+  reading each stream's `/Length`. "10 chunks of 1 %" on real files: `.txt`
+  431/445 (32 before), `.json` 1,135/1,179 (44), `.pdf` 239/500 (26); 0 false
+  positives on 81,010 real text-like files and 599 real PDFs. New defaults:
+  `PDF_INFLATE_BUDGET`, `TEXT_CLUSTER_*`, `TEXT_MIN_CLUSTERS`.
 
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 

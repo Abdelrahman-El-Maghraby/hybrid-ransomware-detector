@@ -22,8 +22,16 @@
   zip-bomb cap (`ZIP_OUTPUT_BUDGET` 256 MiB, new), a failing member needs a
   random 1 KiB window, the directory is parsed strictly with a fallback walk;
   PNG chunks and JPEG scan data are checked in full. 1 % pattern on 143 real
-  documents: 142/143; 0 false positives kept. Numbers in
+  documents: 138/143 (51 before); 0 false positives kept. Numbers in
   `docs/PARTIAL_ENCRYPTION.md`.
+- 2026-12-14, second commit for the same request: text and PDF are checked
+  whole (text: random windows and small garbled clusters; PDF: every Flate
+  stream inflated within `PDF_INFLATE_BUDGET`, syntax between streams,
+  `/Length` at stream ends); ZIP local headers that no longer read as headers
+  are judged where bytes are random. 1 % pattern: `.txt` 431/445, `.pdf`
+  239/500; 0 false positives on 81,010 real text-like files and 599 real
+  PDFs. The first commit's message said 142/143 documents; the right figure
+  is 138/143.
 - Not merged; draft PR for the owner's review.
 
 - Status: active, Stage 5. Stage 4, parts 5.1 to 5.5 and the AppleDouble fix (#89) are merged into main (2026-12-10). Part 5.6 is PR #91, not merged; 5.7 to 5.12 are not started.

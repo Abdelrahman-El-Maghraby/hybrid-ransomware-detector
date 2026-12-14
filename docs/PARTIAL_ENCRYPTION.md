@@ -25,11 +25,11 @@ whose extension is not validated by signature.
 
 | Format | Random block is encryption when |
 |---|---|
-| Text (`.txt .csv .tsv .log .md .json .xml .html .htm .svg .eml .rtf .js .jse .vbs .vbe .wsf .hta .ps1 .bat .cmd .ini .cfg .yaml .yml .sql`) | always: text is never random |
+| Text (`.txt .csv .tsv .log .md .json .xml .html .htm .svg .eml .rtf .js .jse .vbs .vbe .wsf .hta .ps1 .bat .cmd .ini .cfg .yaml .yml .sql`) | always: text is never random. Files up to 64 MiB are read whole: a random 1 KiB window where control bytes are, or 2 or more clusters of control bytes that are also invalid UTF-8 (random chunks of about 50 bytes) with no other control bytes in the file |
 | ZIP, Office Open XML, OpenDocument | judged by the container's structure (section below): any member, sampled or not, no longer decompresses to the size and CRC-32 its directory entry records and holds random bytes, or its local header is garbled where bytes are random, or the directory breaks off where its bytes are random |
-| PDF | it lies outside every stream, or inside a stream whose only filter is FlateDecode that no longer inflates (stream checks skipped for password-encrypted PDFs) |
+| PDF | it lies outside every stream, or inside a stream whose only filter is FlateDecode that no longer inflates (stream checks skipped for password-encrypted PDFs). Files up to 64 MiB are checked whole: every such stream is inflated, the syntax between streams is scanned for random 1 KiB windows, and random bytes where a stream's own `/Length` says it ends count too |
 | PNG | any chunk fails its CRC and holds random bytes (at least 1 KiB of a sampled random block, or a random 1 KiB window, inside that chunk) |
-| JPEG | the image data, walked whole from the first scan to the end of image (sampled blocks above 64 MiB), holds 4 or more `FF xx` pairs with xx in 01..BF, which real scan data never holds |
+| JPEG | the image data, walked whole from the first scan to the end of image as a decoder would (sampled blocks above 64 MiB), holds 4 or more byte pairs no encoder writes: `FF xx` with xx in 01..BF, or a marker whose segment does not hold together |
 | OLE (`.doc .xls .ppt .msg`) | it overlaps a FAT, DIFAT, MiniFAT or directory sector, or Word's WordDocument stream when the FIB does not say Word encrypted or obfuscated it |
 | GIF, BMP, WebP, 7z, RAR | no verdict |
 
@@ -87,6 +87,11 @@ count only where the structure is broken.
 | `ZIP_OUTPUT_BUDGET` | 256 MiB | decompressed ZIP member bytes checked per file (zip-bomb cap) |
 | `SMALL_WINDOW` | 1024 | bytes tested for randomness where a structure broke |
 | `RANDOM_SCAN_WINDOWS` | 1024 | 1 KiB windows tested inside one failing member or PNG chunk |
+| `PDF_INFLATE_BUDGET` | 256 MiB | decompressed bytes of PDF Flate streams per file (deflate-bomb cap) |
+| `TEXT_CLUSTER_GAP` | 48 | control bytes this close form one cluster in a text file |
+| `TEXT_CLUSTER_MIN_CONTROL` | 4 | control bytes a random cluster in text must hold |
+| `TEXT_CLUSTER_MIN_INVALID` | 3 | invalid UTF-8 sequences in and around that cluster |
+| `TEXT_MIN_CLUSTERS` | 2 | such clusters a text file needs for a verdict |
 | `JPEG_MIN_BAD_MARKERS` | 4 | `FF xx` pairs a random JPEG block must hold |
 | `MIN_OVERLAP` | 1024 | random bytes a failing PNG chunk must hold |
 
@@ -145,17 +150,22 @@ full.
 
 | Test | Before | Now |
 |---|---|---|
-| Real `.docx/.xlsx/.pptx/.zip` (143), "10 chunks of 1 %" | 51 / 143 (same run, previous commit) | 142 / 143 |
+| Real `.docx/.xlsx/.pptx/.zip` (143), "10 chunks of 1 %" | 51 / 143 (same run, previous commit) | 138 / 143 |
 | same, "16 KiB every 64 KiB" and "rest after 4 KiB" | 143 / 143 | 143 / 143 |
 | Generated mixed layouts (273 files), all four patterns | 273 / 273 | 273 / 273 |
 | Intact generated documents, 700 + 700 builds | 0 false positives | 0 false positives |
 | Real benign files (42,329 walked; 37,863 in the checked formats after the PNG/JPEG pass) | only the Pillow test PNG | only the Pillow test PNG |
-| Real JPEG (1,251), "10 chunks of 1 %" | 80 / 1,251 | 476 / 1,251 |
+| Real JPEG (1,251), "10 chunks of 1 %" | 80 / 1,251 | 905 / 1,251 |
+| Real JPEG, "16 KiB every 64 KiB" and "rest after 4 KiB" | 1,209 and 1,207 of 1,251 | 1,210 and 1,207 of 1,251 |
 | Real PNG (954), "10 chunks of 1 %" | 321 / 954 | 330 / 954 |
 
-The one missed document is a 5 KiB `.xlsx` written with data descriptors,
-where each 1 % chunk is 52 bytes. The real JPEG and PNG misses are files under
-200 KiB, where each 1 % chunk is under 2 KiB; PNG needs at least 1 KiB of
+The 5 missed documents are files under 33 KiB, where each 1 % chunk is 52 to
+320 bytes: the member it breaks fails its CRC, but no 1 KiB window inside it is
+random, and a failing member without random bytes is taken for damage, not
+encryption (a zip bomb or bit rot fails the same way). The real JPEG and PNG misses are files under
+200 KiB, where each 1 % chunk is under 2 KiB (a JPEG chunk needs four
+byte pairs no encoder writes, which random bytes hold about once per 343
+bytes); PNG needs at least 1 KiB of
 random bytes inside one chunk so that a small damaged chunk beside random
 image data is not taken for encryption. JPEG and PNG files of 200 KiB or more:
 2 of 65 missed (12 before).
@@ -164,12 +174,52 @@ Cost: 568 ZIP-family files (187 MB) take 4.98 s per pass instead of 2.91 s
 (median 3.6 ms per file instead of 2.9 ms, p95 25 ms, largest 58 MB file
 0.8 s). 3,082 JPEG and PNG files: no measurable change (median 1.1 ms).
 
+### Full text and PDF pass (2026-12-14, second commit)
+
+Text and PDF were the formats still judged only at the sampled blocks. Both are
+now read whole (up to 64 MiB). Text: a random 1 KiB window where control
+bytes are, or, for chunks too small for a 1 KiB window, 2 or more clusters of
+control bytes that are also invalid UTF-8, with no other control bytes in the
+file (terminal colour codes are valid UTF-8; Latin-1 text has no control
+bytes). PDF: every FlateDecode stream is inflated, the syntax between streams
+is scanned, and random bytes over `endstream` are found from the stream's own
+`/Length`.
+
+"10 chunks of 1 %" on real files, same run, previous commit vs now:
+
+| Files | Before | Now |
+|---|---|---|
+| `.txt` (445) | 32 | 431 |
+| `.csv` (66) | 0 | 66 |
+| `.md` (598) | 3 | 572 |
+| `.json` (1,179) | 44 | 1,135 |
+| `.pdf` (500) | 26 | 239 |
+
+"16 KiB every 64 KiB" and "rest after 4 KiB": `.txt` 443/445, `.pdf` 495 and
+498 of 500. The 35 `.json` files missed on every pattern are files whose start
+is not detected as text (code-page tables, mostly non-ASCII), the same as
+before. Generated mixed files (273), all four patterns: 273/273.
+
+False positives: 0 on 81,010 real text-like files (`.txt .json .md .csv .xml
+.svg .yaml .js .html .py .c .log` and others), 0 on the 599 distinct real
+PDFs, 0/700 and 0/700 generated, and on the 37,914 corpus files only the
+Pillow test PNG that is broken on purpose.
+
+Cost: 23,398 real text files (282 MB) 13.9 s per pass (15.7 s before, median
+0.23 ms); 599 PDFs (6 MB) 0.69 s, the same as before (median 0.9 ms instead of
+0.7 ms).
+
+The PDF misses on "10 chunks of 1 %" are small PDFs where a chunk falls inside
+a stream that is not FlateDecode only (images, fonts) and is under 1 KiB.
+
 ## Limits
 
-- PDF and OLE are judged at the sampled blocks only: chunks smaller than
-  about 4 KiB, or few chunks between the sampled blocks, are missed there.
-  ZIP members, PNG chunks and JPEG scan data are checked in full, but chunks
-  under about 1 KiB in PNG, or a few hundred bytes in JPEG, are still missed.
+- OLE is judged at the sampled blocks only: chunks smaller than about 4 KiB,
+  or few chunks between the sampled blocks, are missed there. ZIP members, PNG
+  chunks, JPEG scan data, text and PDF are checked in full, but chunks under
+  about 1 KiB in PNG and in PDF streams that are not FlateDecode only, or a few
+  hundred bytes in JPEG, are still missed. Text needs at least 2 garbled
+  clusters, so a file with a single tiny chunk is missed.
 - A random block inside a stream or member the check cannot verify (a JPEG
   inside a PDF, an Excel or PowerPoint stream that can hold pictures) gives no
   verdict. Excel and PowerPoint files are flagged only when the encryption

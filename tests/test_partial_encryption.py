@@ -451,3 +451,163 @@ def test_a_lzma_member_with_corrupt_properties_is_damage():
     raw = b"\x09\x14\x05\x00" + b"\xff" * 5 + os.urandom(100)
     with pytest.raises(pe._Broken, match="LZMA properties"):
         pe._check_data(io.BytesIO(raw), 0, len(raw), 14, 0, 10)
+
+
+# ------------------------------------------------ full PNG and JPEG passes (2026-12-14)
+def test_a_small_chunk_anywhere_in_a_jpeg_is_found_by_the_full_walk(tmp_path: Path):
+    """4 KiB of random bytes in the middle of the scan data: the whole image is
+    walked, so the chunk is found wherever the sampled blocks fall."""
+    data = _jpeg(1024)
+    path = tmp_path / "photo.jpg"
+    mid = len(data) // 2 + 777
+    path.write_bytes(_xor(data, [(mid, mid + 4096)]))
+    res = A.analyze_file(path)
+    assert res.encrypted_likely and "from offset" in res.detail, res.detail
+
+
+def test_a_few_damaged_bytes_in_a_jpeg_are_not_encryption(tmp_path: Path):
+    data = bytearray(_jpeg(512))
+    for off in (len(data) // 3, len(data) // 2, 2 * len(data) // 3):
+        data[off] ^= 0x5A
+    path = tmp_path / "bitrot.jpg"
+    path.write_bytes(bytes(data))
+    assert not A.analyze_file(path).encrypted_likely
+
+
+def test_a_small_chunk_anywhere_in_a_png_is_found_by_the_full_pass(tmp_path: Path):
+    """Every chunk's CRC is checked; a failing chunk counts when a 1 KiB window
+    inside it is random, wherever the sampled blocks fall."""
+    data = _png(1024)
+    path = tmp_path / "image.png"
+    for frac in (0.31, 0.57, 0.83):
+        at = int(len(data) * frac)
+        path.write_bytes(_xor(data, [(at, at + 2048)]))
+        res = A.analyze_file(path)
+        assert res.encrypted_likely and "fails its CRC" in res.detail, res.detail
+
+
+def test_a_png_chunk_failing_its_crc_without_random_bytes_is_not_encryption(tmp_path: Path):
+    pil = pytest.importorskip("PIL.Image")
+    buf = io.BytesIO()
+    pil.new("RGB", (1024, 1024), (200, 30, 30)).save(buf, "PNG", compress_level=0)
+    data = bytearray(buf.getvalue())
+    at = len(data) // 2
+    data[at:at + 4096] = bytes(4096)          # zeroed, not random: damage
+    path = tmp_path / "zeroed.png"
+    path.write_bytes(bytes(data))
+    assert not A.analyze_file(path).encrypted_likely
+
+
+# ------------------------------------------------ full text and PDF passes (2026-12-14)
+def _text(n: int = 300_000) -> bytes:
+    line = b"2026-12-14,order,%06d,Cairo,shipped,ok\n"
+    out = bytearray()
+    i = 0
+    while len(out) < n:
+        out += line % i
+        i += 1
+    return bytes(out[:n])
+
+
+def test_a_small_random_chunk_anywhere_in_a_text_file_is_found(tmp_path: Path):
+    data = _text()
+    path = tmp_path / "orders.csv"
+    for frac in (0.23, 0.51, 0.77):
+        at = int(len(data) * frac) + 333
+        path.write_bytes(_xor(data, [(at, at + 2048)]))
+        res = A.analyze_file(path)
+        assert res.encrypted_likely and "text file" in res.detail, res.detail
+
+
+def test_a_text_file_with_a_few_control_bytes_is_not_encryption(tmp_path: Path):
+    data = bytearray(_text())
+    for off in range(5000, len(data), 40_000):
+        data[off] = 0x0C                      # form feeds, as in old logs
+    path = tmp_path / "log.txt"
+    path.write_bytes(bytes(data))
+    assert not A.analyze_file(path).encrypted_likely
+
+
+def _text_pdf() -> bytes:
+    """Six content streams that compress to about 30 KiB each."""
+    return _pdf([b"BT /F1 12 Tf (%s) Tj ET\n" % os.urandom(24_000).hex().encode()
+                 for _ in range(6)])
+
+
+def test_a_small_chunk_inside_a_pdf_stream_is_found(tmp_path: Path):
+    """Every FlateDecode stream is inflated, so a chunk inside one that the
+    sampled blocks miss still breaks it."""
+    data = _text_pdf()
+    path = tmp_path / "report.pdf"
+    at = data.find(b"stream\n", len(data) // 2) + 200
+    path.write_bytes(_xor(data, [(at, at + 1024)]))
+    res = A.analyze_file(path)
+    assert res.encrypted_likely and "PDF" in res.detail, res.detail
+
+
+def test_random_bytes_over_the_end_of_a_pdf_stream_are_found(tmp_path: Path):
+    """The chunk covers `endstream`, so the stream's own /Length says where the
+    random bytes start."""
+    data = _text_pdf()
+    path = tmp_path / "report.pdf"
+    end = data.find(b"endstream", len(data) // 2)
+    path.write_bytes(_xor(data, [(end - 10, end + 2048)]))
+    res = A.analyze_file(path)
+    assert res.encrypted_likely, res.detail
+
+
+def test_a_cut_off_pdf_is_not_encryption(tmp_path: Path):
+    data = _text_pdf()
+    path = tmp_path / "partial.pdf"
+    path.write_bytes(data[: len(data) * 2 // 3])
+    assert not A.analyze_file(path).encrypted_likely
+
+
+def test_the_pdf_inflate_budget_stops_inflating(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(pe, "PDF_INFLATE_BUDGET", 0)
+    data = _pdf([b"A" * 100_000])
+    start = data.find(b"stream\n") + len(b"stream\n")
+    end = data.find(b"endstream")
+    assert pe._Inflate().check(data, start, end)[0] is None
+
+
+def test_a_small_chunk_over_a_local_header_is_found(tmp_path: Path):
+    """A local header that no longer reads as one (unknown method, control
+    bytes in the name) with random bytes around it, even when the chunk is
+    smaller than the header's member."""
+    path = tmp_path / "photos.docx"
+    _stored_docx(path)
+    data = path.read_bytes()
+    with zipfile.ZipFile(path) as zf:
+        start = zf.getinfo("word/media/image1.png").header_offset
+    path.write_bytes(_xor(data, [(start, start + 1536)]))
+    res = A.analyze_file(path)
+    assert res.encrypted_likely, res.detail
+
+
+def test_tiny_random_chunks_in_a_small_text_file_are_found(tmp_path: Path):
+    """A 1% pattern on a 12 KB file leaves chunks of about 120 bytes, too small
+    for a 1 KiB window; clusters of control bytes that are also invalid UTF-8
+    are counted instead."""
+    data = _text(12_000)
+    n = len(data)
+    spans = [(max(KEEP, i * n // 10), i * n // 10 + n // 100) for i in range(10)]
+    path = tmp_path / "notes.txt"
+    path.write_bytes(_xor(data, spans))
+    res = A.analyze_file(path)
+    assert res.encrypted_likely and "text file" in res.detail, res.detail
+
+
+def test_text_with_terminal_colour_codes_is_not_encryption(tmp_path: Path):
+    """Escape codes are control bytes too, but they are valid UTF-8."""
+    line = "\x1b[32m2026-12-14\x1b[0m \x1b[1;31mERROR\x1b[0m \x1b[33mdisk ¾ full\x1b[0m\n"
+    path = tmp_path / "build.log"
+    path.write_bytes((line * 600).encode("utf-8"))
+    assert not A.analyze_file(path).encrypted_likely
+
+
+def test_legacy_8bit_text_is_not_encryption(tmp_path: Path):
+    """Latin-1 text is invalid UTF-8 but holds no control bytes."""
+    path = tmp_path / "old.txt"
+    path.write_bytes(("Café, crème brûlée, señor, Ærø.\n" * 900).encode("latin-1"))
+    assert not A.analyze_file(path).encrypted_likely
