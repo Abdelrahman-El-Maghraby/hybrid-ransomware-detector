@@ -1,5 +1,17 @@
 # Current task handoff
 
+## Claude Duet test: console in Docker (branch dev/console-docker-claude-duet, from dev/console-hardening-claude-duet)
+
+- Built: `docker-compose.console.yml`, `deploy/install-console.sh`, the console
+  user (uid 10004) in the Dockerfile's server stage,
+  `admin_token_from_env()` in `api/console.py` (AEGIS_CONSOLE_ADMIN_TOKEN_FILE).
+- Tested locally: `tests/test_console_docker.py` (compose and Dockerfile
+  checks, the install script with --no-start, the token-file reader); the
+  script's self-signed certificate served by `aegis-console serve` was
+  accepted by curl and by Python 3.13's strict default context.
+- Docker itself runs only in CI (`console-docker.yml`); there is no Docker
+  daemon where this was written. Not merged; draft PR for the owner.
+
 
 ## Claude Duet test: console TLS/mTLS and auth review (branch dev/console-hardening-claude-duet, from dev/central-console-claude-duet)
 

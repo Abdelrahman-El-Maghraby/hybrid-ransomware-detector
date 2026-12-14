@@ -6,6 +6,19 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (central console in Docker, Claude Duet test)
+
+- `docker-compose.console.yml`: the console as its own container (server
+  image, uid 10004, read-only root, no capabilities, TLS always on, SQLite in a
+  volume, admin token from a Docker secret).
+- `deploy/install-console.sh`: one command makes the admin token and a
+  self-signed certificate (or takes `--cert`/`--key`, and `--client-ca` for
+  mutual TLS), starts the console, checks it, and adds agents
+  (`--add-agent NAME`); `--uninstall [--purge]` removes it.
+- `AEGIS_CONSOLE_ADMIN_TOKEN_FILE`: the admin token can be read from a file.
+- CI: `.github/workflows/console-docker.yml` installs it, posts an alert as an
+  agent, reads it as the admin, runs the install again and purges it.
+
 ### Changed (central console: TLS, mutual TLS and auth review, Claude Duet test)
 
 - Self-pentest fixes: alerts and heartbeats with NaN or Infinity are refused

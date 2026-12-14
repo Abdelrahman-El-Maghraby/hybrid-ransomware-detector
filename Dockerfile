@@ -36,16 +36,20 @@ FROM ${PYTHON} AS server
 RUN apt-get update \
  && apt-get install -y --no-install-recommends libzbar0 unar \
  && rm -rf /var/lib/apt/lists/*
-# analysis 10001 and intel 10002 have their own groups. 10010 may connect to the
+# analysis 10001, intel 10002 and the console 10004 (docker-compose.console.yml)
+# have their own groups. 10010 may connect to the
 # intel socket (analysis only), 10020 to the API socket (the proxy only).
 RUN groupadd -g 10001 analysis && groupadd -g 10002 intel \
  && groupadd -g 10010 intel-clients && groupadd -g 10020 api-clients \
  && useradd -r -M -u 10001 -g analysis -G intel-clients -d /var/lib/aegis -s /usr/sbin/nologin analysis \
  && useradd -r -M -u 10002 -g intel -d /var/lib/aegis-intel -s /usr/sbin/nologin intel \
- && mkdir -p /var/lib/aegis/RansomwareScanner/data /var/lib/aegis-intel \
+ && groupadd -g 10004 console \
+ && useradd -r -M -u 10004 -g console -d /var/lib/aegis-console -s /usr/sbin/nologin console \
+ && mkdir -p /var/lib/aegis/RansomwareScanner/data /var/lib/aegis-intel /var/lib/aegis-console \
              /run/aegis/intel /run/aegis/api \
  && chown -R analysis:analysis /var/lib/aegis \
  && chown intel:intel /var/lib/aegis-intel && chmod 0700 /var/lib/aegis-intel \
+ && chown console:console /var/lib/aegis-console && chmod 0700 /var/lib/aegis-console \
  && chown intel:intel-clients /run/aegis/intel && chmod 0750 /run/aegis/intel \
  && chown analysis:api-clients /run/aegis/api && chmod 0750 /run/aegis/api
 COPY --from=build /opt/aegis /opt/aegis
