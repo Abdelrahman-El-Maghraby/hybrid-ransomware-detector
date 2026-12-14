@@ -1,5 +1,14 @@
 # Current task handoff
 
+## Claude Duet test: one-command install (branch dev/one-command-install-claude-duet, from main)
+
+- `tools/make_installer.py` (deb with dpkg-deb, Windows setup with Inno Setup 6 from
+  `installers/windows/aegis-sentinel.iss`), `build.py --installer`, `deploy/install.sh`
+  (server), CI `.github/workflows/installers.yml`, tests `tests/test_installers.py`.
+- New build-time tool: Inno Setup 6 (Windows CI image has it; else `choco install innosetup`).
+- The real build, install, run and removal are only verified in CI (no local
+  PyInstaller or Docker daemon here). Draft PR, not merged.
+
 - Status: active, Stage 5. Stage 4, parts 5.1 to 5.5 and the AppleDouble fix (#89) are merged into main (2026-12-10). Part 5.6 is PR #91, not merged; 5.7 to 5.12 are not started.
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).

@@ -7,6 +7,7 @@ Build standalone executables of the Hybrid Ransomware Detection System.
     python build.py --onefile       # one file per program
     python build.py --no-ml         # leave scikit-learn out (~100 MB smaller)
     python build.py --smoke-only    # re-test an existing build, don't rebuild
+    python build.py --installer     # also a .deb (Linux) or a setup.exe (Windows)
 
 What it does:
   1. checks the interpreter and that PyInstaller + the core packages import;
@@ -256,6 +257,10 @@ def main(argv=None) -> int:
     ap.add_argument("--smoke-only", action="store_true", help="test an existing build")
     ap.add_argument("--no-package", action="store_true", help="skip the archive step")
     ap.add_argument("--clean", action="store_true", help="delete build/ and dist/ first")
+    ap.add_argument("--installer", action="store_true",
+                    help="after the archive, a native installer for this OS: .deb with "
+                         "dpkg-deb on Linux, setup.exe with Inno Setup 6 on Windows "
+                         "(tools/make_installer.py)")
     args = ap.parse_args(argv)
 
     version = engine_version()
@@ -276,6 +281,13 @@ def main(argv=None) -> int:
         archive = package(args.onefile, version)
         print(f"Package: {archive}  ({archive.stat().st_size / 1e6:.1f} MB)")
         print(f"Checksums: {DIST / 'SHA256SUMS'}")
+    if args.installer:
+        kind = {"Linux": "deb", "Windows": "inno"}.get(platform.system())
+        if args.onefile or kind is None:
+            sys.exit("--installer needs the folder build on Linux (.deb) or Windows "
+                     "(setup.exe); macOS ships the .app in the archive")
+        subprocess.run([sys.executable, str(ROOT / "tools" / "make_installer.py"), kind],
+                       cwd=ROOT, check=True)
     return 0
 
 
