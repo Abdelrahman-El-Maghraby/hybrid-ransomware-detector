@@ -145,7 +145,11 @@ def _zip_verdict(path: Path, blocks: Sequence[Span], size: int) -> Optional[str]
             return None
         starts = [i.header_offset for i in infos]
         cd_start = getattr(zf, "start_dir", None)
-        if isinstance(cd_start, int) and any(_overlaps(b, (cd_start, size)) for b in blocks):
+        # zipfile parsed the directory, so only a block with MIN_OVERLAP random
+        # bytes inside it counts: the last sampled block of a document whose
+        # last member is stored media (random by nature) also takes in the few
+        # hundred bytes of a small, intact directory.
+        if isinstance(cd_start, int) and _covers(blocks, (cd_start, size)):
             return "random bytes where the ZIP central directory should be"
         budget = ZIP_CHECK_BUDGET
         for n, info in enumerate(infos):
