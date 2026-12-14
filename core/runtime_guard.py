@@ -59,7 +59,7 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Deque, Dict, Iterable, List, Mapping, Optional, Sequence, Set
+from typing import Any, Callable, Deque, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from detectors.file_integrity import (
     HEAD_BYTES,
@@ -122,6 +122,11 @@ def inhibit_reason(what: str) -> str:
         return INHIBIT_API_REASON
     return INHIBIT_REASON
 
+FILELESS_REASON = "ran code from memory or a fileless loader"
+SUSPECT_REASON = ("ran a suspicious script or in-memory code and wrote encrypted-looking "
+                  "files")
+SUSPECT_SECONDS = 300.0          # a medium fileless finding marks the process this long
+
 
 # ------------------------------------------------------------------ events
 @dataclass
@@ -139,6 +144,8 @@ class FileEvent:
     #                                           `path` is then the command line)
     encrypted: Optional[bool] = None
     process: str = ""                         # name, when the source knows it
+    severity: str = ""                        # "memory" events (core/fileless.py):
+    #                                           high trips alone, medium marks a suspect
 
 
 @dataclass
@@ -177,6 +184,7 @@ class BehaviourTracker:
         self.reader = reader
         self._events: Dict[int, Deque[tuple]] = {}      # pid -> (ts, path, signal)
         self._names: Dict[int, str] = {}
+        self._suspects: Dict[int, Tuple[float, str]] = {}   # pid -> (ts, finding)
         self.tripped: Set[int] = set()
 
     def feed(self, event: FileEvent) -> Optional[Verdict]:
@@ -188,6 +196,8 @@ class BehaviourTracker:
             self.forget(event.pid)
             return Verdict(event.pid, event.process or self._names.get(event.pid, ""),
                            inhibit_reason(event.path), [], [], self.window, 0.0, event.path)
+        if event.kind == "memory":
+            return self._memory(event)
         signal = self._signal(event)
         if event.process:
             self._names[event.pid] = event.process
@@ -203,6 +213,40 @@ class BehaviourTracker:
         history.append((event.ts, event.path, signal))
         self._expire(history, event.ts)
         return self._judge(event.pid, history, event.ts)
+
+    def _memory(self, event: FileEvent) -> Optional[Verdict]:
+        """A fileless finding: high trips now; medium marks the process, which
+        then trips at `note_files` encrypted-looking files (as with a note)."""
+        name = event.process or self._names.get(event.pid, "")
+        if event.process:
+            self._names[event.pid] = event.process
+        if event.severity == "high":
+            self.tripped.add(event.pid)
+            self.forget(event.pid)
+            return Verdict(event.pid, name, FILELESS_REASON, [], [], self.window, 0.0,
+                           event.path)
+        if event.severity != "medium":
+            return None
+        if len(self._suspects) >= MAX_TRACKED_PIDS:
+            self._suspects.pop(min(self._suspects, key=lambda p: self._suspects[p][0]))
+        self._suspects[event.pid] = (event.ts, event.path)
+        history = self._events.get(event.pid)
+        if history:
+            return self._judge(event.pid, history, event.ts)
+        return None
+
+    def suspect(self, pid: int, now: Optional[float] = None) -> str:
+        """The medium finding that marks `pid`, while it lasts ('' if none)."""
+        entry = self._suspects.get(pid)
+        if entry is None:
+            return ""
+        if (time.monotonic() if now is None else now) - entry[0] > SUSPECT_SECONDS:
+            self._suspects.pop(pid, None)
+            return ""
+        return entry[1]
+
+    def has_encrypted(self, pid: int) -> bool:
+        return any(s == "encrypted" for _t, _p, s in self._events.get(pid, ()))
 
     def _signal(self, event: FileEvent) -> Optional[str]:
         if RANSOM_NOTE_RE.search(os.path.basename(event.path)):
@@ -220,17 +264,21 @@ class BehaviourTracker:
     def _judge(self, pid: int, history: Deque[tuple], now: float) -> Optional[Verdict]:
         encrypted = sorted({p for _t, p, s in history if s == "encrypted"})
         notes = sorted({p for _t, p, s in history if s == "note"})
+        command = ""
         if len(encrypted) >= self.encrypted_files:
             reason = "wrote encrypted-looking files at ransomware speed"
         elif notes and len(encrypted) >= self.note_files:
             reason = "wrote a ransom note and encrypted-looking files"
+        elif len(encrypted) >= self.note_files and self.suspect(pid, now):
+            reason, command = SUSPECT_REASON, self.suspect(pid, now)
         else:
             return None
         self.tripped.add(pid)
         span = max(now - history[0][0], 0.001)
         verdict = Verdict(pid, self._names.get(pid, ""), reason, encrypted, notes,
-                          self.window, len(encrypted) / span)
+                          self.window, len(encrypted) / span, command)
         self.forget(pid)
+        self._suspects.pop(pid, None)
         return verdict
 
     def forget(self, pid: int) -> None:
@@ -277,6 +325,8 @@ class RuntimeGuard:
         self.verdicts: List[Verdict] = []
         self.events_seen = 0
         self.recorder: Optional[Any] = None       # core.recovery.Recorder, when on
+        self.fileless: Optional[Any] = None       # core.fileless.FilelessWatcher, when on
+        self._lock = threading.Lock()              # the source and the watcher both call handle
         self._baseline: Optional[threading.Thread] = None
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -294,6 +344,8 @@ class RuntimeGuard:
         self._stop.clear()
         if self.recorder is not None:
             self.recorder.start()
+        if self.fileless is not None:
+            self.fileless.start()
         self._thread = threading.Thread(target=self._loop, name="aegis-runtime-guard",
                                         daemon=True)
         self._thread.start()
@@ -302,6 +354,8 @@ class RuntimeGuard:
 
     def stop(self) -> None:
         self._stop.set()
+        if self.fileless is not None:
+            self.fileless.stop()
         if self._thread is not None:
             self._thread.join(timeout=5)
         self._thread = None
@@ -319,6 +373,9 @@ class RuntimeGuard:
                "tripped": [v.pid for v in self.verdicts]}
         if self.recorder is not None:
             out["recovery"] = dict(self.recorder.store.stats(), dropped=self.recorder.dropped)
+        if self.fileless is not None:
+            out["fileless"] = {"polls": self.fileless.polls,
+                               "findings": len(self.fileless.findings)}
         return out
 
     def take_baseline(self, roots: Sequence[str], skip: Sequence[str] = ()) -> None:
@@ -340,6 +397,10 @@ class RuntimeGuard:
 
     def handle(self, batch: Sequence[FileEvent]) -> List[Verdict]:
         """Process one batch (the loop calls this; tests call it directly)."""
+        with self._lock:
+            return self._handle(batch)
+
+    def _handle(self, batch: Sequence[FileEvent]) -> List[Verdict]:
         out = []
         for event in batch:
             if event.pid == self._own:
@@ -353,6 +414,9 @@ class RuntimeGuard:
                 logger.exception("Runtime protection could not judge an event")
                 continue
             if verdict is None:
+                if self.fileless is not None and event.kind == "write" \
+                        and self.tracker.has_encrypted(event.pid):
+                    self.fileless.inspect_later(event.pid)    # look at its memory too
                 continue
             out.append(verdict)
             self.verdicts.append(verdict)
@@ -500,6 +564,12 @@ def guard_from_config(config: Mapping[str, Any]) -> Optional[RuntimeGuard]:
         return None
     guard = RuntimeGuard(source, tracker_from_config(config), make_stopper(config),
                          make_on_trip(config))
+    try:
+        from core.fileless import watcher_from_config
+        guard.fileless = watcher_from_config(config, guard.handle)
+    except Exception:
+        logger.exception("Fileless checks could not start; protection runs without them")
+        guard.fileless = None
     if config.get("recovery_store"):
         from core.recovery import Recorder, recovery_dir, store_from_config
         try:

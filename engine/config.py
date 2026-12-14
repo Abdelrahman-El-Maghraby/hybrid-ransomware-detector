@@ -399,6 +399,12 @@ CONFIG: Dict[str, Any] = {
     "remote_guard_never_block": _getenv("REMOTE_GUARD_NEVER_BLOCK", ""),
     "remote_guard_poll_seconds": _env_float("REMOTE_GUARD_POLL_SECONDS", 0.5),
     "samba_conf": _getenv("SAMBA_CONF", ""),
+    # Fileless / in-memory checks (core/fileless.py), part of runtime protection:
+    # script-host and LOLBin command lines, memfd programs, executable memory
+    # without a file, YARA rules in rules/memory/ on flagged processes' memory.
+    "runtime_fileless": _env_bool("RUNTIME_FILELESS", True),
+    "runtime_fileless_yara": _env_bool("RUNTIME_FILELESS_YARA", True),
+    "runtime_fileless_interval": _env_float("RUNTIME_FILELESS_INTERVAL", 1.0),
     # --- File recovery store (core/recovery.py; fed by runtime protection) -----
     # Keeps the last good copy of files in the protected folders so files
     # encrypted before the guard stopped the process can be restored with

@@ -16,7 +16,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 CONTAINMENT = ("core.containment", "core.response", "core.runtime_guard", "core.runtime_sources",
                "core.runtime_etw", "core.shadow_copies", "core.remote_sessions",
-               "core.runtime_macos", "core.runtime_es")
+               "core.runtime_macos", "core.runtime_es", "core.fileless")
 
 
 def _run(code: str, tmp_path) -> dict:
@@ -94,7 +94,7 @@ def test_containment_is_only_reached_from_desktop_entry_points(module):
     allowed = {"RansomwareScanner.py", "engine/protection.py", "engine/validation.py",
                "core/response.py", "core/runtime_guard.py", "core/runtime_sources.py",
                "core/runtime_etw.py", "core/shadow_copies.py", "core/remote_sessions.py",
-               "core/runtime_macos.py", "core/runtime_es.py"}
+               "core/runtime_macos.py", "core/runtime_es.py", "core/fileless.py"}
     assert set(users) <= allowed, users
 
 

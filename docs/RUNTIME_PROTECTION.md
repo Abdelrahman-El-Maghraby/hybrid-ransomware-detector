@@ -310,6 +310,70 @@ Limits, plainly:
 - **FSEvents latency.** Events can arrive tens of milliseconds late and are
   coalesced; only the folder-level fact matters here.
 
+### 3.6 Fileless and in-memory checks (built)
+
+`core/fileless.py` adds a second kind of signal to the same tracker: what a
+process *is*, not only what it writes. It runs whenever the guard runs
+(`RUNTIME_FILELESS=1`, the default) and has three parts.
+
+- **Command lines.** Each new process's command line is classified once:
+  PowerShell with `-EncodedCommand` (decoded, then checked again), PowerShell
+  that loads an assembly from base64 or calls `VirtualAlloc` and
+  `CreateThread`, download-and-run (`iex` with `DownloadString` and the like),
+  and LOLBins (`rundll32 javascript:`, `regsvr32 /i:URL scrobj`, `mshta`,
+  `certutil -urlcache/-decode`, `bitsadmin /transfer`, `wmic process call
+  create`, remote `cscript`/`wscript`, `base64 -d | sh`, `curl | sh`,
+  interpreters running base64 through `exec`/`eval`). On Windows the ETW
+  process-start events (3.3.1) feed the same classifier, so a short-lived
+  process is seen too.
+- **Executable memory without a file.** On Linux `/proc/PID/maps`, on Windows
+  `VirtualQueryEx`: executable regions with no file behind them and
+  write+execute (RWX) regions. A program running from a `memfd` (Linux) is
+  reported on its own.
+- **YARA on process memory.** The rules in `rules/memory/*.yar` (a separate
+  folder; the file scanner reads only `rules/*.yar`, so nothing changes for
+  files) are run against the process's memory with yara-python
+  (`rules.match(pid=...)`). They are: a harmless test marker the simulator
+  holds, a reflective-loader pattern and ransom-note text in memory.
+
+Severities (new, documented defaults for this layer only):
+
+| Severity | What | Effect |
+|---|---|---|
+| high | memfd program; PowerShell assembly load from base64 or VirtualAlloc+CreateThread; `rundll32 javascript:`; `regsvr32` scriptlet from a URL; the test marker rule | trips at once, like a shadow-deletion command |
+| medium | encoded PowerShell, download-and-run, the other LOLBins, the other memory rules | marks the process for `SUSPECT_SECONDS` (300 s); it then trips at `RUNTIME_GUARD_NOTE_FILES` (3) encrypted-looking files instead of 10 |
+| low | executable memory without a file, RWX regions | logged only (JIT engines such as Node and Java have them) |
+
+Memory regions and YARA are checked for a process when its command line was
+flagged, and when it writes its first encrypted-looking file (the guard asks for
+a deep look then). Every process is not scanned all the time, which keeps the
+cost low.
+
+Coverage by OS:
+
+| | Linux | Windows | macOS |
+|---|---|---|---|
+| Command lines | yes | yes (plus ETW process starts) | yes (`ps`) |
+| Unbacked/RWX regions | yes | yes | no |
+| memfd | yes | n/a | n/a |
+| YARA on memory | yes (same user, or root) | yes (same user, or admin) | root only (`task_for_pid`), not tested in CI |
+
+Tests: `tests/test_fileless.py` has unit tests for the classifier, the maps
+parser, the tracker and the watcher, and real tests with
+`tools/fileless_simulator.py` (it only sleeps, with the marker in RWX memory or
+its program in a memfd) where the watcher sees only the simulator and the guard
+may stop only it. `tools/fileless_fp_check.py` starts ordinary processes
+(Python, Node, Java's jshell, shells, PowerShell, cmd, cscript, osascript where
+present), inspects each one in full and fails if any gets a high or medium
+finding; the CI host-protection job runs it on Linux, Windows and macOS and keeps
+the JSON. Locally on Linux: 9 ordinary processes, 0 high or medium, 2 low only
+(Node and jshell JIT memory).
+
+Limits: a command line can be hidden or spoofed by a process that rewrites its
+own; a payload that never touches the command line and is not in the memory
+rules is only seen through its file writes, as before. Memory rules match known
+text; they are not a sandbox.
+
 ## 4. Measured behaviour
 
 In a Linux container (kernel 6.18, Python 3.12), 300 to 400 throwaway 9 KiB text
@@ -354,6 +418,9 @@ blocking hook (fanotify permission events, a minifilter, Endpoint Security
 | `RUNTIME_GUARD_EXCLUDE` | empty | Extra process names never to stop |
 | `RUNTIME_GUARD_RESPONSE` | empty | Canary actions to run after a trip |
 | `VSS_API_ALLOW` | empty | Windows: extra program names allowed to delete shadow copies through `vssapi.dll` |
+| `RUNTIME_FILELESS` | on | Fileless and in-memory checks (3.6) while the guard runs |
+| `RUNTIME_FILELESS_YARA` | on | YARA on process memory (needs yara-python) |
+| `RUNTIME_FILELESS_INTERVAL` | 1 s | How often new processes are looked at (0.1 to 60) |
 
 ## 7. File recovery
 

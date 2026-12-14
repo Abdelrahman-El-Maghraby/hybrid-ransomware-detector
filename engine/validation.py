@@ -65,6 +65,7 @@ NUMBERS: Dict[str, Tuple[str, Optional[float], Optional[float]]] = {
     "runtime_guard_window_seconds": ("RUNTIME_GUARD_WINDOW_SECONDS", 1, 600),
     "runtime_guard_encrypted_files": ("RUNTIME_GUARD_ENCRYPTED_FILES", 2, 10_000),
     "runtime_guard_note_files": ("RUNTIME_GUARD_NOTE_FILES", 1, 10_000),
+    "runtime_fileless_interval": ("RUNTIME_FILELESS_INTERVAL", 0.1, 60),
     "recovery_max_mb": ("RECOVERY_MAX_MB", 16, 1_048_576),
     "recovery_max_file_mb": ("RECOVERY_MAX_FILE_MB", 1, 4096),
     "recovery_versions": ("RECOVERY_VERSIONS", 1, 100),

@@ -76,6 +76,7 @@ EV_PROCESS_START = 1
 EV_INHIBIT = -1             # internal: a started process whose command line deletes backups
 EV_VSSAPI = -2              # internal: a process loaded vssapi.dll
 EV_WMI_DELETE = -3          # internal: a WMI operation that deletes shadow copies
+EV_FILELESS = -4            # internal: a started script host or LOLBin (core/fileless.py)
 
 SETTLE_SECONDS = 0.5        # a written file with no Cleanup counts after this quiet time
 MTIME_SLACK = 0.05          # file times tick about every 16 ms; allow this much before an open
@@ -619,6 +620,13 @@ class EtwSource(EventSource):
                     cmd = command_line(pid) if pid else ""    # read now: such tools exit fast
                     if cmd and inhibits_recovery(cmd):
                         self._raw.put_nowait((EV_INHIBIT, pid, 0, cmd, time.monotonic(), 0.0))
+                    elif cmd:
+                        from core.fileless import classify_command
+                        hit = classify_command(cmd)
+                        if hit:
+                            text = f"{hit[1]}: {hit[2]}"
+                            self._raw.put_nowait((EV_FILELESS, pid, 0, text, time.monotonic(),
+                                                  1.0 if hit[0] == "high" else 0.5))
                 elif eid == vss_guard.EV_IMAGE_LOAD and \
                         vss_guard.is_vssapi(self._tdh.text(rec, "ImageName")):
                     pid = self._tdh.number(rec, "ProcessID") or 0
@@ -705,6 +713,10 @@ class EtwSource(EventSource):
                     else:
                         logger.critical("Shadow copies deleted through WMI from another "
                                         "machine or an unknown process: %s", name)
+                elif eid == EV_FILELESS:                # `wall` carries the severity
+                    self._names.pop(pid, None)
+                    batch.append(FileEvent(pid, name, ts, "memory", None, self._name_of(pid),
+                                           "high" if wall >= 1.0 else "medium"))
                 else:
                     writes.feed(eid, pid, fo, name, ts, wall)
             batch.extend(self._api_deletions())

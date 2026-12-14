@@ -193,6 +193,25 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   0.05 s, `HOT_SECONDS` 3 s, `MEMORY_SECONDS` 5 s, `MAX_CPU_SHARE` 0.25. No
   existing weight or threshold changed; no new dependency.
 
+### Added (fileless and in-memory checks, Claude Duet test)
+
+- `core/fileless.py`: the runtime guard also looks at what a process is.
+  Command lines (encoded PowerShell, in-memory assembly loads, download and
+  run, LOLBins such as `rundll32 javascript:` and `regsvr32 /i:URL`), executable
+  memory without a file and RWX regions (Linux and Windows), programs running
+  from a memfd (Linux), and YARA on process memory with the new
+  `rules/memory/` rules. High findings trip alone; medium ones lower the bar
+  for that process to 3 encrypted-looking files for 300 s; low ones are only
+  logged. The ETW process-start events feed the same classifier on Windows.
+- New settings `RUNTIME_FILELESS`, `RUNTIME_FILELESS_YARA`,
+  `RUNTIME_FILELESS_INTERVAL` (on, on, 1 s). New thresholds of this layer only;
+  no existing weight, threshold, YARA rule or the result schema changed
+  (`FileEvent` gained an optional `severity` field). No new dependency
+  (yara-python was already one).
+- `tools/fileless_simulator.py` (harmless; it only sleeps) and
+  `tools/fileless_fp_check.py` (false positives on ordinary processes, run in
+  the host-protection CI job on Linux, Windows and macOS).
+
 ### Added (Windows shadow copies, Claude Duet test)
 
 - The ETW runtime guard also watches process starts

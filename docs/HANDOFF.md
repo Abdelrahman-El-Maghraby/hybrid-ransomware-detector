@@ -125,6 +125,23 @@
 - Not covered: blocking; a writer never sampled with something open in the
   folder; other users' processes without root.
 
+## Branch `dev/fileless-memory-claude-duet` (Claude Duet test, stacked on #110)
+
+- Built: `core/fileless.py` (command-line classifier, memfd, unbacked/RWX
+  regions on Linux and Windows, YARA on process memory, `FilelessWatcher`),
+  `FileEvent(kind="memory", severity=...)` and the suspect rule in
+  `core/runtime_guard.py`, ETW process starts classified in
+  `core/runtime_etw.py`, `rules/memory/fileless_memory.yar`,
+  `RUNTIME_FILELESS*` settings, `tools/fileless_simulator.py`,
+  `tools/fileless_fp_check.py`, CI step in the host-protection job.
+- Tests: `tests/test_fileless.py` (51 locally on Linux; real tests start only
+  the simulator and their own benign processes, and the guard may stop only
+  the simulator).
+- New defaults for owner review: severities in docs/RUNTIME_PROTECTION.md 3.5,
+  `SUSPECT_SECONDS` 300, poll 1 s, YARA timeout 15 s, `RUNTIME_FILELESS` on.
+- Not covered: macOS regions and memfd; macOS memory YARA needs root and is
+  untested in CI; command lines a process rewrites itself.
+
 ## Branch `dev/windows-vss-claude-duet` (Claude Duet test, stacked on the ETW PR)
 
 - Built: shadow-deletion trip in `core/runtime_etw.py` (process starts +

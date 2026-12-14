@@ -56,6 +56,7 @@ RUN test ! -e /app/core/containment.py && test ! -e /app/core/response.py \
  && test ! -e /app/core/remote_sessions.py \
  && test ! -e /app/core/runtime_macos.py \
  && test ! -e /app/core/runtime_es.py \
+ && test ! -e /app/core/fileless.py \
  && /opt/aegis/bin/python -m compileall -q /app
 ENV PATH=/opt/aegis/bin:$PATH \
     PYTHONPATH=/app \
