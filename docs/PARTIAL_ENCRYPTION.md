@@ -26,10 +26,10 @@ whose extension is not validated by signature.
 | Format | Random block is encryption when |
 |---|---|
 | Text (`.txt .csv .tsv .log .md .json .xml .html .htm .svg .eml .rtf .js .jse .vbs .vbe .wsf .hta .ps1 .bat .cmd .ini .cfg .yaml .yml .sql`) | always: text is never random |
-| ZIP, Office Open XML, OpenDocument | judged by the container's structure, never by randomness (section below): a member it touches no longer inflates to the size and CRC-32 its directory entry records, or that member's local header is garbled, or the directory is gone and its bytes are random |
+| ZIP, Office Open XML, OpenDocument | judged by the container's structure (section below): any member, sampled or not, no longer decompresses to the size and CRC-32 its directory entry records and holds random bytes, or its local header is garbled where bytes are random, or the directory breaks off where its bytes are random |
 | PDF | it lies outside every stream, or inside a stream whose only filter is FlateDecode that no longer inflates (stream checks skipped for password-encrypted PDFs) |
-| PNG | the chunk it falls in fails its CRC (at least 1 KiB of the random block inside that chunk) |
-| JPEG | it lies in the image data and holds 4 or more `FF xx` pairs with xx in 01..BF, which real scan data never holds |
+| PNG | any chunk fails its CRC and holds random bytes (at least 1 KiB of a sampled random block, or a random 1 KiB window, inside that chunk) |
+| JPEG | the image data, walked whole from the first scan to the end of image (sampled blocks above 64 MiB), holds 4 or more `FF xx` pairs with xx in 01..BF, which real scan data never holds |
 | OLE (`.doc .xls .ppt .msg`) | it overlaps a FAT, DIFAT, MiniFAT or directory sector, or Word's WordDocument stream when the FIB does not say Word encrypted or obfuscated it |
 | GIF, BMP, WebP, 7z, RAR | no verdict |
 
@@ -53,21 +53,28 @@ its own. The container is judged by its own records:
    the outer directory is encrypted, `zipfile` can settle on the end record of
    a stored nested archive (an embedded chart workbook); that is treated as a
    lost directory, not as a valid one.
-2. Every member that a random block touches is checked against its directory
-   entry: its local header must still carry the signature and the member's
-   name, and its data must inflate (deflate) or read (stored) to exactly the
-   recorded size and CRC-32. An intact stored JPEG or nested ZIP always
-   passes, because its CRC matches; an encrypted one fails it. Members with
+2. Every member is checked against its directory entry, not only the members
+   a sampled block lands in: its local header must still carry the signature
+   and the member's name, and its data must decompress (stored, deflate,
+   bzip2 or LZMA) to exactly the recorded size and CRC-32. An intact stored
+   JPEG or nested ZIP always passes, because its CRC matches. Members with
    ZIP's own password flag set are skipped (random by design).
-3. When the directory is unreadable, the local headers are walked from the
-   start of the file and each member is checked the same way. A member whose
-   recorded data runs past the end of the file means the file was cut off,
-   which gives no verdict. Otherwise random bytes where the directory and end
-   record should be give the verdict "the ZIP central directory is unreadable
-   and its bytes are random".
+3. A failing member counts only when a 1 KiB window inside it looks random
+   (up to 1,024 windows, half a window apart). Bit rot, compressed zeros or a
+   zip bomb with edited sizes fail the CRC without random bytes, so they are
+   not taken for encryption. Decompression is capped: at most the recorded
+   size per member, 1 MiB per call, and the budgets below per file.
+4. When the central directory is unreadable or breaks off partway, the local
+   headers are walked from the start of the file and each member is checked
+   the same way. A member whose recorded data runs past the end of the file
+   means the file was cut off, which gives no verdict. If every member is
+   intact up to the directory, the verdict needs random bytes where the
+   directory breaks ("the ZIP central directory breaks off where its bytes are
+   random"); a directory broken without random bytes (a damaged test archive)
+   gives none.
 
-So a broken structure counts only where a random block is, and a random block
-counts only where the structure is broken.
+So a broken structure counts only where its bytes are random, and random bytes
+count only where the structure is broken.
 
 ## New defaults (module constants, for review)
 
@@ -76,7 +83,10 @@ counts only where the structure is broken.
 | `BLOCK` | 4096 | size of a sampled block |
 | `SPREAD_BLOCKS` | 32 | blocks spread over the file after the first 64 KiB |
 | `MAX_FULL_READ` | 64 MiB | PDF, PNG, OLE and JPEG end-of-image are read whole only up to this size |
-| `ZIP_CHECK_BUDGET` | 64 MiB | ZIP member bytes decompressed per file |
+| `ZIP_CHECK_BUDGET` | 64 MiB | compressed ZIP member bytes checked per file |
+| `ZIP_OUTPUT_BUDGET` | 256 MiB | decompressed ZIP member bytes checked per file (zip-bomb cap) |
+| `SMALL_WINDOW` | 1024 | bytes tested for randomness where a structure broke |
+| `RANDOM_SCAN_WINDOWS` | 1024 | 1 KiB windows tested inside one failing member or PNG chunk |
 | `JPEG_MIN_BAD_MARKERS` | 4 | `FF xx` pairs a random JPEG block must hold |
 | `MIN_OVERLAP` | 1024 | random bytes a failing PNG chunk must hold |
 
@@ -125,13 +135,41 @@ about 1 false positive in 70. The structural check replaced that rule.
 
 The 4 extra catches are archives whose encrypted end record was replaced, in
 `zipfile`'s eyes, by the end record of a stored nested archive (step 1 above).
-The "10 chunks of 1 %" misses are sampling: the chunks fall between the
-sampled blocks.
+
+### Every ZIP member, bzip2/LZMA, full PNG and JPEG pass (2026-12-14)
+
+The "10 chunks of 1 %" misses above were sampling: the chunks fell between
+the sampled blocks. Every member is now checked, bzip2 and LZMA members are
+decompressed like deflate, and PNG chunks and JPEG scan data are checked in
+full.
+
+| Test | Before | Now |
+|---|---|---|
+| Real `.docx/.xlsx/.pptx/.zip` (143), "10 chunks of 1 %" | 51 / 143 (same run, previous commit) | 142 / 143 |
+| same, "16 KiB every 64 KiB" and "rest after 4 KiB" | 143 / 143 | 143 / 143 |
+| Generated mixed layouts (273 files), all four patterns | 273 / 273 | 273 / 273 |
+| Intact generated documents, 700 + 700 builds | 0 false positives | 0 false positives |
+| Real benign files (42,329 walked; 37,863 in the checked formats after the PNG/JPEG pass) | only the Pillow test PNG | only the Pillow test PNG |
+| Real JPEG (1,251), "10 chunks of 1 %" | 80 / 1,251 | 476 / 1,251 |
+| Real PNG (954), "10 chunks of 1 %" | 321 / 954 | 330 / 954 |
+
+The one missed document is a 5 KiB `.xlsx` written with data descriptors,
+where each 1 % chunk is 52 bytes. The real JPEG and PNG misses are files under
+200 KiB, where each 1 % chunk is under 2 KiB; PNG needs at least 1 KiB of
+random bytes inside one chunk so that a small damaged chunk beside random
+image data is not taken for encryption. JPEG and PNG files of 200 KiB or more:
+2 of 65 missed (12 before).
+
+Cost: 568 ZIP-family files (187 MB) take 4.98 s per pass instead of 2.91 s
+(median 3.6 ms per file instead of 2.9 ms, p95 25 ms, largest 58 MB file
+0.8 s). 3,082 JPEG and PNG files: no measurable change (median 1.1 ms).
 
 ## Limits
 
-- Sampling, not a full read: chunks smaller than about 4 KiB, or few chunks
-  that fall between the sampled blocks, are missed (the 1 % pattern above).
+- PDF and OLE are judged at the sampled blocks only: chunks smaller than
+  about 4 KiB, or few chunks between the sampled blocks, are missed there.
+  ZIP members, PNG chunks and JPEG scan data are checked in full, but chunks
+  under about 1 KiB in PNG, or a few hundred bytes in JPEG, are still missed.
 - A random block inside a stream or member the check cannot verify (a JPEG
   inside a PDF, an Excel or PowerPoint stream that can hold pictures) gives no
   verdict. Excel and PowerPoint files are flagged only when the encryption
@@ -140,8 +178,10 @@ sampled blocks.
 - A file damaged in a way that also breaks a CRC where its bytes are random
   (bit rot in a PNG IDAT, or in stored media inside a ZIP) is flagged like an
   encrypted one. A ZIP that only stops early (a cut-off download) is not.
-- ZIP members compressed with bzip2, LZMA or another method than deflate or
-  stored give no verdict; a ZIP written with data descriptors and no readable
-  directory is judged by its end only.
+- ZIP members compressed with another method than stored, deflate, bzip2 or
+  LZMA (Deflate64, PPMd, Zstandard, ...) give no verdict; a ZIP written with
+  data descriptors and no readable directory is judged by its end only.
+- Past the budgets (64 MiB compressed, 256 MiB decompressed per file) the
+  remaining ZIP members are not checked.
 - Tested only with simulators that XOR chunks with random bytes; ciphertext is
   statistically the same, but no real ransomware was run.

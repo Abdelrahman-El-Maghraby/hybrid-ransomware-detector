@@ -24,6 +24,12 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   the file's own (not a nested archive's). A cut-off download is not taken for
   encryption. False positives on intact documents with stored media: 0 of
   1,400 generated files; detection on 143 real documents unchanged or better.
+- Every ZIP member is now checked, not only those a sampled block lands in;
+  bzip2 and LZMA members are decompressed and judged like deflate, with a
+  decompression cap against zip bombs. A failing member counts only when it
+  holds random bytes. PNG chunk CRCs and JPEG scan data are checked in full.
+  "10 chunks of 1 %" on 143 real documents: 142 caught (51 before); still 0
+  false positives on 1,400 generated and 42,329 real files.
 
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 

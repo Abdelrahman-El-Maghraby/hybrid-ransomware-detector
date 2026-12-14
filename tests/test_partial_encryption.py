@@ -19,7 +19,7 @@ import pytest
 
 from detectors import partial_encryption as pe
 from detectors.cfb_writer import write_cfb
-from detectors.file_integrity import FileIntegrityAnalyzer
+from detectors.file_integrity import FileIntegrityAnalyzer, looks_random
 
 A = FileIntegrityAnalyzer()
 KEEP = 4096
@@ -233,7 +233,7 @@ def test_zip_naming_a_newer_zip_version_gives_no_verdict(tmp_path: Path, monkeyp
         raise NotImplementedError("zip file version 6.4")
 
     monkeypatch.setattr(pe.zipfile, "ZipFile", refuse)
-    assert pe._zip_verdict(path, [(0, 4096)], len(data)) is None
+    assert pe._zip_verdict(path, [(0, 4096)], len(data), looks_random) is None
 
 
 def test_stored_media_before_a_small_intact_directory_is_not_partial(tmp_path: Path):
@@ -248,7 +248,7 @@ def test_stored_media_before_a_small_intact_directory_is_not_partial(tmp_path: P
     size = path.stat().st_size
     with zipfile.ZipFile(path) as zf:
         assert size - zf.start_dir < 1024                  # a small directory
-    assert pe._zip_verdict(path, [(size - 4096, size)], size) is None
+    assert pe._zip_verdict(path, [(size - 4096, size)], size, looks_random) is None
 
 
 # ------------------------------------------------- ZIP judged by its structure
@@ -328,7 +328,7 @@ def test_a_password_protected_member_is_random_by_design(tmp_path: Path):
     # the data no longer matches its CRC, as with real ZipCrypto
     data[200:4296] = os.urandom(4096)
     path.write_bytes(bytes(data))
-    assert pe._zip_verdict(path, [(0, 4096), (4096, 8192)], len(data)) is None
+    assert pe._zip_verdict(path, [(0, 4096), (4096, 8192)], len(data), looks_random) is None
 
 
 class _Stream(io.RawIOBase):
@@ -357,3 +357,97 @@ def test_a_streamed_zip_with_data_descriptors_is_still_judged(tmp_path: Path):
     for pattern, spans in PATTERNS:
         path.write_bytes(_xor(data, spans(len(data))))
         assert A.analyze_file(path).encrypted_likely, pattern
+
+
+# ------------------------------------------- every member, bzip2 and LZMA (2026-12-14)
+def _office(method: int = zipfile.ZIP_DEFLATED) -> bytes:
+    """A document of many small compressed parts, as Word and Excel write them."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", method) as zf:
+        zf.writestr("[Content_Types].xml", '<?xml version="1.0"?><Types/>')
+        for i in range(40):
+            words = " ".join(os.urandom(4).hex() for _ in range(400))
+            zf.writestr(f"word/part{i}.xml", f"<w:p>{words}</w:p>")
+        zf.writestr("word/media/image1.jpg", os.urandom(60_000), zipfile.ZIP_STORED)
+    return buf.getvalue()
+
+
+def _ten_chunks_of_one_percent(n: int) -> List[Tuple[int, int]]:
+    return [(max(KEEP, i * n // 10), i * n // 10 + n // 100) for i in range(10)]
+
+
+@pytest.mark.parametrize("method", [zipfile.ZIP_DEFLATED, zipfile.ZIP_BZIP2,
+                                    zipfile.ZIP_LZMA])
+def test_small_chunks_between_the_samples_are_found(tmp_path: Path, method):
+    """Ten chunks of 1 % each: most fall between the sampled blocks, but every
+    member is checked, so each chunk that lands in a member is found."""
+    data = _office(method)
+    path = tmp_path / "small.docx"
+    path.write_bytes(data)
+    assert not A.analyze_file(path).encrypted_likely
+    for _ in range(5):
+        path.write_bytes(_xor(data, _ten_chunks_of_one_percent(len(data))))
+        res = A.analyze_file(path)
+        assert res.encrypted_likely, res.detail
+
+
+@pytest.mark.parametrize("method", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
+def test_bzip2_and_lzma_members_are_judged_like_deflate(tmp_path: Path, method):
+    data = _office(method)
+    path = tmp_path / "packed.zip"
+    path.write_bytes(data)
+    assert not A.analyze_file(path).encrypted_likely
+    with zipfile.ZipFile(path) as zf:
+        info = zf.getinfo("word/part20.xml")
+    start = info.header_offset + 30 + len(info.orig_filename)
+    path.write_bytes(_xor(data, [(start + 200, start + 1400)]))
+    res = A.analyze_file(path)
+    assert res.encrypted_likely and "part20.xml" in res.detail, res.detail
+
+
+def test_an_expanding_member_stops_at_its_recorded_size():
+    """A member that inflates far past the size its directory records (a ZIP
+    bomb) is stopped after one chunk, not inflated to the end."""
+    body = zlib.compressobj(9, zlib.DEFLATED, -15)
+    raw = body.compress(b"\0" * (64 * 1024 * 1024)) + body.flush()
+    with pytest.raises(pe._Broken, match="expands past"):
+        pe._check_data(io.BytesIO(raw), 0, len(raw), 8, 0, 1000)
+
+
+def test_a_zip_bomb_with_edited_sizes_is_not_called_encryption(tmp_path: Path):
+    """Compressed zeros are not random, so damage there is not encryption."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("a.txt", b"\0" * (8 * 1024 * 1024))
+    data = bytearray(buf.getvalue())
+    cd = data.rfind(b"PK\x01\x02")
+    data[cd + 24:cd + 28] = struct.pack("<I", 1000)       # recorded size: 1000 bytes
+    path = tmp_path / "bomb.zip"
+    path.write_bytes(bytes(data))
+    assert not A.analyze_file(path).encrypted_likely
+
+
+def test_a_directory_garbled_by_a_small_chunk_is_found(tmp_path: Path):
+    data = _office()
+    cd = data.rfind(b"PK\x01\x02") - 2000
+    path = tmp_path / "cd.docx"
+    path.write_bytes(_xor(data, [(cd, cd + 1500)]))
+    assert A.analyze_file(path).encrypted_likely
+
+
+def test_a_directory_broken_without_random_bytes_is_not_encryption(tmp_path: Path):
+    """Go's archive/zip test files with a wrong directory size or base: broken,
+    but nothing random where they break."""
+    data = bytearray(_office())
+    eocd = data.rfind(b"PK\x05\x06")
+    cd_size = struct.unpack("<I", data[eocd + 12:eocd + 16])[0]
+    data[eocd + 12:eocd + 16] = struct.pack("<I", cd_size - 46)
+    path = tmp_path / "baddirsz.zip"
+    path.write_bytes(bytes(data))
+    assert not A.analyze_file(path).encrypted_likely
+
+
+def test_a_lzma_member_with_corrupt_properties_is_damage():
+    raw = b"\x09\x14\x05\x00" + b"\xff" * 5 + os.urandom(100)
+    with pytest.raises(pe._Broken, match="LZMA properties"):
+        pe._check_data(io.BytesIO(raw), 0, len(raw), 14, 0, 10)

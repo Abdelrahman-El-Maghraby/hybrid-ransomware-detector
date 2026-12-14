@@ -20,48 +20,55 @@ comes from the format's own structure at that place:
 
 * text (.txt, .csv, .html, .eml, scripts, ...): text is never random.
 * ZIP / Office Open XML / OpenDocument: judged by the container's own
-  structure, never by randomness. Every member a random block touches must
-  still inflate to the size and CRC-32 its directory entry records (a stored
-  member: its bytes must match the CRC, so a stored JPEG or nested ZIP that is
-  intact always passes), its local header must still name it, and the
-  directory must still parse. A broken structure counts only where a random
-  block is, so a truncated or damaged download is not taken for encryption.
+  structure, never by randomness alone. Every member (not only the sampled
+  ones) must still decompress (stored, deflate, bzip2, LZMA) to the size and
+  CRC-32 its directory entry records, and its local header must still name it.
+  A failing member counts only when a 1 KiB window inside it looks random, so
+  bit-flip damage, a zip bomb or a cut-off download is not taken for
+  encryption. When the central directory breaks off, it counts only if every
+  member up to it is intact and the bytes where it breaks are random.
 * PDF: random bytes outside every stream are impossible; inside a stream whose
   only filter is FlateDecode the stream must still inflate (skipped when the PDF
   is itself password-encrypted).
-* PNG: the chunk the block falls in must still match its CRC.
+* PNG: every chunk's CRC is checked; a failing chunk counts when the sampled
+  random block or a 1 KiB random window lies inside it.
 * JPEG: entropy-coded data never holds `FF xx` with xx in 01..BF; random bytes
-  hold about 15 such pairs per 4 KiB.
+  hold about one such pair per 343 bytes. Files up to MAX_FULL_READ are walked
+  whole from the first scan to EOI, the rest by sampled blocks.
 * OLE (.doc/.xls/.ppt/.msg): the FAT, DIFAT, MiniFAT and directory sectors are
   structure, never random, and neither is Word's WordDocument stream unless its
   FIB says Word encrypted or obfuscated it. Excel and PowerPoint streams can
   hold pictures, so a random block there gives no verdict.
 
 GIF, BMP, WebP, 7z and RAR get no verdict here (no cheap per-block structure
-check), and a block that only hits a stream or member this module cannot
-verify (a JPEG inside a PDF, a ZIP member compressed with bzip2 or LZMA, ...)
-gives no verdict either.
+check), and a block that only hits a stream this module cannot verify (a JPEG
+inside a PDF, an Excel or PowerPoint stream, ...) gives no verdict either.
 
 Sampling: all 16 blocks of the first 64 KiB (already read), 32 blocks spread
-evenly over the rest, and the last block. Encryption that touches only a few
-small chunks between the sampled blocks is missed: this is a sampling check,
-not a full read.
+evenly over the rest, and the last block. ZIP members, PNG chunks and JPEG scan
+data are checked in full (within budgets); PDF and OLE are judged at the
+sampled blocks, so a few small chunks between them can be missed there.
 """
 
 from __future__ import annotations
 
+import bz2
+import lzma
 import re
 import struct
 import zipfile
 import zlib
 from pathlib import Path
-from typing import BinaryIO, Callable, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, BinaryIO, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 # Thresholds and budgets (new defaults, documented in docs/PARTIAL_ENCRYPTION.md).
 BLOCK = 4 * 1024                  # size of one sampled block
 SPREAD_BLOCKS = 32                # blocks spread evenly after the first 64 KiB
 MAX_FULL_READ = 64 * 1024 * 1024  # PDF / PNG / OLE are read whole only up to this size
-ZIP_CHECK_BUDGET = 64 * 1024 * 1024  # bytes of ZIP members decompressed per file
+ZIP_CHECK_BUDGET = 64 * 1024 * 1024  # compressed bytes of ZIP members checked per file
+ZIP_OUTPUT_BUDGET = 256 * 1024 * 1024  # decompressed bytes of ZIP members checked per file
+SMALL_WINDOW = 1024               # bytes tested for randomness where a structure broke
+RANDOM_SCAN_WINDOWS = 1024        # 1 KiB windows tested inside one failing member or PNG chunk
 JPEG_MIN_BAD_MARKERS = 4          # FF xx pairs (xx in 01..BF) a random JPEG block must hold
 MIN_OVERLAP = 1024                # random bytes a failing PNG chunk must hold
 
@@ -134,89 +141,198 @@ def _hits(blocks: Sequence[Span], span: Span) -> bool:
     return span[1] > span[0] and any(_overlaps(b, span) for b in blocks)
 
 
+_LZMA_EOS = 0x2                       # general-purpose flag: the LZMA stream ends with a marker
+_METHODS = {0: "stored", 8: "deflate", 12: "bzip2", 14: "LZMA"}
+
+
+def _lzma_decoder(fh: BinaryIO, csize: int) -> Tuple[Any, int]:
+    """A raw LZMA1 decoder for a ZIP member (APPNOTE 5.8.8) and the bytes of
+    its 4-byte version/size field and 5-byte properties."""
+    hdr = fh.read(4)
+    if len(hdr) < 4:
+        raise _Broken("the member data is cut short")
+    psize = struct.unpack("<H", hdr[2:4])[0]
+    props = fh.read(psize)
+    if psize != 5 or len(props) != 5 or 4 + psize > csize or props[0] >= 9 * 5 * 5:
+        raise _Broken("its LZMA properties are corrupt")
+    pb, rest = divmod(props[0], 45)
+    lp, lc = divmod(rest, 9)
+    dict_size = struct.unpack("<I", props[1:5])[0]
+    try:
+        dec = lzma.LZMADecompressor(lzma.FORMAT_RAW, filters=[{
+            "id": lzma.FILTER_LZMA1, "dict_size": min(max(dict_size, 4096), 1 << 30),
+            "lc": lc, "lp": lp, "pb": pb}])
+    except (lzma.LZMAError, ValueError):
+        raise _Broken("its LZMA properties are corrupt") from None
+    return dec, 4 + psize
+
+
+def _feed(dec: Any, method: int, chunk: bytes, take: Callable[[bytes], None]) -> None:
+    """Pass one chunk of member data through the decoder, _CHUNK bytes of
+    output at a time."""
+    if dec is None:
+        take(chunk)
+    elif method == 8:
+        while chunk and not dec.eof:
+            take(dec.decompress(chunk, _CHUNK))
+            chunk = dec.unconsumed_tail
+    elif not dec.eof:                      # bzip2 / LZMA: bytes after the end are ignored
+        take(dec.decompress(chunk, _CHUNK))
+        while not dec.eof and not dec.needs_input:
+            take(dec.decompress(b"", _CHUNK))
+
+
+def _finish(dec: Any, method: int, flags: int, take: Callable[[bytes], None]) -> None:
+    """The stream must end where the directory says (deflate, bzip2, and LZMA
+    when its flags promise an end marker)."""
+    if method == 8:
+        take(dec.flush())
+    if method in (8, 12) or (method == 14 and flags & _LZMA_EOS):
+        if not dec.eof:
+            raise _Broken(f"its {_METHODS[method]} data does not end where the directory says")
+
+
 def _check_data(fh: BinaryIO, start: int, csize: int, method: int, crc: int,
-                usize: int) -> bool:
-    """True when the member's data still inflates to `usize` bytes with CRC `crc`;
-    False for a compression method this check cannot verify. Raises _Broken."""
-    if method not in (0, 8):
+                usize: int, flags: int = 0) -> bool:
+    """True when the member's data still decompresses to exactly `usize` bytes
+    with CRC `crc`; False for a compression method this check cannot verify.
+    Raises _Broken. Output is produced at most _CHUNK bytes at a time and never
+    beyond `usize` + 1, so a member that expands far past its recorded size (a
+    ZIP bomb) stops at once."""
+    if method not in _METHODS:
         return False
     fh.seek(start)
-    left, got, out_crc = csize, 0, 0
-    inflate = zlib.decompressobj(-15) if method == 8 else None
-    while left > 0:
-        chunk = fh.read(min(_CHUNK, left))
-        if not chunk:
-            raise _Broken("the member data is cut short")
-        left -= len(chunk)
-        if inflate is not None:
-            try:
-                chunk = inflate.decompress(chunk)
-            except zlib.error:
-                raise _Broken("its deflate data is corrupt") from None
-        got += len(chunk)
-        out_crc = zlib.crc32(chunk, out_crc)
-    if inflate is not None:
-        try:
-            tail = inflate.flush()
-        except zlib.error:
-            raise _Broken("its deflate data is corrupt") from None
-        got += len(tail)
-        out_crc = zlib.crc32(tail, out_crc)
-        if not inflate.eof:
-            raise _Broken("its deflate data does not end where the directory says")
-    if got != usize:
-        raise _Broken(f"it holds {got:,} bytes, the directory says {usize:,}")
-    if out_crc & 0xFFFFFFFF != crc:
+    left, state = csize, [0, 0]                # bytes out, CRC so far
+
+    def take(out: bytes) -> None:
+        state[0] += len(out)
+        if state[0] > usize:
+            raise _Broken(f"it expands past the {usize:,} bytes the directory says")
+        state[1] = zlib.crc32(out, state[1])
+
+    try:
+        dec: Any = None
+        if method == 8:
+            dec = zlib.decompressobj(-15)
+        elif method == 12:
+            dec = bz2.BZ2Decompressor()
+        elif method == 14:
+            dec, used = _lzma_decoder(fh, csize)
+            left -= used
+        while left > 0:
+            chunk = fh.read(min(_CHUNK, left))
+            if not chunk:
+                raise _Broken("the member data is cut short")
+            left -= len(chunk)
+            _feed(dec, method, chunk, take)
+        _finish(dec, method, flags, take)
+    except _Broken:
+        raise
+    except (zlib.error, OSError, EOFError, lzma.LZMAError, ValueError):
+        raise _Broken(f"its {_METHODS[method]} data is corrupt") from None
+    if state[0] != usize:
+        raise _Broken(f"it holds {state[0]:,} bytes, the directory says {usize:,}")
+    if state[1] & 0xFFFFFFFF != crc:
         raise _Broken("its CRC-32 does not match")
     return True
 
 
-def _member_verdict(fh: BinaryIO, name: str, raw_name: bytes, header: int, csize: int,
-                    method: int, crc: int, usize: int, flags: int,
-                    blocks: Sequence[Span], budget: List[int]) -> Optional[str]:
+class _Zip:
+    """What one ZIP check shares: the open file, its size, the sampled random
+    blocks, the randomness test and what is left of the two budgets."""
+
+    def __init__(self, fh: BinaryIO, size: int, blocks: Sequence[Span],
+                 looks_random: Callable[[bytes], bool]) -> None:
+        self.fh, self.size, self.blocks, self.looks_random = fh, size, blocks, looks_random
+        self.read_left = ZIP_CHECK_BUDGET           # compressed bytes read
+        self.out_left = ZIP_OUTPUT_BUDGET           # decompressed bytes produced
+
+    def _window(self, offset: int, length: int) -> bool:
+        if length < SMALL_WINDOW or offset < 0:
+            return False
+        self.fh.seek(offset)
+        return self.looks_random(self.fh.read(length))
+
+    def random_at(self, offset: int) -> bool:
+        """Random bytes start at `offset`: a sampled random block is there, or the
+        1 KiB from it looks random (a small encrypted chunk is enough)."""
+        if _hits(self.blocks, (offset, offset + 1)):
+            return True
+        return self._window(offset, min(SMALL_WINDOW, self.size - offset))
+
+    def random_inside(self, start: int, length: int) -> bool:
+        """At least one 1 KiB window of [start, start + length) looks random, or
+        the 1 KiB from `start` does for a smaller span (every window up to
+        RANDOM_SCAN_WINDOWS, evenly spread beyond that)."""
+        if _hits(self.blocks, (start, start + length)):
+            return True
+        count = max(1, length // SMALL_WINDOW)
+        step = max(1, count // RANDOM_SCAN_WINDOWS)
+        for i in range(0, count, step):
+            if self.random_at(start + i * SMALL_WINDOW):
+                return True
+        return False
+
+
+def _member_verdict(z: _Zip, name: str, raw_name: bytes, header: int, csize: int,
+                    method: int, crc: int, usize: int, flags: int) -> Optional[str]:
+    """Every member is checked, not only the ones a sampled block lands in, so
+    encryption of small chunks between the samples is still found."""
+    fh = z.fh
     fh.seek(header)
     raw = fh.read(_LOCAL.size)
     if len(raw) < _LOCAL.size or raw[:4] != _LOCAL_SIG:
-        if _hits(blocks, (header, header + _LOCAL.size)):
+        if z.random_at(header):
             return f"the local header of ZIP member '{name}' is garbled"
         return None
     n_len, e_len = _LOCAL.unpack(raw)[9:11]
     if fh.read(n_len) != raw_name:
-        if _hits(blocks, (header, header + _LOCAL.size + n_len)):
+        if z.random_at(header):
             return f"the local header of ZIP member '{name}' no longer names it"
         return None
     start = header + _LOCAL.size + n_len + e_len
-    if not _hits(blocks, (header, start + csize)):
-        return None                            # no random byte in this member
-    if flags & 0x1 or csize > budget[0]:
-        return None                            # password-protected (random by design) / over budget
-    if start + csize > fh.seek(0, 2):
+    if flags & 0x1:
+        return None                            # password-protected: random by design
+    if start + csize > z.size:
         return None                            # the file stops early: truncated, not encrypted
-    budget[0] -= csize
+    if csize > z.read_left or usize > z.out_left:
+        return None                            # over budget: not checked
+    z.read_left -= csize
+    z.out_left -= usize
     try:
-        _check_data(fh, start, csize, method, crc, usize)
+        _check_data(fh, start, csize, method, crc, usize, flags)
     except _Broken as e:
-        return f"ZIP member '{name}' is damaged where its bytes are random: {e}"
+        # Damage counts only where the member's bytes are random: a stored text
+        # part damaged by a disk error, or a ZIP bomb of compressed zeros whose
+        # sizes were edited, is not encryption. (Compressed data of real
+        # content is random by nature, so damage there always qualifies.)
+        if not z.random_inside(start, csize):
+            return None
+        return f"ZIP member '{name}' is damaged ({_METHODS[method]}): {e}"
     return None
 
 
 _TRUNCATED = "truncated"
+_INTACT_TO_DIRECTORY = "intact"
 
 
-def _walk_local_headers(fh: BinaryIO, size: int, blocks: Sequence[Span],
-                        budget: List[int]) -> Optional[str]:
+def _walk_local_headers(z: _Zip) -> Optional[str]:
     """No readable directory: walk the local headers from the start instead.
-    A reason, _TRUNCATED when an intact member runs past the end of the file
-    (a cut-off download, not encryption), or None."""
+    A reason; _TRUNCATED when an intact member runs past the end of the file (a
+    cut-off download, not encryption); _INTACT_TO_DIRECTORY when every member
+    passed and the walk reached the directory; or None."""
+    fh, size = z.fh, z.size
     fh.seek(0)
     at = fh.read(65536).find(_LOCAL_SIG)
     while 0 <= at < size:
         fh.seek(at)
         raw = fh.read(_LOCAL.size)
         if len(raw) < _LOCAL.size or raw[:4] != _LOCAL_SIG:
-            if raw[:4] in (b"PK\x01\x02", b"PK\x05\x06", b"PK\x06\x06", b"PK\x07\x08"):
-                return None                    # reached the directory / a descriptor
-            if _hits(blocks, (at, at + _LOCAL.size)):
+            if raw[:4] == b"PK\x01\x02":
+                return _INTACT_TO_DIRECTORY
+            if raw[:4] in (b"PK\x05\x06", b"PK\x06\x06", b"PK\x07\x08"):
+                return None                    # reached the end records / a descriptor
+            if z.random_at(at):
                 return "a ZIP local header is garbled and the directory is unreadable"
             return None
         _sig, _ver, flags, method, _t, _d, crc, csize, usize, n_len, e_len = _LOCAL.unpack(raw)
@@ -226,15 +342,14 @@ def _walk_local_headers(fh: BinaryIO, size: int, blocks: Sequence[Span],
             return _TRUNCATED
         raw_name = fh.read(n_len)
         name = raw_name.decode("utf-8" if flags & 0x800 else "cp437", "replace")
-        verdict = _member_verdict(fh, name, raw_name, at, csize, method, crc, usize,
-                                  flags, blocks, budget)
+        verdict = _member_verdict(z, name, raw_name, at, csize, method, crc, usize, flags)
         if verdict:
             return verdict + " (and the directory is unreadable)"
         at += _LOCAL.size + n_len + e_len + csize
     return None
 
 
-def _central_directory(path: Path, size: int) -> Optional[Span]:
+def _end_record(path: Path, size: int) -> Optional[Span]:
     """Where the end-of-central-directory record says the directory is."""
     try:
         with path.open("rb") as fh:
@@ -251,25 +366,66 @@ def _central_directory(path: Path, size: int) -> Optional[Span]:
     return (start, end + 22) if 0 <= start < size else None
 
 
-def _unreadable_directory(path: Path, fh: BinaryIO, size: int, blocks: Sequence[Span],
-                          budget: List[int]) -> Optional[str]:
+def _directory_break(z: _Zip) -> Optional[int]:
+    """Read the central directory record by record, as the end record describes
+    it. The offset where it stops making sense, or None when it reads cleanly
+    (or cannot be judged: no end record, ZIP64)."""
+    fh, size = z.fh, z.size
+    fh.seek(max(0, size - 65558))
+    base = fh.tell()
+    tail = fh.read()
+    at = tail.rfind(b"PK\x05\x06")
+    if at < 0 or len(tail) - at < 22:
+        return None
+    total, cd_size, _cd_offset = struct.unpack("<HII", tail[at + 10:at + 20])
+    if 0xFFFF in (total,) or 0xFFFFFFFF in (cd_size,):
+        return None                            # ZIP64: sizes live in other records
+    end = base + at
+    pos = end - cd_size
+    if pos < 0:
+        return end
+    fh.seek(pos)
+    cd = fh.read(cd_size)
+    i = seen = 0
+    while i < len(cd):
+        if cd[i:i + 4] == b"PK\x05\x05":         # digital signature record
+            break
+        if cd[i:i + 4] != b"PK\x01\x02" or i + 46 > len(cd):
+            return pos + i
+        n, m, k = struct.unpack("<HHH", cd[i + 28:i + 34])
+        i += 46 + n + m + k
+        seen += 1
+    if i > len(cd) or seen != total:
+        return pos + min(i, len(cd))
+    return None
+
+
+def _unreadable_directory(path: Path, z: _Zip) -> Optional[str]:
     try:
-        verdict = _walk_local_headers(fh, size, blocks, budget)
+        verdict = _walk_local_headers(z)
     except (OSError, ValueError, struct.error):
         verdict = None
     if verdict == _TRUNCATED:
         return None
+    cd = _end_record(path, z.size)
+    if verdict == _INTACT_TO_DIRECTORY:
+        # Every member passed and the end record is still in place, so the file
+        # is complete, yet its directory breaks off where random bytes start.
+        where = _directory_break(z) if cd is not None else None
+        if where is not None and z.random_at(where):
+            return "the ZIP central directory breaks off where its bytes are random"
+        verdict = None
     if verdict:
         return verdict
     # The directory and the records after it live at the end of the file.
-    cd = _central_directory(path, size)
-    if _hits(blocks, (size - 22, size)) or (cd and _hits(blocks, cd)):
+    if (_hits(z.blocks, (z.size - 22, z.size)) or z.random_at(max(0, z.size - SMALL_WINDOW))
+            or (cd and z.random_inside(cd[0], cd[1] - cd[0]))):
         return "the ZIP central directory is unreadable and its bytes are random"
     return None
 
 
-def _zip_verdict(path: Path, blocks: Sequence[Span], size: int) -> Optional[str]:
-    budget = [ZIP_CHECK_BUDGET]
+def _zip_verdict(path: Path, blocks: Sequence[Span], size: int,
+                 looks_random: Callable[[bytes], bool]) -> Optional[str]:
     try:
         zf = zipfile.ZipFile(path)
     except NotImplementedError:
@@ -279,26 +435,35 @@ def _zip_verdict(path: Path, blocks: Sequence[Span], size: int) -> Optional[str]
     except (zipfile.BadZipFile, OSError, ValueError, EOFError, struct.error):
         try:
             with path.open("rb") as fh:
-                return _unreadable_directory(path, fh, size, blocks, budget)
+                return _unreadable_directory(path, _Zip(fh, size, blocks, looks_random))
         except OSError:
             return None
     try:
         with zf, path.open("rb") as fh:
+            z = _Zip(fh, size, blocks, looks_random)
             infos = sorted(zf.infolist(), key=lambda i: i.header_offset)
             fh.seek(0)
             first = fh.read(65536).find(_LOCAL_SIG)
             if infos and first >= 0 and infos[0].header_offset != first:
                 # zipfile settled on the directory of an archive stored inside
                 # this one (a nested .xlsx, a .jar): the outer directory is gone.
-                return _unreadable_directory(path, fh, size, blocks, budget)
+                return _unreadable_directory(path, z)
+            cd = _end_record(path, size)
             for info in infos:
+                if cd is not None and info.header_offset + _LOCAL.size > cd[0]:
+                    continue                   # garbled directory entry: see below
                 raw_name = info.orig_filename.encode(
                     "utf-8" if info.flag_bits & 0x800 else "cp437", "replace")
-                verdict = _member_verdict(fh, info.filename, raw_name, info.header_offset,
+                verdict = _member_verdict(z, info.filename, raw_name, info.header_offset,
                                           info.compress_size, info.compress_type, info.CRC,
-                                          info.file_size, info.flag_bits, blocks, budget)
+                                          info.file_size, info.flag_bits)
                 if verdict:
                     return verdict
+            # zipfile reads a directory with garbled entries as long as their
+            # lengths fit; read it strictly, and judge the members on their own.
+            if _directory_break(z) is not None:
+                z.read_left, z.out_left = ZIP_CHECK_BUDGET, ZIP_OUTPUT_BUDGET
+                return _unreadable_directory(path, z)
     except (OSError, ValueError, struct.error):
         return None
     return None
@@ -336,17 +501,34 @@ def _pdf_verdict(data: bytes, blocks: Sequence[Span]) -> Optional[str]:
 
 
 # --------------------------------------------------------------------- PNG
-def _png_verdict(data: bytes, blocks: Sequence[Span]) -> Optional[str]:
+def _random_window_in(data: bytes, start: int, end: int,
+                      looks_random: Callable[[bytes], bool]) -> bool:
+    """Some SMALL_WINDOW-byte window wholly inside data[start:end] looks random
+    (windows half a window apart, at most RANDOM_SCAN_WINDOWS of them)."""
+    if end - start < SMALL_WINDOW:
+        return False
+    starts = range(start, end - SMALL_WINDOW + 1, SMALL_WINDOW // 2)
+    step = max(1, len(starts) // RANDOM_SCAN_WINDOWS)
+    return any(looks_random(data[o:o + SMALL_WINDOW]) for o in starts[::step])
+
+
+def _png_verdict(data: bytes, blocks: Sequence[Span],
+                 looks_random: Callable[[bytes], bool]) -> Optional[str]:
+    """Every chunk's CRC is checked (not only the chunks a sampled block lands
+    in). A failing chunk counts when MIN_OVERLAP sampled random bytes fall in
+    it, or a SMALL_WINDOW window wholly inside it looks random: a small damaged
+    chunk beside random image data is not encryption."""
     pos = 8
     while pos + 12 <= len(data):
         length, ctype = struct.unpack(">I4s", data[pos:pos + 8])
         end = pos + 12 + length
         if end > len(data):
             return None                        # truncated file: no verdict
-        if _covers(blocks, (pos + 8, end - 4)):
-            crc = struct.unpack(">I", data[end - 4:end])[0]
-            if zlib.crc32(data[pos + 4:end - 4]) & 0xFFFFFFFF != crc:
-                return f"PNG {ctype.decode('latin-1', 'replace')} chunk at offset {pos:,} fails its CRC"
+        crc = struct.unpack(">I", data[end - 4:end])[0]
+        if zlib.crc32(data[pos + 4:end - 4]) & 0xFFFFFFFF != crc and (
+                _covers(blocks, (pos + 8, end - 4))
+                or _random_window_in(data, pos + 8, end - 4, looks_random)):
+            return f"PNG {ctype.decode('latin-1', 'replace')} chunk at offset {pos:,} fails its CRC"
         if ctype == b"IEND":
             break
         pos = end
@@ -374,11 +556,47 @@ def _jpeg_scan_start(head: bytes) -> Optional[int]:
 _BAD_MARKER = re.compile(rb"\xff[\x01-\xbf]")
 
 
+def _jpeg_bad_markers(data: bytes, pos: int) -> Tuple[int, int]:
+    """Walk the image from the first scan to EOI, as a decoder would: entropy
+    data, then each marker segment by its length. Returns (FF xx pairs with xx
+    in 01..BF found inside entropy data, offset of the first one or -1).
+    Such a pair never occurs in a valid JPEG; random bytes hold about one per
+    343 bytes."""
+    bad, first, n = 0, -1, len(data)
+    while pos < n:
+        at = data.find(b"\xff", pos)
+        if at < 0 or at + 1 >= n:
+            break
+        nxt = data[at + 1]
+        if nxt == 0x00 or 0xD0 <= nxt <= 0xD7 or nxt == 0xFF:
+            pos = at + 1 if nxt == 0xFF else at + 2   # stuffing, restart, fill
+            continue
+        if nxt <= 0xBF:
+            bad += 1
+            first = at if first < 0 else first
+            pos = at + 2
+            continue
+        if nxt == 0xD9:
+            break                              # EOI: the image ends here
+        if at + 4 > n:
+            break
+        pos = at + 2 + struct.unpack(">H", data[at + 2:at + 4])[0]  # DHT, SOS, DRI ...
+    return bad, first
+
+
 def _jpeg_verdict(fh: BinaryIO, head: bytes, blocks: Sequence[Span],
-                  image_end: Optional[int]) -> Optional[str]:
+                  image_end: Optional[int], size: int) -> Optional[str]:
     scan = _jpeg_scan_start(head)
     if scan is None:
         return None
+    if size <= MAX_FULL_READ:
+        # The whole image is walked, so small chunks between the samples count.
+        fh.seek(0)
+        data = fh.read(image_end if image_end is not None else size)
+        bad, first = _jpeg_bad_markers(data, scan)
+        if bad >= JPEG_MIN_BAD_MARKERS:
+            return (f"random bytes inside the JPEG image data from offset {first:,} "
+                    f"({bad} byte pairs no JPEG encoder writes)")
     for b in blocks:
         if b[0] < scan or (image_end is not None and b[1] > image_end):
             continue
@@ -472,18 +690,24 @@ def check(path: Path, fmt: str, ext: str, size: int, head: bytes,
     try:
         with path.open("rb") as fh:
             blocks = random_blocks(fh, size, head, looks_random)
-            if not blocks:
+            if fmt == "zip":
+                # Judged by structure: every member is checked even when no
+                # sampled block looks random.
+                return _zip_verdict(path, blocks, size, looks_random)
+            if not blocks and fmt != "jpeg":
                 return None
             if text:
                 return f"random bytes inside a text file at offset {blocks[0][0]:,}"
-            if fmt == "zip":
-                return _zip_verdict(path, blocks, size)
             if fmt == "jpeg":
                 end = None
                 if size <= MAX_FULL_READ:
                     fh.seek(0)
                     end = image_end(fh.read(), "jpeg")
-                return _jpeg_verdict(fh, head, blocks, end)
+                return _jpeg_verdict(fh, head, blocks, end, size)
+            if fmt == "png" and size <= MAX_FULL_READ:
+                # Every chunk is checked even when no sampled block looks random.
+                fh.seek(0)
+                return _png_verdict(fh.read(), blocks, looks_random)
             if size > MAX_FULL_READ:
                 return None
             fh.seek(0)
@@ -491,7 +715,7 @@ def check(path: Path, fmt: str, ext: str, size: int, head: bytes,
     except OSError:
         return None
     verdicts: Dict[str, Callable[[bytes, Sequence[Span]], Optional[str]]] = {
-        "pdf": _pdf_verdict, "png": _png_verdict, "ole": _ole_verdict}
+        "pdf": _pdf_verdict, "ole": _ole_verdict}
     return verdicts[fmt](data, blocks)
 
 

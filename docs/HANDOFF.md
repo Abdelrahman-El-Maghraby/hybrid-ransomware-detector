@@ -17,6 +17,13 @@
   overlap rule. 0/700 + 0/700 false positives on generated documents, 0 on
   real benign files, detection 143/143 on real documents for the two main
   simulator patterns. Full suite: 2691 passed, 88 skipped.
+- 2026-12-14, on the owner's request ("fix them"): every ZIP member is checked
+  (not only sampled ones), bzip2 and LZMA members are decompressed with a
+  zip-bomb cap (`ZIP_OUTPUT_BUDGET` 256 MiB, new), a failing member needs a
+  random 1 KiB window, the directory is parsed strictly with a fallback walk;
+  PNG chunks and JPEG scan data are checked in full. 1 % pattern on 143 real
+  documents: 142/143; 0 false positives kept. Numbers in
+  `docs/PARTIAL_ENCRYPTION.md`.
 - Not merged; draft PR for the owner's review.
 
 - Status: active, Stage 5. Stage 4, parts 5.1 to 5.5 and the AppleDouble fix (#89) are merged into main (2026-12-10). Part 5.6 is PR #91, not merged; 5.7 to 5.12 are not started.
