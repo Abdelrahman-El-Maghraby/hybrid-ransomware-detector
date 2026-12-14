@@ -167,23 +167,31 @@ def test_partly_encrypted_file_is_found(tmp_path):
 
 
 def test_random_bytes_that_happen_to_look_like_pgp_still_count(tmp_path):
-    """About 1 in 2,000 random buffers starts like a PGP packet. A plain file
-    overwritten with such bytes is still damaged; a real container that changed
-    is not."""
+    """Bytes that start with a real OpenPGP session-key packet, written over a
+    plain file, still count as damage: ransomware can write one on purpose, and
+    with the older one-byte check about 1 random buffer in 2,000 also passed. A
+    real container that changed is not damage. (A fixed real header, not a
+    search through random buffers: with the strict check none passes.)"""
     from detectors.file_integrity import encrypted_container_format
-    lucky = next(b for b in iter(lambda: os.urandom(len(TEXT)), None)
-                 if encrypted_container_format(b))
-    assert not R._looks_encrypted(lucky)
+
+    # gpg -c's first packet (AES-256, iterated S2K) and the next packet's tag.
+    skesk = bytes.fromhex("8c0d0409030aa9f637a0018216faffd2")
+
+    def lucky() -> bytes:
+        return skesk + os.urandom(len(TEXT) - len(skesk))
+
+    first = lucky()
+    assert encrypted_container_format(first) == "pgp"
+    assert not R._looks_encrypted(first)
     root = tmp_path / "docs"
     root.mkdir()
     plain, sealed = root / "plain.txt", root / "sealed.gpg"
     plain.write_bytes(TEXT)
-    sealed.write_bytes(lucky)
+    sealed.write_bytes(first)
     s = store(tmp_path)
     s.baseline([str(root)])
-    plain.write_bytes(lucky)
-    sealed.write_bytes(next(b for b in iter(lambda: os.urandom(len(TEXT)), None)
-                            if encrypted_container_format(b)))
+    plain.write_bytes(first)
+    sealed.write_bytes(lucky())
     items = s.damaged([str(root)])
     assert [(Path(i.path).name, i.state) for i in items] == [("plain.txt", "partial")]
 
