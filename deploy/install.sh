@@ -22,7 +22,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-hostname_="$(hostname -f 2>/dev/null || hostname 2>/dev/null || echo localhost)"
+hostname_=""
 port=""
 cert=""
 key=""
@@ -58,6 +58,7 @@ fi
 secrets_dir="${AEGIS_SECRETS_DIR:-./deploy/secrets}"
 tls_dir="${AEGIS_TLS_DIR:-./deploy/tls}"
 port="${port:-${AEGIS_HTTPS_PORT:-8443}}"
+hostname_="${hostname_:-${AEGIS_HOSTNAME:-$(hostname -f 2>/dev/null || hostname 2>/dev/null || echo localhost)}}"
 case "$port" in ''|*[!0-9]*) die "--port must be a number" ;; esac
 case "$hostname_" in *[!A-Za-z0-9.:-]*|'') die "--hostname has characters a certificate name cannot hold" ;; esac
 
@@ -113,6 +114,7 @@ echo "Secrets: $secrets_dir (${made:+new:$made}${made:-all kept})"
 
 # 2. TLS
 mkdir -p "$tls_dir"
+chmod 0755 "$tls_dir"                # mounted as a folder: uid 10003 (the proxy) must open it
 if [ -n "$cert$key" ]; then
   [ -f "$cert" ] && [ -f "$key" ] || die "--cert and --key must both name existing PEM files"
   cp -- "$cert" "$tls_dir/cert.pem"
@@ -137,6 +139,7 @@ chmod 0644 "$tls_dir"/*.pem
 cat > "$env_file" <<EOF
 # Written by deploy/install.sh; read with: docker compose --env-file $env_file ...
 AEGIS_HTTPS_PORT=$port
+AEGIS_HOSTNAME=$hostname_
 AEGIS_SECRETS_DIR=$secrets_dir
 AEGIS_TLS_DIR=$tls_dir
 EOF
@@ -153,15 +156,16 @@ need_docker
 compose up -d --build --wait
 code=""
 if command -v curl >/dev/null 2>&1; then
+  curl_err="$(mktemp)"; trap 'rm -f -- "$curl_err"' EXIT
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     code="$(curl -sS -o /dev/null -w '%{http_code}' --cacert "$tls_dir/cert.pem" \
       --resolve "$hostname_:$port:127.0.0.1" \
       -H "Authorization: Bearer $(cat "$secrets_dir/api_token")" \
-      "https://$hostname_:$port/ready" 2>/dev/null || true)"
+      "https://$hostname_:$port/ready" 2>"$curl_err" || true)"
     [ "$code" = 200 ] && break
     sleep 3
   done
-  [ "$code" = 200 ] || die "the services started but GET /ready answered '${code:-nothing}' (see: docker compose --env-file $env_file logs)"
+  [ "$code" = 200 ] || { cat -- "$curl_err" >&2; die "the services started but GET /ready answered '${code:-nothing}' (see: docker compose --env-file $env_file logs)"; }
 fi
 cat <<EOF
 

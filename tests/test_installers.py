@@ -118,7 +118,8 @@ def test_the_server_install_prepares_secrets_and_tls_once_and_keeps_them(tmp_pat
     assert (tmp_path / "secrets" / "virustotal_api_key").read_bytes() == b""
     assert os.stat(tmp_path / "secrets").st_mode & 0o777 == 0o700
     settings = (tmp_path / "install.env").read_text()
-    assert "AEGIS_HTTPS_PORT=9443" in settings
+    assert "AEGIS_HTTPS_PORT=9443" in settings and "AEGIS_HOSTNAME=aegis.test" in settings
+    assert os.stat(tmp_path / "tls").st_mode & 0o777 == 0o755     # the proxy (uid 10003) opens it
     cert = subprocess.run(["openssl", "x509", "-in", str(tmp_path / "tls" / "cert.pem"),
                            "-noout", "-text"], capture_output=True, text=True, check=True).stdout
     assert "DNS:aegis.test" in cert and "DNS:localhost" in cert
@@ -130,7 +131,8 @@ def test_the_server_install_prepares_secrets_and_tls_once_and_keeps_them(tmp_pat
     assert again.returncode == 0, again.stderr
     assert (tmp_path / "secrets" / "api_token").read_text() == api
     assert "existing certificate" in again.stdout and "all kept" in again.stdout
-    assert "AEGIS_HTTPS_PORT=9443" in (tmp_path / "install.env").read_text()
+    kept = (tmp_path / "install.env").read_text()
+    assert "AEGIS_HTTPS_PORT=9443" in kept and "AEGIS_HOSTNAME=aegis.test" in kept
 
 
 @posix_only

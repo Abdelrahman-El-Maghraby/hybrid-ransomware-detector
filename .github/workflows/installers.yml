@@ -139,9 +139,14 @@ jobs:
           curl -fsS --cacert deploy/tls/cert.pem -H "Authorization: Bearer $token" \
             -F "file=@$RUNNER_TEMP/note.txt" https://localhost:18443/scan \
             | python3 -c 'import json,sys; r=json.load(sys.stdin); print(r["verdict"], r["scan_status"]); assert r["verdict"] == "Clean"'
-          deploy/install.sh                  # again: keeps the token, the port and the certificate
+          deploy/install.sh                  # again: keeps the token, the port, the host name and the certificate
           test "$(cat deploy/secrets/api_token)" = "$token"
-          grep -q AEGIS_HTTPS_PORT=18443 deploy/install.env
+          grep -q AEGIS_HTTPS_PORT=18443 deploy/install.env && grep -q AEGIS_HOSTNAME=localhost deploy/install.env
           deploy/install.sh --uninstall --purge --yes
           test ! -e deploy/secrets && test ! -e deploy/install.env
           test -z "$(docker compose ps -q 2>/dev/null)"
+      - name: Logs on failure
+        if: failure()
+        run: |
+          test -f deploy/install.env && docker compose --env-file deploy/install.env ps -a || true
+          test -f deploy/install.env && docker compose --env-file deploy/install.env logs --no-color --tail 200 || true
