@@ -52,6 +52,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple, Union
 
+from . import partial_encryption
 from .entropy import shannon_entropy
 
 PathLike = Union[str, Path]
@@ -745,6 +746,13 @@ class FileIntegrityAnalyzer:
             return res
 
         if not expected:
+            if partial_encryption.whole_text_encrypted(ext, fmt, head, looks_encrypted):
+                res.encrypted_likely = True
+                res.detail = (f"A '{ext}' text file whose content is statistically random - "
+                              f"consistent with ransomware encryption.")
+                return res
+            if self._partly_encrypted(path, fmt, ext, size, head, res):
+                return res
             res.detail = f"Detected format: {fmt} (extension '{ext}' not validated)."
             return res
 
@@ -756,6 +764,8 @@ class FileIntegrityAnalyzer:
                                  "Office document despite its extension.")
             if ext in IMAGE_EXTENSIONS:
                 self._check_image_tail(path, fmt, size, res)
+            if self._partly_encrypted(path, fmt, ext, size, head, res):
+                return res
             res.detail = res.notes[-1] if res.notes else f"Format signature OK ({fmt})."
             return res
 
@@ -771,6 +781,8 @@ class FileIntegrityAnalyzer:
             else:
                 res.notes.append(f"{fmt.upper()} content under '{ext}' - Office opens this "
                                  f"format natively (common for web exports).")
+            if self._partly_encrypted(path, fmt, ext, size, head, res):
+                return res
             res.detail = res.notes[-1]
             return res
 
@@ -789,6 +801,20 @@ class FileIntegrityAnalyzer:
         res.detail = (f"Content does not match its '{ext}' extension "
                       f"(expected {'/'.join(expected)}, found {fmt}).")
         return res
+
+    @staticmethod
+    def _partly_encrypted(path: Path, fmt: str, ext: str, size: int, head: bytes,
+                          res: IntegrityResult) -> bool:
+        """Header intact but sampled blocks further in are ciphertext (LockBit-style
+        intermittent encryption); see detectors/partial_encryption.py."""
+        reason = partial_encryption.check(path, fmt, ext, size, head, looks_random, image_end)
+        if not reason:
+            return False
+        res.encrypted_likely = True
+        res.notes.append(f"Partial/intermittent encryption: the {fmt.upper()} signature is "
+                         f"intact but {reason}.")
+        res.detail = res.notes[-1]
+        return True
 
     @staticmethod
     def _apple_metadata(path: Path, name: Optional[str], size: int) -> bool:

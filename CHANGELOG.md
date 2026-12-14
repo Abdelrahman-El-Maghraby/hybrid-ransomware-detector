@@ -102,6 +102,17 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   MinGW programs High (65) to Clean, the kernel image High (75) to Low (10),
   no other change. Disk-wide sweep of the test machine: only those files
   stopped matching; no file started matching.
+### Added (partial encryption with the header kept, Claude Duet test)
+
+- The file integrity layer now samples 4 KiB blocks across the whole file when
+  the format signature is intact, and flags LockBit/BlackCat-style intermittent
+  encryption that keeps the header: random bytes where the format forbids them
+  (text; a ZIP/Office member that no longer decompresses; outside PDF streams
+  or in a Flate stream that no longer inflates; a PNG chunk CRC; JPEG data with
+  invalid markers; OLE structure sectors and Word text). Uses the existing
+  `encrypted_likely` field and weight; a text file whose whole content is random
+  is now flagged too. Design, new defaults and measurements:
+  `docs/PARTIAL_ENCRYPTION.md`.
 
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 

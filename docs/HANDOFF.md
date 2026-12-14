@@ -38,6 +38,19 @@
   on 176,023 benign files; `docs/YARA_RULES_ENCRYPTORS.md`.
 - Not merged; the owner reviews. No existing rule, weight or threshold changed.
 
+## Claude Duet test: partial encryption with the header kept (branch dev/partial-encryption-claude-duet, from main)
+
+- New `detectors/partial_encryption.py`, called by `FileIntegrityAnalyzer`;
+  sets the existing `encrypted_likely`. Doc: `docs/PARTIAL_ENCRYPTION.md`.
+- Tests: `tests/test_partial_encryption.py` (simulators in tmp_path only).
+- Measured: 35,391 benign files, 1 newly flagged (Pillow's deliberately
+  broken PNG); simulator 364/364 for "rest after 4 KiB".
+- Full suite: 2678 passed, 88 skipped, 1 failed:
+  `test_7z_with_encrypted_names_and_unknown_password` (archive code, untouched
+  here; passed 3/3 alone and 150/150 in a loop, so it looks like a rare flaky
+  case under load, also possible on main).
+- Not merged; draft PR for the owner's review.
+
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).
 - Active agent: none. The second Claude Duet session (Claude Duet test run) finished
