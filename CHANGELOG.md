@@ -6,6 +6,13 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (MITRE ATT&CK mapping, Claude Duet test)
+
+- `docs/ATTACK_MAPPING.md`: every scoring indicator, YARA rule and runtime
+  check mapped to ATT&CK techniques (marking which draft PR adds each), plus an
+  honest list of gaps. `tests/test_attack_mapping.py` fails when an indicator
+  or rule is missing from the page. Docs and a test only; no detection change.
+
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 
 Indicator registry `2026.12.08-1`. Evidence: `docs/VERIFICATION_MATRIX.md`

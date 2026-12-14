@@ -1,5 +1,12 @@
 # Current task handoff
 
+## Branch `dev/attack-mapping-claude-duet` (Claude Duet test, from main)
+
+- `docs/ATTACK_MAPPING.md` maps indicators, YARA rules and the runtime checks
+  of all drafts (#93 to #120, marked by PR) to ATT&CK v17, with gaps.
+- `tests/test_attack_mapping.py` keeps it complete: add a row when you add an
+  indicator or a rule.
+
 - Status: active, Stage 5. Stage 4, parts 5.1 to 5.5 and the AppleDouble fix (#89) are merged into main (2026-12-10). Part 5.6 is PR #91, not merged; 5.7 to 5.12 are not started.
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).
