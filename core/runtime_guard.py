@@ -414,6 +414,17 @@ def make_stopper(config: Mapping[str, Any], system: str = "") -> Stopper:
 
     def stop(verdict: Verdict) -> Dict[str, Any]:
         from core.containment import contain_pids, record_suspended
+        if config.get("remote_guard", True):
+            # The writer is a file server (an smbd child, an SMB session on
+            # Windows): end that client's session and block it, never the server.
+            from core.remote_sessions import cut_off, sessions_for
+            sessions = sessions_for(verdict.pid, verdict.encrypted_files + verdict.notes, config)
+            if sessions is not None:
+                if not sessions:
+                    return {"stopped": [], "skipped": [f"pid {verdict.pid}: its SMB session "
+                                                       "is already gone"],
+                            "failed": [], "pids": [], "mode": "remote_cut_off", "remote": []}
+                return cut_off(sessions, config, system)
         res = contain_pids([verdict.pid], terminate=terminate, extra_protected=extra,
                            system=system, keep=keep)
         if res.pids and not terminate and state_file:
@@ -449,6 +460,26 @@ def tracker_from_config(config: Mapping[str, Any]) -> BehaviourTracker:
         window=float(config.get("runtime_guard_window_seconds") or DEFAULT_WINDOW_SECONDS),
         encrypted_files=int(config.get("runtime_guard_encrypted_files") or DEFAULT_ENCRYPTED_FILES),
         note_files=int(config.get("runtime_guard_note_files") or DEFAULT_NOTE_FILES))
+
+
+def remote_guard_from_config(config: Mapping[str, Any]) -> Optional[RuntimeGuard]:
+    """Windows with REMOTE_GUARD on: a second guard whose writers are SMB
+    sessions (core/remote_sessions.py). Elsewhere None: on Linux the file
+    server's own child process is the writer the main guard already sees."""
+    if not (config.get("runtime_guard") and config.get("remote_guard", True)):
+        return None
+    import platform as _platform
+    if _platform.system() != "Windows":
+        return None
+    dirs = guard_dirs(config)
+    if not dirs:
+        return None
+    from core.remote_sessions import SmbSessionSource
+    source = SmbSessionSource(dirs, float(config.get("remote_guard_poll_seconds") or 0.5))
+    if not source.available():
+        return None
+    return RuntimeGuard(source, tracker_from_config(config), make_stopper(config),
+                        make_on_trip(config))
 
 
 def guard_from_config(config: Mapping[str, Any]) -> Optional[RuntimeGuard]:

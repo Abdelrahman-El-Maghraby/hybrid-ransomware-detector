@@ -142,6 +142,22 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   reasons name the route. No existing weight or threshold changed; ctypes
   only, no new dependency.
 
+### Added (remote encryption over a network share, Claude Duet test)
+
+- When the runtime guard trips on a file server writing for a client (an
+  `smbd` child on Linux; an SMB session on Windows, where the kernel `System`
+  process is the writer), it ends that client's session and blocks the
+  client's address on the SMB ports instead of stopping the server
+  (`core/remote_sessions.py`, `docs/REMOTE_ENCRYPTION.md`). Linux: kills only
+  that `smbd` child and adds `iptables`/`ip6tables` rules; Windows: a second
+  guard reads `Get-SmbOpenFile`, runs `Close-SmbSession` and adds a firewall
+  rule. `--unblock-remote` removes the recorded blocks.
+- New settings: `REMOTE_GUARD`, `REMOTE_GUARD_BLOCK`, `REMOTE_GUARD_PORTS`
+  (445,139), `REMOTE_GUARD_NEVER_BLOCK`, `REMOTE_GUARD_POLL_SECONDS` (0.5),
+  `SAMBA_CONF`. Webhook: new optional `remote` key; email reason code
+  `runtime_remote_session`. No existing weight or threshold changed; no new
+  Python dependency (Samba's own `smbstatus` is used when present).
+
 ### Added (Windows shadow copies, Claude Duet test)
 
 - The ETW runtime guard also watches process starts

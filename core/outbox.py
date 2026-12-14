@@ -221,17 +221,23 @@ def runtime_alert(verdict: Any, outcome: Mapping[str, Any]) -> Dict[str, Any]:
     process = clean_text(str(getattr(verdict, "process", "") or ""), 80)
     summary = clean_text(verdict.summary(), 500) if hasattr(verdict, "summary") else ""
     first = os.path.basename(files[0]) if files else ""
-    email = {"alert_id": alert_id, "kind": "runtime", "verdict": "Critical",
-             "risk_band": "80-100", "sha256": "", "file_name": clean_text(first, 120),
+    email: Dict[str, Any] = {"alert_id": alert_id, "kind": "runtime", "verdict": "Critical",
+                             "risk_band": "80-100", "sha256": "", "file_name": clean_text(first, 120),
              "time": when, "scan_id": "", "reason_codes": ["runtime_encryption"]
              + (["runtime_ransom_note"] if notes else [])}
-    webhook = {"source": "aegis-sentinel", "alert_id": alert_id, "kind": "runtime",
+    webhook: Dict[str, Any] = {"source": "aegis-sentinel", "alert_id": alert_id, "kind": "runtime",
                "verdict": "Critical", "checked_at": when, "summary": summary,
                "process": {"pid": pid, "name": process},
                "action": {k: [clean_text(str(x), 200) for x in (outcome.get(k) or [])][:10]
                           for k in ("stopped", "skipped", "failed")},
                "mode": str(outcome.get("mode") or ""),
                "files": files[:200], "notes": notes[:20]}
+    remote = [{k: clean_text(str(r.get(k) or ""), 120) for k in
+               ("protocol", "client", "user", "session_id", "machine")}
+              for r in list(outcome.get("remote") or [])[:10] if isinstance(r, Mapping)]
+    if remote:                    # new, optional key: older receivers ignore it
+        webhook["remote"] = remote
+        email["reason_codes"].append("runtime_remote_session")
     return {"id": alert_id, "kind": "runtime", "verdict": "Critical",
             "webhook": webhook, "email": email}
 
