@@ -139,6 +139,36 @@ jobs:
           AEGIS_VSS_TEST: "1"
         run: python -m pytest -q -rs -p no:cacheprovider tests/test_runtime_etw.py tests/test_shadow_copies.py
 
+      # Guard benchmark (tools/guard_benchmark.py): the runtime guard's CPU, memory
+      # and time to stop the encryption simulator, with the exact source where the
+      # runner allows it (fanotify as root on Linux, ETW on Windows; watchdog on
+      # macOS). Non-blocking for now: the numbers are recorded in the job summary
+      # and an artifact, not judged. Same limits as the tests: throwaway files in
+      # a new temporary folder, only the simulator it started is stopped.
+      - name: Guard benchmark (non-blocking)
+        if: matrix.python == '3.12'
+        continue-on-error: true
+        env:
+          LLM_PROVIDER: none
+          PYTHONIOENCODING: utf-8
+        run: |
+          mkdir -p "$RUNNER_TEMP/guard-benchmark"
+          out="$RUNNER_TEMP/guard-benchmark/guard-benchmark-${{ runner.os }}.json"
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            sudo -E env "PATH=$PATH" "$(command -v python)" tools/guard_benchmark.py --json "$out" | tee "$RUNNER_TEMP/bench.txt"
+          else
+            python tools/guard_benchmark.py --json "$out" | tee "$RUNNER_TEMP/bench.txt"
+          fi
+          { echo '### Guard benchmark (${{ runner.os }})'; echo '```'; cat "$RUNNER_TEMP/bench.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the guard benchmark
+        if: matrix.python == '3.12' && always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: guard-benchmark-${{ matrix.os }}
+          path: ${{ runner.temp }}/guard-benchmark
+          if-no-files-found: ignore
+
       - name: No API or fuzz test skipped for a missing package (PR-05)
         run: |
           if grep -E "^SKIPPED .*(fastapi|hypothesis|httpx|jsonschema)" pytest.log; then

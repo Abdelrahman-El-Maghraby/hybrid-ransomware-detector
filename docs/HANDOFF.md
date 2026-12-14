@@ -1,5 +1,14 @@
 # Current task handoff
 
+## Branch `dev/guard-benchmark-claude-duet` (Claude Duet test, on the VSS PR)
+
+- Built: `tools/guard_benchmark.py` (idle, load and detect phases),
+  `tests/test_guard_benchmark.py` (short watchdog run: report complete, zero
+  false trips, simulator stopped), a non-blocking CI step on Python 3.12 per
+  OS that uploads `guard-benchmark-<os>`, and docs section 4.1 of
+  `docs/RUNTIME_PROTECTION.md` with the container baseline.
+- Next: after a few weeks of CI runs, decide whether to gate on a limit.
+
 ## Branch `dev/windows-vss-claude-duet` (Claude Duet test, stacked on the ETW PR)
 
 - Built: shadow-deletion trip in `core/runtime_etw.py` (process starts +

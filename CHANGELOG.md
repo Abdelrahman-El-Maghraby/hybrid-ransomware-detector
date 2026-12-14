@@ -6,6 +6,16 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (guard benchmark, Claude Duet test)
+
+- `tools/guard_benchmark.py`: measures the runtime guard's CPU, memory and
+  time per batch of events while idle and under an ordinary office-file
+  workload (false trips must be zero), and the time from the first encrypted
+  file to the stop of the harmless simulator. Throwaway files only; only the
+  simulator it starts may be stopped. CI runs it as a non-blocking step with
+  Python 3.12 on each OS and uploads the JSON. No new dependency; no detection
+  weight, threshold, rule or schema changed.
+
 ### Added (Windows shadow copies, Claude Duet test)
 
 - The ETW runtime guard also watches process starts

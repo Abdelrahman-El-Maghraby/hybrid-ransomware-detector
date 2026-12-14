@@ -1,0 +1,38 @@
+"""tools/guard_benchmark.py: a short run produces the full report, ordinary
+office work trips nothing, and the encryption simulator is stopped. Throwaway
+files in new temporary folders only; only the simulator may be stopped."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+import guard_benchmark as B  # noqa: E402
+
+
+def test_memory_reading_works_here():
+    rss = B.rss_bytes()
+    assert (rss["now"] or rss["peak"] or 0) > 10 * 1048576
+
+
+def test_a_short_benchmark_reports_every_phase(tmp_path, capsys):
+    out = tmp_path / "bench.json"
+    assert B.main(["--source", "watchdog", "--files", "80", "--runs", "1",
+                   "--idle-seconds", "0.5", "--load-seconds", "2", "--load-rate", "20",
+                   "--json", str(out)]) == 0
+    report = json.loads(out.read_text(encoding="utf-8"))
+    assert report["idle"]["source"] == "watchdog"
+    assert report["idle"]["cpu_percent_of_one_core"] is not None
+    load = report["load"]
+    assert load["files_written"] > 10 and not load["workload_error"]
+    assert load["false_trips"] == 0, "ordinary office work tripped the guard"
+    detect = report["detect"]
+    assert detect["stopped"] == 1, detect
+    run = detect["runs"][0]
+    assert run["encrypted_before_stop"] < 80
+    assert 0 <= run["seconds_first_encrypted_file_to_stop"] < 30
+    assert "Runtime protection benchmark (watchdog source" in capsys.readouterr().out
