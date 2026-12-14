@@ -58,6 +58,19 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 - Tests: `tests/rar_builder.py` writes multi-volume sets,
   `tests/ppt_builder.py` writes `.ppt` decks; one test also checks a deck
   saved by LibreOffice when it is installed.
+### Added (fuzzy feed importer and encryptor YARA rules, Claude Duet test)
+
+- `tools/import_fuzzy_feed.py`: builds or extends the fuzzy-signature database
+  from a MalwareBazaar CSV export (CC0) that the user downloads. Filters by
+  family, file type and first-seen date; validates TLSH and ssdeep; drops
+  near-duplicates and signatures that match a benign folder. No network
+  request. New defaults: `--limit 5000`, `--dedup 30` (TLSH distance). The
+  shipped database stays empty.
+- `rules/ransomware_encryptors.yar`: four original rules for PowerShell, Python
+  and Windows Script Host encryptors and for boot-record overwrite with a ransom
+  screen ([details](docs/YARA_RULES_ENCRYPTORS.md)). 0 matches on 176,023 benign
+  files. They score through the existing YARA weights; no existing rule, weight
+  or threshold changed.
 
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 
