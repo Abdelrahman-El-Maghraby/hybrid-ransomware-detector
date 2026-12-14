@@ -158,6 +158,41 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   `runtime_remote_session`. No existing weight or threshold changed; no new
   Python dependency (Samba's own `smbstatus` is used when present).
 
+### Added (macOS Endpoint Security helper, Claude Duet test)
+
+- `deploy/macos-es`: a C Endpoint Security client (`NOTIFY_CLOSE` modified,
+  `NOTIFY_RENAME`, `NOTIFY_EXEC` for `tmutil`/`diskutil`), packaged as a system
+  extension with a Swift host app that activates it, and `build.sh` (ad-hoc,
+  or Developer ID with provisioning profiles). Observes only.
+- `core/runtime_es.EsSource` (`RUNTIME_GUARD_SOURCE=endpointsecurity`, tried
+  first by `auto` on macOS): reads the helper's JSON lines from the system
+  extension's root-only socket, or starts the helper named by
+  `RUNTIME_ES_HELPER`. Falls back to FSEvents when it is not installed or not
+  entitled.
+- New defaults (for review): macOS recovery-inhibition patterns `tmutil
+  delete|deletelocalsnapshots|thinlocalsnapshots|disable` and `diskutil apfs
+  deleteSnapshot` trip the guard on their own. No existing weight or threshold
+  changed; no new Python dependency (the build needs the Xcode command line
+  tools).
+- Running it needs Apple's entitlement, signing and notarization:
+  `docs/MACOS_ENDPOINT_SECURITY.md`. CI builds it, checks the signature and
+  that the helper reports `not_entitled`; kernel events are not tested.
+
+### Added (macOS runtime protection without the entitlement, Claude Duet test)
+
+- `core/runtime_macos.FsEventsSource` (`RUNTIME_GUARD_SOURCE=fsevents`, picked
+  by `auto` on macOS): FSEvents for what changed, libproc in-process for who
+  wrote it (write counters, open files with their write flag, folder handles,
+  working folder), sampled every 50 ms while files change. Replaces the `lsof`
+  lookup there, which was too slow for writers that open, write and close a
+  file in milliseconds. Observes only; needs no entitlement; without root it
+  sees only the user's own processes.
+- `tools/encryption_simulator.py --walk`: overwrite each file as the folder
+  listing reaches it, keeping the folder open, as walking encryptors do.
+- New constants (documented defaults): `IDLE_INTERVAL` 1 s, `HOT_INTERVAL`
+  0.05 s, `HOT_SECONDS` 3 s, `MEMORY_SECONDS` 5 s, `MAX_CPU_SHARE` 0.25. No
+  existing weight or threshold changed; no new dependency.
+
 ### Added (Windows shadow copies, Claude Duet test)
 
 - The ETW runtime guard also watches process starts

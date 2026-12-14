@@ -493,7 +493,8 @@ def guard_from_config(config: Mapping[str, Any]) -> Optional[RuntimeGuard]:
                        "RUNTIME_GUARD_DIRS or WATCH_DIRS.")
         return None
     from core.runtime_sources import best_source
-    source = best_source(dirs, str(config.get("runtime_guard_source") or "auto"))
+    source = best_source(dirs, str(config.get("runtime_guard_source") or "auto"),
+                         es_helper=str(config.get("runtime_es_helper") or ""))
     if source is None:
         logger.warning("Runtime protection is on but no event source works here.")
         return None

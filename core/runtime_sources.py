@@ -17,10 +17,18 @@ EtwSource       Windows, administrator (core/runtime_etw.py). A real-time ETW
                 session on the Microsoft-Windows-Kernel-File provider: the
                 kernel names the process behind each write. Observes only.
 
-best_source() picks fanotify (Linux) or ETW (Windows) where it works and falls
-back to watchdog. A Windows minifilter driver (blocking) and macOS Endpoint
-Security are designed in docs/RUNTIME_PROTECTION.md; they need a signed driver
-or an Apple entitlement and are not built here.
+best_source() picks fanotify (Linux), ETW (Windows) or Endpoint Security then
+FSEvents (macOS) where they work and falls back to watchdog. A Windows
+minifilter driver (blocking) is designed in docs/RUNTIME_PROTECTION.md; it
+needs a signed driver and is not built here.
+
+EsSource        macOS, Apple's Endpoint Security entitlement, root and Full Disk
+                Access (core/runtime_es.py). The deploy/macos-es helper (system
+                extension or child process) names the process behind each
+                write. Observes only.
+FsEventsSource  macOS, no entitlement (core/runtime_macos.py). FSEvents for what
+                changed, libproc samples (write counters, open files, working
+                folder) for who wrote it; replaces the lsof lookup there.
 
 Nothing here acts on a process: sources only report who wrote what.
 """
@@ -366,9 +374,11 @@ class WatchdogSource(EventSource):
         self._observer = None
 
 
-def best_source(roots: Sequence[str], wanted: str = "auto") -> Optional[EventSource]:
+def best_source(roots: Sequence[str], wanted: str = "auto",
+                es_helper: str = "") -> Optional[EventSource]:
     """fanotify where it works (Linux, root), ETW where it works (Windows,
-    administrator), else watchdog; None if none of them."""
+    administrator), Endpoint Security then FSEvents on macOS, else watchdog;
+    None if none of them."""
     wanted = (wanted or "auto").lower()
     if wanted in ("auto", "etw") and (sys.platform == "win32" or wanted == "etw"):
         from core.runtime_etw import EtwSource
@@ -389,6 +399,25 @@ def best_source(roots: Sequence[str], wanted: str = "auto") -> Optional[EventSou
             return None
         logger.info("Runtime protection: fanotify unavailable (%s); using file events "
                     "with best-effort attribution.", fan.error)
+    if wanted in ("auto", "endpointsecurity") and (sys.platform == "darwin"
+                                                    or wanted == "endpointsecurity"):
+        from core.runtime_es import EsSource
+        es = EsSource(roots, helper=es_helper)
+        if es.available():
+            return es
+        if wanted == "endpointsecurity":
+            logger.warning("Runtime protection: Endpoint Security unavailable (%s)", es.error)
+            return None
+        logger.info("Runtime protection: Endpoint Security unavailable (%s); using "
+                    "FSEvents with sampled attribution.", es.error)
+    if wanted in ("auto", "fsevents") and (sys.platform == "darwin" or wanted == "fsevents"):
+        from core.runtime_macos import FsEventsSource
+        fse = FsEventsSource(roots)
+        if fse.available():
+            return fse
+        if wanted == "fsevents":
+            logger.warning("Runtime protection: FSEvents with libproc unavailable here")
+            return None
     if wanted in ("auto", "watchdog"):
         src = WatchdogSource(roots)
         return src if src.available() else None

@@ -381,7 +381,10 @@ CONFIG: Dict[str, Any] = {
     # (docs/RUNTIME_PROTECTION.md); no other layer's weight or threshold is used.
     "runtime_guard": _env_bool("RUNTIME_GUARD", False),
     "runtime_guard_dirs": _getenv("RUNTIME_GUARD_DIRS", ""),
-    "runtime_guard_source": _getenv("RUNTIME_GUARD_SOURCE", "auto"),   # fanotify, etw, watchdog
+    "runtime_guard_source": _getenv("RUNTIME_GUARD_SOURCE", "auto"),   # fanotify, etw, endpointsecurity, fsevents, watchdog
+    # macOS: the Endpoint Security helper to start as a child when the system
+    # extension's socket is absent (deploy/macos-es, docs/MACOS_ENDPOINT_SECURITY.md).
+    "runtime_es_helper": _getenv("RUNTIME_ES_HELPER", ""),
     "runtime_guard_window_seconds": _env_float("RUNTIME_GUARD_WINDOW_SECONDS", 10),
     "runtime_guard_encrypted_files": _env_int("RUNTIME_GUARD_ENCRYPTED_FILES", 10),
     "runtime_guard_note_files": _env_int("RUNTIME_GUARD_NOTE_FILES", 3),
