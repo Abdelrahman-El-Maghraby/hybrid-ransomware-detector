@@ -3,8 +3,9 @@
 ## Branch `claude/project-thread-0mylja`: integration of all drafts #93 to #120 (Claude Duet test, do not merge)
 
 - Purpose: prove the 28 draft PRs work together. Built from main by merging
-  each stack tip (#102, #110 with #103/#104/#109, #106, #107, #108, #111,
-  #112, #113, #114, #115, #116, #118/#119, #120, #105/#117). The original
+  each stack tip in this order: #102, #106, #107, #108, #111, #112, #114,
+  #113 (brings #103/#104/#109/#110), #115, #116, #119 (brings #118), #120,
+  #117 (brings #105). The original
   branches were not rewritten. Merge this branch only if the owner wants one
   big merge; otherwise merge the drafts in order and use this as the check.
 - Conflicts were text only (HANDOFF, CHANGELOG, README bullets, .env.example,
