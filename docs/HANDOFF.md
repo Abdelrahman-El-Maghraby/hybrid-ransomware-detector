@@ -14,10 +14,14 @@
   the ETW internal event id of the fileless check (#120 used -2, already
   EV_VSSAPI from #115; here EV_FILELESS = -4) and the runtime doc section
   number (#120's fileless section is 3.6 here, after #119's 3.5).
-- One fix pushed to an original PR: #104's recovery test searched random
-  buffers for one that passes the PGP check; with #111's strict check none
-  passes, so the search never ended. The test now uses a real gpg -c header
-  (commit on `dev/file-recovery-claude-duet`).
+- Two fixes pushed to original PRs, both test-only:
+  - #97's B1 rule test counted 23 rules outside the B1 blocks; #108 adds a
+    rule file with 4 more, so it now compares with the bundled set instead
+    (commit on `dev/5.10-yara-rules-claude-duet`).
+  - #104's recovery test searched random
+    buffers for one that passes the PGP check; with #111's strict check none
+    passes, so the search never ended. The test now uses a real gpg -c header
+    (commit on `dev/file-recovery-claude-duet`).
 
 - Status: paused for the owner's review, Stage 5. Stage 4, parts 5.1 to 5.6 and the AppleDouble fix (#89) are merged into main (`83ee95c`). Parts 5.7 (#93), 5.7b (#94), 5.8 (#95), 5.9 (#96), 5.10 (#97), 5.11 (#98) 5.12 C3 (#99) and the test fixes 5.12b (#100) and 5.12c (#101) and the docs fix 5.12d (#102) are done as Claude Duet test runs: stacked draft PRs, not reviewed, not merged. Decision 7: C1 waits on the owner's Microsoft test tenant; B2 and C2 wait for the final real-malware test. Waiting for the owner's review of #93 to #102.
 ## Branch `dev/pe-depth-claude-duet` (Claude Duet test, item 4 of 5)
