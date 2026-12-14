@@ -190,10 +190,61 @@ command's own process that is stopped (often `vssadmin.exe` or the `cmd.exe`
 that started it); the program that launched it is named in the alert by the
 process tree, and is caught by the write tracker when it starts encrypting.
 
-Limits: a deletion done through the VSS COM API directly, with no such command
-line, is not seen; a process that ends before its command line is read is
-reported in the log only. Administrators who run these commands on purpose
-should stop the guard first or use `RUNTIME_GUARD_EXCLUDE`.
+Limits: a process that ends before its command line is read is reported in
+the log only. Administrators who run these commands on purpose should stop the
+guard first or use `RUNTIME_GUARD_EXCLUDE`.
+
+### 3.3.2 Windows: shadow-copy deletion with no command line (built)
+
+`core/vss_guard.py` covers the two ways to delete shadow copies from inside a
+process, with no tell-tale command line:
+
+- **WMI.** The ETW session also enables `Microsoft-Windows-WMI-Activity`
+  (all keywords). Event 11 is logged as each WMI operation starts, with the
+  operation text and the client's process id. A *local* operation that deletes
+  a `Win32_ShadowCopy` (DeleteInstance, or ExecMethod `::Delete`) or writes or
+  calls a method on `Win32_ShadowStorage` (shrinking it makes Windows purge
+  copies) trips that client at once (reason "deleted shadow copies through WMI
+  (T1490)"). Reading shadow copies or creating one does not trip. An operation
+  that comes from another machine is logged as critical; its process is not
+  on this machine and is not stopped.
+- **VSS API** (`vssapi.dll`, `IVssBackupComponents::DeleteSnapshots`). The
+  Kernel-Process provider's image-load events (keyword 0x40, event 5) name each
+  process that loads `vssapi.dll`. Once a second the guard counts the shadow
+  copy devices (`\Device\HarddiskVolumeShadowCopyN`, read with
+  `NtQueryDirectoryObject`). When the count drops, every process that loaded
+  `vssapi.dll` in the last 5 minutes, is still running and is not on the allow
+  list trips (reason "deleted shadow copies through the VSS API (T1490)").
+
+New defaults, for the owner's review: `API_WINDOW_SECONDS` 300 (how long a
+`vssapi.dll` load counts), `COUNT_INTERVAL_SECONDS` 1, and the built-in allow
+list (`vssvc.exe`, `wbengine.exe`, `svchost.exe`, `sdclt.exe`, `srtasks.exe`,
+`rstrui.exe`, `systempropertiesprotection.exe`, `vds.exe`, `wmiprvse.exe`,
+`services.exe`, `lsass.exe`, `msmpeng.exe`, `trustedinstaller.exe`,
+`tiworker.exe`, `mrt.exe`). `VSS_API_ALLOW` adds names (third-party backup
+agents that prune their own snapshots).
+
+Limits:
+
+- Both are observations. The deletion that triggered the trip has already
+  started (WMI) or finished (API); the guard stops the process before it can
+  delete more or start encrypting.
+- The API signal is by time, not proof: a process that loaded `vssapi.dll`
+  for another reason in the last 5 minutes and is still running is stopped if
+  copies disappear for any other reason at that moment, unless it is on the
+  allow list. Windows' own purge of old copies trips nothing when no such
+  process is running.
+- A process that loads `vssapi.dll`, deletes and exits within the same second
+  is not running any more when the count drops: it is logged, not stopped.
+- Deletion by a kernel driver, or through the volume snapshot driver's IOCTLs
+  directly, is not seen.
+
+Tested on GitHub's Windows runner (administrator, `AEGIS_VSS_TEST=1`): a
+PowerShell child running `Remove-CimInstance` on a shadow copy the test made
+is stopped with the WMI reason; a Python child calling `DeleteSnapshots` on
+the test's own shadow copy through `vssapi.dll` is stopped with the API
+reason; reading shadow copies (`Get-CimInstance`, `vssadmin list shadows`) and
+making one trip nothing.
 
 ### 3.4 macOS: Endpoint Security (designed, not built)
 
@@ -262,6 +313,7 @@ blocking hook (fanotify permission events, a minifilter, Endpoint Security
 | `RUNTIME_GUARD_MODE` | `suspend` | or `terminate` |
 | `RUNTIME_GUARD_EXCLUDE` | empty | Extra process names never to stop |
 | `RUNTIME_GUARD_RESPONSE` | empty | Canary actions to run after a trip |
+| `VSS_API_ALLOW` | empty | Windows: extra program names allowed to delete shadow copies through `vssapi.dll` |
 
 ## 7. File recovery
 

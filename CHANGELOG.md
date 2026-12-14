@@ -130,6 +130,17 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   No existing weight, threshold, YARA rule or result field changed.
   Kernel-level self-protection (PPL/ELAM, BPF-LSM, Endpoint Security) is design
   only.
+### Added (shadow copy deletion through WMI or the VSS API, Claude Duet test)
+
+- The ETW guard also stops a process that deletes shadow copies with no
+  tell-tale command line (`core/vss_guard.py`): a local WMI operation that
+  deletes a `Win32_ShadowCopy` or changes `Win32_ShadowStorage`
+  (Microsoft-Windows-WMI-Activity, client process id), and a process that
+  loaded `vssapi.dll` when the number of shadow copy devices drops. New
+  defaults: `API_WINDOW_SECONDS` 300, `COUNT_INTERVAL_SECONDS` 1, a built-in
+  allow list of Windows components; new setting `VSS_API_ALLOW`. Verdict
+  reasons name the route. No existing weight or threshold changed; ctypes
+  only, no new dependency.
 
 ### Added (Windows shadow copies, Claude Duet test)
 
