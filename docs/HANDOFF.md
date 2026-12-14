@@ -1,5 +1,11 @@
 # Current task handoff
 
+## Branch `dev/demo-script-claude-duet` (Claude Duet test, on the VSS PR)
+
+- `tools/demo_guard.py` (narrated demo: stop and restore) and `docs/DEMO.md`
+  (commands and a 3-minute shot list). The owner records the video.
+- `tests/test_demo_guard.py` runs it quickly with and without a ransom note.
+
 ## Branch `dev/windows-vss-claude-duet` (Claude Duet test, stacked on the ETW PR)
 
 - Built: shadow-deletion trip in `core/runtime_etw.py` (process starts +
