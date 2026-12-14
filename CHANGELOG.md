@@ -6,6 +6,13 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (self-pentest, Claude Duet test)
+
+- `docs/SELF_PENTEST.md`: STRIDE threat model of runtime protection, file
+  recovery and the central console; six findings with severity, reproduction
+  and the PR that fixes each (#104, #117, #126); what was checked and sound;
+  residual risks.
+
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 
 Indicator registry `2026.12.08-1`. Evidence: `docs/VERIFICATION_MATRIX.md`
