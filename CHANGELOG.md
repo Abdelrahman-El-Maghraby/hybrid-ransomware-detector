@@ -17,6 +17,13 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   `encrypted_likely` field and weight; a text file whose whole content is random
   is now flagged too. Design, new defaults and measurements:
   `docs/PARTIAL_ENCRYPTION.md`.
+- ZIP, Office Open XML and OpenDocument files are judged by the container's
+  structure, never by how random their bytes look: each member a random block
+  touches must still match the size and CRC-32 its directory records, its
+  local header must still name it, and the directory must still parse and be
+  the file's own (not a nested archive's). A cut-off download is not taken for
+  encryption. False positives on intact documents with stored media: 0 of
+  1,400 generated files; detection on 143 real documents unchanged or better.
 
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 

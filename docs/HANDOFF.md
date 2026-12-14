@@ -11,6 +11,12 @@
   `test_7z_with_encrypted_names_and_unknown_password` (archive code, untouched
   here; passed 3/3 alone and 150/150 in a loop, so it looks like a rare flaky
   case under load, also possible on main).
+- 2026-12-14, on the owner's request: the ZIP-family check was rebuilt to
+  judge the container by structure (directory, local headers, per-member size
+  and CRC-32; nested-archive and truncation cases), replacing the 1 KiB
+  overlap rule. 0/700 + 0/700 false positives on generated documents, 0 on
+  real benign files, detection 143/143 on real documents for the two main
+  simulator patterns. Full suite: 2691 passed, 88 skipped.
 - Not merged; draft PR for the owner's review.
 
 - Status: active, Stage 5. Stage 4, parts 5.1 to 5.5 and the AppleDouble fix (#89) are merged into main (2026-12-10). Part 5.6 is PR #91, not merged; 5.7 to 5.12 are not started.

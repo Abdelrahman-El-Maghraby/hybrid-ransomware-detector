@@ -65,6 +65,23 @@ def _docx(random_member: int = 200_000) -> bytes:
     return buf.getvalue()
 
 
+def _xlsx() -> bytes:
+    """A workbook with a stored nested workbook (an embedded chart's data) and a
+    stored thumbnail: the shape that hid the outer directory's loss before."""
+    inner = io.BytesIO()
+    with zipfile.ZipFile(inner, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("xl/worksheets/sheet1.xml", "<row><c><v>1</v></c></row>" * 3000)
+        zf.writestr("xl/media/image1.png", os.urandom(40_000), zipfile.ZIP_STORED)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", '<?xml version="1.0"?><Types/>')
+        zf.writestr("xl/worksheets/sheet1.xml", "<row><c><v>42</v></c></row>" * 9000)
+        zf.writestr("xl/embeddings/Microsoft_Excel_Sheet1.xlsx", inner.getvalue(),
+                    zipfile.ZIP_STORED)
+        zf.writestr("docProps/thumbnail.jpeg", os.urandom(30_000), zipfile.ZIP_STORED)
+    return buf.getvalue()
+
+
 def _png(size: int = 256) -> bytes:
     pil = pytest.importorskip("PIL.Image")
     buf = io.BytesIO()
@@ -93,6 +110,7 @@ def _text() -> bytes:
 
 BENIGN = [("report.pdf", lambda: _pdf([os.urandom(300_000), b"BT /F1 12 Tf (hi) Tj ET" * 999])),
           ("letter.docx", _docx),
+          ("book.xlsx", _xlsx),
           ("photo.png", _png),
           ("photo.jpg", _jpeg),
           ("old.doc", _doc),
@@ -231,3 +249,111 @@ def test_stored_media_before_a_small_intact_directory_is_not_partial(tmp_path: P
     with zipfile.ZipFile(path) as zf:
         assert size - zf.start_dir < 1024                  # a small directory
     assert pe._zip_verdict(path, [(size - 4096, size)], size) is None
+
+
+# ------------------------------------------------- ZIP judged by its structure
+def _stored_docx(path: Path, media: int = 300_000) -> None:
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as zf:
+        zf.writestr("[Content_Types].xml", "<Types/>")
+        zf.writestr("word/document.xml", "<w:document>" + "<w:p>hi</w:p>" * 500
+                    + "</w:document>", zipfile.ZIP_DEFLATED)
+        zf.writestr("word/media/image1.png", os.urandom(media))
+
+
+def test_intact_documents_with_stored_random_media_are_never_partial(tmp_path: Path):
+    """The false positive from the integration run (about 1 such .docx in 70):
+    an intact container gives no verdict however its random bytes fall."""
+    path = tmp_path / "photos.docx"
+    for _ in range(150):
+        _stored_docx(path)
+        assert not A.analyze_file(path).encrypted_likely
+
+
+def test_a_truncated_download_is_not_taken_for_encryption(tmp_path: Path):
+    """The directory is missing because the file stops early, not because its
+    bytes were replaced: the tail is intact media, so there is no verdict."""
+    path = tmp_path / "cut.docx"
+    _stored_docx(path)
+    data = path.read_bytes()
+    path.write_bytes(data[:len(data) - 60_000])
+    assert not A.analyze_file(path).encrypted_likely
+
+
+def test_a_stored_member_that_fails_its_crc_where_it_is_random_is_flagged(tmp_path: Path):
+    path = tmp_path / "photos.docx"
+    _stored_docx(path)
+    data = path.read_bytes()
+    with zipfile.ZipFile(path) as zf:
+        media = zf.getinfo("word/media/image1.png")
+    mid = media.header_offset + 100_000
+    path.write_bytes(_xor(data, [(mid, mid + 16384)]))
+    res = A.analyze_file(path)
+    assert res.encrypted_likely
+    assert "CRC-32" in res.detail and "image1.png" in res.detail
+
+
+def test_a_garbled_local_header_is_flagged(tmp_path: Path):
+    path = tmp_path / "photos.docx"
+    _stored_docx(path)
+    data = path.read_bytes()
+    with zipfile.ZipFile(path) as zf:
+        start = zf.getinfo("word/media/image1.png").header_offset
+    # random bytes over the header and the first 8 KiB of the member
+    path.write_bytes(_xor(data, [(start, start + 8192 + 4096)]))
+    res = A.analyze_file(path)
+    assert res.encrypted_likely
+    assert "header" in res.detail or "CRC-32" in res.detail
+
+
+def test_lost_outer_directory_is_not_hidden_by_a_nested_archive(tmp_path: Path):
+    """zipfile finds the end record of a stored nested workbook once the outer
+    one is encrypted; the outer archive must still be judged as broken."""
+    data = _xlsx()
+    path = tmp_path / "book.xlsx"
+    tail = len(data) - 3000
+    path.write_bytes(_xor(data, [(tail, len(data))]))
+    res = A.analyze_file(path)
+    assert res.encrypted_likely, res.detail
+
+
+def test_a_password_protected_member_is_random_by_design(tmp_path: Path):
+    """ZIP's own encryption (flag bit 0) makes a member random on purpose."""
+    path = tmp_path / "locked.zip"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as zf:
+        zf.writestr("secret.bin", os.urandom(200_000))
+    data = bytearray(path.read_bytes())
+    for sig, flag_at in ((b"PK\x03\x04", 6), (b"PK\x01\x02", 8)):
+        at = data.find(sig)
+        data[at + flag_at] |= 0x1
+    # the data no longer matches its CRC, as with real ZipCrypto
+    data[200:4296] = os.urandom(4096)
+    path.write_bytes(bytes(data))
+    assert pe._zip_verdict(path, [(0, 4096), (4096, 8192)], len(data)) is None
+
+
+class _Stream(io.RawIOBase):
+    """A write-only stream that cannot seek, so zipfile writes data descriptors."""
+
+    def __init__(self) -> None:
+        self.data = bytearray()
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, b) -> int:  # type: ignore[override]
+        self.data += b
+        return len(b)
+
+
+def test_a_streamed_zip_with_data_descriptors_is_still_judged(tmp_path: Path):
+    out = _Stream()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as zf:  # type: ignore[arg-type]
+        zf.writestr("[Content_Types].xml", "<Types/>")
+        zf.writestr("media/a.jpg", os.urandom(200_000))
+    data = bytes(out.data)
+    path = tmp_path / "streamed.docx"
+    path.write_bytes(data)
+    assert not A.analyze_file(path).encrypted_likely
+    for pattern, spans in PATTERNS:
+        path.write_bytes(_xor(data, spans(len(data))))
+        assert A.analyze_file(path).encrypted_likely, pattern
