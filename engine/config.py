@@ -263,6 +263,10 @@ CONFIG: Dict[str, Any] = {
     "console_client_key": _getenv("CONSOLE_CLIENT_KEY", ""),
     "console_min_verdict": _getenv("CONSOLE_MIN_VERDICT", "Medium"),
     "console_heartbeat_minutes": _env_int("CONSOLE_HEARTBEAT_MINUTES", 5),
+    # Off by default: when on, the background service asks the console for a newer
+    # signed rule pack at every heartbeat and installs it after checking it against
+    # this machine's own RULEPACK_PUBLIC_KEYS (core/console_client.update_rulepack)
+    "console_rulepack_updates": _env_bool("CONSOLE_RULEPACK_UPDATES", False),
     # E-mail alerts (core/mailer.py): metadata only, SMTP with TLS; the password
     # comes from the secret store (SMTP_PASSWORD). In Docker these belong to the
     # intel service, which sends for the analysis service.

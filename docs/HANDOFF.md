@@ -1,5 +1,22 @@
 # Current task handoff
 
+## Claude Duet test: signed rule packs through the console (branch dev/console-rulepacks-claude-duet, from dev/console-docker-claude-duet)
+
+- Built: console table `rulepacks` and endpoints POST/GET `/v1/rulepacks`,
+  `/v1/rulepacks/latest`, `/v1/rulepacks/VERSION`; CLI `publish-rulepack`,
+  `list-rulepacks`; `install-console.sh --rulepack-key` / `--publish-rulepack`;
+  agent `core.console_client.update_rulepack` (opt-in
+  `CONSOLE_RULEPACK_UPDATES`, run with the heartbeat job); heartbeat field
+  `rulepack` and a new `agents.rulepack` column (added to old databases).
+- Tested locally: `tests/test_console_rulepacks.py` (publish, refusals,
+  keep-newest, body limit per path, old database, CLI, agent install once,
+  agent's own-key check, hash mismatch, off/no key, unreachable console),
+  plus a real `aegis-console serve` over HTTP with the agent installing the
+  pack and the heartbeat reporting it.
+- Docker part runs only in CI (`console-docker.yml`). Not merged; for review:
+  the new defaults `CONSOLE_RULEPACK_UPDATES=false`,
+  `AEGIS_CONSOLE_RULEPACKS_KEEP=5`, the 50 MiB upload limit on that one path.
+
 ## Claude Duet test: console in Docker (branch dev/console-docker-claude-duet, from dev/console-hardening-claude-duet)
 
 - Built: `docker-compose.console.yml`, `deploy/install-console.sh`, the console

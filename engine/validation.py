@@ -179,6 +179,10 @@ def _console(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> 
             errors.append(f"{name}: no such file {path}")
     if key and not cert:
         errors.append("CONSOLE_CLIENT_KEY is set without CONSOLE_CLIENT_CERT")
+    if cfg.get("console_rulepack_updates") and not [
+            k for k in (cfg.get("rulepack_public_keys") or []) if str(k).strip()]:
+        errors.append("CONSOLE_RULEPACK_UPDATES needs RULEPACK_PUBLIC_KEYS: a rule pack from "
+                      "the console is installed only if this machine trusts its signer")
     if (ca or cert) and url.lower().startswith("http://"):
         warnings.append("CONSOLE_CA_FILE / CONSOLE_CLIENT_CERT have no effect on a plain "
                         "http CONSOLE_URL")

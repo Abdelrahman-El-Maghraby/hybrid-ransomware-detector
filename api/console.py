@@ -27,6 +27,11 @@ Endpoints
     GET  /health              liveness (no token)
     POST /v1/events           agent token: one alert (JSON, at most 256 KiB)
     POST /v1/heartbeat        agent token: the machine's status
+    POST /v1/rulepacks        admin token: publish a signed rule pack (the archive
+                              as the body, its base64 signature in X-Rulepack-Signature)
+    GET  /v1/rulepacks        admin token: the stored packs, newest first
+    GET  /v1/rulepacks/latest agent token: version, SHA-256 and size of the newest pack
+    GET  /v1/rulepacks/VER    agent token: one pack (signature in X-Rulepack-Signature)
     GET  /v1/agents           admin token: every agent and when it was last seen
     GET  /v1/events           admin token: alerts, newest first
                               (?agent=NAME&kind=KIND&min_verdict=High&limit=100)
@@ -148,7 +153,15 @@ class ConsoleStore:
                 payload TEXT NOT NULL, UNIQUE (agent_id, alert_id));
             CREATE INDEX IF NOT EXISTS events_received ON events (received);
             CREATE INDEX IF NOT EXISTS events_agent ON events (agent_id, id);
+            CREATE TABLE IF NOT EXISTS rulepacks (
+                version TEXT PRIMARY KEY, sha256 TEXT NOT NULL, size INTEGER NOT NULL,
+                signature TEXT NOT NULL, signer TEXT NOT NULL, uploaded REAL NOT NULL,
+                data BLOB NOT NULL);
         """)
+        # 4.9: agents report their active rule pack (a database made before has no column)
+        columns = {r[1] for r in self._db.execute("PRAGMA table_info(agents)")}
+        if "rulepack" not in columns:
+            self._db.execute("ALTER TABLE agents ADD COLUMN rulepack TEXT NOT NULL DEFAULT ''")
         self._db.commit()
         try:
             os.chmod(self.path, 0o600)
@@ -195,11 +208,11 @@ class ConsoleStore:
             status_json = json.dumps({"status_too_large": True})
         with self._lock:
             self._db.execute("UPDATE agents SET last_seen=?, host=?, platform=?, version=?, "
-                             "status=? WHERE id=?",
+                             "status=?, rulepack=? WHERE id=?",
                              (time.time(), _text(body.get("host"), "host"),
                               _text(body.get("platform"), "platform"),
                               _text(body.get("engine_version"), "version"), status_json,
-                              agent_id))
+                              _text(body.get("rulepack"), "version"), agent_id))
             self._db.commit()
 
     def agents(self) -> List[Dict[str, Any]]:
@@ -208,7 +221,7 @@ class ConsoleStore:
                 "SELECT a.name, a.revoked, a.created, a.last_seen, a.host, a.platform, "
                 "a.version, a.status, (SELECT COUNT(*) FROM events e WHERE e.agent_id=a.id), "
                 "(SELECT COUNT(*) FROM events e WHERE e.agent_id=a.id "
-                " AND e.verdict IN ('High', 'Critical')) FROM agents a ORDER BY a.name"
+                " AND e.verdict IN ('High', 'Critical')), a.rulepack FROM agents a ORDER BY a.name"
             ).fetchall()
         out = []
         for r in rows:
@@ -219,8 +232,53 @@ class ConsoleStore:
             out.append({"name": r[0], "revoked": bool(r[1]), "created": r[2],
                         "last_seen": r[3] or None, "host": r[4], "platform": r[5],
                         "engine_version": r[6], "status": status, "alerts": r[8],
-                        "high_alerts": r[9]})
+                        "high_alerts": r[9], "rulepack": r[10]})
         return out
+
+    # ------------------------------------------------------------ rule packs
+    def add_rulepack(self, data: bytes, signature: str, public_keys: List[str],
+                     keep: int = 5) -> Dict[str, Any]:
+        """Store a signed rule pack for the agents. It must verify against the
+        console's own trusted keys (AEGIS_CONSOLE_RULEPACK_PUBLIC_KEYS) and be newer
+        than every pack stored; only the newest `keep` are kept. Agents verify it
+        again against their own keys before installing (core/rulepack.py)."""
+        from core.rulepack import RulePackError, _version_key, verify_pack_bytes
+        checked = verify_pack_bytes(data, signature, public_keys)
+        version = str(checked["manifest"]["version"])
+        digest = hashlib.sha256(data).hexdigest()
+        with self._lock:
+            stored = [r[0] for r in self._db.execute("SELECT version FROM rulepacks")]
+            newest = max(stored, key=_version_key, default="")
+            if newest and _version_key(version) <= _version_key(newest):
+                raise RulePackError(f"pack {version} is not newer than {newest}, the newest "
+                                    "the console holds (publish a signed rollback instead)")
+            self._db.execute("INSERT INTO rulepacks (version, sha256, size, signature, signer, "
+                             "uploaded, data) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                             (version, digest, len(data), str(signature).strip(),
+                              checked["signer"], time.time(), sqlite3.Binary(data)))
+            old = sorted(stored + [version], key=_version_key)[:-max(1, int(keep or 1))]
+            for v in old:
+                self._db.execute("DELETE FROM rulepacks WHERE version=?", (v,))
+            self._db.commit()
+        return {"version": version, "sha256": digest, "size": len(data),
+                "signer": checked["signer"], "files": len(checked["files"])}
+
+    def rulepacks(self) -> List[Dict[str, Any]]:
+        """The stored packs, newest first (metadata only)."""
+        from core.rulepack import _version_key
+        with self._lock:
+            rows = self._db.execute("SELECT version, sha256, size, signer, uploaded "
+                                    "FROM rulepacks").fetchall()
+        out = [{"version": r[0], "sha256": r[1], "size": r[2], "signer": r[3],
+                "uploaded": r[4]} for r in rows]
+        return sorted(out, key=lambda x: _version_key(x["version"]), reverse=True)
+
+    def rulepack(self, version: str) -> Optional[Tuple[bytes, str, str]]:
+        """(pack bytes, base64 signature, sha256) of one stored pack, or None."""
+        with self._lock:
+            row = self._db.execute("SELECT data, signature, sha256 FROM rulepacks "
+                                   "WHERE version=?", (version,)).fetchone()
+        return (bytes(row[0]), str(row[1]), str(row[2])) if row else None
 
     # ------------------------------------------------------------ events
     def add_event(self, agent_id: int, payload: Dict[str, Any]) -> bool:
@@ -395,6 +453,71 @@ class _ConsoleAuth:
         return agent
 
 
+def _rulepack_keys() -> List[str]:
+    return [k.strip() for k in os.getenv("AEGIS_CONSOLE_RULEPACK_PUBLIC_KEYS", "").split(",")
+            if k.strip()]
+
+
+def _rulepack_routes(app: Any, store: ConsoleStore, require_admin: Any, require_agent: Any) -> None:
+    """Signed rule packs: admins publish, agents fetch (docs/CONSOLE.md)."""
+    from fastapi import Header, HTTPException, Request
+    from fastapi.responses import Response
+
+    from api.limits import env_number
+    from core.rulepack import RulePackError, check_version
+    rulepack_keys = _rulepack_keys()
+    rulepacks_keep = max(1, int(env_number("AEGIS_CONSOLE_RULEPACKS_KEEP", 5)))
+
+    @app.post("/v1/rulepacks", status_code=201)
+    async def post_rulepack(request: Request, authorization: str = Header(default=""),
+                            x_rulepack_signature: str = Header(default="")):
+        require_admin(request, authorization)
+        if not rulepack_keys:
+            raise HTTPException(status_code=503, detail="rule pack distribution is off: set "
+                                "AEGIS_CONSOLE_RULEPACK_PUBLIC_KEYS on the console")
+        if not x_rulepack_signature.strip():
+            raise HTTPException(status_code=400, detail="send the pack's detached signature "
+                                "(the base64 text of PACK.sig) in X-Rulepack-Signature")
+        data = await request.body()
+        try:
+            info = store.add_rulepack(data, x_rulepack_signature, rulepack_keys, rulepacks_keep)
+        except RulePackError as e:
+            code = 409 if "not newer" in str(e) else 422
+            raise HTTPException(status_code=code, detail=str(e)) from None
+        logger.warning("Console: rule pack %s published (signed by %s)", info["version"],
+                       info["signer"], extra={"event": "console_rulepack_published",
+                                              "version": info["version"]})
+        return info
+
+    @app.get("/v1/rulepacks")
+    def get_rulepacks(request: Request, authorization: str = Header(default="")):
+        require_admin(request, authorization)
+        return {"rulepacks": store.rulepacks()}
+
+    @app.get("/v1/rulepacks/latest")
+    def get_latest_rulepack(request: Request, authorization: str = Header(default="")):
+        require_agent(request, authorization)
+        packs = store.rulepacks()
+        if not packs:
+            raise HTTPException(status_code=404, detail="no rule pack published")
+        return {k: packs[0][k] for k in ("version", "sha256", "size")}
+
+    @app.get("/v1/rulepacks/{version}")
+    def get_rulepack(version: str, request: Request, authorization: str = Header(default="")):
+        require_agent(request, authorization)
+        try:
+            check_version(version)
+        except RulePackError:
+            raise HTTPException(status_code=404, detail="no such rule pack") from None
+        found = store.rulepack(version)
+        if found is None:
+            raise HTTPException(status_code=404, detail="no such rule pack")
+        data, signature, digest = found
+        return Response(content=data, media_type="application/gzip",
+                        headers={"X-Rulepack-Signature": signature, "X-Rulepack-SHA256": digest,
+                                 "Cache-Control": "no-store"})
+
+
 def create_app(store: ConsoleStore, admin_token: str, keep_days: float = 90.0):
     from fastapi import FastAPI, Header, HTTPException, Request
     from fastapi.responses import HTMLResponse
@@ -408,7 +531,9 @@ def create_app(store: ConsoleStore, admin_token: str, keep_days: float = 90.0):
     app = FastAPI(title="Aegis Sentinel console", docs_url=None, redoc_url=None,
                   openapi_url=None)
     app.state.store = store
-    app.add_middleware(BodyLimit, max_bytes=MAX_EVENT_BYTES)
+    from core.rulepack import MAX_PACK_BYTES
+    # the one larger body: a signed rule pack an admin publishes (core/rulepack.py limit)
+    app.add_middleware(BodyLimit, max_bytes=MAX_EVENT_BYTES, paths={"/v1/rulepacks": MAX_PACK_BYTES})
     app.add_middleware(RateLimit, buckets=TokenBuckets(
         env_number("AEGIS_CONSOLE_IP_RATE_PER_MINUTE", 600),
         int(env_number("AEGIS_CONSOLE_IP_BURST", 100))), trust_proxy=trust_proxy)
@@ -460,6 +585,8 @@ def create_app(store: ConsoleStore, admin_token: str, keep_days: float = 90.0):
         store.heartbeat(agent_id, await json_body(request))
         return {"ok": True}
 
+    _rulepack_routes(app, store, require_admin, require_agent)
+
     @app.get("/v1/agents")
     def get_agents(request: Request, authorization: str = Header(default="")):
         require_admin(request, authorization)
@@ -503,7 +630,8 @@ def render_overview(agents: List[Dict[str, Any]], events: List[Dict[str, Any]]) 
         protections = ", ".join(sorted(k for k, v in (a["status"] or {}).items() if v is True))
         rows.append(f"<tr class='{state}'><td>{e(a['name'])}</td><td>{e(state)}</td>"
                     f"<td>{e(a['host'])}</td><td>{e(a['platform'])}</td>"
-                    f"<td>{e(a['engine_version'])}</td><td>{e(_when(a['last_seen']))}</td>"
+                    f"<td>{e(a['engine_version'])}</td><td>{e(a.get('rulepack') or '-')}</td>"
+                    f"<td>{e(_when(a['last_seen']))}</td>"
                     f"<td>{a['high_alerts']}</td><td>{a['alerts']}</td>"
                     f"<td>{e(protections)}</td></tr>")
     ev = []
@@ -525,7 +653,7 @@ th{{background:#f3f5f7}} .silent td:nth-child(2){{color:#9a6700}}
 <h1>Aegis Sentinel console</h1>
 <h2>Machines ({len(agents)})</h2>
 <table><tr><th>Name</th><th>State</th><th>Host</th><th>Platform</th><th>Version</th>
-<th>Last seen</th><th>High/Critical</th><th>Alerts</th><th>Protections on</th></tr>
+<th>Rule pack</th><th>Last seen</th><th>High/Critical</th><th>Alerts</th><th>Protections on</th></tr>
 {''.join(rows) or '<tr><td colspan=9>No agent yet: aegis-console add-agent NAME</td></tr>'}
 </table>
 <h2>Latest alerts</h2>
@@ -606,6 +734,35 @@ def check_bind(host: str, tls: Dict[str, Any], allow_plain: bool) -> None:
 
 
 # ---------------------------------------------------------------- command line
+def _publish_rulepack(store: ConsoleStore, args: argparse.Namespace) -> int:
+    from api.limits import env_number
+    from core.rulepack import MAX_PACK_BYTES, RulePackError
+    keys = _rulepack_keys()
+    if not keys:
+        print("error: set AEGIS_CONSOLE_RULEPACK_PUBLIC_KEYS (the publisher's public key) "
+              "first", file=sys.stderr)
+        return 1
+    try:
+        if args.pack == "-":
+            if not args.signature and not args.signature_b64:
+                print("error: a pack read from standard input needs --signature or "
+                      "--signature-b64", file=sys.stderr)
+                return 1
+            data = sys.stdin.buffer.read(MAX_PACK_BYTES + 1)
+        else:
+            data = Path(args.pack).read_bytes()
+        signature = args.signature_b64 or Path(args.signature or f"{args.pack}.sig").read_text()
+        info = store.add_rulepack(data, signature, keys,
+                                  int(env_number("AEGIS_CONSOLE_RULEPACKS_KEEP", 5)))
+    except (OSError, RulePackError) as e:
+        print(f"error: rule pack not published: {e}", file=sys.stderr)
+        return 1
+    print(f"Rule pack {info['version']} published ({info['files']} file(s), signed by "
+          f"{info['signer']}). Agents with CONSOLE_RULEPACK_UPDATES=true install it at their "
+          "next check.")
+    return 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="aegis-console",
                                      description="Central console for Aegis Sentinel agents")
@@ -616,6 +773,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     rev = sub.add_parser("revoke-agent", help="cut an agent off")
     rev.add_argument("name")
     sub.add_parser("list-agents", help="list agents and when they were last seen")
+    pub = sub.add_parser("publish-rulepack", help="store a signed rule pack for the agents "
+                         "(checked against AEGIS_CONSOLE_RULEPACK_PUBLIC_KEYS)")
+    pub.add_argument("pack", help="the pack archive, or - to read it from standard input")
+    sig = pub.add_mutually_exclusive_group()
+    sig.add_argument("--signature", default="", help="its signature file (default PACK.sig)")
+    sig.add_argument("--signature-b64", default="", help="the signature's base64 text")
+    sub.add_parser("list-rulepacks", help="list the rule packs the console holds")
     serve = sub.add_parser("serve", help="run the console (127.0.0.1:8766 by default)")
     serve.add_argument("--host", default=os.getenv("AEGIS_CONSOLE_HOST", "127.0.0.1"))
     serve.add_argument("--port", type=int, default=int(os.getenv("AEGIS_CONSOLE_PORT", "8766")))
@@ -648,6 +812,13 @@ def main(argv: Optional[List[str]] = None) -> int:
             for a in store.agents():
                 print(f"{a['name']:<24} {'revoked' if a['revoked'] else 'active':<8} "
                       f"last seen {_when(a['last_seen'])}  alerts {a['alerts']}")
+            return 0
+        if args.command == "publish-rulepack":
+            return _publish_rulepack(store, args)
+        if args.command == "list-rulepacks":
+            for p in store.rulepacks():
+                print(f"{p['version']:<16} {p['size']:>10} bytes  signed by {p['signer']}  "
+                      f"published {_when(p['uploaded'])}")
             return 0
         import uvicorn
 

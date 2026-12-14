@@ -141,6 +141,40 @@ CONSOLE_URL=https://console.example.org
 CONSOLE_TOKEN=agt_...
 ```
 
+## Signed rule packs through the console
+
+The console can hand out the signed rule packs of
+[RULE_PACKS.md](RULE_PACKS.md), so machines get new YARA rules and fuzzy
+signatures without someone copying a file to each one. It is off on both sides
+until it is switched on.
+
+1. On the console, trust the publisher's public key:
+   `AEGIS_CONSOLE_RULEPACK_PUBLIC_KEYS=<base64 key>` (in Docker:
+   `deploy/install-console.sh --rulepack-key <base64 key>`).
+2. Publish a signed pack, as an admin:
+   ```bash
+   deploy/install-console.sh --publish-rulepack aegis-rules-2026.12.14.tar.gz   # Docker; the .sig beside it
+   aegis-console publish-rulepack aegis-rules-2026.12.14.tar.gz                  # without Docker
+   curl --cacert console.pem -H "Authorization: Bearer $ADMIN" \
+        -H "X-Rulepack-Signature: $(cat aegis-rules-2026.12.14.tar.gz.sig)" \
+        --data-binary @aegis-rules-2026.12.14.tar.gz https://console.example.org/v1/rulepacks
+   ```
+   The console refuses a pack whose signature does not match one of its keys,
+   a tampered pack, and a version that is not newer than the newest it holds
+   (a replay of older rules; publish a signed rollback instead). It keeps the
+   newest `AEGIS_CONSOLE_RULEPACKS_KEEP` (5).
+3. On each machine: `CONSOLE_RULEPACK_UPDATES=true` and
+   `RULEPACK_PUBLIC_KEYS=<the same publisher key>`. At every heartbeat the
+   background service asks for the newest pack and installs it only if it is
+   newer than the one in use.
+
+The machine checks the pack again with its **own** keys, the SHA-256 the
+console announced, every file's hash and the version order, exactly as
+`--update-rules` does. So a console that trusts an extra key, or someone who
+stole the admin token, cannot push rules a machine does not trust. A running
+scanner uses the new rules from its next scan. The heartbeat reports the pack
+in use, and the overview shows it per machine.
+
 ## What the agents send
 
 | Alert | Sent to the console |
@@ -162,7 +196,11 @@ heartbeat or alert came from it for 15 minutes.
 | `GET /health` | none | liveness |
 | `POST /v1/events` | agent | store one alert (JSON object with `alert_id`, at most 256 KiB); a repeat of the same `alert_id` from the same agent is accepted and not stored twice |
 | `POST /v1/heartbeat` | agent | the machine's status |
-| `GET /v1/agents` | admin | every agent, last seen, alert counts |
+| `POST /v1/rulepacks` | admin | publish a signed rule pack: the archive as the body (at most 50 MiB), the base64 signature in `X-Rulepack-Signature`; 503 when no publisher key is set, 409 when not newer |
+| `GET /v1/rulepacks` | admin | the packs the console holds, newest first |
+| `GET /v1/rulepacks/latest` | agent | version, SHA-256 and size of the newest pack; 404 when none |
+| `GET /v1/rulepacks/VERSION` | agent | that pack; signature in `X-Rulepack-Signature` |
+| `GET /v1/agents` | admin | every agent, last seen, alert counts, rule pack in use |
 | `GET /v1/events` | admin | alerts, newest first; `?agent=`, `kind=`, `min_verdict=`, `limit=` (at most 1000) |
 | `GET /` | admin | HTML overview; HTTP Basic with any user name and the admin token as the password, or a bearer token |
 
@@ -218,13 +256,19 @@ New defaults, all documented here and in `.env.example`:
 | `AEGIS_CONSOLE_MAX_MB_PER_AGENT` | `256` | server (new default, self-pentest F5) |
 | `CONSOLE_CA_FILE` | empty (system CAs) | agent |
 | `CONSOLE_CLIENT_CERT`, `CONSOLE_CLIENT_KEY` | empty | agent |
+| `CONSOLE_RULEPACK_UPDATES` | off; needs `RULEPACK_PUBLIC_KEYS` | agent (new default, for review) |
+| `AEGIS_CONSOLE_RULEPACK_PUBLIC_KEYS` | empty (rule packs off) | server |
+| `AEGIS_CONSOLE_RULEPACKS_KEEP` | `5` | server (new default, for review) |
 
 ## Not done yet
 
 * No user accounts or roles beyond the one admin token, and no SSO.
 * One process with SQLite: fine for tens of machines, not thousands.
-* The console only collects. It does not send commands back (no remote scan,
-  no remote containment); that would need its own threat model first.
+* Apart from signed rule packs, which each machine checks with its own keys,
+  the console does not send anything back (no remote scan, no remote
+  containment); that would need its own threat model first.
+* A pack goes to every machine that has updates on: no groups or staged
+  rollout yet.
 * A client certificate is not tied to an agent name, and there is no CRL or
   OCSP check: revoke the token, or replace the CA.
 * The admin token is one shared secret (no per-person admin accounts).

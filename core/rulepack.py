@@ -184,16 +184,29 @@ def verify_pack(pack: PathLike, public_keys: Iterable[str],
                 signature: Optional[PathLike] = None) -> Dict:
     """Check signature and contents; returns {manifest, files} (bytes in memory)."""
     pack = Path(pack)
+    public_keys = list(public_keys)
     if pack.stat().st_size > MAX_PACK_BYTES:
         raise RulePackError("pack is larger than the limit")
-    keys = _public_keys(public_keys)
-    if not keys:
+    if not _public_keys(public_keys):
         raise RulePackError("no trusted public key configured (RULEPACK_PUBLIC_KEYS)")
     sig_path = Path(signature) if signature else Path(str(pack) + ".sig")
     if not sig_path.is_file():
         raise RulePackError(f"signature file missing: {sig_path.name}")
-    data = pack.read_bytes()
-    sig = base64.b64decode(sig_path.read_text().strip())
+    return verify_pack_bytes(pack.read_bytes(), sig_path.read_text(), public_keys)
+
+
+def verify_pack_bytes(data: bytes, signature_b64: str, public_keys: Iterable[str]) -> Dict:
+    """verify_pack for a pack held in memory (the console checks an upload this
+    way): the archive bytes and the base64 text of its detached signature."""
+    if len(data) > MAX_PACK_BYTES:
+        raise RulePackError("pack is larger than the limit")
+    keys = _public_keys(public_keys)
+    if not keys:
+        raise RulePackError("no trusted public key configured (RULEPACK_PUBLIC_KEYS)")
+    try:
+        sig = base64.b64decode(str(signature_b64 or "").strip(), validate=True)
+    except (ValueError, TypeError):
+        raise RulePackError("signature is not base64") from None
     signer = ""
     for key in keys:
         try:
@@ -207,7 +220,11 @@ def verify_pack(pack: PathLike, public_keys: Iterable[str],
 
     files: Dict[str, bytes] = {}
     manifest = None
-    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+    try:
+        tar = tarfile.open(fileobj=io.BytesIO(data), mode="r:gz")
+    except (tarfile.TarError, OSError, EOFError):
+        raise RulePackError("pack is not a gzip'd tar archive") from None
+    with tar:
         members = tar.getmembers()
         if len(members) > MAX_MEMBERS:
             raise RulePackError("too many files in pack")

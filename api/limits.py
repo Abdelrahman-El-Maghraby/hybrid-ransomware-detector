@@ -91,17 +91,29 @@ def _header(scope: Mapping[str, Any], name: bytes) -> str:
 
 
 class BodyLimit:
-    def __init__(self, app: ASGIApp, max_bytes: int):
-        self.app, self.max_bytes = app, max_bytes
+    """`paths` gives a few exact request paths their own, larger limit (the
+    console's rule-pack upload); every other path keeps `max_bytes`."""
+
+    def __init__(self, app: ASGIApp, max_bytes: int, paths: Optional[Mapping[str, int]] = None):
+        self.app, self.default_bytes = app, max_bytes
+        self.paths = dict(paths or {})
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or scope.get("method") not in ("POST", "PUT", "PATCH"):
             await self.app(scope, receive, send)
             return
+        limit = self.paths.get(str(scope.get("path") or ""), self.default_bytes)
+        await self._limited(scope, receive, send, limit)
+
+    @property
+    def max_bytes(self) -> int:
+        return self.default_bytes
+
+    async def _limited(self, scope: Scope, receive: Receive, send: Send, max_bytes: int) -> None:
         length = _header(scope, b"content-length")
-        if length.isdigit() and int(length) > self.max_bytes:
+        if length.isdigit() and int(length) > max_bytes:
             METRICS.reject("too_large")
-            await _reply(send, 413, f"request body larger than {self.max_bytes} bytes")
+            await _reply(send, 413, f"request body larger than {max_bytes} bytes")
             return
         seen = 0
         too_large = False
@@ -112,7 +124,7 @@ class BodyLimit:
             message = await receive()
             if message["type"] == "http.request":
                 seen += len(message.get("body", b""))
-                if seen > self.max_bytes:
+                if seen > max_bytes:
                     too_large = True
                     return {"type": "http.disconnect"}      # stop reading the body
             return message
@@ -123,7 +135,7 @@ class BodyLimit:
                 if not started:                             # replace the app's answer
                     started = True
                     METRICS.reject("too_large")
-                    await _reply(send, 413, f"request body larger than {self.max_bytes} bytes")
+                    await _reply(send, 413, f"request body larger than {max_bytes} bytes")
                 return
             started = started or message["type"] == "http.response.start"
             await send(message)
@@ -136,7 +148,7 @@ class BodyLimit:
             if not started:
                 started = True
                 METRICS.reject("too_large")
-                await _reply(send, 413, f"request body larger than {self.max_bytes} bytes")
+                await _reply(send, 413, f"request body larger than {max_bytes} bytes")
 
 
 class TokenBuckets:

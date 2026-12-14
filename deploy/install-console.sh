@@ -6,6 +6,8 @@
 #   deploy/install-console.sh --hostname console.corp.example --cert c.crt --key c.key
 #   deploy/install-console.sh --client-ca agents-ca.crt   # mutual TLS: agents need a certificate
 #   deploy/install-console.sh --add-agent laptop-01    # after install: prints CONSOLE_TOKEN once
+#   deploy/install-console.sh --rulepack-key BASE64KEY # trust a rule-pack publisher's public key
+#   deploy/install-console.sh --publish-rulepack p.tar.gz  # p.tar.gz.sig beside it; agents fetch it
 #   deploy/install-console.sh --uninstall [--purge]    # --purge also deletes the database, token, certificate
 #
 # Steps, each skipped when already done (safe to run again):
@@ -25,12 +27,14 @@ cert=""
 key=""
 client_ca=""
 agent=""
+rulepack_key=""
+publish=""
 start=1
 uninstall=0
 purge=0
 yes=0
 
-usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "install-console.sh: $*" >&2; exit 1; }
 
 while [ $# -gt 0 ]; do
@@ -41,6 +45,8 @@ while [ $# -gt 0 ]; do
     --key) key="${2:?--key needs a file}"; shift 2 ;;
     --client-ca) client_ca="${2:?--client-ca needs a file}"; shift 2 ;;
     --add-agent) agent="${2:?--add-agent needs a name}"; shift 2 ;;
+    --rulepack-key) rulepack_key="${2:?--rulepack-key needs a base64 public key}"; shift 2 ;;
+    --publish-rulepack) publish="${2:?--publish-rulepack needs a pack file}"; shift 2 ;;
     --no-start) start=0; shift ;;
     --uninstall) uninstall=1; shift ;;
     --purge) purge=1; shift ;;
@@ -63,6 +69,8 @@ case "$port" in ''|*[!0-9]*) die "--port must be a number" ;; esac
 case "$hostname_" in *[!A-Za-z0-9.:-]*|'') die "--hostname has characters a certificate name cannot hold" ;; esac
 case "$agent" in *[!A-Za-z0-9._-]*) die "--add-agent: use letters, digits, '.', '_' or '-'" ;; esac
 [ "$purge" = 1 ] && [ "$uninstall" = 0 ] && die "--purge goes with --uninstall"
+case "$rulepack_key" in *[!A-Za-z0-9+/=,]*) die "--rulepack-key: base64 public keys, comma-separated (tools/rulepack.py keygen prints one)" ;; esac
+rulepack_keys="${rulepack_key:-${AEGIS_CONSOLE_RULEPACK_PUBLIC_KEYS:-}}"
 
 compose() { docker compose -f docker-compose.console.yml --env-file "$env_file" "$@"; }
 need_docker() {
@@ -93,6 +101,18 @@ if [ "$uninstall" = 1 ]; then
     echo "Stopped and removed the console container. Database, token and certificate are kept."
   fi
   exit 0
+fi
+
+if [ -n "$publish" ]; then
+  # Publishing needs a running console that trusts the publisher's key.
+  [ -f "$publish" ] || die "--publish-rulepack: no such file $publish"
+  [ -f "$publish.sig" ] || die "--publish-rulepack: the signature $publish.sig is missing (tools/rulepack.py sign)"
+  [ -f "$env_file" ] || die "install the console first"
+  need_docker
+  compose ps --status running -q console 2>/dev/null | grep -q . || die "the console is not running (start it first)"
+  compose exec -T console python -m api.console publish-rulepack - \
+    --signature-b64 "$(tr -d '[:space:]' < "$publish.sig")" < "$publish"
+  exit $?
 fi
 
 if [ -n "$agent" ] && [ -f "$env_file" ] && [ "$start" = 1 ] && [ -z "$cert$key$client_ca" ]; then
@@ -158,6 +178,7 @@ AEGIS_CONSOLE_HOSTNAME=$hostname_
 AEGIS_CONSOLE_SECRETS_DIR=$secrets_dir
 AEGIS_CONSOLE_TLS_DIR=$tls_dir
 AEGIS_CONSOLE_TLS_CLIENT_CA=$mtls
+AEGIS_CONSOLE_RULEPACK_PUBLIC_KEYS=$rulepack_keys
 EOF
 chmod 0600 "$env_file"
 umask 022
@@ -188,6 +209,7 @@ The console is running: https://$hostname_:$port/${code:+ (GET /health -> $code)
   Add a machine: deploy/install-console.sh --add-agent <name>   (prints its CONSOLE_TOKEN once)
   On that machine's .env: CONSOLE_URL=https://$hostname_:$port and the CONSOLE_TOKEN line;
                           CONSOLE_CA_FILE=<copy of $tls_dir/cert.pem> while the certificate is self-signed
+  Rule packs: ${rulepack_keys:+publish with deploy/install-console.sh --publish-rulepack PACK}${rulepack_keys:-off (add a publisher key with --rulepack-key)}
   Manage: docker compose -f docker-compose.console.yml --env-file $env_file ps | logs | down
   Remove: deploy/install-console.sh --uninstall [--purge]
 EOF

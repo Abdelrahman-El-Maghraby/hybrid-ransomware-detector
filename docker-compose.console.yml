@@ -30,6 +30,10 @@ services:
       # mutual TLS: /etc/aegis-console/tls/client-ca.pem (install-console.sh --client-ca)
       AEGIS_CONSOLE_TLS_CLIENT_CA: ${AEGIS_CONSOLE_TLS_CLIENT_CA:-}
       AEGIS_CONSOLE_KEEP_DAYS: ${AEGIS_CONSOLE_KEEP_DAYS:-90}
+      # signed rule packs for the agents: the publisher's public key(s), base64,
+      # comma-separated (install-console.sh --rulepack-key); empty = off
+      AEGIS_CONSOLE_RULEPACK_PUBLIC_KEYS: ${AEGIS_CONSOLE_RULEPACK_PUBLIC_KEYS:-}
+      AEGIS_CONSOLE_RULEPACKS_KEEP: ${AEGIS_CONSOLE_RULEPACKS_KEEP:-5}
       TMPDIR: /tmp
     secrets: [console_admin_token]
     volumes:
