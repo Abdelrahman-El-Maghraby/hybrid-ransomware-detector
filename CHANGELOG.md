@@ -8,6 +8,9 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ### Added (runtime protection, Claude Duet test)
 
+- Self-pentest fix: a restore can no longer write outside its destination
+  folder through a stored path that holds `..`.
+
 - Runtime protection (`RUNTIME_GUARD`, off by default, desktop background mode
   only): follows which process writes encrypted-looking files or ransom notes
   in the protected folders and suspends (or kills) it with its children, then

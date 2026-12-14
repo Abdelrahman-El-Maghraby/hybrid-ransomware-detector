@@ -227,6 +227,25 @@ def test_relative_keeps_drive_as_folder():
         .startswith("C")
 
 
+def test_a_stored_path_with_dot_dot_cannot_leave_the_restore_folder(tmp_path):
+    """Self-pentest F3: "/home/u/../../etc/x" used to restore to dest/../../etc/x."""
+    assert ".." not in R._relative("/home/u/../../etc/passwd").parts
+    assert R._relative("..") == R._relative("/") == R.PurePath("file")
+    s = store(tmp_path)
+    victim = tmp_path / "docs" / "a.txt"
+    victim.parent.mkdir()
+    victim.write_bytes(TEXT)
+    s.baseline([str(victim.parent)])
+    victim.write_bytes(RANDOM)
+    version = s.damaged()[0].version
+    crafted = R.RecoveryItem("/x/" + "../" * 12 + str(tmp_path / "escaped.txt").lstrip("/"),
+                             "encrypted", version)
+    dest = tmp_path / "out"
+    res = s.restore([crafted], dest)
+    assert not (tmp_path / "escaped.txt").exists()
+    assert res["restored"] and all(str(dest) in p for p in res["restored"])
+
+
 def test_recorder_copies_good_writes_only(tmp_path):
     s = store(tmp_path)
     rec = Recorder(s)
