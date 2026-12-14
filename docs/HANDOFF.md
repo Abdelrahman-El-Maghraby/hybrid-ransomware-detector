@@ -1,5 +1,13 @@
 # Current task handoff
 
+## Claude Duet test: SIEM export (branch dev/siem-export-claude-duet, from main 83ee95c)
+
+- core/siem.py, a "siem" outbox channel, config and start-up config checks,
+  docs/SIEM.md, tests/test_siem.py (local TCP, TLS and mutual-TLS collectors).
+- Conflicts with the console branch's "console" outbox channel are expected in
+  core/outbox.py (CHANNELS, channels_for, senders_for): keep both channels.
+- Not merged; draft PR for the owner.
+
 - Status: active, Stage 5. Stage 4, parts 5.1 to 5.5 and the AppleDouble fix (#89) are merged into main (2026-12-10). Part 5.6 is PR #91, not merged; 5.7 to 5.12 are not started.
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).

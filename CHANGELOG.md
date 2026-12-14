@@ -6,6 +6,14 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (SIEM export, Claude Duet test)
+
+- `core/siem.py`: alerts to a SIEM as RFC 5424 syslog (octet-counted framing,
+  RFC 5425) over TLS or TCP, as ECS 8.11 JSON or CEF. A third outbox channel,
+  so a SIEM that is down gets the alert later. Settings `SIEM_URL`,
+  `SIEM_FORMAT`, `SIEM_MIN_VERDICT`, `SIEM_SYSLOG_FACILITY`, `SIEM_CA_FILE`,
+  `SIEM_CLIENT_CERT`, `SIEM_CLIENT_KEY`; desktop only. See docs/SIEM.md.
+
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 
 Indicator registry `2026.12.08-1`. Evidence: `docs/VERIFICATION_MATRIX.md`

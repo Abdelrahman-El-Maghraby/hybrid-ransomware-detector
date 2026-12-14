@@ -3,7 +3,8 @@ The alert outbox (PR-08): alerts survive a receiver outage.
 
 Each alert is saved as one JSON file of metadata in OUTBOX_DIR (the app-data
 folder on the desktop, the analysis-state volume in Docker) before anything is
-sent, then delivered on every configured channel - the webhook, e-mail - and
+sent, then delivered on every configured channel - the webhook, e-mail, a SIEM
+over syslog (core/siem.py) - and
 retried with exponential backoff until it is delivered or older than
 OUTBOX_MAX_AGE_HOURS. A refusal that a retry cannot change (a webhook 4xx other than
 401, 403, 408, 409, 425 and 429; intel 403, e-mail not configured, or 422) removes
@@ -35,7 +36,7 @@ from .mailer import RateLimited, clean_text
 
 logger = logging.getLogger("RansomwareScanner")
 
-CHANNELS = ("webhook", "email")
+CHANNELS = ("webhook", "email", "siem")
 RANK = {"Clean": 0, "Low": 1, "Medium": 2, "High": 3, "Critical": 4}
 FIRST_RETRY_SECONDS = 30.0
 MAX_RETRY_SECONDS = 3_600.0
@@ -575,7 +576,17 @@ def channels_for(alert: Mapping[str, Any], config: Mapping[str, Any],
     if email_available and (
             canary or rank >= RANK.get(str(config.get("alert_email_min_verdict") or "High"), 3)):
         out.append("email")
+    if str(config.get("siem_url") or "").strip() and (
+            canary or rank >= RANK.get(str(config.get("siem_min_verdict") or "Medium"), 2)):
+        out.append("siem")
     return out
+
+
+def with_siem_payload(alert: Dict[str, Any]) -> Dict[str, Any]:
+    """The SIEM channel sends the webhook's metadata, formatted by core/siem.py."""
+    if "siem" in alert or not isinstance(alert.get("webhook"), dict):
+        return alert
+    return dict(alert, siem=alert["webhook"])
 
 
 # (alert id, channel) delivered by this process, per outbox folder: a delivery is
@@ -658,7 +669,11 @@ def senders_for(config: Mapping[str, Any]) -> Dict[str, Optional[Sender]]:
     """The delivery functions under `config`: the signed webhook, and e-mail
     either directly (desktop) or through the intel service (Docker)."""
     from .outputs import post_alert
-    out: Dict[str, Optional[Sender]] = {"webhook": None, "email": None}
+    out: Dict[str, Optional[Sender]] = {"webhook": None, "email": None, "siem": None}
+    from .siem import siem_configured
+    if siem_configured(config):
+        from .siem import sender as siem_sender
+        out["siem"] = siem_sender(config)
     if config.get("webhook_url"):
         url, secret = str(config["webhook_url"]), str(config.get("webhook_secret") or "")
         out["webhook"] = lambda payload: post_alert(payload, url, secret)
@@ -701,6 +716,8 @@ def queue_and_send(alerts: Iterable[Dict[str, Any]], config: Mapping[str, Any]) 
         box = outbox_for(config)
         for alert in alerts:
             wanted = channels_for(alert, config, usable(senders["email"]))
+            if "siem" in wanted:
+                alert = with_siem_payload(alert)
             try:
                 box.enqueue(alert, wanted)
             except Exception as e:  # the others are still queued, and what is due is sent

@@ -76,6 +76,11 @@ CHOICES: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "canary_contain_mode": ("CANARY_CONTAIN_MODE", ("suspend", "terminate")),
     "smtp_security": ("SMTP_SECURITY", ("tls", "starttls")),         # no plaintext option
     "alert_email_min_verdict": ("ALERT_EMAIL_MIN_VERDICT", VERDICTS),
+    "siem_min_verdict": ("SIEM_MIN_VERDICT", VERDICTS),
+    "siem_format": ("SIEM_FORMAT", ("ecs", "cef")),
+    "siem_syslog_facility": ("SIEM_SYSLOG_FACILITY", ("local0", "local1", "local2", "local3",
+                                                      "local4", "local5", "local6", "local7",
+                                                      "user", "daemon", "auth", "security")),
 }
 
 URLS = {"ollama_host": "OLLAMA_HOST", "webhook_url": "WEBHOOK_URL",
@@ -153,6 +158,36 @@ def _urls(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> Non
 def _is_local(url: str) -> bool:
     host = url.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0].lower()
     return host in ("localhost", "127.0.0.1", "::1", "[::1]")
+
+
+def _siem(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> None:
+    """SIEM export (core/siem.py): syslog over TLS or TCP, desktop only."""
+    url = str(cfg.get("siem_url") or "").strip()
+    if not url:
+        return
+    from core.siem import SiemError, parse_url
+    try:
+        scheme, host, _port = parse_url(url)
+    except SiemError as e:
+        errors.append(f"{e} (SIEM_URL={url!r})")
+        return
+    if scheme == "tcp" and host.lower() not in ("localhost", "127.0.0.1", "::1"):
+        warnings.append("SIEM_URL uses plain tcp to a remote host: alerts (file paths, "
+                        "hashes, verdicts) travel unencrypted; use tls://")
+    if _with_intel(cfg):
+        errors.append("SIEM_URL is a desktop setting; the Docker scan service has no route "
+                      "to a SIEM yet")
+    ca = str(cfg.get("siem_ca_file") or "").strip()
+    cert = str(cfg.get("siem_client_cert") or "").strip()
+    key = str(cfg.get("siem_client_key") or "").strip()
+    for name, path in (("SIEM_CA_FILE", ca), ("SIEM_CLIENT_CERT", cert),
+                       ("SIEM_CLIENT_KEY", key)):
+        if path and not os.path.isfile(path):
+            errors.append(f"{name}: no such file {path}")
+    if key and not cert:
+        errors.append("SIEM_CLIENT_KEY is set without SIEM_CLIENT_CERT")
+    if (ca or cert) and scheme == "tcp":
+        warnings.append("SIEM_CA_FILE / SIEM_CLIENT_CERT have no effect on a tcp:// SIEM_URL")
 
 
 def _canary(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> None:
@@ -438,6 +473,6 @@ def _intel(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> No
 
 
 Check = Callable[[Mapping[str, Any], List[str], List[str]], None]
-CHECKS: Tuple[Check, ...] = (_numbers, _choices, _urls, _canary, _imap, _email, _watch, _cloud,
+CHECKS: Tuple[Check, ...] = (_numbers, _choices, _urls, _siem, _canary, _imap, _email, _watch, _cloud,
                              _sandbox_wait,
                              _paths, _conflicts, _worker_memory, _profile, _intel)
