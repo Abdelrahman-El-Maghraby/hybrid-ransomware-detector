@@ -60,6 +60,7 @@ import html
 import json
 import logging
 import os
+import re
 import secrets
 import sqlite3
 import sys
@@ -78,12 +79,31 @@ AGENT_TOKEN_PREFIX = "agt_"  # noqa: S105 - a marker, not a secret
 
 
 MAX_STATUS_JSON = 4000
+MAX_JSON_DEPTH = 64  # nesting depth an agent body may have (new default, self-pentest F2)
+_JSON_STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
+_JSON_BRACKET = re.compile(r"[\[\]{}]")
 
 
 def _no_constant(name: str) -> Any:
     # NaN and Infinity are not JSON (RFC 8259); stored, they made every later
     # JSON answer that held them fail (self-pentest F1, docs/SELF_PENTEST.md).
     raise ValueError(f"{name} is not allowed")
+
+
+def _too_deep(text: str, limit: int = MAX_JSON_DEPTH) -> bool:
+    """True when arrays/objects nest deeper than `limit` (strings skipped).
+    Checked before parsing: how deep json.loads gets before RecursionError
+    depends on the Python version (3.14 parses 50,000 levels), so the limit is
+    set here, not left to the interpreter."""
+    depth = 0
+    for m in _JSON_BRACKET.finditer(_JSON_STRING.sub("", text)):
+        if m.group() in "[{":
+            depth += 1
+            if depth > limit:
+                return True
+        else:
+            depth -= 1
+    return False
 
 
 def _stored(text: str) -> Any:
@@ -401,7 +421,10 @@ def create_app(store: ConsoleStore, admin_token: str, keep_days: float = 90.0):
         if len(raw) > MAX_EVENT_BYTES:
             raise HTTPException(status_code=413, detail="too large")
         try:
-            body = json.loads(raw.decode("utf-8"), parse_constant=_no_constant)
+            text = raw.decode("utf-8")
+            if _too_deep(text):
+                raise RecursionError
+            body = json.loads(text, parse_constant=_no_constant)
         except (ValueError, UnicodeDecodeError):
             raise HTTPException(status_code=400, detail="the body is not JSON") from None
         except RecursionError:

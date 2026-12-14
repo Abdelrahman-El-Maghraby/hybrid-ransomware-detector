@@ -317,3 +317,17 @@ def test_one_agent_cannot_store_more_than_its_byte_budget(tmp_path):
     assert [e["alert"]["alert_id"] for e in s.events(agent="b")] == ["keep"]
     s.add_event(a, alert("huge", pad="y" * 2_000_000))        # alone over budget: kept
     assert [e["alert"]["alert_id"] for e in s.events(agent="a")] == ["huge"]
+
+
+def test_nesting_is_limited_before_parsing_and_strings_do_not_count(tmp_path, monkeypatch):
+    """F2 on Python 3.14: json.loads parses 50,000 levels there, so the depth
+    limit is the console's own, the same on every Python version."""
+    from api.console import MAX_JSON_DEPTH, _too_deep
+    assert _too_deep("[" * (MAX_JSON_DEPTH + 1) + "]" * (MAX_JSON_DEPTH + 1))
+    assert not _too_deep("[" * MAX_JSON_DEPTH + "]" * MAX_JSON_DEPTH)
+    assert not _too_deep(json.dumps({"a": "[" * 1000, "b": '\\"[[[' * 100}))
+    client, store = make_client(tmp_path, monkeypatch)
+    token = store.add_agent("laptop-01")
+    deep = '{"kind":"scan","a":' + "[" * MAX_JSON_DEPTH + "]" * MAX_JSON_DEPTH + "}"
+    r = client.post("/v1/events", content=deep.encode(), headers=bearer(token))
+    assert r.status_code == 400 and "deeply" in r.json()["detail"]
