@@ -19,6 +19,14 @@ private rule Program_Extension
         file_ext matches /^(exe|dll|sys|ocx|cpl|drv|efi|mui|scr|com|msi|pyd|node|ax|winmd)$/
 }
 
+// Names that claim a document, picture, media file, archive or message
+// (2026-12-13, owner's decision on Embedded_Executable_In_Document).
+private rule Document_Claiming_Extension
+{
+    condition:
+        file_ext matches /^(pdf|rtf|txt|csv|tsv|md|markdown|rst|log|html?|xhtml|mht|mhtml|xml|json|ya?ml|svg|doc[xm]?|dot[xm]?|xls[xmb]?|xlt[xm]?|ppt[xm]?|pps[xm]?|pot[xm]?|od[tspg]|one|wps|wpd|hwp|pages|numbers|key|epub|mobi|jpe?g|png|gif|bmp|tiff?|webp|ico|heic|heif|avif|psd|mp3|wav|flac|ogg|m4a|aac|wma|mp4|m4v|mov|avi|mkv|wmv|webm|mpe?g|3gp|zip|rar|7z|tar|gz|tgz|bz2|xz|cab|iso|img|eml|msg|vcf|ics)$/
+}
+
 rule Office_Macro_AutoExec_Execution
 {
     meta:
@@ -98,7 +106,12 @@ rule Embedded_Executable_In_Document
     condition:
         // 4.4.0: a program named as a program is not masquerading (it was
         // firing on every .exe/.dll); archive / mail layers judge delivered ones.
-        $mz at 0 and ($pe or $dos_stub) and not Program_Extension
+        // 2026-12-13 (owner's decision): only a name that claims a document,
+        // picture, media file, archive or message is masquerading. A program
+        // with no extension or a neutral one (.bin, a kernel's version suffix)
+        // claims nothing; the PE layer judges it. Before, Go's 4 MinGW test
+        // programs scored High (65) through this rule.
+        $mz at 0 and ($pe or $dos_stub) and Document_Claiming_Extension and not Program_Extension
 }
 
 rule Equation_Editor_Object_In_RTF

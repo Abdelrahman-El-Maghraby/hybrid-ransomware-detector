@@ -88,6 +88,20 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   20 random files that start like an old-style PGP header: named `.gpg`, Clean
   (0) before and Low (11) after; named `.docx.locked` (Low 11) or `.pdf`
   (High 70), unchanged.
+### Changed (2026-12-13, owner's decision: YARA masquerading rule)
+
+- `Embedded_Executable_In_Document` (`rules/office_dropper.yar`) now fires only
+  when the file's name claims a document, picture, media file, archive or
+  message (new private rule `Document_Claiming_Extension`, list in the rule
+  file). Before, any Windows program not named as a program matched, so Go's
+  4 MinGW test programs (3 with no extension, 1 named `.bin`) and a Linux
+  kernel image with a version suffix scored High. A program with no extension
+  or a neutral one is now judged by the PE layer alone. Severity, weight and
+  every other rule are unchanged.
+- Measured: 106 Windows programs (Go toolchain test data, PyPI wheels): the 4
+  MinGW programs High (65) to Clean, the kernel image High (75) to Low (10),
+  no other change. Disk-wide sweep of the test machine: only those files
+  stopped matching; no file started matching.
 
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 
