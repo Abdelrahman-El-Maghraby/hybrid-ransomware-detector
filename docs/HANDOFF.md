@@ -1,6 +1,21 @@
 # Current task handoff
 
 - Status: paused for the owner's review, Stage 5. Stage 4, parts 5.1 to 5.6 and the AppleDouble fix (#89) are merged into main (`83ee95c`). Parts 5.7 (#93), 5.7b (#94), 5.8 (#95), 5.9 (#96), 5.10 (#97), 5.11 (#98) 5.12 C3 (#99) and the test fixes 5.12b (#100) and 5.12c (#101) and the docs fix 5.12d (#102) are done as Claude Duet test runs: stacked draft PRs, not reviewed, not merged. Decision 7: C1 waits on the owner's Microsoft test tenant; B2 and C2 wait for the final real-malware test. Waiting for the owner's review of #93 to #102.
+## Branch `dev/pe-depth-claude-duet` (Claude Duet test, item 4 of 5)
+
+- Base: main `83ee95c`.
+- Built and tested: `detectors/authenticode.py` (digest + signer signature on
+  every platform, `WinVerifyTrust` on Windows) and unpacking signs in
+  `detectors/pe_analysis.py`. Tests: `tests/test_authenticode.py` (signed PEs
+  built in the test with a throwaway certificate; Windows CI also checks its
+  own signed `python.exe` and `kernel32.dll`'s checksum).
+- Owner decisions (2026-12-12) applied: only a signature that holds
+  (`PeResult.signature_vouches`) switches off the encrypted-overlay and
+  unsigned-imports checks; a broken one is a finding (`signature_problem`).
+  Strong unpacking signs add `pe_unpacking_corroborated` (weight 5, in
+  `detectors/indicators.yaml`, pending owner approval) only with other
+  evidence. Registry `2026.12.12-1`. Benign sweep: 75 PEs, 0 score changes.
+
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).
 - Active agent: none. The second Claude Duet session (Claude Duet test run) finished

@@ -89,6 +89,10 @@ class PeSignal:
     overlay_size: int = 0
     malformed: List[str] = _list()
     signature_present: bool = False
+    # None: same as signature_present (signals built before the signature check)
+    signature_vouches: Optional[bool] = None
+    signature_problem: str = ""
+    unpacking_signs: List[str] = _list()
 
 
 @dataclass
