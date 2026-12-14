@@ -6,6 +6,16 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (detection report, Claude Duet test)
+
+- `tools/detection_report.py`: measures the file layer against simulated
+  intermittent encryption (five patterns, random XOR on copies in a temporary
+  folder, no malware) on your own benign files or generated ones, with false
+  positives and cost; writes `summary.md` and `results.csv`. A new CI job
+  (`quality.yml`, `detection-report`) runs it on 40 generated files per kind
+  and fails on a false positive or a miss under the four main patterns. Real
+  numbers in `docs/DETECTION_REPORT.md`.
+
 ### Added (partial encryption with the header kept, Claude Duet test)
 
 - The file integrity layer now samples 4 KiB blocks across the whole file when

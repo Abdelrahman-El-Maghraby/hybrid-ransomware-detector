@@ -32,6 +32,11 @@
   239/500; 0 false positives on 81,010 real text-like files and 599 real
   PDFs. The first commit's message said 142/143 documents; the right figure
   is 138/143.
+- 2026-12-14, third commit: a JPEG end-of-image marker that random bytes formed
+  no longer stops the walk (found by the detection report).
+- Detection report (branch `dev/detection-report-claude-duet`, stacked on
+  #114): `tools/detection_report.py`, its tests, a `detection-report` CI job
+  in `quality.yml`, and `docs/DETECTION_REPORT.md` with real-file numbers.
 - Not merged; draft PR for the owner's review.
 
 - Status: active, Stage 5. Stage 4, parts 5.1 to 5.5 and the AppleDouble fix (#89) are merged into main (2026-12-10). Part 5.6 is PR #91, not merged; 5.7 to 5.12 are not started.
