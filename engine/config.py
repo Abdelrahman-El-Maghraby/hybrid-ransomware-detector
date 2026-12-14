@@ -374,6 +374,35 @@ CONFIG: Dict[str, Any] = {
     "canary_lock_dirs": _getenv("CANARY_LOCK_DIRS", ""),                # default: canary folders
     "containment_state_file": str(DATA_DIR / "containment_state.json"),
 
+    # --- Runtime protection (core/runtime_guard.py, background mode) ---------
+    # Off by default. Watches which process writes which file in RUNTIME_GUARD_DIRS
+    # (default: WATCH_DIRS) and stops one that writes encrypted-looking files at
+    # ransomware speed. The thresholds are this layer's own documented defaults
+    # (docs/RUNTIME_PROTECTION.md); no other layer's weight or threshold is used.
+    "runtime_guard": _env_bool("RUNTIME_GUARD", False),
+    "runtime_guard_dirs": _getenv("RUNTIME_GUARD_DIRS", ""),
+    "runtime_guard_source": _getenv("RUNTIME_GUARD_SOURCE", "auto"),   # fanotify, etw, watchdog
+    "runtime_guard_window_seconds": _env_float("RUNTIME_GUARD_WINDOW_SECONDS", 10),
+    "runtime_guard_encrypted_files": _env_int("RUNTIME_GUARD_ENCRYPTED_FILES", 10),
+    "runtime_guard_note_files": _env_int("RUNTIME_GUARD_NOTE_FILES", 3),
+    "runtime_guard_mode": _getenv("RUNTIME_GUARD_MODE", "suspend"),    # or "terminate"
+    "runtime_guard_exclude": _getenv("RUNTIME_GUARD_EXCLUDE", ""),     # extra process names
+    "runtime_guard_response": _getenv("RUNTIME_GUARD_RESPONSE", ""),   # e.g. lock_folders
+    # --- File recovery store (core/recovery.py; fed by runtime protection) -----
+    # Keeps the last good copy of files in the protected folders so files
+    # encrypted before the guard stopped the process can be restored with
+    # --recover. New feature defaults, docs/RUNTIME_PROTECTION.md section 7.
+    "recovery_store": _env_bool("RECOVERY_STORE", False),
+    "recovery_dir": _getenv("RECOVERY_DIR", str(APP_DIR / "recovery")),
+    "recovery_max_mb": _env_int("RECOVERY_MAX_MB", 1024),
+    "recovery_max_file_mb": _env_int("RECOVERY_MAX_FILE_MB", 32),
+    "recovery_versions": _env_int("RECOVERY_VERSIONS", 3),
+    # --- Tamper protection (core/tamper.py, docs/TAMPER_PROTECTION.md) --------
+    # Where the background service keeps its run markers and heartbeats. The
+    # system service (--install-service) sets it to a folder only root /
+    # Administrators can write (/var/lib/aegis-sentinel and the like).
+    "service_state_dir": _getenv("SERVICE_STATE_DIR", str(DATA_DIR)),
+
     "report_directory": str(REPORT_DIR),
     "scan_interval_hours": _env_int("SCAN_INTERVAL_HOURS", 6),
 }

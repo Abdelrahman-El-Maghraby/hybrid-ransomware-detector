@@ -113,6 +113,76 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   `encrypted_likely` field and weight; a text file whose whole content is random
   is now flagged too. Design, new defaults and measurements:
   `docs/PARTIAL_ENCRYPTION.md`.
+### Added (tamper protection, Claude Duet test)
+
+- `--install-service` / `--remove-service` (administrator / root): the
+  background mode as a system service (systemd unit, LaunchDaemon, Windows
+  service as LocalSystem with a security descriptor that lets only SYSTEM and
+  Administrators stop, change or delete it). It restarts when killed.
+  `--service-env NAME=VALUE` sets its settings. ctypes only on Windows, no new
+  dependency.
+- `core/tamper.py`: the `--service-run` supervisor restarts the worker with
+  backoff, resumes or replaces a frozen worker (heartbeat), and the run
+  markers report an unclean stop at the next start. New alert kind `tamper`
+  (additive) to every channel: `service_unclean_stop`, `service_stopped`,
+  `worker_exited`, `worker_frozen`, `integrity_changed`. New setting
+  `SERVICE_STATE_DIR`; new thresholds in docs/TAMPER_PROTECTION.md section 4.
+  No existing weight, threshold, YARA rule or result field changed.
+  Kernel-level self-protection (PPL/ELAM, BPF-LSM, Endpoint Security) is design
+  only.
+
+### Added (Windows shadow copies, Claude Duet test)
+
+- The ETW runtime guard also watches process starts
+  (Microsoft-Windows-Kernel-Process) and stops a process whose command line
+  deletes shadow copies or backups (`vssadmin delete shadows`, `wmic
+  shadowcopy delete`, `wbadmin delete catalog`, `bcdedit ... recoveryenabled
+  no`; the PE layer's T1490 patterns). One such command trips it.
+- `--recover-shadows DEST --recover-under DIR`: copies the newest good Volume
+  Shadow Copy version of each missing, encrypted or partly encrypted file
+  into a new folder (`core/shadow_copies.py`; read only, never overwrites).
+  New constants: `MAX_FILE_BYTES` 256 MiB, `MAX_FILES` 100,000 per shadow.
+  No existing weight or threshold changed; no new dependency.
+
+### Added (Windows runtime protection with ETW, Claude Duet test)
+
+- `core/runtime_etw.py`: a Windows event source for runtime protection. A
+  private real-time ETW session on the Microsoft-Windows-Kernel-File provider
+  names the process behind each write, like fanotify on Linux, so a fast
+  encryptor that never holds a file open is still attributed. Needs
+  administrator rights; used by `RUNTIME_GUARD_SOURCE=auto` when available, or
+  forced with the new value `etw`. ctypes only, no new dependency. It observes
+  and cannot block; a blocking minifilter driver stays designed only (it needs
+  Microsoft driver signing). New constants (no existing weight or threshold
+  changed): `SETTLE_SECONDS` 0.5, `MTIME_SLACK` 0.05 s, `MAX_OPEN_OBJECTS` 200,000, `MAX_QUEUE`
+  100,000, session buffers 8 KiB x 64 to 512, flush every 100 ms (`FLUSH_MS`). CI runs the ETW
+  tests on the Windows runners as administrator, where a skip is a failure.
+
+### Added (runtime protection, Claude Duet test)
+
+- Runtime protection (`RUNTIME_GUARD`, off by default, desktop background mode
+  only): follows which process writes encrypted-looking files or ransom notes
+  in the protected folders and suspends (or kills) it with its children, then
+  alerts through the outbox (new alert kind `runtime`) and runs the canary
+  response actions listed in `RUNTIME_GUARD_RESPONSE`. Linux as root uses
+  fanotify (`core/runtime_sources.py`); every other platform uses file events
+  plus the open-files lookup of the canary containment. New layer thresholds:
+  10 encrypted-looking files in 10 s, or 3 with a ransom note. No existing
+  weight, threshold, rule or result field changed. Design, measurements and
+  the Windows ETW / macOS Endpoint Security plans: `docs/RUNTIME_PROTECTION.md`.
+- `tools/encryption_simulator.py`: a harmless test encryptor that works only in
+  a marked folder under the system temporary folder.
+- CI runs the fanotify tests as root on Linux.
+- File recovery (`RECOVERY_STORE`, needs `RUNTIME_GUARD`): a baseline copy of
+  the protected files and a copy of every later good write, in a private,
+  content-addressed, size-capped store (`core/recovery.py`). Copies written by a
+  process the guard stopped are dropped, so a half-encrypted file is never the
+  one restored. `--recover-list` and `--recover DEST` (into a new folder, never
+  overwriting) also list `partial` files whose start became random in part
+  (intermittent encryption, or an encryptor stopped mid-file), and files that
+  were emptied (an encryptor stopped after truncating, before writing), and
+  plain files now full of random bytes that happen to start like a PGP packet
+  (about 1 in 2,000 random buffers). New defaults: 1024 MB total, 32 MB per file, 3 copies per file.
 
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 

@@ -51,6 +51,77 @@
   case under load, also possible on main).
 - Not merged; draft PR for the owner's review.
 
+## Branch `dev/tamper-protection-claude-duet` (Claude Duet test, stacked on #110)
+
+- Built: `core/tamper.py` (run markers, heartbeat, supervisor, alert kind
+  `tamper`), `core/service_install.py` (systemd unit, LaunchDaemon),
+  `core/winservice.py` (Windows SCM with ctypes: failure actions, service
+  DACL, service dispatcher), `--install-service`, `--remove-service`,
+  `--service-env`, hidden `--service-run`. Design and limits:
+  `docs/TAMPER_PROTECTION.md`.
+- Tests: `tests/test_tamper.py` and
+  `tests/test_tamper_service.py` (CI only, AEGIS_SERVICE_TEST=1: installs the
+  real service on each runner, kills and freezes it, checks the webhook
+  alerts, removes it).
+- Design only: PPL/ELAM, a minifilter / ObRegisterCallbacks, BPF-LSM, macOS
+  Endpoint Security AUTH_SIGNAL.
+- Next queued items (owner's requests): partial encryption detection, SMB
+  remote encryption, VSS deletion via COM/WMI, console mTLS/auth review, macOS
+  Endpoint Security + FSEvents fallback, fileless / in-memory coverage.
+
+## Branch `dev/windows-vss-claude-duet` (Claude Duet test, stacked on the ETW PR)
+
+- Built: shadow-deletion trip in `core/runtime_etw.py` (process starts +
+  command line), `FileEvent(kind="inhibit")` in `core/runtime_guard.py`,
+  `core/shadow_copies.py` and `--recover-shadows`.
+- Tests: `tests/test_shadow_copies.py` (a real shadow copy only on the Windows
+  CI runner with AEGIS_VSS_TEST=1, deleting only the one it made) and the
+  ETW test that stops a harmless process with a deletion-like command line.
+- State 2026-12-13: #104, #109 and #110 all CI 14/14 green, drafts, not merged.
+  Windows CI (admin) ran the real ETW stop of the simulator, recovery after it,
+  the fake `vssadmin` stop and a real shadow copy restore.
+- Lessons from the Windows runs, now in the code: ETW needs the millisecond
+  flush timer (100 ms), cached fast I/O writes log no Write event (a file's
+  modified time inside a process's Create..Cleanup counts instead), and the
+  runner's temp folder is an 8.3 name (`RUNNER~1`) that must be matched by its
+  real path.
+- Not covered: deletion through the VSS COM API with no command line; a
+  minifilter (blocking before the write) is design only.
+- Next: owner review of #103 → #104 → #109 → #110 (stacked, merge in order).
+
+## Branch `dev/windows-etw-guard-claude-duet` (Claude Duet test, stacked on #104)
+
+- Built: `core/runtime_etw.py` (`EtwSource`, `EtwSession`, `FileWrites`),
+  `best_source` picks ETW on Windows as administrator, `RUNTIME_GUARD_SOURCE=etw`.
+- Tests: `tests/test_runtime_etw.py`; the session tests run only on Windows as
+  administrator; CI step "Runtime protection with ETW" sets AEGIS_REQUIRE_ETW=1.
+- Designed only: the minifilter driver (docs/RUNTIME_PROTECTION.md 3.3).
+- VSS work is the next branch above (#110).
+
+## Branch `dev/runtime-guard-claude-duet` (runtime protection, from main `83ee95c`)
+
+- Scope: runtime protection (owner's improvement item 1). Design and status:
+  `docs/RUNTIME_PROTECTION.md`. Built: tracker and guard (`core/runtime_guard.py`),
+  fanotify and file-event sources (`core/runtime_sources.py`), `contain_pids` in
+  `core/containment.py`, alert kind `runtime`, `RUNTIME_GUARD_*` settings and
+  checks, harmless simulator `tools/encryption_simulator.py`, CI step running the
+  fanotify tests as root. Designed only: Windows ETW / minifilter, macOS
+  Endpoint Security, fanotify permission (blocking) mode.
+- No existing weight, threshold, YARA rule or result field changed. New
+  thresholds of this layer: 10 encrypted-looking files in 10 s, 3 with a note.
+- Not merged; the owner reviews (draft PR #103).
+
+## Branch `dev/file-recovery-claude-duet` (stacked on `dev/runtime-guard-claude-duet`)
+
+- File recovery store `core/recovery.py` fed by the guard (`RECOVERY_*`),
+  `--recover` / `--recover-list`, docs section 7 of `docs/RUNTIME_PROTECTION.md`.
+- 2026-12-12: CI showed a race in the end-to-end recovery test: a file the
+  simulator was stopped on after its first piece (only its first 2 KiB random)
+  was not listed as damaged. `damaged()` now also lists such `partial` files
+  (a 1 KiB block at the start random now, not random in the good copy).
+- Planned next on branches from main: central console, PE trust and unpacking
+  signals, small gaps.
+
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).
 - Active agent: none. The second Claude Duet session (Claude Duet test run) finished

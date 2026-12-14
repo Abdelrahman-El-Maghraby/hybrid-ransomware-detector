@@ -62,6 +62,12 @@ NUMBERS: Dict[str, Tuple[str, Optional[float], Optional[float]]] = {
     "watch_settle_seconds": ("WATCH_SETTLE_SECONDS", 0.2, 3_600),
     "watch_max_queue": ("WATCH_MAX_QUEUE", 1, 1_000_000),
     "watch_retry_minutes": ("WATCH_RETRY_MINUTES", 0.1, 1_440),
+    "runtime_guard_window_seconds": ("RUNTIME_GUARD_WINDOW_SECONDS", 1, 600),
+    "runtime_guard_encrypted_files": ("RUNTIME_GUARD_ENCRYPTED_FILES", 2, 10_000),
+    "runtime_guard_note_files": ("RUNTIME_GUARD_NOTE_FILES", 1, 10_000),
+    "recovery_max_mb": ("RECOVERY_MAX_MB", 16, 1_048_576),
+    "recovery_max_file_mb": ("RECOVERY_MAX_FILE_MB", 1, 4096),
+    "recovery_versions": ("RECOVERY_VERSIONS", 1, 100),
     "cloud_spool_days": ("CLOUD_SPOOL_DAYS", 1, 365),
     "cloud_spool_max_mb": ("CLOUD_SPOOL_MAX_MB", 1, 1_048_576),
 }
@@ -74,6 +80,8 @@ CHOICES: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "webhook_min_verdict": ("WEBHOOK_MIN_VERDICT", VERDICTS),
     "auto_quarantine": ("AUTO_QUARANTINE", ("", "off", "medium", "high", "critical")),
     "canary_contain_mode": ("CANARY_CONTAIN_MODE", ("suspend", "terminate")),
+    "runtime_guard_mode": ("RUNTIME_GUARD_MODE", ("suspend", "terminate")),
+    "runtime_guard_source": ("RUNTIME_GUARD_SOURCE", ("auto", "fanotify", "etw", "watchdog")),
     "smtp_security": ("SMTP_SECURITY", ("tls", "starttls")),         # no plaintext option
     "alert_email_min_verdict": ("ALERT_EMAIL_MIN_VERDICT", VERDICTS),
 }
@@ -235,6 +243,72 @@ def _watch(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> No
     for d in dirs:
         if not os.path.isdir(d):
             warnings.append(f"WATCH_DIRS: {d} is not a folder (not watched)")
+
+
+def _runtime_guard(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> None:
+    """Runtime protection (core/runtime_guard.py): desktop only, like containment."""
+    if not cfg.get("runtime_guard"):
+        return
+    production = str(cfg.get("profile") or "").strip().lower() == "production"
+    if _with_intel(cfg) or production:
+        errors.append("RUNTIME_GUARD suspends or kills processes on the host; it is part of "
+                      "the desktop builds only, outside the Docker edition and the production "
+                      "profile")
+        return
+    from core.folder_watch import split_dirs
+    dirs = split_dirs(cfg.get("runtime_guard_dirs")) or split_dirs(cfg.get("watch_dirs"))
+    if not dirs:
+        errors.append("RUNTIME_GUARD is on but there is no folder to watch: set "
+                      "RUNTIME_GUARD_DIRS (or WATCH_DIRS)")
+    for d in dirs:
+        if not os.path.isdir(d):
+            warnings.append(f"RUNTIME_GUARD_DIRS: {d} is not a folder (not watched)")
+    source = str(cfg.get("runtime_guard_source") or "auto").lower()
+    root = hasattr(os, "geteuid") and os.geteuid() == 0
+    try:
+        from core.runtime_etw import is_admin
+    except ImportError:                       # server image: no runtime protection
+        def is_admin() -> bool:
+            return False
+    win_admin = sys.platform == "win32" and is_admin()
+    if source == "fanotify" and not (sys.platform.startswith("linux") and root):
+        errors.append("RUNTIME_GUARD_SOURCE=fanotify needs Linux and root (CAP_SYS_ADMIN)")
+    elif source == "etw" and not win_admin:
+        errors.append("RUNTIME_GUARD_SOURCE=etw needs Windows and administrator rights")
+    elif source != "watchdog" and not (sys.platform.startswith("linux") and root) \
+            and not win_admin:
+        warnings.append("Runtime protection without fanotify (Linux as root) or ETW (Windows as "
+                        "administrator): processes are "
+                        "found from file events and open files, best effort; a fast "
+                        "encryptor can be missed (docs/RUNTIME_PROTECTION.md)")
+    for a in (n.strip().lower() for n in str(cfg.get("runtime_guard_response") or "").split(",")):
+        if a:
+            from core.response import ACTIONS
+            if a not in ACTIONS:
+                errors.append(f"RUNTIME_GUARD_RESPONSE has an unknown action {a!r}; known: "
+                              f"{', '.join(ACTIONS)}")
+
+
+
+def _recovery(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> None:
+    """File recovery store (core/recovery.py): fed by runtime protection."""
+    if not cfg.get("recovery_store"):
+        return
+    if not cfg.get("runtime_guard"):
+        warnings.append("RECOVERY_STORE is on but RUNTIME_GUARD is off: nothing feeds the "
+                        "store, so no copies are kept")
+        return
+    from core.folder_watch import split_dirs
+    store = os.path.realpath(str(cfg.get("recovery_dir") or ""))
+    for d in split_dirs(cfg.get("runtime_guard_dirs")) or split_dirs(cfg.get("watch_dirs")):
+        real = os.path.realpath(d)
+        if store == real or store.startswith(real.rstrip(os.sep) + os.sep):
+            errors.append(f"RECOVERY_DIR is inside the protected folder {d}: ransomware "
+                          "walking that folder would reach the copies; put it elsewhere")
+    if not (hasattr(os, "geteuid") and os.geteuid() == 0):
+        warnings.append("The recovery store belongs to the same user as the files it "
+                        "protects: ransomware running as that user can delete it too "
+                        "(docs/RUNTIME_PROTECTION.md section 7)")
 
 
 _BUCKET = r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
@@ -438,6 +512,7 @@ def _intel(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> No
 
 
 Check = Callable[[Mapping[str, Any], List[str], List[str]], None]
-CHECKS: Tuple[Check, ...] = (_numbers, _choices, _urls, _canary, _imap, _email, _watch, _cloud,
+CHECKS: Tuple[Check, ...] = (_numbers, _choices, _urls, _canary, _imap, _email, _watch,
+                             _runtime_guard, _recovery, _cloud,
                              _sandbox_wait,
                              _paths, _conflicts, _worker_memory, _profile, _intel)
