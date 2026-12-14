@@ -6,6 +6,16 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed (self-pentest, Claude Duet test)
+
+- Containment no longer protects a process by its name alone. A protected name
+  (svchost.exe, explorer.exe, systemd, Finder ...) counts only when the program
+  runs from a system folder; malware using such a name elsewhere (ATT&CK
+  T1036.005) is stopped. The path is read from /proc (Linux),
+  QueryFullProcessImageNameW (Windows) or `ps -o comm=` (macOS); when it cannot
+  be read the name still protects. The runtime guard's writer lookup uses the
+  same rule.
+
 ### Added (runtime protection, Claude Duet test)
 
 - Runtime protection (`RUNTIME_GUARD`, off by default, desktop background mode

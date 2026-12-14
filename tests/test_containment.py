@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -54,7 +55,8 @@ def test_protection_rules():
     assert protection_reason(Holder(50, "bash"), keep).startswith("this scanner")
     assert protection_reason(Holder(4, "System"), set()) == "system process"
     assert "antivirus" in protection_reason(Holder(900, "MsMpEng.exe"), set())
-    assert "antivirus" in protection_reason(Holder(900, "x", exe="/opt/x/SearchIndexer.exe"), set())
+    assert "antivirus" in protection_reason(
+        Holder(900, "x", exe=r"C:\Windows\System32\SearchIndexer.exe"), set(), system="Windows")
     assert protection_reason(Holder(900, "Finder"), set())
     assert protection_reason(Holder(900, "mysync"), set(), extra_names=["MySync"])
     assert protection_reason(Holder(900, "x", critical=True), set()) == "critical to Windows"
@@ -600,3 +602,82 @@ def test_restart_manager_structures_match_the_windows_layout():
     p = C._RmUniqueProcess()
     p.ProcessStartTime.low, p.ProcessStartTime.high = 5, 1
     assert C._filetime(p.ProcessStartTime) == (1 << 32) | 5
+
+
+# ------------------------------------------- protected names are checked by location
+@pytest.mark.parametrize("system,exe", [
+    ("Windows", r"C:\Users\bob\AppData\Local\Temp\svchost.exe"),
+    ("Windows", r"C:\Windows\Temp\explorer.exe"),
+    ("Windows", r"C:\Windows\System32\..\..\Users\bob\svchost.exe"),
+    ("Windows", r"\\?\D:\tools\MsMpEng.exe"),
+    ("Linux", "/tmp/systemd"),
+    ("Linux", "/home/bob/.cache/tracker-miner-fs-3"),
+    ("Linux", "/usr/../tmp/init"),
+    ("Darwin", "/Users/bob/Downloads/Finder"),
+])
+def test_a_borrowed_protected_name_is_not_protected(system, exe):
+    """ATT&CK T1036.005: ransomware named like a system process outside the
+    system folders is stopped like any other writer."""
+    name = exe.replace("\\", "/").rsplit("/", 1)[-1]
+    assert protection_reason(Holder(900, name, exe=exe, uid=1000), set(),
+                             uid=1000, system=system) == ""
+
+
+@pytest.mark.parametrize("system,exe", [
+    ("Windows", r"C:\Windows\System32\svchost.exe"),
+    ("Windows", r"C:\WINDOWS\explorer.exe"),
+    ("Windows", r"\\?\C:\Windows\SysWOW64\RuntimeBroker.exe"),
+    ("Windows", r"C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.1\MsMpEng.exe"),
+    ("Linux", "/usr/lib/systemd/systemd"),
+    ("Linux", "/lib/systemd/systemd (deleted)"),
+    ("Linux", "/usr/libexec/tracker-miner-fs-3"),
+    ("Darwin", "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder"),
+    ("Darwin", "/Library/Apple/System/Library/CoreServices/XProtect.app/Contents/MacOS/XProtect"),
+])
+def test_the_real_system_programs_stay_protected(system, exe, monkeypatch):
+    monkeypatch.setenv("SystemRoot", r"C:\Windows")
+    monkeypatch.setenv("ProgramFiles", r"C:\Program Files")
+    monkeypatch.setenv("ProgramData", r"C:\ProgramData")
+    name = exe.replace("\\", "/").rsplit("/", 1)[-1].replace(" (deleted)", "")
+    assert "protected" in protection_reason(Holder(900, name, exe=exe, uid=1000), set(),
+                                            uid=1000, system=system)
+
+
+def test_an_unknown_path_keeps_the_name_protected():
+    """Stopping a real system process is worse than missing a disguised one."""
+    for exe in ("", "svchost.exe"):
+        assert protection_reason(Holder(900, "svchost.exe", exe=exe), set(),
+                                 system="Windows")
+
+
+def test_the_path_is_looked_up_when_the_list_gave_only_names(monkeypatch):
+    seen = []
+
+    def runner(cmd, **kw):
+        seen.append(cmd)
+        return SimpleNamespace(stdout="/Users/bob/Downloads/Finder\n", returncode=0)
+    h = Holder(900, "Finder")
+    assert protection_reason(h, set(), system="Darwin", runner=runner) == ""
+    assert h.exe == "/Users/bob/Downloads/Finder" and seen and "comm=" in seen[0]
+    monkeypatch.setattr(C, "_windows_image", lambda pid: r"C:\Windows\System32\lsass.exe")
+    assert protection_reason(Holder(901, "lsass.exe"), set(), system="Windows", runner=runner)
+    monkeypatch.setattr(C, "_windows_image", lambda pid: r"C:\Users\Public\lsass.exe")
+    assert protection_reason(Holder(902, "lsass.exe"), set(), system="Windows", runner=runner) == ""
+
+
+def test_names_the_user_added_protect_wherever_the_program_lives():
+    assert protection_reason(Holder(900, "mysync", exe="/opt/mysync/mysync"), set(),
+                             extra_names=["MySync"], system="Linux")
+
+
+def test_contain_stops_a_writer_that_borrows_a_system_name(monkeypatch):
+    monkeypatch.setattr(C, "find_holders", lambda *a: [
+        Holder(100, "svchost.exe", exe="/tmp/x/svchost.exe"),
+        Holder(200, "systemd", exe="/usr/lib/systemd/systemd")])
+    monkeypatch.setattr(C, "process_table", lambda s: {100: (1, "svchost.exe"),
+                                                         200: (1, "systemd"), 60: (1, "py")})
+    monkeypatch.setattr(C.os, "getpid", lambda: 60)
+    sent = []
+    monkeypatch.setattr(C, "signal_processes", lambda pids, t, s: sent.append(list(pids)) or [])
+    res = contain(["/docs"], system="Linux")
+    assert sent == [[100]] and any("systemd" in s for s in res.skipped)

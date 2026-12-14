@@ -11,6 +11,11 @@
   Endpoint Security, fanotify permission (blocking) mode.
 - No existing weight, threshold, YARA rule or result field changed. New
   thresholds of this layer: 10 encrypted-looking files in 10 s, 3 with a note.
+- 2026-12-14 self-pentest fix (branch `dev/containment-masquerade-claude-duet`,
+  PR into this branch): protected names count only for programs in system
+  folders (`runs_from_system_location`, `borrows_protected_name`,
+  `process_exe`); unknown path keeps name-only protection. Tests in
+  `tests/test_containment.py` and `tests/test_runtime_guard.py`.
 - Not merged; the owner reviews. Planned next on other branches: file
   recovery, central console, PE trust and unpacking signals, small gaps.
 
