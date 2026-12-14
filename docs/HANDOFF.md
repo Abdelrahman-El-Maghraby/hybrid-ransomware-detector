@@ -1,5 +1,13 @@
 # Current task handoff
 
+## Claude Duet test: code-quality gates (branch dev/code-quality-claude-duet, from main 83ee95c)
+
+- Coverage gate 85 -> 93 %, mypy --strict ratchet, SBOM + OSV CVE scan
+  workflow, PE/RAR/OLE fuzz smoke on pull requests. Details and numbers:
+  docs/CODE_QUALITY.md. Tests: tests/test_code_quality_tools.py.
+- The OSV look-up cannot run where this was written (osv.dev is not
+  reachable); it runs in CI only. Not merged; draft PR for the owner.
+
 - Status: active, Stage 5. Stage 4, parts 5.1 to 5.5 and the AppleDouble fix (#89) are merged into main (2026-12-10). Part 5.6 is PR #91, not merged; 5.7 to 5.12 are not started.
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).

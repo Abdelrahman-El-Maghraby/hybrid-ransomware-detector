@@ -19,6 +19,20 @@ pipeline layer runs inside a guard so one failing parser costs only that layer's
 evidence (`layer_errors` in the result). A known parser hang in PyPDF2 3.0.x
 (CVE-2023-36464) was removed by moving to `pypdf`.
 
+## PE, RAR and OLE on pull requests
+
+`fuzz/fuzz_pe_rar_ole.py` fuzzes the PE analyzer (`analyze_file` and
+`analyze_bytes`), RAR archive walking (`rarfile` with 7-Zip or unar),
+VBA macro extraction from Word and Excel OLE files, and the OLE integrity
+checks for Word and PowerPoint. Seeds are built from scratch by the test
+builders (`python fuzz/seed_corpus.py pe_rar_ole DIR`).
+`.github/workflows/fuzz-smoke.yml` runs it for five minutes, with a 2 GB cap
+per input, on pull requests that change those parsers; finding inputs are kept
+for 90 days. A local four-minute run (2026-12-14, Python 3.12) executed about
+237,000 inputs with no finding. olefile prints "Exception ignored in
+OleFileIO.__del__ ... RecursionError" for some deep directory trees; that is
+raised inside its destructor and does not reach the scanner.
+
 ## Stage 3 long validation
 
 `parser-fuzz` runs two independent one-hour Linux / Python 3.12 campaigns on

@@ -6,6 +6,19 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (code-quality gates, Claude Duet test)
+
+- Coverage floor raised from 85 % to 93 % (the measured baseline, 93.11 %).
+- `tools/mypy_strict_ratchet.py`: `mypy --strict` errors per package may only
+  go down (baseline 1,057 errors with mypy 2.4.1, in `tools/mypy_strict_baseline.json`).
+- `sbom.yml` and `tools/sbom_scan.py`: CycloneDX SBOMs of the server image's
+  Debian and Python packages and of the desktop lock, looked up in OSV; fails
+  on a known vulnerability that has a fixed version. Weekly and on pull requests
+  that change the image or a lock.
+- `fuzz-smoke.yml` and `fuzz/fuzz_pe_rar_ole.py`: five minutes of atheris
+  fuzzing of the PE analyzer, RAR walking and OLE macro and integrity parsing
+  on pull requests that change them. See docs/CODE_QUALITY.md.
+
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 
 Indicator registry `2026.12.08-1`. Evidence: `docs/VERIFICATION_MATRIX.md`
