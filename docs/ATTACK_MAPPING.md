@@ -193,9 +193,12 @@ above than is there.
   blocking hook (fanotify permission events, a Windows minifilter, Endpoint
   Security `AUTH` events) would prevent that; the minifilter is designed but not
   built. File recovery is the fallback.
-- **Signed rule updates.** Until rule bundles from the console are signed and
-  checked, anyone who controls the console can push rules that blind the agents
-  (T1562.001 against Aegis itself). Queued as its own item.
+- **Blinding the agent with detection content.** Rule packs install only with
+  an Ed25519 signature from a configured key (`core/rulepack.py`), so a
+  tampered pack is refused (T1562.001 against Aegis itself). The console does
+  not send rules to agents today; distributing signed packs through it is a
+  queued item. Anyone who can write the user's data folder can still edit the
+  allowlist (see `docs/THREAT_MODEL.md`, section 5).
 - **Measured coverage.** Every mapping above is by design and checked with
   harmless simulators and inert examples. None has been measured on real
   malware yet; that waits for the VM test.
