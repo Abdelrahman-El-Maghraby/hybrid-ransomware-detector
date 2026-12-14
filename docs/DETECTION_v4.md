@@ -483,12 +483,24 @@ showing the key. Import never silently replaces a different key: it needs
 
 ### 18. Password vaults and the ML layer — `detectors/file_integrity.py`
 
-KeePass (`.kdbx`), OpenPGP (`.gpg/.pgp`, packet tag and version validated) and age
+KeePass (`.kdbx`), OpenPGP (`.gpg/.pgp`) and age
 headers are recognised, but **only when the extension matches** (`trusted_vault`),
 and **only the ML layer** uses them, to treat the file like a known compressed
 format. The integrity layer deliberately ignores them: four forged bytes in
-front of an encrypted `.docx` must not turn a Critical into a Low, and random
-data matches a loose OpenPGP header about once in 2,500 files.
+front of an encrypted `.docx` must not turn a Critical into a Low.
+
+The OpenPGP check (`is_openpgp_message`) validates the whole first packet, not
+just its tag and version: a public-key (v3, v6) or symmetric-key (v4, v5, v6)
+session-key packet with a known algorithm, a well-formed string-to-key or key
+material (an RSA or Elgamal MPI whose bit count agrees with its first byte, a
+known ECDH curve point, an X25519/X448 point and wrapped key of the right size),
+a body length that matches those fields, and, when the packet fits in the
+sample, a next packet that is another key packet or the encrypted data. Random
+data passed the old tag-and-version check about once in 2,600 files; the
+strict check passed none of 20 million random 64-byte samples, and about
+1 in 300 million is the estimate. Every GnuPG 2.4 output tried still passes
+(RSA 2048/4096, Elgamal, ECDH cv25519 and P-256, several recipients, symmetric
+with AES/Camellia/Twofish and S2K modes 0/1/3, LibrePGP v5 OCB).
 
 ### 19. Real-time canary watching — `core/canary_watch.py`
 
