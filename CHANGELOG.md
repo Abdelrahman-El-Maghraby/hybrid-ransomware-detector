@@ -37,6 +37,9 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   431/445 (32 before), `.json` 1,135/1,179 (44), `.pdf` 239/500 (26); 0 false
   positives on 81,010 real text-like files and 599 real PDFs. New defaults:
   `PDF_INFLATE_BUDGET`, `TEXT_CLUSTER_*`, `TEXT_MIN_CLUSTERS`.
+- JPEG: an end-of-image marker that random bytes formed no longer ends the
+  walk when random bytes follow it (and no appended JPEG, archive or video),
+  so a chunk that happens to start with one is still found.
 
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 

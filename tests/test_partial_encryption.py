@@ -611,3 +611,25 @@ def test_legacy_8bit_text_is_not_encryption(tmp_path: Path):
     path = tmp_path / "old.txt"
     path.write_bytes(("Café, crème brûlée, señor, Ærø.\n" * 900).encode("latin-1"))
     assert not A.analyze_file(path).encrypted_likely
+
+
+def test_an_end_of_image_marker_formed_by_random_bytes_does_not_stop_the_walk(tmp_path: Path):
+    """Random bytes form `FF D9` about once per 64 KiB; when that comes before
+    the fourth bad byte pair, the walk used to stop there and the rest of the
+    file read as camera metadata."""
+    data = bytearray(_jpeg(1024))
+    at = len(data) // 3
+    data[at:at + 16384] = b"\xff\xd9" + os.urandom(16382)
+    path = tmp_path / "photo.jpg"
+    path.write_bytes(bytes(data))
+    res = A.analyze_file(path)
+    assert res.encrypted_likely, res.detail
+
+
+def test_a_jpeg_with_an_appended_thumbnail_or_video_is_not_encryption(tmp_path: Path):
+    photo = _jpeg(512)
+    path = tmp_path / "motion.jpg"
+    path.write_bytes(photo + _jpeg(128))
+    assert not A.analyze_file(path).encrypted_likely
+    path.write_bytes(photo + b"\x00\x00\x00\x18ftypmp42" + os.urandom(64_000))
+    assert not A.analyze_file(path).encrypted_likely

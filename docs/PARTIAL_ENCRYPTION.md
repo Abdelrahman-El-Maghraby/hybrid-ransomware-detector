@@ -209,6 +209,15 @@ Cost: 23,398 real text files (282 MB) 13.9 s per pass (15.7 s before, median
 0.23 ms); 599 PDFs (6 MB) 0.69 s, the same as before (median 0.9 ms instead of
 0.7 ms).
 
+JPEG, third commit: random bytes form `FF D9` (end of image) about once per
+64 KiB, and when that came before the fourth bad byte pair the walk stopped
+there and the rest of the file read as camera metadata (5 of 1,200 generated
+photos on "16 KiB every 64 KiB"). An end of image followed by a random 1 KiB
+window that is not an appended JPEG, archive, PDF, PNG or video is now walked
+past: 0 of 1,200 missed; real JPEG (1,251) 1,216 and 1,215 caught on "16 KiB
+every 64 KiB" and "rest after 4 KiB" (1,210 and 1,207 before), 918 on 1 %
+(910); 0 of 1,332 real JPEGs flagged; cost unchanged (median 1.15 ms).
+
 The PDF misses on "10 chunks of 1 %" are small PDFs where a chunk falls inside
 a stream that is not FlateDecode only (images, fonts) and is under 1 KiB.
 
@@ -225,6 +234,9 @@ a stream that is not FlateDecode only (images, fonts) and is under 1 KiB.
   verdict. Excel and PowerPoint files are flagged only when the encryption
   reaches their FAT or directory sectors.
 - GIF, BMP, WebP, 7z and RAR are not covered.
+- A JPEG with random-looking data appended after its end of image that is not
+  another JPEG, an archive, a PDF, a PNG or a video (an encrypted payload
+  hidden after a photo) is flagged.
 - A file damaged in a way that also breaks a CRC where its bytes are random
   (bit rot in a PNG IDAT, or in stored media inside a ZIP) is flagged like an
   encrypted one. A ZIP that only stops early (a cut-off download) is not.

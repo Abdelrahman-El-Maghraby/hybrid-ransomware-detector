@@ -736,7 +736,27 @@ def _jpeg_segment_end(data: bytes, at: int) -> Optional[int]:
     return end if end < n and data[end] == 0xFF else None
 
 
-def _jpeg_bad_markers(data: bytes, pos: int) -> Tuple[int, int]:
+# What may follow a real end of image: another JPEG (a thumbnail or MPF image),
+# an appended archive or document, or a video (motion photos, `ftyp` at 4).
+_TRAILER_MAGIC = (b"\xff\xd8", b"PK\x03\x04", b"Rar!", b"7z\xbc\xaf", b"\x1f\x8b",
+                  b"%PDF", b"\x89PNG", b"BZh", b"\xfd7zXZ")
+
+
+def _fake_eoi(data: bytes, at: int,
+              looks_random: Optional[Callable[[bytes], bool]]) -> bool:
+    """An `FF D9` that random bytes formed: what follows is random and is not a
+    file that a camera or editor appends."""
+    tail = data[at + 2:at + 2 + SMALL_WINDOW]
+    if looks_random is None or len(tail) < SMALL_WINDOW:
+        return False
+    if tail.startswith(_TRAILER_MAGIC) or tail[4:8] == b"ftyp":
+        return False
+    return looks_random(tail)
+
+
+def _jpeg_bad_markers(data: bytes, pos: int,
+                      looks_random: Optional[Callable[[bytes], bool]] = None
+                      ) -> Tuple[int, int]:
     """Walk the image from the first scan to EOI, as a decoder would: entropy
     data, then each marker segment by its length. Returns (byte pairs no JPEG
     encoder writes inside entropy data, offset of the first one or -1): FF xx
@@ -752,7 +772,10 @@ def _jpeg_bad_markers(data: bytes, pos: int) -> Tuple[int, int]:
             pos = at + 1 if nxt == 0xFF else at + 2   # stuffing, restart, fill
             continue
         if nxt == 0xD9:
-            break                              # EOI: the image ends here
+            if not _fake_eoi(data, at, looks_random):
+                break                          # EOI: the image ends here
+            pos = at + 2                       # random bytes formed it: walk on
+            continue
         end = None if nxt <= 0xBF else _jpeg_segment_end(data, at)
         if end is None:
             bad += 1
@@ -764,7 +787,8 @@ def _jpeg_bad_markers(data: bytes, pos: int) -> Tuple[int, int]:
 
 
 def _jpeg_verdict(fh: BinaryIO, head: bytes, blocks: Sequence[Span],
-                  image_end: Optional[int], size: int) -> Optional[str]:
+                  image_end: Optional[int], size: int,
+                  looks_random: Optional[Callable[[bytes], bool]] = None) -> Optional[str]:
     scan = _jpeg_scan_start(head)
     if scan is None:
         return None
@@ -773,7 +797,7 @@ def _jpeg_verdict(fh: BinaryIO, head: bytes, blocks: Sequence[Span],
         # The walk stops at EOI itself, so it reads the whole file: a random
         # chunk can fool the end-of-image parser into an early end.
         fh.seek(0)
-        bad, first = _jpeg_bad_markers(fh.read(), scan)
+        bad, first = _jpeg_bad_markers(fh.read(), scan, looks_random)
         if bad >= JPEG_MIN_BAD_MARKERS:
             return (f"random bytes inside the JPEG image data from offset {first:,} "
                     f"({bad} byte pairs no JPEG encoder writes)")
@@ -894,7 +918,7 @@ def check(path: Path, fmt: str, ext: str, size: int, head: bytes,
                 if size <= MAX_FULL_READ:
                     fh.seek(0)
                     end = image_end(fh.read(), "jpeg")
-                return _jpeg_verdict(fh, head, blocks, end, size)
+                return _jpeg_verdict(fh, head, blocks, end, size, looks_random)
             if fmt == "png" and size <= MAX_FULL_READ:
                 # Every chunk is checked even when no sampled block looks random.
                 fh.seek(0)
