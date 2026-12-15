@@ -47,7 +47,7 @@ on 40 generated files per kind with `--fail-on-false-positive` and
 chunks too small to judge (see below). The seed is fixed, so a failure is
 reproducible with the same command.
 
-## Numbers (2026-12-14, on #114's third commit)
+## Numbers (2026-12-15, on #114 after round 2)
 
 ### Real files
 
@@ -58,19 +58,25 @@ data, plus documents downloaded for this purpose).
 | Format | full | rest_after_4k | 16k_every_64k | 1m_every_2m | 1pct_x10 |
 |---|---|---|---|---|---|
 | jpeg | 1251/1251 | 1218/1251 | 1216/1251 | 1216/1251 | 883/1251 |
-| office | 127/127 | 127/127 | 127/127 | 127/127 | 122/127 |
-| ole | 11/11 | 11/11 | 8/11 | 11/11 | 0/11 |
+| office | 127/127 | 127/127 | 127/127 | 127/127 | 126/127 |
+| ole | 11/11 | 11/11 | 11/11 | 11/11 | 9/11 |
 | pdf | 498/498 | 497/498 | 494/498 | 496/498 | 236/498 |
-| png | 815/815 | 812/815 | 812/815 | 812/815 | 256/815 |
+| png | 815/815 | 786/815 | 795/815 | 786/815 | 806/815 |
 | text | 67/67 | 67/67 | 67/67 | 67/67 | 65/67 |
 | zip | 1/1 | 1/1 | 1/1 | 1/1 | 1/1 |
-| **all** | 2770/2770 (100 %) | 2733/2770 (99 %) | 2725/2770 (98 %) | 2730/2770 (99 %) | 1563/2770 (56 %) |
+| **all** | 2770/2770 (100 %) | 2707/2770 (98 %) | 2711/2770 (98 %) | 2704/2770 (98 %) | 2126/2770 (77 %) |
 
-False positives: 1 of 2,770, Pillow's `broken_data_stream.png`, a test image
-broken on purpose (its IDAT chunk fails its CRC where its bytes are random).
+False positives: 0 of 2,770.
 
-Cost per scan: median 1.2 to 2.6 ms per format, p95 under 10 ms, largest
-23 ms. The whole run (2,770 files, 6 scans each) took 64 s.
+Before round 2 (#114's third commit), the same run gave: 1 % pattern
+1,563 (56 %), with PNG 256, OLE 0 and Office 122; PNG on the three large-chunk
+patterns 812 each (now 786, 795, 786: an encrypted tail under 1 KiB after the
+last readable chunk now reads as a cut-off file); OLE `16k_every_64k` 8 (now
+11); 1 false positive, Pillow's `broken_data_stream.png`, a test image broken
+on purpose, which round 2 now excuses as cut off.
+
+Cost per scan: median 1.1 to 7.3 ms per format, p95 under 16 ms, largest
+41 ms (PNG costs more now that every chunk CRC is checked).
 
 Text has few files here; `docs/PARTIAL_ENCRYPTION.md` has text and PDF
 numbers on 2,288 more real text files.
@@ -78,18 +84,23 @@ numbers on 2,288 more real text files.
 ### Generated files (the CI run)
 
 40 files per kind, seed 1: 317 of 317 found under `full`, `rest_after_4k`,
-`16k_every_64k` and `1m_every_2m`; 315 of 317 under `1pct_x10`; 0 false
-positives.
+`16k_every_64k` and `1m_every_2m`; 316 of 317 under `1pct_x10` (315 before
+round 2); 0 false positives.
 
 ## What the misses are
 
 - `1pct_x10` on small files: in a file of 30 KiB each chunk is 300 bytes.
-  PNG needs 1 KiB of random bytes in one chunk, JPEG four byte pairs no encoder
-  writes (one per 343 random bytes), ZIP a random 1 KiB window in a member, so
-  these chunks are judged damage, not encryption. Large files are found.
-- OLE (`.doc .xls .ppt .msg`) is judged at sampled blocks and only where its
-  structure sectors or Word's text stream are hit; Excel and PowerPoint
-  streams can hold pictures, so random bytes there give no verdict.
+  JPEG needs four byte pairs no encoder writes (one per 343 random bytes),
+  PDF and ZIP a random 1 KiB window, so these chunks are judged damage, not
+  encryption. Large files are found. PNG no longer has this gap: every chunk
+  CRC is checked.
+- PNG on `rest_after_4k`, `16k_every_64k` and `1m_every_2m` (20 to 29
+  misses): when fewer than 1 KiB of encrypted bytes follow the last chunk
+  that still reads, the file looks like one that was cut off, which is
+  damage, not encryption.
+- OLE (`.doc .xls .ppt .msg`): the whole compound file is checked now; the 2
+  misses under `1pct_x10` are files where no 1 % chunk reached a structure
+  sector or Word's text stream.
 - The 33 JPEG misses on `rest_after_4k` are files whose image data starts
   after 4 KiB (large EXIF or XMP headers, scan data from 5,976 to 42,640 bytes
   in the ones checked): the encryption garbles the header segments, the start

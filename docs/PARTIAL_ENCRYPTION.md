@@ -26,11 +26,11 @@ whose extension is not validated by signature.
 | Format | Random block is encryption when |
 |---|---|
 | Text (`.txt .csv .tsv .log .md .json .xml .html .htm .svg .eml .rtf .js .jse .vbs .vbe .wsf .hta .ps1 .bat .cmd .ini .cfg .yaml .yml .sql`) | always: text is never random. Files up to 64 MiB are read whole: a random 1 KiB window where control bytes are, or 2 or more clusters of control bytes that are also invalid UTF-8 (random chunks of about 50 bytes) with no other control bytes in the file |
-| ZIP, Office Open XML, OpenDocument | judged by the container's structure (section below): any member, sampled or not, no longer decompresses to the size and CRC-32 its directory entry records and holds random bytes, or its local header is garbled where bytes are random, or the directory breaks off where its bytes are random |
+| ZIP, Office Open XML, OpenDocument | judged by the container's structure (section below): any member, sampled or not, no longer decompresses to the size and CRC-32 its directory entry records (compressed members at any size; stored members where random, or under 1 KiB unless one flipped bit explains it), or its local header is garbled (random, or more than one bit off its signature or name), or the directory breaks off where its bytes are random |
 | PDF | it lies outside every stream, or inside a stream whose only filter is FlateDecode that no longer inflates (stream checks skipped for password-encrypted PDFs). Files up to 64 MiB are checked whole: every such stream is inflated, the syntax between streams is scanned for random 1 KiB windows, and random bytes where a stream's own `/Length` says it ends count too |
-| PNG | any chunk fails its CRC and holds random bytes (at least 1 KiB of a sampled random block, or a random 1 KiB window, inside that chunk) |
+| PNG | read whole: any chunk fails its CRC, unless one flipped bit or a zeroed 512-byte sector explains it, no chunk passes at all, or the file was cut off (section below) |
 | JPEG | the image data, walked whole from the first scan to the end of image as a decoder would (sampled blocks above 64 MiB), holds 4 or more byte pairs no encoder writes: `FF xx` with xx in 01..BF, or a marker whose segment does not hold together |
-| OLE (`.doc .xls .ppt .msg`) | it overlaps a FAT, DIFAT, MiniFAT or directory sector, or Word's WordDocument stream when the FIB does not say Word encrypted or obfuscated it |
+| OLE (`.doc .xls .ppt .msg`) | read whole: a header field, DIFAT, FAT or MiniFAT entry (must be a sector inside the file or a special value), directory entry, Excel record header, PowerPoint record header or Word FIB is garbled, or Word's text holds a random 1 KiB window (unless the FIB says Word encrypted it); a sampled random block over a FAT, DIFAT, MiniFAT, directory or Word text sector still counts too |
 | GIF, BMP, WebP, 7z, RAR | no verdict |
 
 A hit sets the existing `encrypted_likely` field with a detail that starts
@@ -93,7 +93,11 @@ count only where the structure is broken.
 | `TEXT_CLUSTER_MIN_INVALID` | 3 | invalid UTF-8 sequences in and around that cluster |
 | `TEXT_MIN_CLUSTERS` | 2 | such clusters a text file needs for a verdict |
 | `JPEG_MIN_BAD_MARKERS` | 4 | `FF xx` pairs a random JPEG block must hold |
-| `MIN_OVERLAP` | 1024 | random bytes a failing PNG chunk must hold |
+| `PNG_TAIL_MIN` | 1024 | a PNG with no IEND after a failing chunk must hold this many bytes after its last chunk (or exactly one IEND's 12) to be judged |
+| `PNG_BITFLIP_MAX_BYTES` | 32 KiB | failing PNG chunks up to this size are tested for one flipped bit |
+| `OLE_SECTOR_SLACK` | 4096 | OLE sector numbers may point this far past the end of the file (cut-off files) |
+| `OLE_BAD_ENTRIES` | 2 | FAT or MiniFAT entries pointing nowhere that make a sector count as garbled |
+| `BIFF_MAX_RECORD` | 8224 | longest Excel record data (BIFF8) |
 
 Cost: about 30 s for 35,391 files on the test container (the whole host file
 system scan, all formats above).
@@ -221,25 +225,108 @@ every 64 KiB" and "rest after 4 KiB" (1,210 and 1,207 before), 918 on 1 %
 The PDF misses on "10 chunks of 1 %" are small PDFs where a chunk falls inside
 a stream that is not FlateDecode only (images, fonts) and is under 1 KiB.
 
+### PNG chunk CRCs, OLE structure, small Office files (2026-12-14, round 2)
+
+Three weak points, measured on #128's report (`tools/detection_report.py`,
+2,770 real files of 5 KiB or more, seed 1), the same run before and after:
+
+| Format | Pattern | Before | Now |
+|---|---|---|---|
+| PNG (815) | 10 chunks of 1 % | 256 (31 %) | 806 (99 %) |
+| PNG | rest after 4 KiB / 16 KiB every 64 KiB / 1 MiB every 2 MiB | 812 / 812 / 812 | 786 / 795 / 786 |
+| OLE (11) | 10 chunks of 1 % | 0 | 9 |
+| OLE | 16 KiB every 64 KiB | 8 | 11 |
+| Office Open XML (127) | 10 chunks of 1 % | 122 | 126 |
+| all (2,770) | 10 chunks of 1 % | 1,563 (56 %) | 2,126 (77 %) |
+| all | false positives | 1 (Pillow's broken PNG) | 0 |
+
+JPEG, PDF, text and ZIP are unchanged. On more files with the measurement
+script of this work: real PNG of 5 KiB or more (944), "10 chunks of 1 %" 330
+before, 935 now; generated `.doc/.xls/.ppt` (144, converted by LibreOffice from
+the Office Open XML corpus), "10 chunks of 1 %" 12 before, 117 now, ten
+256-byte chunks 1 before, 102 now, ten 64-byte chunks 1 before, 86 now, "16 KiB
+every 64 KiB" 94 before, 143 now; real Office Open XML (133), ten 64-byte
+chunks 128 before, 132 now.
+
+1. **PNG.** Every chunk's CRC is checked whatever the bytes look like: the
+   compressed data of a simple image does not look random, which is why most
+   small PNGs were missed before. A failure counts unless it is a known kind of
+   damage: one flipped bit (CRC-32 is linear, so the change a single bit makes
+   is computed, not guessed; Pillow's `unknown_compression_method.png` is a
+   one-bit edit of its iCCP chunk), a zeroed 512-byte sector, a file where no
+   chunk passes (Go's `invalid-crc32.png`), or a file that was cut off. Cut off
+   means a chunk runs past the end, or IEND is missing and either the image
+   data inflates into well-formed rows (valid filter bytes) and just stops, or
+   fewer than 1 KiB of odd bytes follow the last chunk. Pillow's
+   `broken_data_stream.png` is the last kind: its image data fails its CRC,
+   IEND is gone and 578 stray bytes follow. Exactly 12 bytes after the last
+   chunk is an encrypted IEND and counts.
+
+   The price: a PNG encrypted to its end whose last chunks leave fewer than
+   1 KiB after the last readable chunk looks like that cut-off file, so 17 to
+   26 PNGs of 815 that were found on the three "large chunk" patterns are not
+   any more (they were found before only because the old rule also flagged
+   Pillow's broken file). A one-bit test runs only for chunks up to 32 KiB, so
+   a single flipped bit in a larger chunk is still flagged.
+
+2. **OLE.** The whole compound file is read and checked instead of only the
+   sampled blocks: header fields, every DIFAT, FAT and MiniFAT entry, every
+   directory entry, Excel's record chain (`Workbook`/`Book`, every record
+   header from BOF), PowerPoint's record tree (`PowerPoint Document`, every
+   container tiled exactly by its children; skipped for password-protected
+   decks) and Word's FIB and text between fcMin and fcMac. Random sector
+   numbers point far outside any real file, so 64 encrypted bytes in a FAT
+   sector are found. Pictures and other stream data (Word's Data stream,
+   pictures inside the WordDocument stream, atom contents) can be random and
+   give no verdict, which is most of the remaining misses. A file whose header
+   fields are garbled counts only when a root directory entry still stands
+   on a sector boundary further on; the signature followed by nothing
+   readable (zeros, or a body that is random throughout) gives no verdict,
+   as before.
+
+3. **Small Office files.** A member that fails its check counted only when a
+   1 KiB window inside it looked random. Members under 1 KiB compressed have no
+   such window, and compressed XML often does not look random anyway. Now a
+   compressed member that no longer inflates or fails its CRC counts at any
+   size; compressed data of real content is random by nature, so the window
+   never told damage from encryption there. A member that expands past its
+   recorded size still needs random bytes (a zip bomb with edited sizes is not
+   encryption), a stored member under 1 KiB counts unless one flipped bit or a
+   zeroed sector explains it, and a local header counts when its signature or
+   name is more than one bit off. The one remaining real miss is a file without
+   `[Content_Types].xml`, which the integrity layer already reports as not a
+   real Office document.
+
+False positives: 0 of the 2,770 untouched files (1 before), 0 of 37,915 real
+files in the benign corpus walk (only the Pillow PNG before), 0 of 2,692 real
+PNGs read by the new PNG check directly, 0 of 172 real and generated OLE files,
+0 of 1,500 generated mixed ZIP layouts, 0 of 300 stored-media documents.
+
+Cost per scan (milliseconds, the same run): untouched files unchanged (PNG
+median 1.78, OLE 2.23, Office 2.96). Partly encrypted PNGs cost more because a
+failing chunk up to 32 KiB gets the one-bit test: PNG median 6.6 ms over all
+patterns (2.2 before), p95 16 ms, largest 45 ms. OLE median 2.3 ms (2.2), p95
+4.1 ms.
+
 ## Limits
 
-- OLE is judged at the sampled blocks only: chunks smaller than about 4 KiB,
-  or few chunks between the sampled blocks, are missed there. ZIP members, PNG
-  chunks, JPEG scan data, text and PDF are checked in full, but chunks under
-  about 1 KiB in PNG and in PDF streams that are not FlateDecode only, or a few
-  hundred bytes in JPEG, are still missed. Text needs at least 2 garbled
+- ZIP members, PNG chunks, JPEG scan data, text, PDF and the OLE structure
+  are checked in full, but chunks under about 1 KiB in PDF streams that are not
+  FlateDecode only, in Word's text, or inside pictures and other OLE stream
+  data, or a few hundred bytes in JPEG, are still missed. A PNG encrypted to
+  its end that leaves under 1 KiB after its last readable chunk reads as a
+  cut-off file. Text needs at least 2 garbled
   clusters, so a file with a single tiny chunk is missed.
-- A random block inside a stream or member the check cannot verify (a JPEG
-  inside a PDF, an Excel or PowerPoint stream that can hold pictures) gives no
-  verdict. Excel and PowerPoint files are flagged only when the encryption
-  reaches their FAT or directory sectors.
+- A random block inside data the check cannot verify (a JPEG inside a PDF, a
+  picture inside an Office file) gives no verdict.
 - GIF, BMP, WebP, 7z and RAR are not covered.
 - A JPEG with random-looking data appended after its end of image that is not
   another JPEG, an archive, a PDF, a PNG or a video (an encrypted payload
   hidden after a photo) is flagged.
-- A file damaged in a way that also breaks a CRC where its bytes are random
-  (bit rot in a PNG IDAT, or in stored media inside a ZIP) is flagged like an
-  encrypted one. A ZIP that only stops early (a cut-off download) is not.
+- A file damaged in more than one bit (bit rot in a PNG chunk beyond a single
+  flipped bit or a zeroed sector, a damaged compressed ZIP member, random bytes
+  in stored media inside a ZIP) is flagged like an encrypted one. A ZIP or PNG
+  that only stops early (a cut-off download) is not.
 - ZIP members compressed with another method than stored, deflate, bzip2 or
   LZMA (Deflate64, PPMd, Zstandard, ...) give no verdict; a ZIP written with
   data descriptors and no readable directory is judged by its end only.

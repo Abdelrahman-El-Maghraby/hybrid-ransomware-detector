@@ -50,6 +50,17 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 - JPEG: an end-of-image marker that random bytes formed no longer ends the
   walk when random bytes follow it (and no appended JPEG, archive or video),
   so a chunk that happens to start with one is still found.
+- PNG: every chunk's CRC is checked whatever its bytes look like, with known
+  damage excused (one flipped bit, a zeroed sector, no valid chunk at all, a
+  cut-off file); Pillow's deliberately broken PNG is no longer flagged.
+  OLE (`.doc .xls .ppt .msg`): the whole compound file is checked (header,
+  DIFAT, FAT, MiniFAT, directory, Excel records, PowerPoint record tree, Word
+  FIB and text) instead of sampled sectors. Small Office members: a compressed
+  member that fails counts at any size. "10 chunks of 1 %" on the 2,770-file
+  report: 2,126 (1,563 before); PNG 806/815 (256), OLE 9/11 (0), Office Open
+  XML 126/127 (122); false positives 0 (1 before). New defaults:
+  `PNG_TAIL_MIN`, `PNG_BITFLIP_MAX_BYTES`, `OLE_SECTOR_SLACK`,
+  `OLE_BAD_ENTRIES`, `BIFF_MAX_RECORD`; `MIN_OVERLAP` removed.
 
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 

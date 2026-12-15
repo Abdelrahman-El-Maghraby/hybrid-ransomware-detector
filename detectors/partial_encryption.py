@@ -26,9 +26,12 @@ comes from the format's own structure at that place:
   structure, never by randomness alone. Every member (not only the sampled
   ones) must still decompress (stored, deflate, bzip2, LZMA) to the size and
   CRC-32 its directory entry records, and its local header must still name it.
-  A failing member counts only when a 1 KiB window inside it looks random, so
-  bit-flip damage, a zip bomb or a cut-off download is not taken for
-  encryption. When the central directory breaks off, it counts only if every
+  A compressed member that no longer inflates or fails its CRC counts at any
+  size (so a chunk inside a member under 1 KiB is found); a stored member
+  counts where its bytes are random, or under 1 KiB unless one flipped bit or a
+  zeroed sector explains it; a member that expands past its recorded size (a
+  zip bomb) counts only where its bytes are random; a cut-off download gives
+  no verdict. When the central directory breaks off, it counts only if every
   member up to it is intact and the bytes where it breaks are random.
 * PDF: random bytes outside every stream are impossible; inside a stream whose
   only filter is FlateDecode the stream must still inflate (skipped when the PDF
@@ -36,24 +39,29 @@ comes from the format's own structure at that place:
   every such stream is inflated (within PDF_INFLATE_BUDGET), the object syntax
   between streams is looked at for random 1 KiB windows, and random bytes where
   a stream's direct /Length says it ends (over `endstream`) count too.
-* PNG: every chunk's CRC is checked; a failing chunk counts when the sampled
-  random block or a 1 KiB random window lies inside it.
+* PNG: every chunk's CRC is checked, whether or not anything looks random
+  (compressed data of a simple image does not). A failure counts unless one
+  flipped bit or a zeroed 512-byte sector explains it, no chunk passes at all
+  (a writer that stores wrong CRCs), or the file was cut off (a chunk runs past
+  the end, or IEND is missing and the image data inflates into valid rows but
+  stops, or fewer than 1 KiB odd bytes follow the last chunk).
 * JPEG: entropy-coded data never holds `FF xx` with xx in 01..BF; random bytes
   hold about one such pair per 343 bytes. Files up to MAX_FULL_READ are walked
   whole from the first scan to EOI, the rest by sampled blocks.
-* OLE (.doc/.xls/.ppt/.msg): the FAT, DIFAT, MiniFAT and directory sectors are
-  structure, never random, and neither is Word's WordDocument stream unless its
-  FIB says Word encrypted or obfuscated it. Excel and PowerPoint streams can
-  hold pictures, so a random block there gives no verdict.
+* OLE (.doc/.xls/.ppt/.msg): the whole compound-file structure is checked,
+  not sampled: the header, every DIFAT, FAT and MiniFAT entry (a sector number
+  inside the file or a special value), every directory entry, Excel's record
+  chain, PowerPoint's record tree, Word's FIB and Word's text (between fcMin and
+  fcMac, in 1 KiB windows, unless the FIB says Word encrypted or obfuscated
+  it). Pictures and other stream data can be random, so they give no verdict.
 
 GIF, BMP, WebP, 7z and RAR get no verdict here (no cheap per-block structure
-check), and a block that only hits a stream this module cannot verify (a JPEG
-inside a PDF, an Excel or PowerPoint stream, ...) gives no verdict either.
+check), and a block that only hits data this module cannot verify (a JPEG
+inside a PDF, a picture inside an Office file, ...) gives no verdict either.
 
 Sampling: all 16 blocks of the first 64 KiB (already read), 32 blocks spread
 evenly over the rest, and the last block. ZIP members, PNG chunks, JPEG scan
-data, text and PDF are checked in full (within budgets); OLE is judged at the
-sampled blocks, so a few small chunks between them can be missed there.
+data, text, PDF and the OLE structure are checked in full (within budgets).
 """
 
 from __future__ import annotations
@@ -65,7 +73,7 @@ import struct
 import zipfile
 import zlib
 from pathlib import Path
-from typing import Any, BinaryIO, Callable, List, Optional, Sequence, Set, Tuple
+from typing import Any, BinaryIO, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 # Thresholds and budgets (new defaults, documented in docs/PARTIAL_ENCRYPTION.md).
 BLOCK = 4 * 1024                  # size of one sampled block
@@ -81,7 +89,11 @@ TEXT_CLUSTER_MIN_CONTROL = 4      # control bytes a random cluster in text must 
 TEXT_CLUSTER_MIN_INVALID = 3      # invalid UTF-8 sequences in and around that cluster
 TEXT_MIN_CLUSTERS = 2             # random clusters a text file needs for a verdict
 JPEG_MIN_BAD_MARKERS = 4          # FF xx pairs (xx in 01..BF) a random JPEG block must hold
-MIN_OVERLAP = 1024                # random bytes a failing PNG chunk must hold
+OLE_SECTOR_SLACK = 4096   # OLE sector numbers may point this far past the end (cut-off files)
+OLE_BAD_ENTRIES = 2   # FAT/MiniFAT entries pointing nowhere that make a sector count as garbled
+BIFF_MAX_RECORD = 8224   # longest Excel record data (BIFF8)
+PNG_TAIL_MIN = 1024   # a PNG with no IEND must hold this much after its last chunk to be judged
+PNG_BITFLIP_MAX_BYTES = 32 * 1024   # failing PNG chunks up to this size are tested for one flipped bit
 
 TEXT_EXTENSIONS = frozenset({
     ".txt", ".csv", ".tsv", ".log", ".md", ".json", ".xml", ".html", ".htm", ".svg",
@@ -95,12 +107,6 @@ Span = Tuple[int, int]          # [start, end) in the file
 
 def _overlaps(a: Span, b: Span) -> bool:
     return a[0] < b[1] and b[0] < a[1]
-
-
-def _covers(blocks: Sequence[Span], span: Span) -> bool:
-    """At least MIN_OVERLAP random bytes fall inside `span`: a damaged small
-    neighbour of a random block is not taken for encryption (PNG chunks)."""
-    return any(min(b[1], span[1]) - max(b[0], span[0]) >= MIN_OVERLAP for b in blocks)
 
 
 def sample_offsets(size: int, head_len: int) -> List[int]:
@@ -293,12 +299,15 @@ def _member_verdict(z: _Zip, name: str, raw_name: bytes, header: int, csize: int
     fh.seek(header)
     raw = fh.read(_LOCAL.size)
     if len(raw) < _LOCAL.size or raw[:4] != _LOCAL_SIG:
-        if z.random_at(header):
+        if z.random_at(header) or (len(raw) == _LOCAL.size and raw.strip(b"\0")
+                                   and _bits_changed(raw[:4], _LOCAL_SIG) > 1):
             return f"the local header of ZIP member '{name}' is garbled"
         return None
     n_len, e_len = _LOCAL.unpack(raw)[9:11]
-    if fh.read(n_len) != raw_name:
-        if z.random_at(header):
+    found = fh.read(n_len)
+    if found != raw_name:
+        if z.random_at(header) or (n_len == len(raw_name) and _bits_changed(found, raw_name) > 1
+                                   and found.strip(b"\0")):
             return f"the local header of ZIP member '{name}' no longer names it"
         return None
     start = header + _LOCAL.size + n_len + e_len
@@ -313,14 +322,41 @@ def _member_verdict(z: _Zip, name: str, raw_name: bytes, header: int, csize: int
     try:
         _check_data(fh, start, csize, method, crc, usize, flags)
     except _Broken as e:
-        # Damage counts only where the member's bytes are random: a stored text
-        # part damaged by a disk error, or a ZIP bomb of compressed zeros whose
-        # sizes were edited, is not encryption. (Compressed data of real
-        # content is random by nature, so damage there always qualifies.)
-        if not z.random_inside(start, csize):
+        if not _member_damage_counts(z, start, csize, method, crc, str(e)):
             return None
         return f"ZIP member '{name}' is damaged ({_METHODS[method]}): {e}"
     return None
+
+
+def _bits_changed(a: bytes, b: bytes) -> int:
+    """Bits that differ between two byte strings (a length difference counts 8 a byte)."""
+    return sum(bin(x ^ y).count("1") for x, y in zip(a, b)) + 8 * abs(len(a) - len(b))
+
+
+def _member_damage_counts(z: _Zip, start: int, csize: int, method: int, crc: int,
+                          error: str) -> bool:
+    """Whether a member that fails its check was encrypted rather than damaged.
+    * A member that expands past its recorded size counts only where its bytes
+      are random: a ZIP bomb of compressed zeros whose sizes were edited is not
+      encryption.
+    * Compressed data that no longer inflates or fails its CRC counts at any
+      size, so an encrypted chunk inside a member under 1 KiB is found too;
+      compressed data of real content is random by nature, so a random window
+      was never a test that told the two apart.
+    * A stored (uncompressed) member counts where its bytes are random, or for
+      a member under 1 KiB, unless one flipped bit or a zeroed 512-byte sector
+      explains the failure: a disk error in a stored text part."""
+    if error.startswith("it expands past"):
+        return z.random_inside(start, csize)
+    if method != 0:
+        return True
+    if z.random_inside(start, csize):
+        return True
+    if csize >= SMALL_WINDOW:
+        return False
+    z.fh.seek(start)
+    body = z.fh.read(csize)
+    return not (_one_bit_error(body, crc) or _ZERO_SECTOR[:64] in body)
 
 
 _TRUNCATED = "truncated"
@@ -676,27 +712,124 @@ def _garbled_text_clusters(data: bytes) -> Optional[int]:
     return None
 
 
-def _png_verdict(data: bytes, blocks: Sequence[Span],
-                 looks_random: Callable[[bytes], bool]) -> Optional[str]:
-    """Every chunk's CRC is checked (not only the chunks a sampled block lands
-    in). A failing chunk counts when MIN_OVERLAP sampled random bytes fall in
-    it, or a SMALL_WINDOW window wholly inside it looks random: a small damaged
-    chunk beside random image data is not encryption."""
-    pos = 8
+_PNG_TYPE = re.compile(rb"[A-Za-z]{4}")
+_CRC_POLY = 0xEDB88320
+_ZERO_SECTOR = bytes(512)
+
+
+def _one_bit_error(body: bytes, stored: int) -> bool:
+    """The CRC failure is explained by one flipped bit, in the stored CRC or in
+    `body` (disk or transfer damage, not encryption). CRC-32 is linear: flipping
+    the bit t positions before the end changes the CRC by the register value
+    that a lone 1 bit reaches after t shifts, whatever the content."""
+    diff = (zlib.crc32(body) ^ stored) & 0xFFFFFFFF
+    if diff & (diff - 1) == 0:                 # one bit of the stored CRC (or none)
+        return True
+    if len(body) > PNG_BITFLIP_MAX_BYTES:
+        return False
+    reg = 1
+    for _ in range(8 * len(body)):
+        reg = (reg >> 1) ^ (_CRC_POLY if reg & 1 else 0)
+        if reg == diff:
+            return True
+    return False
+
+
+def _png_damage_not_encryption(body: bytes, stored: int) -> bool:
+    """A failing chunk that one flipped bit explains, or that holds a disk
+    sector's worth of zero bytes (lost sectors read back as zeros), is damage."""
+    return _one_bit_error(body, stored) or _ZERO_SECTOR in body
+
+
+def _png_header_bit_flip(data: bytes, pos: int) -> bool:
+    """A garbled chunk header that one flipped bit of its 8 bytes explains: with
+    that bit restored the type is four letters and the chunk passes its CRC."""
+    for i in range(64):
+        header = bytearray(data[pos:pos + 8])
+        header[i // 8] ^= 1 << (i % 8)
+        length, ctype = struct.unpack(">I4s", bytes(header))
+        end = pos + 12 + length
+        if (_PNG_TYPE.fullmatch(ctype) and end <= len(data)
+                and zlib.crc32(ctype + data[pos + 8:end - 4]) & 0xFFFFFFFF
+                == struct.unpack(">I", data[end - 4:end])[0]):
+            return True
+    return False
+
+
+def _png_verdict(data: bytes) -> Optional[str]:
+    """Every chunk's CRC-32 is checked, so even a few changed bytes are found.
+
+    A PNG's chunk CRCs never fail by design, so a failure inside an otherwise
+    well-formed file is tampering, unless it is a known kind of damage:
+    * the file is cut off (a chunk runs past the end): an interrupted download;
+    * no chunk passes its CRC: a writer that stores wrong CRCs everywhere;
+    * one flipped bit explains the failure, or the chunk holds a zeroed
+      512-byte sector: disk or transfer damage.
+    A chunk header that is no longer a header (its type is not four letters)
+    after intact chunks counts too, unless one flipped bit explains it. A file
+    with no IEND whose image data inflates cleanly but stops early was cut off
+    and is not judged either."""
+    pos, intact, ended = 8, 0, False
+    failed: Optional[str] = None
+    idat: List[bytes] = []
     while pos + 12 <= len(data):
         length, ctype = struct.unpack(">I4s", data[pos:pos + 8])
+        name = ctype.decode("latin-1", "replace")
+        if not _PNG_TYPE.fullmatch(ctype):
+            if failed is None and (intact == 0 or _png_header_bit_flip(data, pos)):
+                return None
+            failed = failed or f"the PNG chunk header at offset {pos:,} is garbled"
+            break
         end = pos + 12 + length
-        if end > len(data):
-            return None                        # truncated file: no verdict
+        if end > len(data):                    # runs past the end
+            if failed is None:
+                return None                    # cut off: no verdict
+            break
         crc = struct.unpack(">I", data[end - 4:end])[0]
-        if zlib.crc32(data[pos + 4:end - 4]) & 0xFFFFFFFF != crc and (
-                _covers(blocks, (pos + 8, end - 4))
-                or _random_window_in(data, pos + 8, end - 4, looks_random)):
-            return f"PNG {ctype.decode('latin-1', 'replace')} chunk at offset {pos:,} fails its CRC"
+        body = data[pos + 4:end - 4]
+        if ctype == b"IDAT":
+            idat.append(body[4:])
+        if zlib.crc32(body) & 0xFFFFFFFF == crc:
+            intact += 1
+        elif failed is None and not _png_damage_not_encryption(body, crc):
+            failed = f"PNG {name} chunk at offset {pos:,} fails its CRC"
         if ctype == b"IEND":
+            ended = True
             break
         pos = end
-    return None
+    # No IEND after a failure: either the end was encrypted too, or the file
+    # was cut off and patched up (Pillow's broken_data_stream.png). The bytes
+    # left where IEND should be tell them apart: exactly one IEND's worth
+    # (12) is an encrypted IEND; a short odd tail, or image data that
+    # inflates into well-formed rows and just stops, is a cut-off file.
+    tail = len(data) - pos
+    if failed and not ended and tail != 12 and (
+            tail < PNG_TAIL_MIN or _png_stream_cut_short(data, b"".join(idat))):
+        return None                            # cut off: no verdict
+    return failed if intact else None
+
+
+def _png_stream_cut_short(data: bytes, stream: bytes) -> bool:
+    """The image data inflates without a single error into well-formed rows
+    (every row starts with a valid filter byte) but stops before the last row:
+    a file that was cut off and patched up. Random bytes in a deflate stream
+    either break it or inflate into rows with invalid filter bytes."""
+    if len(data) < 33 or data[12:16] != b"IHDR":
+        return False
+    width, height, depth, colour, _, _, interlace = struct.unpack(">IIBBBBB", data[16:29])
+    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(colour)
+    if channels is None or interlace or not width or not height:
+        return False
+    row = 1 + (width * channels * depth + 7) // 8
+    expected = row * height
+    inflater = zlib.decompressobj()
+    try:
+        out = inflater.decompress(stream, expected + 1)
+    except zlib.error:
+        return False
+    if inflater.eof or len(out) >= expected:
+        return False
+    return all(b <= 4 for b in out[::row])
 
 
 # -------------------------------------------------------------------- JPEG
@@ -812,6 +945,7 @@ def _jpeg_verdict(fh: BinaryIO, head: bytes, blocks: Sequence[Span],
 
 # --------------------------------------------------------------------- OLE
 _ENDOFCHAIN = 0xFFFFFFFE
+_OLE_SPECIAL = 0xFFFFFFFC                 # DIFSECT, FATSECT, ENDOFCHAIN, FREESECT
 
 
 def _ole_structure(data: bytes) -> Optional[Tuple[int, Set[int]]]:
@@ -870,7 +1004,228 @@ def _ole_structure(data: bytes) -> Optional[Tuple[int, Set[int]]]:
     return ssz, structural
 
 
-def _ole_verdict(data: bytes, blocks: Sequence[Span]) -> Optional[str]:
+def _ole_entries_bad(raw: bytes, limit: int) -> int:
+    """FAT, DIFAT or MiniFAT entries in `raw` that point nowhere: neither a
+    sector number below `limit` nor one of the four special values."""
+    count = len(raw) // 4
+    return sum(1 for v in struct.unpack(f"<{count}I", raw[:count * 4])
+               if v >= limit and v < _OLE_SPECIAL)
+
+
+def _ole_bad_directory_entry(entry: bytes, entries: int) -> bool:
+    """A directory entry no compound-file writer could have written."""
+    name_len, kind, colour = struct.unpack("<HBB", entry[64:68])
+    if kind not in (0, 1, 2, 5):
+        return True
+    if kind == 0:
+        return False                           # unused slot: writers leave anything
+    left, right, child = struct.unpack("<III", entry[68:80])
+    if name_len > 64 or name_len % 2 or colour > 1:
+        return True
+    return any(i >= entries and i != 0xFFFFFFFF for i in (left, right, child))
+
+
+class _Cfb:
+    """One compound file read whole: its sectors, FAT and directory, each
+    checked as it is read. `damage` holds the first reason found."""
+
+    def __init__(self, data: bytes, shift: int) -> None:
+        self.data, self.ssz = data, 1 << shift
+        self.sectors = (len(data) - 1) // self.ssz          # sectors after the header
+        self.limit = self.sectors + OLE_SECTOR_SLACK
+        self.fat: List[int] = []
+        self.fat_sectors: List[int] = []
+        self.streams: Dict[str, Tuple[int, int]] = {}
+        self.root_size = 0
+        self.damage: Optional[str] = None
+
+    def sector(self, number: int) -> bytes:
+        off = (number + 1) * self.ssz
+        return self.data[off:off + self.ssz]
+
+    def chain(self, start: int) -> List[int]:
+        out: List[int] = []
+        while start < len(self.fat) and start < self.sectors and len(out) < len(self.fat):
+            out.append(start)
+            start = self.fat[start]
+        return out
+
+    def read_fat(self, n_fat: int, first_difat: int, n_difat: int) -> None:
+        if _ole_entries_bad(self.data[76:512], self.limit):
+            self.damage = "the OLE header's sector list is garbled"
+            return
+        fat_sectors = [v for v in struct.unpack("<109I", self.data[76:512]) if v < _OLE_SPECIAL]
+        difat, seen = first_difat, 0
+        while difat < _OLE_SPECIAL and seen <= n_difat and difat < self.sectors:
+            raw = self.sector(difat)
+            if _ole_entries_bad(raw, self.limit):
+                self.damage = f"OLE DIFAT sector {difat} is garbled"
+                return
+            entries = struct.unpack(f"<{self.ssz // 4}I", raw)
+            fat_sectors += [v for v in entries[:-1] if v < _OLE_SPECIAL]
+            difat, seen = entries[-1], seen + 1
+        self.fat_sectors = fat_sectors[:n_fat] if n_fat else fat_sectors
+        for number in self.fat_sectors:
+            raw = self.sector(number)
+            if len(raw) < self.ssz:
+                break                          # past the end: a cut-off file
+            if _ole_entries_bad(raw, self.limit) >= OLE_BAD_ENTRIES:
+                self.damage = f"OLE FAT sector {number} is garbled"
+                return
+            self.fat += struct.unpack(f"<{self.ssz // 4}I", raw)
+
+    def read_directory(self, first_dir: int) -> None:
+        directory = self.chain(first_dir)
+        count = len(directory) * self.ssz // 128
+        for index, number in enumerate(directory):
+            raw = self.sector(number)
+            for e in range(0, len(raw) - 127, 128):
+                entry = raw[e:e + 128]
+                if _ole_bad_directory_entry(entry, count):
+                    self.damage = f"OLE directory entry {index * self.ssz // 128 + e // 128} is garbled"
+                    return
+                if index == 0 and e == 0:
+                    self.root_size = struct.unpack("<I", entry[120:124])[0]
+                name_len = min(struct.unpack("<H", entry[64:66])[0], 64)
+                if entry[66] == 2 and name_len >= 2:
+                    name = entry[:name_len - 2].decode("utf-16-le", "replace")
+                    self.streams[name] = struct.unpack("<II", entry[116:124])
+
+    def check_minifat(self, first_mini: int, n_mini: int) -> None:
+        mini_limit = self.root_size // 64 + OLE_SECTOR_SLACK
+        for number in self.chain(first_mini)[:n_mini or None]:
+            if _ole_entries_bad(self.sector(number), mini_limit) >= OLE_BAD_ENTRIES:
+                self.damage = f"OLE MiniFAT sector {number} is garbled"
+                return
+
+    def stream(self, name: str) -> Optional[bytes]:
+        """A stream of at least 4 KiB (smaller ones live in the mini stream),
+        or None when it is missing or cut off."""
+        start, size = self.streams.get(name, (0, 0))
+        if size < 4096:
+            return None
+        body = b"".join(self.sector(n) for n in self.chain(start))[:size]
+        return body if len(body) == size else None
+
+
+_ROOT_ENTRY = "Root Entry".encode("utf-16-le")
+
+
+def _ole_root_entry_present(data: bytes) -> bool:
+    """A root directory entry at the start of a 512-byte sector."""
+    pos = data.find(_ROOT_ENTRY, 512)
+    while pos != -1:
+        if pos % 512 == 0:
+            return True
+        pos = data.find(_ROOT_ENTRY, pos + 1)
+    return False
+
+
+def _ole_damage(data: bytes, looks_random: Callable[[bytes], bool]) -> Optional[str]:
+    """The whole compound-file structure is checked, not only the sectors a
+    sampled block lands in: the header, every DIFAT, FAT and MiniFAT entry
+    (each must be a sector number inside the file or a special value), every
+    directory entry, the record chains of Excel and PowerPoint, and Word's
+    text in 1 KiB windows. A few encrypted bytes anywhere in that structure
+    are enough: random sector numbers point far outside any real file."""
+    if len(data) < 512:
+        return None
+    order, shift, mini_shift = struct.unpack("<HHH", data[28:34])
+    cutoff = struct.unpack("<I", data[56:60])[0]
+    if order != 0xFFFE or shift not in (9, 12) or mini_shift != 6 or cutoff != 4096:
+        # Only a header garbled over a structure that is otherwise there (a
+        # root directory entry on a sector boundary) counts: a file that is
+        # the signature and nothing readable after it (an unknown wrapper,
+        # zeros, or a whole body that is random) gives no verdict here.
+        if not data[8:76].strip(b"\0") or not _ole_root_entry_present(data):
+            return None
+        return "the OLE header fields are garbled"
+    n_fat, first_dir, _, _, first_mini, n_mini, first_difat, n_difat = struct.unpack(
+        "<IIIIIIII", data[44:76])
+    cfb = _Cfb(data, shift)
+    cfb.read_fat(n_fat, first_difat, n_difat)
+    if cfb.damage is None:
+        cfb.read_directory(first_dir)
+    if cfb.damage is None:
+        cfb.check_minifat(first_mini, n_mini)
+    if cfb.damage is not None:
+        return cfb.damage
+    word = cfb.stream("WordDocument")
+    if word is not None:
+        return _word_text_damage(word, looks_random)
+    for name in ("Workbook", "Book"):
+        book = cfb.stream(name)
+        if book is not None:
+            return _biff_damage(book)
+    slides = cfb.stream("PowerPoint Document")
+    if slides is not None and "EncryptedSummary" not in cfb.streams:
+        return _ppt_damage(slides)
+    return None
+
+
+def _biff_damage(book: bytes) -> Optional[str]:
+    """An Excel workbook stream is a chain of records (type, length, data) that
+    starts with BOF; every record header is walked. Encryption of the records
+    themselves (FILEPASS) leaves the headers intact, random bytes do not."""
+    if book[:2] not in (b"\x09\x08", b"\x09\x04", b"\x09\x02"):
+        return "the Excel workbook stream no longer starts with a BOF record"
+    pos, size = 0, len(book)
+    while pos + 4 <= size:
+        rtype, length = struct.unpack("<HH", book[pos:pos + 4])
+        if rtype == 0 and length == 0 and not book[pos:].strip(b"\0"):
+            return None                        # zero padding to the end
+        if length > BIFF_MAX_RECORD or pos + 4 + length > size or not (
+                rtype < 0x0900 or 0x1000 <= rtype < 0x1100):
+            return f"Excel record header at stream offset {pos:,} is garbled"
+        pos += 4 + length
+    return None
+
+
+def _ppt_damage(slides: bytes) -> Optional[str]:
+    """A PowerPoint document stream is a tree of records (version, type,
+    length); containers must be tiled exactly by their children. Every header
+    is walked down to the atoms."""
+    stack = [(0, len(slides), 0)]
+    while stack:
+        pos, end, depth = stack.pop()
+        while pos < end:
+            if pos + 8 > end:
+                return f"PowerPoint record at stream offset {pos:,} is cut short"
+            ver_inst, rtype, length = struct.unpack("<HHI", slides[pos:pos + 8])
+            if not (1000 <= rtype < 12100 or 0xF000 <= rtype < 0xF200) or pos + 8 + length > end:
+                return f"PowerPoint record header at stream offset {pos:,} is garbled"
+            if ver_inst & 0xF == 0xF and depth < 32:
+                stack.append((pos + 8, pos + 8 + length, depth + 1))
+            pos += 8 + length
+    return None
+
+
+def _word_text_damage(stream: bytes, looks_random: Callable[[bytes], bool]) -> Optional[str]:
+    """Word's main stream starts with the FIB (magic 0xA5EC) and holds the
+    document's text between fcMin and fcMac. Text is never random unless Word
+    itself encrypted or obfuscated the document, which the FIB says in its
+    flags; the rest of the stream (pictures, fast-saved pieces) may be."""
+    if len(stream) < 32:
+        return None
+    ident, _, _, _, _, flags = struct.unpack("<HHHHHH", stream[:12])
+    if ident != 0xA5EC:
+        return "Word's file information block is garbled"
+    if flags & 0x8100:
+        return None
+    lo, hi = struct.unpack("<II", stream[24:32])
+    hi = min(hi, len(stream))
+    for at in range(lo, max(lo, hi - SMALL_WINDOW) + 1, SMALL_WINDOW // 2):
+        window = stream[at:at + SMALL_WINDOW]
+        if len(window) == SMALL_WINDOW and looks_random(window):
+            return f"random bytes in Word's text at stream offset {at:,}"
+    return None
+
+
+def _ole_verdict(data: bytes, blocks: Sequence[Span],
+                 looks_random: Callable[[bytes], bool]) -> Optional[str]:
+    reason = _ole_damage(data, looks_random)
+    if reason is not None:
+        return reason
     parsed = _ole_structure(data)
     if parsed is None:
         return None
@@ -911,7 +1266,14 @@ def check(path: Path, fmt: str, ext: str, size: int, head: bytes,
                 if at is None:
                     at = _garbled_text_clusters(whole)
                 return None if at is None else f"random bytes inside a text file at offset {at:,}"
-            if not blocks and fmt not in ("jpeg", "pdf"):
+            if fmt == "png":
+                # Every chunk's CRC is checked, whether or not a sampled block
+                # looks random (compressed image data often does not).
+                if size > MAX_FULL_READ:
+                    return None
+                fh.seek(0)
+                return _png_verdict(fh.read())
+            if not blocks and fmt not in ("jpeg", "pdf", "ole"):
                 return None
             if fmt == "jpeg":
                 end = None
@@ -919,10 +1281,6 @@ def check(path: Path, fmt: str, ext: str, size: int, head: bytes,
                     fh.seek(0)
                     end = image_end(fh.read(), "jpeg")
                 return _jpeg_verdict(fh, head, blocks, end, size, looks_random)
-            if fmt == "png" and size <= MAX_FULL_READ:
-                # Every chunk is checked even when no sampled block looks random.
-                fh.seek(0)
-                return _png_verdict(fh.read(), blocks, looks_random)
             if size > MAX_FULL_READ:
                 return None
             fh.seek(0)
@@ -931,7 +1289,7 @@ def check(path: Path, fmt: str, ext: str, size: int, head: bytes,
         return None
     if fmt == "pdf":
         return _pdf_verdict(data, blocks, looks_random)
-    return _ole_verdict(data, blocks)
+    return _ole_verdict(data, blocks, looks_random)
 
 
 def whole_text_encrypted(ext: str, fmt: str, head: bytes,

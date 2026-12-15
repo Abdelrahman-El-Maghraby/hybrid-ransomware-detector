@@ -34,12 +34,19 @@
   is 138/143.
 - 2026-12-14, third commit: a JPEG end-of-image marker that random bytes formed
   no longer stops the walk (found by the detection report).
+- 2026-12-14, round 2 on the owner's request: PNG chunk CRCs checked whatever
+  the bytes look like (one-bit, zeroed-sector, all-chunks-fail and cut-off
+  cases excused), the whole OLE compound file checked (`_Cfb`), compressed
+  ZIP members that fail count at any size. 2,770-file report: 1 % pattern
+  2,126 (1,563 before), false positives 0 (1 before); PNG large-chunk
+  patterns lost 17 to 26 files (tail under 1 KiB reads as cut off). Numbers
+  in `docs/PARTIAL_ENCRYPTION.md` ("round 2").
 - Detection report (branch `dev/detection-report-claude-duet`, stacked on
   #114): `tools/detection_report.py`, its tests, a `detection-report` CI job
   in `quality.yml`, and `docs/DETECTION_REPORT.md` with real-file numbers.
 - Not merged; draft PR for the owner's review.
 
-- Status: active, Stage 5. Stage 4, parts 5.1 to 5.5 and the AppleDouble fix (#89) are merged into main (2026-12-10). Part 5.6 is PR #91, not merged; 5.7 to 5.12 are not started.
+- Status (2026-12-15): main is at `83ee95c` (#92, part 5.6, merged). Parts 5.7 to 5.12 and all later work are open draft PRs #93 to #133; the true state of each is in the HANDOFF on branch `claude/project-thread-0mylja` (#123).
 - Active task: code review, functional checks and development of the scanner.
 - Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).
 - Active agent: Claude. No other agent is working on this branch.
