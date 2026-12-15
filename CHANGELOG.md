@@ -6,6 +6,14 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (Claude Duet test)
+
+- Detector plugins: an installed package can add a detection layer through the
+  `aegis_sentinel.detectors` entry point group. Off unless named in `PLUGINS`;
+  findings are reported and scored only when `PLUGIN_MAX_POINTS` is above 0
+  (statistical category, so a plugin alone stays at Low). `docs/PLUGINS.md`,
+  `tools/plugins.py` and an example plugin.
+
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 
 Indicator registry `2026.12.08-1`. Evidence: `docs/VERIFICATION_MATRIX.md`

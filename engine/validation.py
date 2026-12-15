@@ -441,3 +441,24 @@ Check = Callable[[Mapping[str, Any], List[str], List[str]], None]
 CHECKS: Tuple[Check, ...] = (_numbers, _choices, _urls, _canary, _imap, _email, _watch, _cloud,
                              _sandbox_wait,
                              _paths, _conflicts, _worker_memory, _profile, _intel)
+
+
+def _plugins(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> None:
+    """Detector plugins (engine/plugins.py): valid names and a points value the
+    statistical category can hold. Whether a plugin is installed is checked when
+    the scanner loads it (a missing one is a warning there, not a start-up error)."""
+    from engine.plugins import MAX_POINTS_LIMIT, NAME_RE, requested
+    for name in requested(dict(cfg)):
+        if not NAME_RE.match(name):
+            errors.append(f"PLUGINS: {name!r} is not a plugin name (lower-case letters, "
+                          "digits, '-' and '_', at most 40 characters)")
+    points = cfg.get("plugin_max_points", 0)
+    if isinstance(points, bool) or not isinstance(points, (int, float)) \
+            or not math.isfinite(points) or not 0 <= points <= MAX_POINTS_LIMIT:
+        errors.append(f"PLUGIN_MAX_POINTS={points!r} is out of range "
+                      f"(0..{MAX_POINTS_LIMIT:g})")
+    elif points > 0 and not requested(dict(cfg)):
+        warnings.append("PLUGIN_MAX_POINTS is set but PLUGINS lists no plugin")
+
+
+CHECKS = CHECKS + (_plugins,)

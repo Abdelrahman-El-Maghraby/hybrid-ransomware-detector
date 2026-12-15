@@ -213,6 +213,16 @@ class EmulationSignal:
     downloads_and_runs: bool = False
 
 
+@dataclass
+class PluginSignal:
+    """A detector plugin's finding (engine/plugins.py), kept in Signals.extra
+    under "plugin:<name>". `points` is 0 unless PLUGIN_MAX_POINTS is set."""
+    plugin: str
+    level: str = "none"
+    points: float = 0.0
+    reasons: List[str] = _list()
+
+
 # Legacy dict key for each container's worst member.
 _WORST_KEYS = ("worst_member", "worst_attachment", "worst_payload")
 S = TypeVar("S")

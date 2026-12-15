@@ -341,6 +341,11 @@ CONFIG: Dict[str, Any] = {
     "skip_heavy_when_saturated": _env_bool("SKIP_HEAVY_WHEN_SATURATED", True),
     "parallel_heavy_layers": _env_bool("PARALLEL_HEAVY_LAYERS", True),
     "qr_scan_enabled": _env_bool("QR_SCAN_ENABLED", True),
+    # Detector plugins (engine/plugins.py): installed packages to load, by name
+    # (comma-separated; none by default), and the points a plugin's "high"
+    # finding adds (0, the default: reported, not scored; at most 20).
+    "plugins": [n.strip() for n in _getenv("PLUGINS", "").split(",") if n.strip()],
+    "plugin_max_points": _env_float("PLUGIN_MAX_POINTS", 0),
 
     # --- Quarantine ---------------------------------------------------------
     "quarantine_dir": str(QUARANTINE_DIR),
