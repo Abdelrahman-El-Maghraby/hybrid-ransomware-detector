@@ -1,5 +1,111 @@
 # Current task handoff
 
+## State on 2026-12-15 (authoritative; older sections below are history)
+
+Read this section first. Older sections describe each branch when it was
+written and may be out of date; the PR graph and git history win.
+
+- `main` is at `83ee95c` (PR #92, part 5.6). Nothing above #92 is merged.
+- 41 open draft PRs, #93 to #133, all "Claude Duet test", none merged.
+- This branch (#123) merges the stacks #93 to #120 plus the #114 fix. It does
+  not contain #121, #122, #124 to #133. It is a check, not a merge candidate.
+
+### Open PRs (base, CI of the last run, merges cleanly into its base)
+
+| PR | Purpose | Base | CI | Merges |
+|---|---|---|---|---|
+| #93 | 5.7 coverage inside scan workers | main | 13 ok, 1 red: `dependency-audit` timed out reaching pypi.org (network); re-run started 2026-12-15 | yes |
+| #94 | 5.7b worker shutdown, module tests | #93 | 14 ok | yes |
+| #95 | 5.8 end-to-end tests | #94 | 14 ok | yes |
+| #96 | 5.9 skip script-marker searches that cannot match | #95 | 14 ok | yes |
+| #97 | 5.10 YARA rules (lures, ESXi) | #96 | 14 ok | yes |
+| #98 | 5.11 no module split (docs) | #97 | 14 ok | yes |
+| #99 | 5.12 C3 Linux memory cap | #98 | 14 ok | yes |
+| #100 | 5.12b sandbox stall test timing | #99 | 14 ok | yes |
+| #101 | 5.12c GUI tests leave no .env | #100 | 14 ok | yes |
+| #102 | 5.12d Kubernetes docs | #101 | 14 ok | yes |
+| #121 | older CLI tests skip with a .env | #102 | 14 ok | yes |
+| #103 | runtime guard (Linux fanotify) | main | 14 ok | yes |
+| #104 | file recovery | #103 | 14 ok | yes |
+| #109 | Windows ETW guard | #104 | 14 ok | yes |
+| #110 | Windows VSS watch and recovery | #109 | 14 ok | yes |
+| #113 | tamper protection service | #110 | 14 ok | yes |
+| #115 | VSS deletion via WMI/VSS API | #110 | 14 ok | yes |
+| #116 | remote (SMB) encryption cut-off | #110 | 14 ok | yes |
+| #118 | macOS FSEvents guard | #110 | 14 ok | yes |
+| #119 | macOS Endpoint Security helper | #118 | 14 ok | yes |
+| #120 | fileless / in-memory checks | #110 | 14 ok | yes |
+| #122 | guard benchmark | #110 | 14 ok | yes |
+| #125 | demo script | #110 | 14 ok | yes |
+| #126 | containment: system names only in system folders | #103 | 14 ok | yes |
+| #105 | central console | main | 14 ok | yes |
+| #117 | console TLS/mTLS/auth | #105 | 14 ok | yes |
+| #130 | console in Docker | #117 | 15 ok | yes |
+| #133 | console rule packs | #130 | running (opened 2026-12-15) | yes |
+| #106 | PE depth (Authenticode, unpacking signs) | main | 14 ok | yes |
+| #107 | RAR volumes, hidden .ppt slides | main | 14 ok | yes |
+| #108 | fuzzy signatures, script/boot YARA rules | main | 14 ok | yes |
+| #111 | strict OpenPGP header check | main | 14 ok | yes |
+| #112 | YARA masquerading rule narrowed | main | 14 ok | yes |
+| #114 | partial encryption with header kept | main | 14 ok | yes |
+| #128 | detection report with CI gate | #114 | 15 ok on its old base | **no**: `docs/HANDOFF.md` conflicts after #114 round 2 |
+| #124 | MITRE ATT&CK mapping (docs) | main | 14 ok | yes |
+| #127 | self-pentest report (docs) | main | 14 ok | yes |
+| #129 | one-command install | main | 17 ok | yes |
+| #131 | code quality (fuzz, mypy strict ratchet, coverage 93, SBOM) | main | 14 ok; `sbom-and-cve-scan` red (real finding: old Python base image, 58 fixable CVEs, owner's decision); `lock-install-macos-py314` cancelled before start, re-run started | yes |
+| #132 | SIEM export (ECS/CEF over syslog TCP/TLS) | main | 12 ok, 2 red: Windows TLS test, collector gets no frame | yes |
+| #123 | this integration branch | main | 14 ok | yes |
+
+### Merge order from main upward
+
+1. Stage 5: #93, #94, #95, #96, #97, #98, #99, #100, #101, #102, #121.
+2. File layer: #106, #107, #108, #111, #112, #114, then #128.
+3. Runtime: #103, #104, #109, #110, then #126 (on #103), then on #110:
+   #113, #115, #116, #118, #119, #120, #122, #125.
+4. Console: #105, #117, #130, #133.
+5. Independent: #124, #127, #129, #131, #132.
+
+Within a group the order is required (stacks). Between groups any order
+works; the conflicts below are then text only.
+
+### Known conflicts and how to resolve them
+
+- `CHANGELOG.md` and `docs/HANDOFF.md`: almost every pair. Keep both entries.
+- Inside #93 to #120: see the next section (fixed on this branch).
+- #132 SIEM against the console chain (#105, #117, #130, #133):
+  `.env.example`, `core/outbox.py`, `core/outputs.py`, `engine/config.py`,
+  `engine/validation.py`. Both sides add keys, checks and an outbox channel.
+  Keep both: `CHANNELS` holds `"console"` and `"siem"`; `deliver()` queues when
+  any of webhook, email, intel, console or SIEM is configured.
+- `.gitignore`: #129 against #130 and #133. Keep both line sets.
+- #131 measures coverage (93 %) and mypy strict errors (baseline 1057) on
+  main. Later merges can move both numbers; re-run
+  `tools/mypy_strict_ratchet.py` and the coverage step after each merge.
+- #128 against its base #114: `docs/HANDOFF.md` only (fix in progress).
+
+### Unfinished (2026-12-15)
+
+1. #132 Windows CI: fix written (`core/siem.py`: shut down the sending side
+   and read the TLS 1.3 session tickets before closing), not committed, not
+   verified.
+2. #128 does not merge into #114 after round 2; its report numbers come from
+   before round 2 and must be regenerated.
+3. #133 rule packs: pushed 2026-12-15; full suite running.
+4. #93 and #131: flaky or cancelled jobs re-run; results pending.
+5. #131 SBOM finding: owner decides whether to move the server image's base
+   digest and upgrade pip.
+6. Not started: event-trace replay in CI (branch
+   `dev/event-replay-claude-duet` exists locally only, empty), Rust hot-path
+   decision, unified detector plugin interface.
+
+### Saved state
+
+- Committed and pushed: every branch of #93 to #133.
+- Not committed: the #132 `core/siem.py` fix (in a local worktree).
+- Not pushed: nothing else.
+- Not verified: the #132 fix; the #133 full suite (running); the re-runs of
+  #93 and #131.
+
 ## Branch `claude/project-thread-0mylja`: integration of all drafts #93 to #120 (Claude Duet test, do not merge)
 
 - Purpose: prove the 28 draft PRs work together. Built from main by merging
