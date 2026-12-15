@@ -136,6 +136,13 @@ Still open:
 3. The queue approved on 2026-12-14 is complete (rule packs #133, SIEM #132,
    Rust decision #135, replay #134, plugins #136). Nothing else is started.
 
+4. Rare Linux failure, not explained yet: once (#123 at `b41dd6b`, Ubuntu,
+   Python 3.12) `tests/test_tamper_service.py` found the worker started after
+   the supervisor restart already gone before step 4 froze it. Passed on
+   every later commit; cannot be run here (no systemd). #113 now prints the
+   pids, the tamper events and the service journal when this happens (also
+   cherry-picked here), so the next occurrence shows the cause.
+
 ### Saved state
 
 - Committed and pushed: every branch of #93 to #136, and this handoff.
