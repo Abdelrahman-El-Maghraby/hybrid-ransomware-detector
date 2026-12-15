@@ -370,6 +370,12 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   check mapped to ATT&CK techniques (marking which draft PR adds each), plus an
   honest list of gaps. `tests/test_attack_mapping.py` fails when an indicator
   or rule is missing from the page. Docs and a test only; no detection change.
+### Added (self-pentest, Claude Duet test)
+
+- `docs/SELF_PENTEST.md`: STRIDE threat model of runtime protection, file
+  recovery and the central console; six findings with severity, reproduction
+  and the PR that fixes each (#104, #117, #126); what was checked and sound;
+  residual risks.
 
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 
