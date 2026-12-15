@@ -48,7 +48,8 @@ def test_coverage_measures_spawned_workers_and_threads():
 def test_ci_coverage_job_combines_worker_data_before_the_gate():
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "quality.yml").read_text(encoding="utf-8"))
     steps = {s.get("name", ""): s for s in wf["jobs"]["coverage"]["steps"]}
-    tests = steps["Tests with coverage gate (fail under 85 %)"]
+    # the gate's percentage is in the step name and rises over time (#131: 93 %)
+    tests = next(s for name, s in steps.items() if name.startswith("Tests with coverage gate"))
     assert tests["env"]["COVERAGE_FILE"] == "${{ github.workspace }}/.coverage"
     assert "--cov" in tests["run"]
     gate = steps["Combine main-process and worker coverage, report and gate (A1)"]

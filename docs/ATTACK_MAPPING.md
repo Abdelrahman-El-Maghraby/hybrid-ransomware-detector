@@ -97,6 +97,7 @@ indicator alone proves the technique.
 | `archive_partially_scanned` | Coverage signal, not an attack | main |
 | `scan_failed` | The file broke the scanner; a signal, not a technique | main |
 | `local_db_hit`, `yara_match`, `fuzzy_family_match`, `virustotal`, `ml_classifier`, `llm_semantic`, `allowlisted` | Reputation and model signals: the technique is whatever the matched rule or family does (YARA rules are mapped in section 2) | main |
+| `detector_plugin` | Points from an installed detector plugin: the technique is whatever that plugin looks for | #136 |
 
 ## 2. YARA rules
 
