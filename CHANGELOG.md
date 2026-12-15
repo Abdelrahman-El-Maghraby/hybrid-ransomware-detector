@@ -9,7 +9,7 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 ### Changed (performance, Claude Duet test)
 
 - Byte counting for entropy and chi-square uses numpy from 64 bytes up
-  (before: only from 64 KiB; chi-square never). Same values, about 20 % less
+  (before: only from 64 KiB; chi-square never). Same values, about 13 % less
   scan time on 1,000 corpus files and 7x faster `looks_encrypted` on a
   64 KiB head. `docs/PERFORMANCE_NATIVE.md` records why no Rust extension is
   added.

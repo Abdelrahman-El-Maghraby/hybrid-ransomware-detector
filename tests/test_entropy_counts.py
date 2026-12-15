@@ -53,3 +53,22 @@ def test_same_values_as_before(monkeypatch, numpy_on):
         counts = E.byte_counts(data)
         assert len(counts) == 256 and sum(counts) == len(data)
         assert all(counts[b] == data.count(bytes([b])) for b in set(data))
+
+
+def _old_order(data: bytes):
+    """The order the earlier code summed the counts in (byte order from 64 KiB,
+    Counter's first-occurrence order below). On Python before 3.12 a different
+    order can change the last bit of the entropy, so the order itself is pinned
+    here, which holds on every Python version."""
+    if E._np is not None and len(data) >= 64 * 1024:
+        c = Counter(data)
+        return [c[b] for b in range(256) if c[b]]
+    return list(Counter(data).values())
+
+
+@pytest.mark.parametrize("numpy_on", [True, False])
+def test_counts_are_summed_in_the_same_order_as_before(monkeypatch, numpy_on):
+    if not numpy_on:
+        monkeypatch.setattr(E, "_np", None)
+    for data in _samples():
+        assert E._entropy_counts(data) == _old_order(data), len(data)
