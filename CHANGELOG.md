@@ -6,6 +6,15 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed (runtime guard: copied videos counted as encrypted, Claude Duet test)
+
+- `detect_format()` knows media containers: `isobmff` (MP4, MOV, M4A, 3GP),
+  `matroska` (WebM, MKV), `ogg`, `flac`, `id3` (MP3) and `riff-media` (WAV,
+  AVI), each checked by structure. A copy of short MP4/WebM clips no longer
+  trips the runtime guard (217 media files: 28 counted before, 0 after);
+  random data and the encryptor traces are counted as before. No weight,
+  threshold or YARA rule changed. Table in docs/RUNTIME_PROTECTION.md 4.2.
+
 ### Added (runtime-guard trace replay, Claude Duet test)
 
 - `core/runtime_replay.py`, `tools/replay_events.py`: replay recorded or

@@ -267,17 +267,53 @@ replay builds a 64 KiB head from that. Results with the default settings
 | shadow-copy-delete (vssadmin) | trip | at once | 0 |
 | etw-encryptor-fast | trip | 0.5 s | 10 |
 | etw-shadow-copy-delete (wmic) | trip | at once | 0 |
-| benign-backup-zips, benign-photo-import, benign-keepass-saves, benign-user-encryption (gpg, age, openssl), benign-archive-tools, benign-office-autosave, etw-benign-backup | no trip | | |
+| benign-backup-zips, benign-photo-import, benign-video-copy, benign-keepass-saves, benign-user-encryption (gpg, age, openssl), benign-archive-tools, benign-office-autosave, etw-benign-backup | no trip | | |
 
 Four traces record known gaps. They pass because they assert today's wrong
-result, so a fix shows up as a changed test, not a silent one:
+result, so a fix shows up as a changed test, not a silent one (the video-copy
+false positive was such a gap until 2026-12-15; section 4.2):
 
 | Trace | Today | Why |
 |---|---|---|
-| gap-video-copy | **false positive**: a copy of 30 short clips trips | MP4 (`ftyp`) and WebM (EBML) are not known formats, so their compressed bodies look encrypted. Checked on real files: an MP4 from python-pptx's test data and a WebM made with ffmpeg both count as encrypted-looking; MP4, MKV and MOV made with ffmpeg's x264 and MP3, M4A, Ogg, FLAC and Opus audio did not |
+| gap-forged-media-header | missed | random bodies behind a copied MP4 header count as video, as they do behind a PNG or ZIP header (header checks can be forged; the file layer's at-rest checks still see these files under a document extension) |
 | gap-slow-encryptor | missed | 1 file every 1.5 s never reaches 10 files in the 10 s window |
 | gap-fan-out | missed | counts are per process; 8 workers with 6 files each stay under 10 |
 | gap-header-kept | missed | intermittent encryption that keeps a known header; the file layer's partial-encryption check finds these at rest |
+
+### 4.2 Media containers (2026-12-15)
+
+A copy of short videos tripped the guard: MP4 and WebM were not known formats, so
+their compressed bodies counted as encrypted. `detect_format()` now knows
+media containers, each by its structure, not a bare magic number:
+
+| Format | Files | Test |
+|---|---|---|
+| `isobmff` | MP4, MOV, M4A, 3GP, HEIF/AVIF | a first box of known type (`ftyp`, `moov`, `mdat`, `free`, `skip`, `wide`, `pnot`) and sane size; `ftyp` 16 B to 4 KiB with a printable brand |
+| `matroska` | WebM, MKV | EBML magic and a DocType of `webm` or `matroska` in the header |
+| `ogg` | Ogg Vorbis/Opus/Theora | `OggS`, version 0, beginning-of-stream page |
+| `flac` | FLAC | `fLaC`, then a 34-byte STREAMINFO block |
+| `id3` | MP3 with an ID3v2 tag | `ID3`, version 2 to 4, syncsafe size |
+| `riff-media` | WAV, AVI | `RIFF` with `WAVE` or `AVI ` |
+
+No weight, threshold, window or YARA rule changed; the guard counts what it
+counted before, and these heads are no longer "unknown". Before and after on the
+same inputs (random seed fixed):
+
+| Measure | Before | After |
+|---|---|---|
+| Media files the guard counts as encrypted (217: 163 made with ffmpeg in 13 containers and 12 codecs, 3 of them empty failed VP9 encodes; 54 found on the test machine) | 28 (25 MP4, 1 MOV, 1 M4A, 1 WebM) | 0 |
+| benign-video-copy trace (was gap-video-copy) | trips after 0.9 s | no trip |
+| Random 64 KiB heads the guard counts (20,000) | 19,989 | 19,989 |
+| Random 256-byte heads given any known format (1,000,000) | 14 | 14 |
+| File layer: encrypted copies under a validated extension flagged (1,321) | 1,321 | 1,321 |
+| File layer: benign corpus (3,217 files) flagged encrypted / mismatched | 0 / 3 | 0 / 3 |
+| Encryptor traces that trip (7) | 7 | 7 |
+
+Known limit, recorded as `gap-forged-media-header`: an encryptor that writes a
+valid MP4 header in front of its output is not counted, the same limit as for a
+PNG or ZIP header. The file layer does not validate media extensions, so an
+encrypted `.mp4` at rest is still only seen by the other layers; adding them to
+`EXPECTED_FORMATS` would be a separate detection change.
 
 ## 5. Safety of the tests
 

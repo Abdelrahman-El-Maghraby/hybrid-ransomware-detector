@@ -71,7 +71,8 @@ def test_settings_from_the_header_and_the_caller_apply():
 def test_content_kinds_decide_whether_a_write_counts():
     for kind, counted in [("random", True), ("text", False), ("png", False), ("zip", False),
                           ("kdbx", False), ("age", False), ("openssl", False),
-                          ("openpgp", False), ("luks", False)]:
+                          ("openpgp", False), ("luks", False), ("mp4", False),
+                          ("webm", False)]:
         events = [{"t": i * 0.05, "pid": 10, "path": f"d/{i}", "content": kind}
                   for i in range(12)]
         tripped = bool(R.replay(_trace({"source": "file", "expect": "trip"}, events)).trips)

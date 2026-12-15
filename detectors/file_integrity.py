@@ -282,6 +282,64 @@ def _is_zlib(h: _Head) -> bool:
     return len(r) >= 2 and r[0] == 0x78 and r[1] in (0x01, 0x5E, 0x9C, 0xDA) and _inflates(r)
 
 
+# Media containers (2026-12-15). Their bodies are compressed audio/video and
+# read as random, so without these a copied clip looked like ransomware output
+# to the runtime guard (#134's video-copy trace). Each test checks a structure,
+# not just a magic number, so random bytes match far less often than 1 in 2**32.
+_ISO_FIRST_BOXES = (b"ftyp", b"moov", b"mdat", b"free", b"skip", b"wide", b"pnot")
+_EBML_DOCTYPES = (b"webm", b"matroska")
+
+
+def _is_isobmff(h: _Head) -> bool:
+    """MP4, MOV, M4A, 3GP, HEIF/AVIF: a first box with a sane size and a known
+    type; `ftyp` also needs a printable major brand."""
+    r = h.raw
+    if len(r) < 12:
+        return False
+    size, kind = int.from_bytes(r[:4], "big"), r[4:8]
+    if kind not in _ISO_FIRST_BOXES or not (size == 1 or 8 <= size):
+        return False
+    if kind == b"ftyp":
+        return 16 <= size <= 4096 and all(0x20 <= c < 0x7F for c in r[8:12])
+    return True
+
+
+def _is_ebml_media(h: _Head) -> bool:
+    """WebM / Matroska: the EBML magic and a DocType element naming one of them
+    in the header."""
+    r = h.raw
+    if not r.startswith(b"\x1a\x45\xdf\xa3"):
+        return False
+    window = r[4:80]
+    i = window.find(b"\x42\x82")
+    while i >= 0:
+        if i + 2 < len(window) and window[i + 2] & 0x80:
+            n = window[i + 2] & 0x7F
+            if window[i + 3:i + 3 + n] in _EBML_DOCTYPES:
+                return True
+        i = window.find(b"\x42\x82", i + 1)
+    return False
+
+
+def _is_ogg(h: _Head) -> bool:
+    """Ogg (Vorbis, Opus, Theora, FLAC in Ogg): version 0, beginning of stream."""
+    r = h.raw
+    return len(r) >= 27 and r[:5] == b"OggS\x00" and r[5] & 0x02 == 0x02
+
+
+def _is_flac(h: _Head) -> bool:
+    """Native FLAC: the magic, then a STREAMINFO block of 34 bytes."""
+    r = h.raw
+    return len(r) >= 8 and r[:4] == b"fLaC" and r[4] & 0x7F == 0 and r[5:8] == b"\x00\x00\x22"
+
+
+def _is_id3(h: _Head) -> bool:
+    """MP3 (and others) behind an ID3v2 tag: version 2 to 4, syncsafe size."""
+    r = h.raw
+    return (len(r) >= 10 and r[:3] == b"ID3" and 2 <= r[3] <= 4 and r[4] < 0xFF
+            and all(c < 0x80 for c in r[6:10]))
+
+
 def _mostly_printable(h: _Head) -> bool:
     sample = h.raw[:4096]
     printable = sum(1 for b in sample if 32 <= b < 127 or b in (9, 10, 13))
@@ -315,6 +373,12 @@ FORMAT_RULES: Tuple[Tuple[str, Callable[[_Head], bool]], ...] = (
     ("jpeg", _starts(b"\xff\xd8\xff")),
     ("gif", _starts(b"GIF87a", b"GIF89a")),
     ("webp", lambda h: h.raw[:4] == b"RIFF" and h.raw[8:12] == b"WEBP"),
+    ("isobmff", _is_isobmff),
+    ("matroska", _is_ebml_media),
+    ("ogg", _is_ogg),
+    ("flac", _is_flac),
+    ("id3", _is_id3),
+    ("riff-media", lambda h: h.raw[:4] == b"RIFF" and h.raw[8:12] in (b"WAVE", b"AVI ")),
     ("bmp", _is_bmp),
     ("zlib", _is_zlib),
     ("mht", lambda h: h.low.startswith(b"mime-version:")

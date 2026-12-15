@@ -108,6 +108,15 @@ def scenarios() -> Dict[str, Dict[str, Any]]:
                               lambda i: f"Pictures/IMG_{i:04d}.jpg")
         + file_writes(9200, "photos.exe", 50, 6.0, 0.02, "png",
                       lambda i: f"Pictures/Screenshot_{i:03d}.png")}
+    s["benign-video-copy"] = {
+        "header": {"source": "file", "expect": "no_trip",
+                   "about": "a file manager copies 30 short MP4 and WebM clips at 10 per "
+                            "second (a false positive until 2026-12-15: MP4 and WebM "
+                            "were not known formats)"},
+        "events": file_writes(9800, "explorer.exe", 15, 0.0, 0.1, "mp4",
+                              lambda i: f"Videos/clip-{i:03d}.mp4")
+        + file_writes(9800, "explorer.exe", 15, 1.5, 0.1, "webm",
+                      lambda i: f"Videos/clip-{i:03d}.webm")}
     s["benign-keepass-saves"] = {
         "header": {"source": "file", "expect": "no_trip",
                    "about": "KeePass saves its database 30 times in 6 seconds"},
@@ -142,16 +151,15 @@ def scenarios() -> Dict[str, Dict[str, Any]]:
                              lambda i: f"Backups/part-{i:03d}.zip")}
 
     # ---------------------------------------------------------- known gaps
-    s["gap-video-copy"] = {
-        "header": {"source": "file", "expect": "trip", "expect_pids": [9800],
-                   "known_gap": "false positive: MP4 and WebM headers are not known "
-                                "formats, so their compressed bodies count as encrypted",
-                   "about": "a file manager copies 30 short MP4 and WebM clips at 10 per "
-                            "second"},
-        "events": file_writes(9800, "explorer.exe", 15, 0.0, 0.1, "mp4",
-                              lambda i: f"Videos/clip-{i:03d}.mp4")
-        + file_writes(9800, "explorer.exe", 15, 1.5, 0.1, "webm",
-                      lambda i: f"Videos/clip-{i:03d}.webm")}
+    s["gap-forged-media-header"] = {
+        "header": {"source": "file", "expect": "no_trip",
+                   "known_gap": "missed by the runtime guard: random bodies behind a "
+                                "copied MP4 header count as video, as they do behind a "
+                                "PNG or ZIP header",
+                   "about": "encrypts 30 documents and writes each behind a valid MP4 "
+                            "ftyp box"},
+        "events": file_writes(6300, "locker.exe", 30, 0.0, 0.1, "mp4",
+                              lambda i: f"Documents/report-{i:03d}.docx")}
     s["gap-slow-encryptor"] = {
         "header": {"source": "file", "expect": "no_trip",
                    "known_gap": "missed: 1 file every 1.5 s never reaches 10 in the "
