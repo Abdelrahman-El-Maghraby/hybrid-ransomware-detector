@@ -80,7 +80,23 @@ jobs:
         # here, so the report and the 85 % gate count every process.
         env:
           COVERAGE_FILE: ${{ github.workspace }}/.coverage
+        # A worker stopped while it was still writing leaves a damaged data file;
+        # `coverage combine` skips it but fails when no other file is left. Such a
+        # file is dropped here with a warning, so it can't fail a run whose tests
+        # passed, and the gate still counts every file that could be read.
         run: |
+          python - <<'PY'
+          import glob, os
+          from coverage import CoverageData
+          for path in glob.glob(".coverage.*"):
+              try:
+                  data = CoverageData(basename=path)
+                  data.read()
+                  data.measured_files()
+              except Exception as exc:  # damaged or half-written data file
+                  print(f"::warning title=coverage data::dropped {os.path.basename(path)}: {exc}")
+                  os.remove(path)
+          PY
           if ls .coverage.* >/dev/null 2>&1; then python -m coverage combine --append; fi
           python -m coverage report --precision=2
           python -m coverage xml
