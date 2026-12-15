@@ -99,8 +99,7 @@ round 2); 0 false positives.
   that still reads, the file looks like one that was cut off, which is
   damage, not encryption.
 - OLE (`.doc .xls .ppt .msg`): the whole compound file is checked now; the 2
-  misses under `1pct_x10` are files where no 1 % chunk reached a structure
-  sector or Word's text stream.
+  misses under `1pct_x10` were not examined one by one.
 - The 33 JPEG misses on `rest_after_4k` are files whose image data starts
   after 4 KiB (large EXIF or XMP headers, scan data from 5,976 to 42,640 bytes
   in the ones checked): the encryption garbles the header segments, the start
