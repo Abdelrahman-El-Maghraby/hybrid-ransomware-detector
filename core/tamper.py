@@ -237,12 +237,16 @@ class Supervisor:
                  backoff: Sequence[float] = BACKOFF_SECONDS,
                  stable_seconds: float = STABLE_SECONDS,
                  poll: float = 1.0, heartbeat: float = HEARTBEAT_SECONDS,
-                 resume: Callable[[int], bool] = resume_process):
+                 resume: Callable[[int], bool] = resume_process,
+                 startup_seconds: Optional[float] = None):
         self.command = list(command)
         self.alert = alert
         self.spawn = spawn
         self.clock = clock
         self.stall_seconds = stall_seconds
+        # how long a new worker may take to write its first heartbeat; by default
+        # the same as stall_seconds (a worker that never starts beating is frozen)
+        self.startup_seconds = stall_seconds if startup_seconds is None else startup_seconds
         self.backoff = list(backoff) or [1.0]
         self.stable_seconds = stable_seconds
         self.poll = poll
@@ -297,9 +301,11 @@ class Supervisor:
             if code is not None:
                 return int(code)
             age = self.worker_marker.heartbeat_age(self.child.pid)
+            limit = self.stall_seconds
             if age is None:
                 age = self.clock() - started        # no heartbeat yet
-            if age <= self.stall_seconds:
+                limit = self.startup_seconds
+            if age <= limit:
                 frozen_since = None
                 continue
             if frozen_since is None:

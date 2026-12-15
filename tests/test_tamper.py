@@ -183,6 +183,39 @@ def test_frozen_worker_is_resumed_then_killed(tmp_path):
     assert frozen.killed and alerts[1][0] == "worker_exited"
 
 
+def test_worker_without_a_first_heartbeat_gets_the_startup_allowance(tmp_path):
+    now = [0.0]
+    slow = FakeChild(51)
+    sup, alerts, spawned = _supervisor(
+        tmp_path, [slow, FakeChild(52)], clock=lambda: now[0], stall_seconds=10,
+        startup_seconds=60, backoff=(0.0,), resume=lambda pid: True)
+
+    def drive():
+        while not spawned:
+            time.sleep(0.01)
+        now[0] = 30.0                    # no heartbeat yet, inside the start-up allowance
+        time.sleep(0.2)
+        seen = list(alerts)
+        now[0] = 61.0                    # past it: counted as frozen
+        while not alerts:
+            time.sleep(0.01)
+        sup.stop()
+        drive.seen = seen
+
+    t = threading.Thread(target=drive)
+    t.start()
+    sup.run()
+    t.join(5)
+    assert drive.seen == []
+    assert alerts[0][0] == "worker_frozen" and alerts[0][1]["pid"] == 51
+
+
+def test_startup_allowance_defaults_to_the_stall_limit(tmp_path):
+    sup = T.Supervisor(["worker"], tmp_path, lambda e, d: None, stall_seconds=7)
+    assert sup.startup_seconds == 7
+    assert T.Supervisor(["worker"], tmp_path, lambda e, d: None).startup_seconds == T.STALL_SECONDS
+
+
 def test_worker_watch_reports_a_lost_supervisor():
     lost = threading.Event()
     T.SupervisorWatch(12345, lost.set, interval=0.01, alive=lambda pid: False).start()
@@ -253,7 +286,10 @@ def test_real_worker_suspended_is_resumed(tmp_path):
         return child
 
     sup = T.Supervisor(_child_command(tmp_path), tmp_path, lambda e, d: alerts.append((e, d)),
-                       spawn=spawn, poll=0.05, heartbeat=0.2, backoff=(0.1,), stall_seconds=1.0)
+                       spawn=spawn, poll=0.05, heartbeat=0.2, backoff=(0.1,), stall_seconds=1.0,
+                       # a loaded macOS runner took over 2 s to start the stand-in, which
+                       # was then killed as frozen before its first heartbeat
+                       startup_seconds=30)
     runner = threading.Thread(target=sup.run)
     runner.start()
     try:
