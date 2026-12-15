@@ -62,3 +62,35 @@ def test_ci_coverage_job_combines_worker_data_before_the_gate():
     # the uploaded XML is the combined one
     assert order.index("Combine main-process and worker coverage, report and gate (A1)") \
         < order.index("coverage-xml")
+
+
+def test_ci_coverage_job_drops_damaged_worker_data_before_combining():
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "quality.yml").read_text(encoding="utf-8"))
+    names = [s.get("name") for s in wf["jobs"]["coverage"]["steps"]]
+    drop = names.index("Drop damaged worker coverage files (A1)")
+    step = wf["jobs"]["coverage"]["steps"][drop]
+    assert step["if"] == "always()"
+    assert step["run"].strip() == "python -m tools.drop_damaged_coverage"
+    assert drop < names.index("Combine main-process and worker coverage, report and gate (A1)")
+
+
+def test_drop_damaged_coverage_keeps_good_files(tmp_path):
+    import pytest
+
+    coverage = pytest.importorskip("coverage")
+    from tools.drop_damaged_coverage import drop_damaged
+
+    good = coverage.CoverageData(basename=str(tmp_path / ".coverage.host.1.good"))
+    good.add_lines({str(tmp_path / "m.py"): [1, 2]})
+    good.write()
+    (tmp_path / ".coverage.host.2.bad").write_bytes(b"not a database" * 300)
+    (tmp_path / ".coverage.host.3.empty").write_bytes(b"")
+    (tmp_path / ".coverage").write_bytes(b"main data is never touched")
+
+    dropped = drop_damaged(tmp_path)
+
+    assert ".coverage.host.2.bad" in dropped
+    assert ".coverage.host.1.good" not in dropped
+    assert (tmp_path / ".coverage.host.1.good").exists()
+    assert not (tmp_path / ".coverage.host.2.bad").exists()
+    assert (tmp_path / ".coverage").read_bytes() == b"main data is never touched"
