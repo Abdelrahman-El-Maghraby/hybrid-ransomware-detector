@@ -334,3 +334,27 @@ patterns (2.2 before), p95 16 ms, largest 45 ms. OLE median 2.3 ms (2.2), p95
   remaining ZIP members are not checked.
 - Tested only with simulators that XOR chunks with random bytes; ciphertext is
   statistically the same, but no real ransomware was run.
+
+### JPEG: a random marker no longer jumps over random bytes (2026-12-15)
+
+CI on #123 found `test_a_small_chunk_anywhere_in_a_jpeg_is_found_by_the_full_walk`
+failing about once in 500 runs. Random bytes form an `FF C0`..`FF FE` pair
+about 3 times per 4 KiB. The walk took such a pair as a real segment when the
+byte its length field pointed to was `FF`, and jumped up to 64 KiB, past the
+rest of the random bytes. In entropy data `FF` is common (stuffed `FF 00`
+pairs), so that check was weak. A segment now counts only when a marker
+follows it (`FF` then `C0`..`FE` except the restart markers `D0`..`D7`, after
+any `FF` fill bytes). No weight, threshold, YARA rule or result field changed.
+
+Measured with seeded random bytes, inert inputs only:
+
+| Case | Before | After |
+|---|---|---|
+| Generated 1024 x 1024 photos, one 4 KiB random chunk in the middle, missed | 44 / 20,000 | 4 / 20,000 |
+| Real JPEGs (1,336) flagged with no change | 0 | 0 |
+| Real JPEGs, "everything after the first 4 KiB" | 1,245 / 1,336 | 1,245 / 1,336 |
+| Real JPEGs, "16 KiB every 64 KiB" | 1,241 / 1,336 | 1,241 / 1,336 |
+| Real JPEGs, "10 chunks of 1 %" | 943 / 1,336 | 943 / 1,336 |
+
+The 4 remaining misses are chunks that formed fewer than 4 bad byte pairs
+(about 15 are expected in 4 KiB), the floor of `JPEG_MIN_BAD_MARKERS`.

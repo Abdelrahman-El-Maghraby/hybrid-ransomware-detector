@@ -809,3 +809,37 @@ def test_a_garbled_fat_sector_is_found():
 def test_ole_files_on_disk_stay_clean():
     assert pe._ole_damage(_cfb({"Workbook": _biff()}), looks_random) is None
     assert pe._ole_damage(_doc(encrypted_flag=True), looks_random) is None
+
+
+def test_a_jpeg_segment_must_be_followed_by_a_marker():
+    """A marker that random bytes formed is taken as a segment only when another
+    marker follows it; an FF that starts a stuffed FF 00 pair is not one."""
+    seg = b"\xff\xc1\x00\x06" + b"\x11" * 4                 # 8 bytes, ends at 8
+    assert pe._jpeg_segment_end(seg + b"\xff\xc4\x00\x02", 0) == 8
+    assert pe._jpeg_segment_end(seg + b"\xff\xff\xff\xda\x00", 0) == 8   # fill bytes
+    assert pe._jpeg_segment_end(seg + b"\xff\xd9", 0) == 8                # end of image
+    assert pe._jpeg_segment_end(seg + b"\xff\x00\x12", 0) is None         # stuffed byte
+    assert pe._jpeg_segment_end(seg + b"\xff\xd3\x12", 0) is None         # restart marker
+    assert pe._jpeg_segment_end(seg + b"\x12\xff\xc4", 0) is None
+
+
+def test_a_random_marker_cannot_jump_over_a_random_chunk(tmp_path: Path):
+    """CI found this about once in 500 runs: a random `FF Cx` pair whose length
+    lands on a stuffed FF 00 further on was taken as a segment, and the walk
+    jumped over the rest of the random bytes."""
+    import random
+
+    data = bytearray(_jpeg(1024))
+    mid = len(data) // 2 + 777
+    end = mid + 4096
+    stuffed = data.find(b"\xff\x00", end + 64, mid + 60000)
+    assert stuffed > 0
+    noise = random.Random(5).randbytes(4096)
+    for k in range(4096):
+        data[mid + k] ^= noise[k]
+    length = stuffed - (mid + 2)
+    data[mid:mid + 4] = b"\xff\xc1" + length.to_bytes(2, "big")   # the jump, at the chunk's start
+    path = tmp_path / "photo.jpg"
+    path.write_bytes(bytes(data))
+    res = A.analyze_file(path)
+    assert res.encrypted_likely and "from offset" in res.detail, res.detail
