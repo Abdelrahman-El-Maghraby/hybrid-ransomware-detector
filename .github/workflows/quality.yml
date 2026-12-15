@@ -164,3 +164,34 @@ jobs:
         env:
           LLM_PROVIDER: none
         run: python -m pytest -q tests/test_regression_corpus.py tests/test_registry.py
+
+  detection-report:
+    # The file layer against simulated intermittent encryption (random XOR on
+    # generated benign files in a temporary folder; no malware). Fails on any
+    # false positive or on a missed file under the three main patterns; the
+    # summary is kept as an artifact.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.lock
+      - run: |
+          python -m pip install --upgrade pip
+          python -m pip install --require-hashes -r requirements.lock
+      - name: Detection report on 40 generated files per kind
+        env:
+          LLM_PROVIDER: none
+        run: >
+          python tools/detection_report.py --generate 40 --out "$RUNNER_TEMP/detection-report"
+          --fail-on-false-positive --min-rate full=1 --min-rate rest_after_4k=1
+          --min-rate 16k_every_64k=1 --min-rate 1m_every_2m=1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: detection-report
+          path: ${{ runner.temp }}/detection-report
+          retention-days: 90
