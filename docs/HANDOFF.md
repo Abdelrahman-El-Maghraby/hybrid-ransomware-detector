@@ -9,9 +9,11 @@ written and may be out of date; the PR graph and git history win.
 - 44 open draft PRs, #93 to #136, all "Claude Duet test", none merged.
 - This branch (#123) merges the stacks #93 to #120 plus the #114 fix. It does
   not contain #121, #122, #124 to #136. It is a check, not a merge candidate.
-- It also holds #114 only up to `0d28ca3`. #114's later commits (`30b765c`
-  to `204ddae`, including `459ee49`, the JPEG fix) are not on it. Use #114
-  itself, not this branch, as #114's current state.
+- It holds #114 up to `204ddae` (its current head): on 2026-12-15 the owner
+  asked to update this branch, and #114 was merged into this branch only
+  (merge `d9a20bb`; nothing merged into main or any other branch). The one
+  conflict was `CHANGELOG.md` (both sides added entries; both kept, #114's
+  bullets under the partial-encryption entry).
 
 ### Open PRs (base, CI of the last run, merges cleanly into its base)
 
@@ -60,7 +62,7 @@ written and may be out of date; the PR graph and git history win.
 | #134 | event-trace replay (recorded traces drive the guard in CI) | #110 | 14 ok | yes |
 | #135 | Rust decision: no Rust; numpy byte counts for entropy and chi-square | main | 14 ok at 5fe9878 (earlier runs red on Python 3.9: last-bit entropy difference from the summing order, fixed in bf633a4 and 5fe9878; one Python 3.13 job failed at apt-get, a package-server 403, and passed on re-run) | yes |
 | #136 | detector plugins (entry point group `aegis_sentinel.detectors`) | main | 14 ok | yes |
-| #123 | this integration branch | main | 14 ok at `797475f` and `65bda50`; later runs: macOS JPEG test (item 5) and one coverage step failure (item 6, fixed) | yes |
+| #123 | this integration branch | main | 14 ok at `797475f` and `65bda50`; later runs failed on the JPEG test (item 5), the coverage step (item 6) and a macOS tamper test (item 7), all fixed; run after the #114 merge pending | yes |
 
 ### Merge order from main upward
 
@@ -150,9 +152,10 @@ Still open:
    `tests/test_partial_encryption.py` (JPEG, random bytes after 4 KiB, not
    flagged). Random bytes formed an end-of-image marker and the check stopped
    there. This branch's #114 code is old. #114 fixed it in `459ee49` (the
-   whole image is walked past such a marker), and #114's own CI is green. The
-   fix comes in when #114 is merged; it was not merged here because the owner
-   decides merges. Same failure on macOS Python 3.12 at `e08e0df`.
+   whole image is walked past such a marker), and #114's own CI is green.
+   Same failure on macOS Python 3.12 at `e08e0df` and Ubuntu 3.14 at
+   `732218a`. Fixed here on 2026-12-15 by merging #114 (`d9a20bb`) on the
+   owner's request.
 
 6. Fixed: #123's coverage job failed at `dd63fef` although all 3345 tests
    passed and the total was 90.71 %. The only leftover worker coverage file was
