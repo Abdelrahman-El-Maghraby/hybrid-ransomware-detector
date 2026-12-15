@@ -25,9 +25,12 @@ import math
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 from .http import DEFAULT_TIMEOUT, EgressDenied, build_session, safe_json
+
+if TYPE_CHECKING:
+    import requests
 
 logger = logging.getLogger("RansomwareScanner.sandbox")
 
@@ -67,7 +70,7 @@ def _request_timeout(normal: float, deadline: Optional[float],
     return normal if deadline is None else min(normal, max(0.01, deadline - clock()))
 
 
-def _late(wait_seconds: float, deadline: Optional[float], task_id) -> str:
+def _late(wait_seconds: float, deadline: Optional[float], task_id: Optional[int]) -> str:
     cut = " (cut short by the scan time limit)" if deadline is not None else ""
     return (f"no report within {wait_seconds}s{cut} (task {task_id}; "
             "look it up in CAPE later)")
@@ -88,7 +91,7 @@ def nothing_sent(e: BaseException) -> bool:
     return False
 
 
-def retry_after(response) -> Optional[float]:
+def retry_after(response: requests.Response) -> Optional[float]:
     """Seconds a 429/503 answer asks the client to wait (Retry-After in seconds)."""
     value = str((getattr(response, "headers", None) or {}).get("Retry-After") or "").strip()
     try:
@@ -111,13 +114,13 @@ class SandboxResult:
     task_id: Optional[int] = None
     status: str = ""                      # submitted | pending | reported | timeout | error | cached
     malscore: float = 0.0                 # CAPE's own 0-10 score
-    signatures: List[Dict] = field(default_factory=list)   # name, description, severity
+    signatures: List[Dict[str, Any]] = field(default_factory=list)   # name, description, severity
     ransomware: List[str] = field(default_factory=list)    # signatures that match RANSOM_HINTS
     network_hosts: List[str] = field(default_factory=list)
     detail: str = ""
     submission: str = "not_attempted"     # SUBMISSION_STATES (M26)
 
-    def as_dict(self) -> Dict:
+    def as_dict(self) -> Dict[str, Any]:
         return {"enabled": self.enabled, "submitted": self.submitted, "task_id": self.task_id,
                 "status": self.status, "malscore": self.malscore,
                 "signatures": self.signatures[:30], "ransomware": self.ransomware,
@@ -151,7 +154,7 @@ def _severity(value) -> int:
     return 1 if number is None else max(1, min(3, int(number)))
 
 
-def summarise_report(report: Dict, res: SandboxResult) -> None:
+def summarise_report(report: Dict[str, Any], res: SandboxResult) -> None:
     """Fill `res` from a CAPE JSON report."""
     res.malscore = _finite(report.get("malscore") or 0) or 0.0
     sigs = []
@@ -175,7 +178,8 @@ def summarise_report(report: Dict, res: SandboxResult) -> None:
 class CapeClient:
     def __init__(self, url: str, token: str = "", timeout: int = DEFAULT_TIMEOUT,
                  wait_seconds: int = 600, poll_seconds: int = 15, options: str = "",
-                 session=None, sleep: Callable[[float], None] = time.sleep,
+                 session: Optional[requests.Session] = None,
+                 sleep: Callable[[float], None] = time.sleep,
                  clock: Callable[[], float] = time.monotonic):
         self.url = url.rstrip("/")
         self.timeout = timeout
@@ -222,7 +226,8 @@ class CapeClient:
             self.sleep(min(self.poll_seconds, max(0.0, end - self.clock())))
 
     def submit(self, path: str, name: str = "", timeout: Optional[float] = None,
-               session=None, progress: Optional[Progress] = None) -> SandboxResult:
+               session: Optional[requests.Session] = None,
+               progress: Optional[Progress] = None) -> SandboxResult:
         """Hand the file to CAPE: status "submitted" with a task id, or "error"."""
         res = SandboxResult(enabled=True)
         note = progress or _no_progress
@@ -284,7 +289,7 @@ class CapeClient:
             return res
 
     # ------------------------------------------------- M26: the bounded wait
-    def _bounded_session(self):
+    def _bounded_session(self) -> Tuple[requests.Session, bool]:
         """A session of this call only, without automatic retries (a retry and
         its back-off would not see the deadline); closed when the call ends, so
         nothing of it outlives the scan. A session given to the client (tests,
@@ -336,11 +341,12 @@ class CapeClient:
             if owned:
                 session.close()
 
-    def _poll_bounded(self, task_id: int, deadline: float, session):
+    def _poll_bounded(self, task_id: int, deadline: float, session: requests.Session
+                      ) -> Tuple[Optional[SandboxResult], Optional[float], bool]:
         """One status check within the deadline: (final result or None while
         pending, the Retry-After asked for, whether a finished task's report could
         not be read). Transient failures count as pending."""
-        pending = (None, None, False)
+        pending: Tuple[Optional[SandboxResult], Optional[float], bool] = (None, None, False)
         if self._left(deadline) < MIN_REQUEST_SECONDS:
             return pending
         try:
@@ -393,7 +399,8 @@ class ReportTooLarge(Exception):
     so the result is an error (scan partial, nothing cached), not a wait."""
 
 
-def report_body(response, limit: int = MAX_REPORT_BYTES) -> Optional[Dict]:
+def report_body(response: requests.Response, limit: int = MAX_REPORT_BYTES
+                ) -> Optional[Dict[str, Any]]:
     """M34: a CAPE report only when the request succeeded (2xx) and its body is
     a JSON object; an empty object is a valid report. Anything else (an error
     page, a proxy's answer, a truncated body) is not a finished report.
@@ -427,7 +434,7 @@ def report_body(response, limit: int = MAX_REPORT_BYTES) -> Optional[Dict]:
     return body if isinstance(body, dict) else None
 
 
-def _close(response) -> None:
+def _close(response: object) -> None:
     close = getattr(response, "close", None)
     if callable(close):
         try:
@@ -436,7 +443,7 @@ def _close(response) -> None:
             pass
 
 
-def _unreadable(task_id: int, response) -> str:
+def _unreadable(task_id: int, response: object) -> str:
     code = getattr(response, "status_code", "?")
     return (f"CAPE said task {task_id} finished, but its report could not be read "
             f"(HTTP {code}); look it up in CAPE later")
@@ -446,7 +453,7 @@ def _too_large(task_id: int, e: ReportTooLarge) -> str:
     return f"CAPE task {task_id} finished, but {e}; look it up in CAPE"
 
 
-def _reported(res: SandboxResult, report: Dict, task_id: int) -> SandboxResult:
+def _reported(res: SandboxResult, report: Dict[str, Any], task_id: int) -> SandboxResult:
     summarise_report(report, res)
     res.status = "reported"
     res.detail = (f"CAPE task {task_id}: malscore {res.malscore:.1f}/10, "

@@ -252,7 +252,7 @@ def runtime_alert(verdict: Any, outcome: Mapping[str, Any]) -> Dict[str, Any]:
 # one could write it back as pending after the other had delivered it. A flush
 # therefore holds a lock shared by every thread (per folder) and every process
 # (a lock file in the folder).
-_FOLDER_LOCKS: Dict[tuple, threading.Lock] = {}
+_FOLDER_LOCKS: Dict[Tuple[str, str], threading.Lock] = {}
 _FOLDER_LOCKS_GUARD = threading.Lock()
 
 
@@ -689,7 +689,7 @@ def outbox_for(config: Mapping[str, Any]) -> Outbox:
                   max_pending=int(config.get("outbox_max_pending") or MAX_PENDING))
 
 
-_MAILERS: Dict[tuple, Any] = {}
+_MAILERS: Dict[Tuple[str, ...], Any] = {}
 
 
 class DeliveryDisabled(Exception):

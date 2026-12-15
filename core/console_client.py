@@ -15,7 +15,10 @@ import json
 import logging
 import platform
 import socket
-from typing import Any, Dict, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, Mapping, Optional
+
+if TYPE_CHECKING:
+    import requests
 
 logger = logging.getLogger("RansomwareScanner")
 
@@ -52,7 +55,7 @@ def tls_kwargs(config: Mapping[str, Any]) -> Dict[str, Any]:
     return out
 
 
-def _post(url: str, token: str, body: Dict[str, Any], session=None,
+def _post(url: str, token: str, body: Dict[str, Any], session: Optional[requests.Session] = None,
           tls: Optional[Mapping[str, Any]] = None) -> None:
     import requests
     http = session or requests
@@ -72,7 +75,8 @@ def _post(url: str, token: str, body: Dict[str, Any], session=None,
         raise ConsoleError(f"console {host} answered HTTP {status}", status=status)
 
 
-def sender(config: Mapping[str, Any], session=None):
+def sender(config: Mapping[str, Any], session: Optional[requests.Session] = None
+           ) -> Callable[[Dict[str, Any]], None]:
     """The outbox sender for the "console" channel."""
     url = _endpoint(config, "/v1/events")
     token = str(config.get("console_token") or "")
@@ -107,7 +111,7 @@ def _active_rulepack_version(config: Mapping[str, Any]) -> str:
         return ""
 
 
-def send_heartbeat(config: Mapping[str, Any], session=None) -> bool:
+def send_heartbeat(config: Mapping[str, Any], session: Optional[requests.Session] = None) -> bool:
     """One heartbeat. Never raises; False when it was not accepted."""
     if not console_configured(config):
         return False
@@ -122,8 +126,8 @@ def send_heartbeat(config: Mapping[str, Any], session=None) -> bool:
 
 
 # ------------------------------------------------------------------ rule packs
-def _get(url: str, token: str, session=None, tls: Optional[Mapping[str, Any]] = None,
-         stream: bool = False):
+def _get(url: str, token: str, session: Optional[requests.Session] = None,
+         tls: Optional[Mapping[str, Any]] = None, stream: bool = False) -> requests.Response:
     import requests
     http = session or requests
     host = url.split("://", 1)[-1].split("/", 1)[0]
@@ -139,7 +143,7 @@ def _get(url: str, token: str, session=None, tls: Optional[Mapping[str, Any]] = 
     return resp
 
 
-def _download(resp, limit: int) -> bytes:
+def _download(resp: requests.Response, limit: int) -> bytes:
     """The body, refused once it passes `limit` bytes (never held whole if larger)."""
     out = bytearray()
     for chunk in resp.iter_content(chunk_size=64 * 1024):
@@ -149,7 +153,8 @@ def _download(resp, limit: int) -> bytes:
     return bytes(out)
 
 
-def update_rulepack(config: Mapping[str, Any], session=None) -> Optional[Dict[str, Any]]:
+def update_rulepack(config: Mapping[str, Any], session: Optional[requests.Session] = None
+                    ) -> Optional[Dict[str, Any]]:
     """With CONSOLE_RULEPACK_UPDATES on: install the console's newest signed rule
     pack if it is newer than the one in use. The console checked the signature,
     but this machine checks it again against its own RULEPACK_PUBLIC_KEYS (a

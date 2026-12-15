@@ -26,7 +26,7 @@ import socket
 import ssl
 import time
 from datetime import datetime, timezone
-from typing import Any, Dict, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 from urllib.parse import urlsplit
 
 TIMEOUT_SECONDS = 10.0
@@ -85,8 +85,8 @@ def _when(payload: Mapping[str, Any]) -> datetime:
         return datetime.now(timezone.utc)
 
 
-def _codes(payload: Mapping[str, Any]) -> list:
-    out = []
+def _codes(payload: Mapping[str, Any]) -> List[str]:
+    out: List[str] = []
     for c in payload.get("indicators") or payload.get("reason_codes") or []:
         code = c.get("indicator") if isinstance(c, Mapping) else c
         if code:
@@ -241,7 +241,8 @@ def _finish(sock: socket.socket) -> None:
         pass
 
 
-def send(frame: bytes, config: Mapping[str, Any], connect=socket.create_connection) -> None:
+def send(frame: bytes, config: Mapping[str, Any],
+         connect: Callable[..., socket.socket] = socket.create_connection) -> None:
     """Deliver one framed message. SiemError names the host, never a secret."""
     scheme, host, port = parse_url(str(config.get("siem_url") or ""))
     try:
@@ -257,7 +258,9 @@ def send(frame: bytes, config: Mapping[str, Any], connect=socket.create_connecti
         raise SiemError(f"SIEM {host}:{port} unreachable ({type(e).__name__})") from None
 
 
-def sender(config: Mapping[str, Any], connect=socket.create_connection):
+def sender(config: Mapping[str, Any],
+           connect: Callable[..., socket.socket] = socket.create_connection
+           ) -> Callable[[Dict[str, Any]], None]:
     """The outbox sender for the "siem" channel."""
     settings = dict(config)
 

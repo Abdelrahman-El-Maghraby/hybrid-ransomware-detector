@@ -53,7 +53,7 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Seque
 
 logger = logging.getLogger("RansomwareScanner.remote")
 
-Runner = Callable[..., Any]
+Runner = Callable[..., "subprocess.CompletedProcess[str]"]
 
 # New defaults of this layer (engine/config.py, docs/REMOTE_ENCRYPTION.md).
 DEFAULT_PORTS = "445,139"
@@ -81,7 +81,8 @@ class RemoteSession:
         return f"SMB session {self.session_id or '?'} from {self.client}{who}"
 
 
-def _run(cmd: Sequence[str], runner: Runner = subprocess.run, timeout: int = COMMAND_TIMEOUT):
+def _run(cmd: Sequence[str], runner: Runner = subprocess.run,
+         timeout: int = COMMAND_TIMEOUT) -> subprocess.CompletedProcess[str]:
     return runner(list(cmd), capture_output=True, text=True, timeout=timeout,
                   check=False)
 
@@ -173,7 +174,7 @@ def parse_smb_open_files(text: str) -> List[Dict[str, Any]]:
     return [r for r in rows if isinstance(r, dict) and r.get("Path")]
 
 
-def _powershell(script: str, runner: Runner = subprocess.run):
+def _powershell(script: str, runner: Runner = subprocess.run) -> subprocess.CompletedProcess[str]:
     return _run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], runner)
 
 
@@ -472,7 +473,7 @@ class SmbSessionSource(_source_base()):  # type: ignore[misc]
         self.actors = actors or ACTORS
         self.memory = OpenFileMemory()
         self._mem_lock = threading.Lock()
-        self._proc: Optional[subprocess.Popen] = None
+        self._proc: Optional[subprocess.Popen[str]] = None
         self._poller: Optional[threading.Thread] = None
         self._halt = threading.Event()
         self.polls = 0

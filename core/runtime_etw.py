@@ -430,10 +430,10 @@ class EtwSession:
         self.handle = ctypes.c_uint64(0)
         self.trace = ctypes.c_uint64(INVALID_PROCESSTRACE_HANDLE)
         self._callback: Any = None
-        self._props_buf: Optional[ctypes.Array] = None
+        self._props_buf: Optional[ctypes.Array[ctypes.c_char]] = None
         self.error = ""
 
-    def _properties(self) -> ctypes.Array:
+    def _properties(self) -> ctypes.Array[ctypes.c_char]:
         size = ctypes.sizeof(EVENT_TRACE_PROPERTIES) + 2 * (len(self.name) + 1) + 2 * 1024
         buf = ctypes.create_string_buffer(size)
         props = EVENT_TRACE_PROPERTIES.from_buffer(buf)
@@ -536,9 +536,9 @@ class TdhReader:
                                             ctypes.c_void_p, ctypes.c_uint32,
                                             ctypes.POINTER(PROPERTY_DATA_DESCRIPTOR),
                                             ctypes.c_uint32, ctypes.c_void_p]
-        self._names: Dict[str, ctypes.Array] = {}
+        self._names: Dict[str, ctypes.Array[ctypes.c_wchar]] = {}
 
-    def raw(self, record, name: str) -> Optional[bytes]:
+    def raw(self, record: ctypes._Pointer[EVENT_RECORD], name: str) -> Optional[bytes]:
         wname = self._names.get(name)
         if wname is None:
             wname = self._names[name] = ctypes.create_unicode_buffer(name)
@@ -553,11 +553,11 @@ class TdhReader:
             return None
         return buf.raw
 
-    def number(self, record, name: str) -> Optional[int]:
+    def number(self, record: ctypes._Pointer[EVENT_RECORD], name: str) -> Optional[int]:
         raw = self.raw(record, name)
         return int.from_bytes(raw, "little") if raw else None
 
-    def text(self, record, name: str) -> str:
+    def text(self, record: ctypes._Pointer[EVENT_RECORD], name: str) -> str:
         raw = self.raw(record, name)
         if not raw:
             return ""
@@ -609,7 +609,7 @@ class EtwSource(EventSource):
             return False
         return True
 
-    def _on_record(self, rec) -> None:
+    def _on_record(self, rec: ctypes._Pointer[EVENT_RECORD]) -> None:
         try:
             r = rec.contents
             eid = r.EventHeader.EventDescriptor.Id

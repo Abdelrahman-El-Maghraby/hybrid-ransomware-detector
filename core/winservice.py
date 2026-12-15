@@ -96,7 +96,7 @@ class SERVICE_STATUS(ctypes.Structure):
 def _api() -> Any:
     if sys.platform != "win32":
         raise OSError("Windows only")
-    advapi = ctypes.WinDLL("advapi32", use_last_error=True)  # type: ignore[attr-defined]
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
     H = wintypes.HANDLE
     advapi.OpenSCManagerW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD]
     advapi.OpenSCManagerW.restype = H

@@ -49,11 +49,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-from core.tools import trusted_which
+from core.tools import (
+    trusted_which as trusted_which,  # re-exported: callers and tests use core.containment.trusted_which
+)
 
 logger = logging.getLogger("RansomwareScanner.containment")
 
-Runner = Callable[..., subprocess.CompletedProcess]
+Runner = Callable[..., "subprocess.CompletedProcess[str]"]
 TIMEOUT = 30
 MAX_FILES_PER_DIR = 1000          # Restart Manager registration (Windows)
 MAX_LOCK_ENTRIES = 50_000         # files + folders whose permissions are changed
