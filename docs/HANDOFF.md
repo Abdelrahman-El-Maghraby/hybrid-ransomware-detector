@@ -17,7 +17,7 @@ written and may be out of date; the PR graph and git history win.
 
 | PR | Purpose | Base | CI | Merges |
 |---|---|---|---|---|
-| #93 | 5.7 coverage inside scan workers | main | 14 ok (re-run of the network time-out passed) | yes |
+| #93 | 5.7 coverage inside scan workers | main | 14 ok before `b7a3b2d` (damaged worker coverage file fix); new run pending | yes |
 | #94 | 5.7b worker shutdown, module tests | #93 | 14 ok | yes |
 | #95 | 5.8 end-to-end tests | #94 | 14 ok | yes |
 | #96 | 5.9 skip script-marker searches that cannot match | #95 | 14 ok | yes |
@@ -60,7 +60,7 @@ written and may be out of date; the PR graph and git history win.
 | #134 | event-trace replay (recorded traces drive the guard in CI) | #110 | 14 ok | yes |
 | #135 | Rust decision: no Rust; numpy byte counts for entropy and chi-square | main | 14 ok at 5fe9878 (earlier runs red on Python 3.9: last-bit entropy difference from the summing order, fixed in bf633a4 and 5fe9878; one Python 3.13 job failed at apt-get, a package-server 403, and passed on re-run) | yes |
 | #136 | detector plugins (entry point group `aegis_sentinel.detectors`) | main | 14 ok | yes |
-| #123 | this integration branch | main | 14 ok (after the reused-ID fix) | yes |
+| #123 | this integration branch | main | 14 ok at `797475f` and `65bda50`; later runs: macOS JPEG test (item 5) and one coverage step failure (item 6, fixed) | yes |
 
 ### Merge order from main upward
 
@@ -152,13 +152,22 @@ Still open:
    there. This branch's #114 code is old. #114 fixed it in `459ee49` (the
    whole image is walked past such a marker), and #114's own CI is green. The
    fix comes in when #114 is merged; it was not merged here because the owner
-   decides merges.
+   decides merges. Same failure on macOS Python 3.12 at `e08e0df`.
+
+6. Fixed: #123's coverage job failed at `dd63fef` although all 3345 tests
+   passed and the total was 90.71 %. The only leftover worker coverage file was
+   damaged (a worker stopped while writing it), and `coverage combine` exits 1
+   with "No usable data files" in that case. Fix `b7a3b2d` on #93 (part 5.7,
+   which added the step): the combine step drops an unreadable `.coverage.*`
+   file with a warning annotation and combines the rest. Checked locally: the
+   old step exits 1 on a damaged file, the new one exits 0 and still combines a
+   good worker file. Cherry-picked here (`-x`). Workflow only; no product code.
 
 ### Saved state
 
 - Committed and pushed: every branch of #93 to #136, and this handoff.
 - Not committed: nothing.
-- Not verified: nothing pending. #103 at `bc2b184` and this branch at `797475f`: CI 14 ok each. Local full suites: #103 2691 passed, 89 skipped; this branch 3271 passed, 116 skipped. CI is green on every PR except the known
+- Not verified: CI on #93 at `b7a3b2d` and on this branch after the cherry-pick (both pushed, runs pending). The full pytest suite was not re-run locally for that commit (it changes only `.github/workflows/quality.yml`; ruff and mypy pass). #103 at `bc2b184` and this branch at `797475f`: CI 14 ok each. Local full suites: #103 2691 passed, 89 skipped; this branch 3271 passed, 116 skipped. CI is green on every PR except the known
   #131 `sbom-and-cve-scan` finding (owner's decision).
 - Local full suites on 2026-12-15 (Linux, Python 3.12): #128 2737 passed;
   #132 2674 passed; #133 2710 passed; #134 2765 passed; #135 2658 passed;
