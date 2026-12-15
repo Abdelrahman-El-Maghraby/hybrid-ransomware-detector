@@ -2,6 +2,7 @@
 CI (.github/workflows/console-docker.yml) starts it for real; these check the
 files and the parts that need no Docker."""
 
+import base64
 import os
 import shutil
 import subprocess
@@ -118,6 +119,17 @@ def test_the_console_install_prepares_token_and_tls_once_and_keeps_them(tmp_path
     assert "AEGIS_CONSOLE_PORT=9766" in kept and "AEGIS_CONSOLE_HOSTNAME=console.test" in kept
     assert "AEGIS_CONSOLE_TLS_CLIENT_CA=/etc/aegis-console/tls/client-ca.pem" in kept
     assert (tmp_path / "tls" / "client-ca.pem").read_text() == ca.read_text()
+    assert "AEGIS_CONSOLE_RULEPACK_PUBLIC_KEYS=\n" in kept                 # rule packs off
+
+    key = base64.b64encode(b"k" * 32).decode()
+    third = subprocess.run([str(SCRIPT), "--rulepack-key", key, "--no-start"], env=env2,
+                           capture_output=True, text=True, timeout=120)
+    assert third.returncode == 0, third.stderr
+    assert f"AEGIS_CONSOLE_RULEPACK_PUBLIC_KEYS={key}\n" in (tmp_path / "console.env").read_text()
+    fourth = subprocess.run([str(SCRIPT), "--no-start"], env=env2, capture_output=True,
+                            text=True, timeout=120)
+    assert fourth.returncode == 0, fourth.stderr
+    assert f"AEGIS_CONSOLE_RULEPACK_PUBLIC_KEYS={key}\n" in (tmp_path / "console.env").read_text()
 
 
 @posix_only
@@ -125,8 +137,15 @@ def test_console_install_refuses_bad_options(tmp_path):
     env = _env(tmp_path)
     for args in (["--purge"], ["--port", "80a"], ["--hostname", "bad name"],
                  ["--add-agent", "bad name"], ["--client-ca", str(tmp_path / "missing")],
+                 ["--rulepack-key", "not a key;"], ["--publish-rulepack", str(tmp_path / "none")],
                  ["--nope"]):
         r = subprocess.run([str(SCRIPT), *args, "--no-start"], env=env, capture_output=True,
                            text=True, timeout=60)
         assert r.returncode != 0, args
     assert not (tmp_path / "console.env").exists()
+
+
+def test_compose_passes_the_rule_pack_settings():
+    text = (ROOT / "docker-compose.console.yml").read_text()
+    assert "AEGIS_CONSOLE_RULEPACK_PUBLIC_KEYS: ${AEGIS_CONSOLE_RULEPACK_PUBLIC_KEYS:-}" in text
+    assert "AEGIS_CONSOLE_RULEPACKS_KEEP" in text

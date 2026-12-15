@@ -336,6 +336,23 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   were emptied (an encryptor stopped after truncating, before writing), and
   plain files now full of random bytes that happen to start like a PGP packet
   (about 1 in 2,000 random buffers). New defaults: 1024 MB total, 32 MB per file, 3 copies per file.
+### Added (signed rule packs through the console, Claude Duet test)
+
+- Console: `POST /v1/rulepacks` (admin) stores a signed rule pack after
+  checking it against `AEGIS_CONSOLE_RULEPACK_PUBLIC_KEYS` and refusing a
+  version that is not newer; `GET /v1/rulepacks` lists them; agents read
+  `GET /v1/rulepacks/latest` and `GET /v1/rulepacks/VERSION`. The newest
+  `AEGIS_CONSOLE_RULEPACKS_KEEP` (5) are kept. CLI: `publish-rulepack`,
+  `list-rulepacks`; Docker: `install-console.sh --rulepack-key`,
+  `--publish-rulepack`.
+- Agent: `CONSOLE_RULEPACK_UPDATES` (off by default) installs the console's
+  newest pack at each heartbeat, after checking it again with this machine's
+  own `RULEPACK_PUBLIC_KEYS`, the announced SHA-256 and the usual pack checks.
+  The heartbeat reports the pack in use; the overview shows it.
+- `core.rulepack.verify_pack_bytes` (the same checks for a pack in memory) and
+  a per-path body limit in `api.limits.BodyLimit` (only the pack upload gets
+  50 MiB; every other console path keeps 256 KiB).
+
 ### Added (central console in Docker, Claude Duet test)
 
 - `docker-compose.console.yml`: the console as its own container (server

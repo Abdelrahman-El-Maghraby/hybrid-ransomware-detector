@@ -31,6 +31,10 @@ python tools/rulepack.py sign aegis-rules-2026.11.02.tar.gz --key ~/aegis-keys/r
 python tools/rulepack.py verify aegis-rules-2026.11.02.tar.gz --pub "$(cat ~/aegis-keys/rulepack_public.txt)"
 ```
 
+To hand a pack to many machines at once, publish it through the central
+console ([CONSOLE.md](CONSOLE.md#signed-rule-packs-through-the-console)); each
+machine still checks it with its own keys before installing it.
+
 Versions are compared numerically, part by part (`2026.11.10` is newer than
 `2026.11.9`); a scheme such as `YYYY.MM.DD[.N]` keeps them in date order.
 A version (and a rollback's `rollback_of`) must be purely numeric: one to six
