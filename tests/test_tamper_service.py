@@ -109,6 +109,15 @@ def _pids():
     return (sup, worker) if sup and worker else None
 
 
+def _service_log(lines=120):
+    """The service's own log, for a failure message (Linux: the journal)."""
+    if WIN or MAC:
+        return ""
+    r = _run(_sudo(["journalctl", "-u", "aegis-sentinel.service", "--no-pager", "-o", "short-precise",
+                    "-n", str(lines)]), check=False)
+    return r.stdout[-8000:]
+
+
 def _kill(pid, sig="KILL"):
     if WIN:
         _run(["taskkill", "/F", "/PID", str(pid)])
@@ -177,6 +186,11 @@ def test_service_resists_users_restarts_and_alerts(service):
         except psutil.AccessDenied:
             pytest.skip("cannot suspend a SYSTEM process from this session")
     else:
-        _kill(third[1], "STOP")
+        r = _run(_sudo(["kill", "-STOP", str(third[1])]), check=False)
+        # Diagnostics only: if the worker found after the restart is already
+        # gone, show why (seen once in CI on Ubuntu, not reproduced locally).
+        assert r.returncode == 0, (f"worker {third[1]} gone before it could be frozen: {r.stderr}"
+                                   f"\nnow: {_pids()}\nevents: {receiver.tamper()}"
+                                   f"\nservice log:\n{_service_log()}")
     assert _wait(lambda: "worker_frozen" in receiver.tamper(), timeout=200), receiver.events
     print("tamper events:", receiver.tamper())
