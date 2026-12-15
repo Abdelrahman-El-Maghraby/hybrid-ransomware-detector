@@ -972,6 +972,8 @@ def _ole_structure(data: bytes) -> Optional[Tuple[int, Set[int]]]:
     difat, seen = first_difat, 0
     per = ssz // 4 - 1
     while difat < 0xFFFFFFFA and seen < n_difat + 1 and (difat + 2) * ssz <= len(data):
+        if difat in structural:
+            break                               # the DIFAT chain loops back
         structural.add(difat)
         off = (difat + 1) * ssz
         entries = struct.unpack(f"<{per + 1}I", data[off:off + ssz])
@@ -1065,7 +1067,11 @@ class _Cfb:
             return
         fat_sectors = [v for v in struct.unpack("<109I", self.data[76:512]) if v < _OLE_SPECIAL]
         difat, seen = first_difat, 0
+        visited: Set[int] = set()
         while difat < _OLE_SPECIAL and seen <= n_difat and difat < self.sectors:
+            if difat in visited:
+                break                          # the DIFAT chain loops back
+            visited.add(difat)
             raw = self.sector(difat)
             if len(raw) < self.ssz:
                 break                          # past the end: a cut-off file

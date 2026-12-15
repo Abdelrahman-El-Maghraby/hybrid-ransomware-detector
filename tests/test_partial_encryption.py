@@ -858,3 +858,23 @@ def test_a_cut_off_ole_difat_sector_gives_no_crash():
     header[76:512] = b"\xff" * 436                          # no FAT sectors in the header
     data = bytes(header) + b"\xff" * 100                    # DIFAT sector 0: only 100 bytes
     assert _ole_damage(data, lambda b: False) is None
+
+
+def test_an_ole_difat_chain_that_loops_ends_quickly():
+    """Fuzz find (CI, PR #138): a DIFAT sector that names itself as the next
+    one, with a huge DIFAT count, kept both OLE readers looping."""
+    import struct
+    import time
+
+    from detectors.partial_encryption import _ole_damage, _ole_structure
+    header = bytearray(512)
+    header[0:8] = bytes.fromhex("D0CF11E0A1B11AE1")
+    header[24:34] = struct.pack("<HHHHH", 0x3E, 3, 0xFFFE, 9, 6)
+    struct.pack_into("<IIIIIIII", header, 44, 0, 1, 0, 4096, 0xFFFFFFFE, 0, 0, 0xFFFFFFFF)
+    header[76:512] = b"\xff" * 436
+    difat = b"\xff" * 508 + struct.pack("<I", 0)          # next DIFAT sector: itself
+    data = bytes(header) + difat + b"\0" * 512
+    start = time.monotonic()
+    _ole_structure(data)
+    _ole_damage(data, lambda b: False)
+    assert time.monotonic() - start < 2

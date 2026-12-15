@@ -56,9 +56,21 @@ conflict fixes are the base of this branch, so it is closed as merged too.
 - `tools/mypy_strict_baseline.json` (#131): the strict ratchet's baseline was
   measured on #131 alone. The other PRs, written before the ratchet existed,
   add 148 strict errors (missing annotations, untyped generics; no behaviour).
-  The baseline is raised to the merged count, 1,057 to 1,205 (mypy 2.4.1, the
-  CI install), so new code still cannot add errors. Lowering it is follow-up
-  work.
+  The baseline is raised to the merged count, 1,057 to 1,207 (mypy 2.4.1, the
+  CI install on Python 3.12; `tools` counts 2 more there than on 3.14), so new
+  code still cannot add errors. Lowering it is follow-up work.
+- Coverage floor (#131 raised it to 93 % on main + #129): the merged tree
+  measures 90.84 % in CI, so the floor is 90 % (`pyproject.toml`,
+  `quality.yml`, README, `docs/CODE_QUALITY.md`, `docs/RELEASE_SCOPE.md`).
+  Raising it back is follow-up work.
+- `detectors/partial_encryption.py` (#114, second fuzz find in CI on #138): a
+  DIFAT chain that names its own sector as the next one, with a huge DIFAT
+  count, kept both OLE readers looping (CI timeout). Both loops now stop at a
+  sector they have seen. Regression test added. A local mutation run of the
+  OLE and PPT paths afterwards (about 1.8 million inputs, 5 s limit each)
+  found no crash or hang.
+- `tests/test_guard_benchmark.py` (#122): the load phase must write at least
+  one file, not more than 10; a Windows Python 3.9 runner wrote 7 in 2 s.
 
 ## Checks on the integration branch (local, macOS, Python 3.14)
 

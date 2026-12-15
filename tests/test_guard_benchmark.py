@@ -28,7 +28,9 @@ def test_a_short_benchmark_reports_every_phase(tmp_path, capsys):
     assert report["idle"]["source"] == "watchdog"
     assert report["idle"]["cpu_percent_of_one_core"] is not None
     load = report["load"]
-    assert load["files_written"] > 10 and not load["workload_error"]
+    # the workload ran; how many files fit in 2 s depends on the runner (a
+    # Windows Python 3.9 runner wrote 7, most write about 40)
+    assert load["files_written"] > 0 and not load["workload_error"]
     assert load["false_trips"] == 0, "ordinary office work tripped the guard"
     detect = report["detect"]
     assert detect["stopped"] == 1, detect
