@@ -25,7 +25,7 @@ written and may be out of date; the PR graph and git history win.
 | #101 | 5.12c GUI tests leave no .env | #100 | 14 ok | yes |
 | #102 | 5.12d Kubernetes docs | #101 | 14 ok | yes |
 | #121 | older CLI tests skip with a .env | #102 | 14 ok | yes |
-| #103 | runtime guard (Linux fanotify) | main | 14 ok | yes |
+| #103 | runtime guard (Linux fanotify); `bc2b184` reused-ID fix | main | running on `bc2b184` | yes |
 | #104 | file recovery | #103 | 14 ok | yes |
 | #109 | Windows ETW guard | #104 | 14 ok | yes |
 | #110 | Windows VSS watch and recovery | #109 | 14 ok | yes |
@@ -57,7 +57,7 @@ written and may be out of date; the PR graph and git history win.
 | #134 | event-trace replay (recorded traces drive the guard in CI) | #110 | 14 ok | yes |
 | #135 | Rust decision: no Rust; numpy byte counts for entropy and chi-square | main | 14 ok at 5fe9878 (earlier runs red on Python 3.9: last-bit entropy difference from the summing order, fixed in bf633a4 and 5fe9878; one Python 3.13 job failed at apt-get, a package-server 403, and passed on re-run) | yes |
 | #136 | detector plugins (entry point group `aegis_sentinel.detectors`) | main | 14 ok | yes |
-| #123 | this integration branch | main | 14 ok | yes |
+| #123 | this integration branch | main | Windows 3.12 red at `c101006` (fixed, see Unfinished); re-run pending | yes |
 
 ### Merge order from main upward
 
@@ -99,7 +99,27 @@ works; the conflicts below are then text only.
   in the set (checked with `git merge-tree`). The PR body of #134 says the
   same.
 
+- #103 `bc2b184` against #126 (on #103): `core/containment.py`, the first
+  `why = protection_reason(...)` line in `contain_pids()`. Keep #126's call
+  (`system=system, runner=runner`) and add #103's reused-ID check under it,
+  passing the same two arguments to the second call. `tests/test_containment.py`
+  merges cleanly (checked with `git merge-tree`). #121 conflicts with #103 only
+  in `docs/HANDOFF.md`.
+
 ### Unfinished (2026-12-15, updated after the second pass)
+
+New on 2026-12-15 (third pass): #123's Windows Python 3.12 job failed on
+`c101006` (a handoff-only commit): the ETW test's child process was left
+alone as "this scanner or the program that started it". Cause: `ancestors()`
+kept the IDs of parents that had already exited, Windows gave one of those IDs
+to the child, and the runtime guard's `keep` set (computed once at start)
+spared it. This is a product bug, not a test problem: a ransomware process
+that got a dead parent's ID would be spared. Fix `bc2b184` on #103:
+`ancestors()` keeps only parents still running, and `contain_pids()` drops a
+kept ID whose process started after this one (Linux ticks and Windows
+FILETIME compared; macOS `ps` text is not). Cherry-picked onto this branch
+(`-x`). Branches stacked on #103 (#104, #109, #110 and the ones on #110) get
+it when #103 is merged and they are updated in order.
 
 Done in the second pass: #132 Windows TLS fix (green), #128 merged with
 #114 round 2 and regenerated, #133 install script fix (the rule-pack key is
@@ -120,7 +140,7 @@ Still open:
 
 - Committed and pushed: every branch of #93 to #136, and this handoff.
 - Not committed: nothing.
-- Not verified: nothing pending. CI is green on every PR except the known
+- Not verified: CI of #103 at `bc2b184` and of this branch after the cherry-pick (running when written). #103 local full suite at `bc2b184`: 2691 passed, 89 skipped. CI is green on every PR except the known
   #131 `sbom-and-cve-scan` finding (owner's decision).
 - Local full suites on 2026-12-15 (Linux, Python 3.12): #128 2737 passed;
   #132 2674 passed; #133 2710 passed; #134 2765 passed; #135 2658 passed;
