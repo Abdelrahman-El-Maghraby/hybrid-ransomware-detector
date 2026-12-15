@@ -468,6 +468,10 @@ Still open:
 
 ## Branch `dev/file-recovery-claude-duet` (stacked on `dev/runtime-guard-claude-duet`)
 
+- 2026-12-14 self-pentest F3: `_relative` kept "." and ".." parts, so a
+  stored path such as `/home/u/../../etc/x` would restore outside the
+  destination folder. Now dropped, and `restore` refuses any target outside
+  the destination. Test: `test_a_stored_path_with_dot_dot_cannot_leave_the_restore_folder`.
 - File recovery store `core/recovery.py` fed by the guard (`RECOVERY_*`),
   `--recover` / `--recover-list`, docs section 7 of `docs/RUNTIME_PROTECTION.md`.
 - 2026-12-12: CI showed a race in the end-to-end recovery test: a file the

@@ -404,6 +404,9 @@ class RecoveryStore:
             try:
                 data = self.read(item.version)
                 target = _unique(dest / _relative(item.path))
+                if os.path.commonpath([os.path.abspath(target), os.path.abspath(dest)]) \
+                        != os.path.abspath(dest):
+                    raise ValueError("the stored path leads outside the destination")
                 target.parent.mkdir(parents=True, exist_ok=True)
                 fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL
                              | getattr(os, "O_BINARY", 0), 0o600)
@@ -428,10 +431,13 @@ class RecoveryStore:
 
 
 def _relative(path: str) -> PurePath:
-    """An absolute path as a relative one (drive letter kept as a folder)."""
+    """An absolute path as a relative one (drive letter kept as a folder).
+    "." and ".." are dropped, so a stored path can never lead a restore out of
+    its destination folder (self-pentest F3)."""
     p = PurePath(path)
     parts = [part.replace(":", "").strip("\\/") for part in p.parts]
-    return PurePath(*[x for x in parts if x]) if any(parts) else PurePath("file")
+    parts = [x for x in parts if x and x not in (".", "..")]
+    return PurePath(*parts) if parts else PurePath("file")
 
 
 def _unique(target: Path) -> Path:
