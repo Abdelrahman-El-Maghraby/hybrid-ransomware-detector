@@ -95,8 +95,11 @@ CONTENT_KINDS: Dict[str, bytes] = {
     "age": AGE_MAGIC,
     "luks": LUKS_MAGIC + b"\x00\x02",
     "openssl": b"Salted__",
-    # gpg -c: symmetric-key session key packet (version 4, AES-256, iterated S2K)
-    "openpgp": b"\x8c\x0d\x04\x09\x03\x08",
+    # gpg -c: symmetric-key session key packet (version 4, AES-256, iterated and
+    # salted S2K with SHA-256, 8-byte salt, count byte), then the start of the
+    # encrypted data packet (tag 18), as the strict OpenPGP check expects
+    "openpgp": b"\x8c\x0d\x04\x09\x03\x08" + b"\x5a\x31\xc4\x0e\x97\x2b\x68\xd1"
+               + b"\xff" + b"\xd2",
 }
 
 EVENT_IDS: Dict[str, int] = {}          # filled from core.runtime_etw on first use
