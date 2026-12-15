@@ -411,6 +411,25 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 - CI `installers.yml` builds each installer, installs it, runs the release smoke
   test against the installed program and removes it; the server job installs,
   scans through TLS, re-runs and purges.
+### Added (code-quality gates, Claude Duet test)
+
+- Coverage floor raised from 85 % to 93 % (the measured baseline, 93.11 %).
+- `tools/mypy_strict_ratchet.py`: `mypy --strict` errors per package may only
+  go down (baseline 1,057 errors with mypy 2.4.1, in `tools/mypy_strict_baseline.json`).
+- `sbom.yml` and `tools/sbom_scan.py`: CycloneDX SBOMs of the server image's
+  Debian and Python packages and of the desktop lock, looked up in OSV; fails
+  on a known vulnerability that has a fixed version. Weekly and on pull requests
+  that change the image or a lock.
+- `fuzz-smoke.yml` and `fuzz/fuzz_pe_rar_ole.py`: five minutes of atheris
+  fuzzing of the PE analyzer, RAR walking and OLE macro and integrity parsing
+  on pull requests that change them. See docs/CODE_QUALITY.md.
+- Server image: the 58 fixable advisories the first scan found are cleared.
+  Newest `python:3.12-slim-trixie` digest (Python unchanged at 3.12.16),
+  `apt-get upgrade` in the server stage, the venv's pip upgraded to 26.3.1 from
+  the new hash-pinned `requirements-pip.lock`, and the base image's own pip
+  removed. `requirements-pip.lock` is compiled from `requirements-pip.txt`, so
+  the monthly lock refresh and the pip-audit gates cover it like the other locks.
+  Debian patch versions now follow the build day.
 
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 

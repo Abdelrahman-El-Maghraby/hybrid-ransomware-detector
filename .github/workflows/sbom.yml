@@ -1,0 +1,66 @@
+name: sbom
+
+# SBOMs (CycloneDX) of the server image's Debian packages, the image's Python
+# packages and the desktop lock, then a look-up of every package version in
+# OSV (tools/sbom_scan.py). Fails when a known vulnerability has a fixed
+# version, so the pin or the base image digest can be moved; unfixed ones are
+# listed in the report. pip-audit (dependency-audit.yml) keeps auditing the
+# lock files; this adds the operating-system packages of the image.
+
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - requirements.lock
+      - requirements-server.lock
+      - requirements-sbom.lock
+      - tools/sbom_scan.py
+      - .github/workflows/sbom.yml
+  schedule:
+    - cron: "17 5 * * 1"            # Mondays: new CVEs appear without a code change
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sbom-and-cve-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the server image
+        run: docker build --target server -t aegis-sentinel:sbom .
+      - name: SBOMs
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/sbom"; mkdir -p "$out"
+          docker run --rm --network none --entrypoint dpkg-query aegis-sentinel:sbom \
+            -W -f '${Package}\t${Version}\t${source:Package}\t${source:Version}\n' > "$out/debian-packages.txt"
+          docker run --rm --network none --entrypoint cat aegis-sentinel:sbom /etc/os-release > "$out/os-release"
+          python3 tools/sbom_scan.py deb-sbom --dpkg "$out/debian-packages.txt" \
+            --os-release "$out/os-release" -o "$out/server-image-debian.cdx.json"
+          docker run --rm --network none --entrypoint pip aegis-sentinel:sbom freeze --all > "$out/image-requirements.txt"
+          python3 -m venv "$RUNNER_TEMP/tool"
+          "$RUNNER_TEMP/tool/bin/pip" install -q --require-hashes -r requirements-sbom.lock
+          "$RUNNER_TEMP/tool/bin/cyclonedx-py" requirements "$out/image-requirements.txt" \
+            --of JSON -o "$out/server-image-python.cdx.json"
+          "$RUNNER_TEMP/tool/bin/cyclonedx-py" requirements requirements.lock \
+            --of JSON -o "$out/desktop-lock-python.cdx.json"
+          ls -l "$out"
+      - name: CVE scan (osv.dev)
+        run: |
+          set -o pipefail
+          out="$RUNNER_TEMP/sbom"
+          python3 tools/sbom_scan.py scan "$out"/*.cdx.json --report "$out/cve-report.md" --fail-on fixable
+      - name: Report in the job summary
+        if: always()
+        run: test -f "$RUNNER_TEMP/sbom/cve-report.md" && cat "$RUNNER_TEMP/sbom/cve-report.md" >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: sbom-and-cve-report
+          path: ${{ runner.temp }}/sbom
+          retention-days: 30

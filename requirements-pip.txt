@@ -1,0 +1,4 @@
+# pip itself, for the server image's virtual environment (Dockerfile). `python -m
+# venv` seeds the venv with the pip bundled in the base image's Python, which can
+# carry fixed advisories; the image upgrades it from requirements-pip.lock first.
+pip

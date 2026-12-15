@@ -101,7 +101,7 @@ core = "sysmon"
 disable_warnings = ["no-sysmon"]
 
 [tool.coverage.report]
-fail_under = 85
+fail_under = 93
 show_missing = false
 skip_covered = true
 
