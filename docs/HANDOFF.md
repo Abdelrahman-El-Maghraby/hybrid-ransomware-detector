@@ -9,6 +9,9 @@ written and may be out of date; the PR graph and git history win.
 - 44 open draft PRs, #93 to #136, all "Claude Duet test", none merged.
 - This branch (#123) merges the stacks #93 to #120 plus the #114 fix. It does
   not contain #121, #122, #124 to #136. It is a check, not a merge candidate.
+- It also holds #114 only up to `0d28ca3`. #114's later commits (`30b765c`
+  to `204ddae`, including `459ee49`, the JPEG fix) are not on it. Use #114
+  itself, not this branch, as #114's current state.
 
 ### Open PRs (base, CI of the last run, merges cleanly into its base)
 
@@ -142,6 +145,14 @@ Still open:
    every later commit; cannot be run here (no systemd). #113 now prints the
    pids, the tamper events and the service journal when this happens (also
    cherry-picked here), so the next occurrence shows the cause.
+
+5. #123's macOS Python 3.9 job failed at `dd63fef` in
+   `tests/test_partial_encryption.py` (JPEG, random bytes after 4 KiB, not
+   flagged). Random bytes formed an end-of-image marker and the check stopped
+   there. This branch's #114 code is old. #114 fixed it in `459ee49` (the
+   whole image is walked past such a marker), and #114's own CI is green. The
+   fix comes in when #114 is merged; it was not merged here because the owner
+   decides merges.
 
 ### Saved state
 
