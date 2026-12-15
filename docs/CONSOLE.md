@@ -55,6 +55,40 @@ The server refuses to serve plain HTTP on any address but loopback; set
 `AEGIS_CONSOLE_ALLOW_PLAIN_HTTP=1` only when a TLS proxy reaches it over a
 private link.
 
+### In Docker (one command)
+
+On a host with Docker Engine and Compose v2, from a checkout or an unpacked
+release:
+
+```
+deploy/install-console.sh --hostname console.example.org          # self-signed certificate
+deploy/install-console.sh --hostname console.example.org --cert c.crt --key c.key
+deploy/install-console.sh --client-ca agents-ca.crt               # turn on mutual TLS
+deploy/install-console.sh --add-agent laptop-01                    # prints CONSOLE_TOKEN once
+deploy/install-console.sh --uninstall [--purge]                    # --purge: database, token, certificate
+```
+
+It writes the admin token to `deploy/console-secrets/admin_token` (made once,
+never printed; the folder is 0700), the certificate to `deploy/console-tls/`
+and the settings to `deploy/console.env` (port, host name, folders, mutual
+TLS), then runs `docker compose -f docker-compose.console.yml --env-file
+deploy/console.env up -d --build --wait` and checks `GET /health` through TLS
+(skipped under mutual TLS, which needs a client certificate). A second run
+keeps the token, the certificate and the database. Nothing is written to a
+`.env` in the checkout.
+
+The container (`docker-compose.console.yml`) reuses the server image, runs as
+its own user (uid 10004), with a read-only root, no capabilities and
+no-new-privileges, keeps SQLite in the `console-data` volume, reads the admin
+token from a Docker secret file (`AEGIS_CONSOLE_ADMIN_TOKEN_FILE`, so it is
+not in the container's environment) and always serves TLS. The certificate
+folder is mounted read-only and has to be readable by uid 10004, so its files
+are 0644: keep the console on a host where only its admins have shell access,
+or put your own certificate there with tighter group permissions.
+
+The self-signed certificate is for evaluation. Agents then trust it with
+`CONSOLE_CA_FILE` set to a copy of `deploy/console-tls/cert.pem`.
+
 ### Mutual TLS
 
 With `AEGIS_CONSOLE_TLS_CLIENT_CA` set, the TLS handshake itself refuses any
@@ -169,6 +203,7 @@ New defaults, all documented here and in `.env.example`:
 | `CONSOLE_MIN_VERDICT` | `Medium` | agent |
 | `CONSOLE_HEARTBEAT_MINUTES` | `5` (1 to 1440) | agent |
 | `AEGIS_CONSOLE_ADMIN_TOKEN` | none, required | server |
+| `AEGIS_CONSOLE_ADMIN_TOKEN_FILE` | empty; a file whose first line is the admin token (not with the one above) | server |
 | `AEGIS_CONSOLE_DB` | `<app dir>/console/console.sqlite3` | server |
 | `AEGIS_CONSOLE_HOST`, `AEGIS_CONSOLE_PORT` | `127.0.0.1`, `8766` | server |
 | `AEGIS_CONSOLE_KEEP_DAYS` | `90` | server |

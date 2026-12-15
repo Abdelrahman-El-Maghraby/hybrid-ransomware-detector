@@ -541,6 +541,25 @@ MAX_EVENTS_PER_AGENT = 50_000          # default of AEGIS_CONSOLE_MAX_EVENTS_PER
 MAX_MB_PER_AGENT = 256                 # default of AEGIS_CONSOLE_MAX_MB_PER_AGENT
 
 
+def admin_token_from_env(env: Optional[Dict[str, str]] = None) -> str:
+    """AEGIS_CONSOLE_ADMIN_TOKEN, or the first line of the file that
+    AEGIS_CONSOLE_ADMIN_TOKEN_FILE names (a Docker or Kubernetes secret), so the
+    token need not sit in the container's environment. Both set is an error."""
+    env = dict(os.environ) if env is None else env
+    token = env.get("AEGIS_CONSOLE_ADMIN_TOKEN", "")
+    path = env.get("AEGIS_CONSOLE_ADMIN_TOKEN_FILE", "").strip()
+    if not path:
+        return token
+    if token:
+        raise RuntimeError("Set AEGIS_CONSOLE_ADMIN_TOKEN or AEGIS_CONSOLE_ADMIN_TOKEN_FILE, "
+                           "not both")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.readline().strip()
+    except (OSError, UnicodeDecodeError) as e:
+        raise RuntimeError(f"AEGIS_CONSOLE_ADMIN_TOKEN_FILE: cannot read {path}: {e}") from None
+
+
 def tls_options(env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """uvicorn's TLS arguments from AEGIS_CONSOLE_TLS_CERT / _KEY and, for mutual
     TLS, AEGIS_CONSOLE_TLS_CLIENT_CA (agents must then present a certificate
@@ -635,7 +654,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         tls = tls_options()
         check_bind(args.host, tls, os.getenv("AEGIS_CONSOLE_ALLOW_PLAIN_HTTP", "").strip()
                    .lower() in ("1", "true", "yes"))
-        app = create_app(store, os.getenv("AEGIS_CONSOLE_ADMIN_TOKEN", ""),
+        app = create_app(store, admin_token_from_env(),
                          env_number("AEGIS_CONSOLE_KEEP_DAYS", 90, positive=True))
         uvicorn.run(app, host=args.host, port=args.port, workers=1, **tls)
         return 0
