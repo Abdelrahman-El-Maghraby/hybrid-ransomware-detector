@@ -255,6 +255,12 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   simulator it starts may be stopped. CI runs it as a non-blocking step with
   Python 3.12 on each OS and uploads the JSON. No new dependency; no detection
   weight, threshold, rule or schema changed.
+### Added (demo, Claude Duet test)
+
+- `tools/demo_guard.py`: a narrated demo for a live show or a recording. The
+  harmless simulator encrypts throwaway documents, the runtime guard stops it,
+  and the encrypted files are restored and checked byte for byte.
+  `docs/DEMO.md` has the commands and a 3-minute shot list. No new dependency.
 
 ### Added (Windows shadow copies, Claude Duet test)
 
