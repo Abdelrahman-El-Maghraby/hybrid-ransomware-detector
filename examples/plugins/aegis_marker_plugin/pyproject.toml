@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aegis-marker-plugin"
+version = "1.0.0"
+description = "Example Aegis Sentinel detector plugin: flags files that contain a test marker"
+requires-python = ">=3.9"
+
+[project.entry-points."aegis_sentinel.detectors"]
+marker = "aegis_marker_plugin:MarkerPlugin"
+
+[tool.setuptools.packages.find]
+where = ["src"]

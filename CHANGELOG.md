@@ -471,6 +471,13 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   scan time on 1,000 corpus files and 7x faster `looks_encrypted` on a
   64 KiB head. `docs/PERFORMANCE_NATIVE.md` records why no Rust extension is
   added.
+### Added (Claude Duet test)
+
+- Detector plugins: an installed package can add a detection layer through the
+  `aegis_sentinel.detectors` entry point group. Off unless named in `PLUGINS`;
+  findings are reported and scored only when `PLUGIN_MAX_POINTS` is above 0
+  (statistical category, so a plugin alone stays at Low). `docs/PLUGINS.md`,
+  `tools/plugins.py` and an example plugin.
 
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 

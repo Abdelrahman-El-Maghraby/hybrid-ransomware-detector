@@ -65,7 +65,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple, Union
 
 from .registry import REGISTRY
-from .signals import PeSignal, Signals, WorstMember, as_signals
+from .signals import PeSignal, PluginSignal, Signals, WorstMember, as_signals
 
 # ---- Category weight ceilings ---------------------------------------------
 # Each category's summed contribution is capped here, then categories are added
@@ -761,12 +761,26 @@ def _llm(m: ScoringMatrix, s: Signals) -> List[Contribution]:
     return [C("llm_semantic", "semantic", m.W_LLM * conf, detail)]
 
 
+def _plugins(m: ScoringMatrix, s: Signals) -> List[Contribution]:
+    """Detector plugins (engine/plugins.py). Their points are set by
+    PLUGIN_MAX_POINTS (default 0: report only, nothing here). Statistical: capped
+    with the ML layer, and never above Medium without hard evidence."""
+    out = []
+    for key in sorted(s.extra):
+        sig = s.extra[key]
+        if isinstance(sig, PluginSignal) and sig.points > 0:
+            why = "; ".join(sig.reasons[:3]) or "no reason given"
+            out.append(C("detector_plugin", "statistical", float(sig.points),
+                         f"[{sig.plugin}] plugin rates the file {sig.level}: {why}"))
+    return out
+
+
 # The order here is the order of contributions in reports and breakdowns.
 SCORERS: Tuple[Scorer, ...] = (
     _local_db, _yara, _fuzzy, _macro,
     _integrity, _file_name, _prompt_guard, _appended_payload, _relationships, _archive,
     _mail, _web, _elf, _qr, _pe, _script, _embedded, _scan_failed,
-    _ml, _emulation, _sandbox, _virustotal, _llm,
+    _ml, _emulation, _sandbox, _virustotal, _llm, _plugins,
 )
 
 

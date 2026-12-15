@@ -141,6 +141,7 @@ indicators:      # name -> category, the weight it uses, label in the app
   vba_stomping: {category: technical, weight: W_VBA_STOMPING, label: "VBA stomping"}
   xlm_macros: {category: technical, weight: W_XLM_MACROS, label: "Excel 4.0 macros"}
   ml_classifier: {category: statistical, weight: W_ML, label: "ML model"}
+  detector_plugin: {category: statistical, label: "Detector plugin"}   # points from PLUGIN_MAX_POINTS
   emulated_dropper: {category: dynamic, weight: W_EMU_DROPPER, label: "emulation: download and run"}
   emulated_network: {category: dynamic, weight: W_EMU_NETWORK, label: "emulation: contacts a URL"}
   sandbox_ransomware_behaviour: {category: dynamic, weight: W_SANDBOX_RANSOMWARE, label: "sandbox: ransomware behaviour"}
