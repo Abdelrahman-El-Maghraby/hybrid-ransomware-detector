@@ -182,6 +182,10 @@ AEGIS_CONSOLE_RULEPACK_PUBLIC_KEYS=$rulepack_keys
 EOF
 chmod 0600 "$env_file"
 umask 022
+# The old file was sourced above with set -a, and docker compose prefers the
+# shell's variables to --env-file: load the new values so the container gets
+# them (an added --rulepack-key would otherwise start the console without it).
+set -a; . "$env_file"; set +a
 
 if [ "$start" = 0 ]; then
   echo "Prepared. Start with: docker compose -f docker-compose.console.yml --env-file $env_file up -d --build --wait"
@@ -202,6 +206,11 @@ if [ -z "$mtls" ] && command -v curl >/dev/null 2>&1; then
   done
   [ "$code" = 200 ] || { cat -- "$curl_err" >&2; die "the console started but GET /health answered '${code:-nothing}' (see: docker compose -f docker-compose.console.yml --env-file $env_file logs)"; }
 fi
+if [ -n "$rulepack_keys" ]; then
+  rulepack_note="publish with deploy/install-console.sh --publish-rulepack PACK"
+else
+  rulepack_note="off (add a publisher key with --rulepack-key)"
+fi
 cat <<EOF
 
 The console is running: https://$hostname_:$port/${code:+ (GET /health -> $code)}
@@ -209,7 +218,7 @@ The console is running: https://$hostname_:$port/${code:+ (GET /health -> $code)
   Add a machine: deploy/install-console.sh --add-agent <name>   (prints its CONSOLE_TOKEN once)
   On that machine's .env: CONSOLE_URL=https://$hostname_:$port and the CONSOLE_TOKEN line;
                           CONSOLE_CA_FILE=<copy of $tls_dir/cert.pem> while the certificate is self-signed
-  Rule packs: ${rulepack_keys:+publish with deploy/install-console.sh --publish-rulepack PACK}${rulepack_keys:-off (add a publisher key with --rulepack-key)}
+  Rule packs: $rulepack_note
   Manage: docker compose -f docker-compose.console.yml --env-file $env_file ps | logs | down
   Remove: deploy/install-console.sh --uninstall [--purge]
 EOF
