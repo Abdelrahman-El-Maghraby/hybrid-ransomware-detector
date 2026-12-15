@@ -69,6 +69,9 @@ conflict fixes are the base of this branch, so it is closed as merged too.
   sector they have seen. Regression test added. A local mutation run of the
   OLE and PPT paths afterwards (about 1.8 million inputs, 5 s limit each)
   found no crash or hang.
+- `.github/workflows/tests.yml`: the test job's limit is 40 minutes, not 25;
+  with about 3,600 tests the Windows Python 3.9 job ran past 25 minutes while
+  still passing.
 - `tests/test_guard_benchmark.py` (#122): the load phase must write at least
   one file, not more than 10; a Windows Python 3.9 runner wrote 7 in 2 s.
 
