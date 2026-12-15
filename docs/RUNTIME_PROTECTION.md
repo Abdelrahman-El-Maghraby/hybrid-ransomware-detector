@@ -391,6 +391,46 @@ milliseconds finishes before any notification-mode monitor can act; only a
 blocking hook (fanotify permission events, a minifilter, Endpoint Security
 `AUTH` events) prevents that, which is why file recovery (section 7) exists.
 
+### 4.1 Benchmark: cost and detection time (`tools/guard_benchmark.py`)
+
+`python tools/guard_benchmark.py [--source auto] [--runs 3] [--json out.json]`
+measures, on throwaway files in a new temporary folder:
+
+- **idle**: the guard's CPU (percent of one core) and memory (RSS) while it
+  watches 300 documents and nothing writes;
+- **load**: the same while a child process does ordinary office work (text,
+  CSV, JSON, zipped documents, SQLite, gzipped logs) at 40 files per second
+  for 10 seconds; the time the guard spends on each batch of events; and the
+  number of false trips, which must be zero;
+- **detect**: the harmless simulator encrypts the documents (`--sim-args`,
+  default 40 ms per file); per run, the time from the first encrypted file's
+  modification to the stop, and how many files were encrypted by then.
+
+Baseline in a Linux container (4 CPUs, kernel 6.18, Python 3.12, root):
+
+| | fanotify | Best-effort (watchdog) |
+|---|---|---|
+| Idle CPU / RSS | 0.2% of a core / 166 MB, no growth | 0.2% / 165 MB, no growth |
+| Load: files saved, CPU | 193 files in 6 s, 1.5% | 191 files, 4.0% |
+| Load: time per batch p50 / p95 | 0.018 / 0.027 ms | 0.027 / 0.048 ms |
+| Load: false trips | 0 | 0 |
+| Detect: stopped | 2 of 2 | 2 of 2 |
+| Detect: first encrypted file to stop (median) | 0.47 s | 0.45 s |
+| Detect: files encrypted before the stop (median) | 10.5 of 300 | 10 of 300 |
+
+The RSS is the whole process (Python, the engine and its libraries); the
+guard's own share is the growth, which stayed under 1 MB. With `--sim-args ""`
+(no pause) fanotify raised the trip in 15 ms but the simulator had already
+finished all 300 files, as section 4 says.
+
+CI runs the benchmark on each operating system with Python 3.12 as a
+**non-blocking** step (Linux as root with fanotify, Windows as administrator
+with ETW, macOS with the best-effort source). It writes the numbers to the
+job summary and uploads the JSON as the artifact `guard-benchmark-<os>`. Hosted
+runners are noisy, so compare a run with earlier runs on the same runner type,
+not with this table. Turn the step into a gate (a time or CPU limit) only once
+a few weeks of runs show how much it varies.
+
 ## 5. Safety of the tests
 
 - The simulator refuses any folder that is not under the system temporary folder
