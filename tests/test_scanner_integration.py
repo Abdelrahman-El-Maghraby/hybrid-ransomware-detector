@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 import RansomwareScanner as RS
+from tests.e2e_support import needs_no_env_file
 from tests.helpers import make_docx, make_pdf, rel, rels_xml, rewrite_zip
 from tests.test_file_integrity import _pe_bytes
 
@@ -274,6 +275,7 @@ def _cli(tmp_path, *args):
                           capture_output=True, encoding="utf-8", errors="replace", env=env, timeout=120)
 
 
+@needs_no_env_file
 def test_cli_canary_and_quarantine_workflow(tmp_path):
     folder = tmp_path / "docs"
     folder.mkdir()
@@ -296,6 +298,7 @@ def test_cli_canary_and_quarantine_workflow(tmp_path):
     assert "--remove-canaries" and _cli(tmp_path, "--remove-canaries").returncode == 0
 
 
+@needs_no_env_file
 def test_cli_version_and_scan_file(tmp_path):
     assert RS.ENGINE_VERSION in _cli(tmp_path, "--version").stdout
     p = tmp_path / "invoice.pdf"

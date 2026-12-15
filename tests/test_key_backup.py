@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from core.quarantine import KEY_FILE_NAME, QUARANTINE_AVAILABLE, QuarantineError, QuarantineVault
+from tests.e2e_support import needs_no_env_file
 
 pytestmark = pytest.mark.skipif(not QUARANTINE_AVAILABLE, reason="cryptography not installed")
 ROOT = Path(__file__).resolve().parent.parent
@@ -92,6 +93,7 @@ def test_a_different_key_is_never_replaced_silently(tmp_path):
     assert b.import_key(backup, PHRASE) == "already-present"
 
 
+@needs_no_env_file
 def test_cli_export_then_import(tmp_path):
     env = dict(os.environ, LLM_PROVIDER="none", HRD_KEY_PASSPHRASE=PHRASE)
     run = lambda home, *a: subprocess.run(

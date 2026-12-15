@@ -13,6 +13,7 @@ import pytest
 import RansomwareScanner as RS
 from detectors.ml_classifier import SKLEARN_AVAILABLE
 from detectors.scoring import ScoringMatrix
+from tests.e2e_support import needs_no_env_file
 from tests.helpers import make_pdf
 from tests.msg_builder import build_msg
 from tests.test_file_integrity import _pe_bytes
@@ -188,6 +189,7 @@ def _ind(score):
 
 
 # ---------------------------------------------------------------------- CLI
+@needs_no_env_file
 @pytest.mark.skipif(not SKLEARN_AVAILABLE, reason="scikit-learn not installed")
 def test_cli_train_ml_then_scan_uses_the_model(tmp_path):
     benign, malicious = _corpus(tmp_path)
@@ -207,6 +209,7 @@ def test_cli_train_ml_then_scan_uses_the_model(tmp_path):
     assert s.scan_file(str(p))["scan_results"]["ml_classifier"]["model"] == "model.joblib"
 
 
+@needs_no_env_file
 def test_cli_train_ml_rejects_missing_dirs(tmp_path):
     env = dict(os.environ, HOME=str(tmp_path), USERPROFILE=str(tmp_path), LLM_PROVIDER="none")
     out = subprocess.run([sys.executable, str(ROOT / "RansomwareScanner.py"),

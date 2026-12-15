@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 import RansomwareScanner as RS
+from tests.e2e_support import needs_no_env_file
 
 ROOT = Path(__file__).resolve().parents[1]
 GOOD = "FileName,md5Hash,Benign\nevil.docx,0123456789abcdef0123456789abcdef,0\n"
@@ -48,6 +49,7 @@ def _cli(tmp_path, *args):
                           encoding="utf-8", errors="replace", timeout=120)
 
 
+@needs_no_env_file
 def test_cli_failed_import_and_missing_scan_file_exit_1(tmp_path):
     bad = tmp_path / "bad.csv"
     bad.write_text("name,hash\nx,y\n")
@@ -85,6 +87,7 @@ def test_cr34_rows_without_a_hash_are_refused_and_counted(tmp_path):
     assert "1 row(s) refused" in out["message"]
 
 
+@needs_no_env_file
 def test_cr34_non_numeric_resume_pid_is_a_usage_error(tmp_path):
     run = _cli(tmp_path, "--resume-pid", "abc")
     assert run.returncode == 2, run.stdout[-500:] + run.stderr[-500:]
