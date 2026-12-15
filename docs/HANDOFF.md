@@ -53,24 +53,25 @@ written and may be out of date; the PR graph and git history win.
 | #108 | fuzzy signatures, script/boot YARA rules | main | 14 ok | yes |
 | #111 | strict OpenPGP header check | main | 14 ok | yes |
 | #112 | YARA masquerading rule narrowed | main | 14 ok | yes |
-| #114 | partial encryption with header kept | main | 14 ok at `204ddae`; `30438fa` (item 8) run pending | yes |
+| #114 | partial encryption with header kept | main | 13 ok at `30438fa` (item 8); `lock-install-macos-py314` was cancelled after GitHub found no macOS arm64 runner (capacity, not a test), the one re-run was cancelled the same way, noted on the PR | yes |
 | #128 | detection report with CI gate | #114 | 15 ok; merged with #114 round 2, numbers regenerated; local suite 2737 passed, 88 skipped | yes |
 | #124 | MITRE ATT&CK mapping (docs) | main | 14 ok | yes |
 | #127 | self-pentest report (docs) | main | 14 ok | yes |
 | #129 | one-command install | main | 17 ok | yes |
-| #131 | code quality (fuzz, mypy strict ratchet, coverage 93, SBOM) | main | 15 ok; `sbom-and-cve-scan` red (real finding: old Python base image, 58 fixable CVEs, owner's decision) | yes |
+| #131 | code quality (fuzz, mypy strict ratchet, coverage 93, SBOM) plus the server image fix (2026-12-15, owner approved) | main | `sbom-and-cve-scan` green at `3bfa7fe` (0 fixable, was 58); 3 lock-refresh tests failed there and are fixed in `ddd4039` (run pending) | yes |
 | #132 | SIEM export (ECS/CEF over syslog TCP/TLS) | main | 14 ok (Windows TLS fix: drain the socket before closing) | yes |
 | #134 | event-trace replay (recorded traces drive the guard in CI) | #110 | 14 ok | yes |
+| #137 | runtime guard: copied MP4/WebM/MKV/Ogg/FLAC/MP3/WAV/AVI no longer count as encrypted (2026-12-15, owner approved) | #134 | 14 ok at `b39cc2b`; local full suite 2789 passed, 99 skipped | yes |
 | #135 | Rust decision: no Rust; numpy byte counts for entropy and chi-square | main | 14 ok at 5fe9878 (earlier runs red on Python 3.9: last-bit entropy difference from the summing order, fixed in bf633a4 and 5fe9878; one Python 3.13 job failed at apt-get, a package-server 403, and passed on re-run) | yes |
 | #136 | detector plugins (entry point group `aegis_sentinel.detectors`) | main | 14 ok | yes |
-| #123 | this integration branch | main | 14 ok at `797475f` and `65bda50`; later runs failed on the JPEG test (item 5), the coverage step (item 6) and a macOS tamper test (item 7), all fixed; after the first #114 merge Ubuntu 3.14 failed on a new JPEG miss (item 8), fixed on #114 and merged again; run pending | yes |
+| #123 | this integration branch | main | 14 ok at `797475f` and `65bda50`; later runs failed on the JPEG test (item 5), the coverage step (item 6) and a macOS tamper test (item 7), all fixed; after the first #114 merge Ubuntu 3.14 failed on a new JPEG miss (item 8), fixed on #114 and merged again; 14 ok at `8a51996` | yes |
 
 ### Merge order from main upward
 
 1. Stage 5: #93, #94, #95, #96, #97, #98, #99, #100, #101, #102, #121.
 2. File layer: #106, #107, #108, #111, #112, #114, then #128.
 3. Runtime: #103, #104, #109, #110, then #126 (on #103), then on #110:
-   #113, #115, #116, #118, #119, #120, #122, #125, #134.
+   #113, #115, #116, #118, #119, #120, #122, #125, #134, then #137 (on #134).
 4. Console: #105, #117, #130, #133.
 5. Independent: #124, #127, #129, #131, #132, #135, #136.
 
@@ -104,6 +105,12 @@ works; the conflicts below are then text only.
   import containment code. Each adds its own module names. Keep every name
   in the set (checked with `git merge-tree`). The PR body of #134 says the
   same.
+- #137 (on #134) against #122: `docs/RUNTIME_PROTECTION.md`. Both add a
+  section; keep both and renumber. `detectors/file_integrity.py` merges
+  cleanly with #111, #114, #123 and #135 (checked with `git merge-tree`).
+- #131 against #130: `Dockerfile`, the server stage. #131 adds
+  `apt-get upgrade` and the base-pip removal to the apt line; #130 adds the
+  console user and group lines next to it. Keep both.
 
 - #103 `bc2b184` against #126 (on #103): `core/containment.py`, the first
   `why = protection_reason(...)` line in `contain_pids()`. Keep #126's call
@@ -132,13 +139,21 @@ Done in the second pass: #132 Windows TLS fix (green), #128 merged with
 no longer printed), #134 event-trace replay (privilege allow-list fix),
 #135 Rust decision, #136 detector plugins. #93 and #131 re-runs passed.
 
+Done in the fourth pass (owner approved both on 2026-12-15):
+#131 server image: newer `python:3.12-slim-trixie` digest (Python still
+3.12.16), `apt-get upgrade` in the server stage, venv pip 25.0.1 -> 26.3.1 from
+the new `requirements-pip.lock` (uv-compiled from `requirements-pip.txt`, in
+the refresh tool and every audit loop), base pip removed. CI scan: 0 fixable
+(was 58). #137 media containers: MP4/MOV/3GP, WebM/MKV, Ogg, FLAC, MP3 (ID3)
+and WAV/AVI are known formats, so a copied video no longer counts as
+encrypted; 217 real media files flagged 28 -> 0, every encryptor trace and
+every encrypted copy still flagged. Known gap kept as a trace: random data
+behind a forged MP4 header is not caught by this layer.
+
 Still open:
 
-1. #131 SBOM finding: owner decides whether to move the server image's base
-   digest and upgrade pip.
-2. #134 found a false positive it does not fix: short MP4/WebM copies trip
-   the guard. Fixing it changes a detection threshold, so it needs the
-   owner's OK and a before/after table.
+1. (closed) #131 SBOM finding, fixed above.
+2. (closed) short MP4/WebM false positive, fixed in #137.
 3. The queue approved on 2026-12-14 is complete (rule packs #133, SIEM #132,
    Rust decision #135, replay #134, plugins #136). Nothing else is started.
 
@@ -195,13 +210,20 @@ Still open:
 
 ### Saved state
 
-- Committed and pushed: every branch of #93 to #136, and this handoff.
+- Committed and pushed: every branch of #93 to #137, and this handoff.
 - Not committed: nothing.
-- Not verified: CI on #114 at `30438fa` and on this branch after the second #114 merge (both pushed, runs pending). This branch's full suite after the second #114 merge: 3328 passed, 116 skipped; ruff and mypy (121 files) pass and the 80 partial-encryption tests pass. #113 at `6ccce79` and #93 at `3b0487a`: CI 14 ok each. CI is green on every PR except the known
-  #131 `sbom-and-cve-scan` finding (owner's decision).
+- Not verified: CI on #131 at `ddd4039` (pushed, run pending; the CVE scan
+  was already green at `3bfa7fe`). #114's `lock-install-macos-py314` never got
+  a macOS arm64 runner (twice), so it has not run at `30438fa`. The #131 Docker
+  image was built and scanned in CI only (no Debian mirror here).
+- Verified: #123 CI 14 ok at `8a51996` (full suite 3328 passed, 116 skipped);
+  #137 CI 14 ok at `b39cc2b`; #114 13 ok at `30438fa`; #113 and #93 14 ok.
+- PR bodies: the GitHub tool here re-appends its own footer line to every PR
+  body it edits, so the requested closing line does not stay on the PRs.
 - Local full suites on 2026-12-15 (Linux, Python 3.12): #128 2737 passed;
   #132 2674 passed; #133 2710 passed; #134 2765 passed; #135 2658 passed;
-  #136 2679 passed (88 to 99 skipped each).
+  #136 2679 passed (88 to 99 skipped each); #131 at `ddd4039` 2669 passed,
+  88 skipped; #137 at `b39cc2b` 2789 passed, 99 skipped.
 
 ## Branch `claude/project-thread-0mylja`: integration of all drafts #93 to #120 (Claude Duet test, do not merge)
 
