@@ -49,6 +49,16 @@ conflict fixes are the base of this branch, so it is closed as merged too.
 - `tests/test_ci_worker_coverage.py` (#93 with #131): the coverage step is
   found by its name prefix; #131 renamed it when it raised the gate to 93 %.
 - `docs/ATTACK_MAPPING.md` (#124 with #136): `detector_plugin` is listed.
+- `detectors/partial_encryption.py` (#114, found by the #131 fuzzer in CI on
+  #138): an OLE DIFAT sector cut short by the end of the file made
+  `struct.unpack` fail; it now counts as a cut-off file, as the FAT loop
+  below it already did. Regression test in `tests/test_partial_encryption.py`.
+- `tools/mypy_strict_baseline.json` (#131): the strict ratchet's baseline was
+  measured on #131 alone. The other PRs, written before the ratchet existed,
+  add 148 strict errors (missing annotations, untyped generics; no behaviour).
+  The baseline is raised to the merged count, 1,057 to 1,205 (mypy 2.4.1, the
+  CI install), so new code still cannot add errors. Lowering it is follow-up
+  work.
 
 ## Checks on the integration branch (local, macOS, Python 3.14)
 

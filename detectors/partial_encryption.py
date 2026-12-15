@@ -1067,6 +1067,8 @@ class _Cfb:
         difat, seen = first_difat, 0
         while difat < _OLE_SPECIAL and seen <= n_difat and difat < self.sectors:
             raw = self.sector(difat)
+            if len(raw) < self.ssz:
+                break                          # past the end: a cut-off file
             if _ole_entries_bad(raw, self.limit):
                 self.damage = f"OLE DIFAT sector {difat} is garbled"
                 return
