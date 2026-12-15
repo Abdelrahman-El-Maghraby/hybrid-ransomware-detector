@@ -47,13 +47,12 @@ import re
 import struct
 import zipfile
 import zlib
-from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple, Union
 
 from . import partial_encryption
-from .entropy import shannon_entropy
+from .entropy import byte_counts, shannon_entropy
 
 PathLike = Union[str, Path]
 
@@ -161,9 +160,9 @@ def chi_square_uniform(data: bytes) -> float:
     n = len(data)
     if n == 0:
         return 0.0
-    counts = Counter(data)
+    counts = byte_counts(data)
     expected = n / 256.0
-    return sum((counts.get(i, 0) - expected) ** 2 for i in range(256)) / expected
+    return sum((counts[i] - expected) ** 2 for i in range(256)) / expected
 
 
 def random_entropy_threshold(n: int) -> float:
