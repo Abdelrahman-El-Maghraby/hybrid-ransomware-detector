@@ -30,6 +30,7 @@ from typing import Any, Dict, Mapping, Optional, Tuple
 from urllib.parse import urlsplit
 
 TIMEOUT_SECONDS = 10.0
+DRAIN_SECONDS = 2.0        # wait for the collector to close after an alert
 ECS_VERSION = "8.11.0"
 FORMATS = ("ecs", "cef")
 MAX_MESSAGE_BYTES = 64 * 1024        # one alert; larger ones are cut at the field level
@@ -225,6 +226,21 @@ def tls_context(config: Mapping[str, Any]) -> ssl.SSLContext:
     return ctx
 
 
+def _finish(sock: socket.socket) -> None:
+    """Close the sending side and read what the collector still sends (TLS 1.3
+    session tickets) before closing. Closing with unread data makes Windows
+    reset the connection, and the collector can then lose the alert it was
+    about to read."""
+    try:
+        sock.settimeout(DRAIN_SECONDS)
+        sock.shutdown(socket.SHUT_WR)
+        deadline = time.monotonic() + DRAIN_SECONDS
+        while time.monotonic() < deadline and sock.recv(4096):
+            pass
+    except (OSError, ssl.SSLError):
+        pass
+
+
 def send(frame: bytes, config: Mapping[str, Any], connect=socket.create_connection) -> None:
     """Deliver one framed message. SiemError names the host, never a secret."""
     scheme, host, port = parse_url(str(config.get("siem_url") or ""))
@@ -233,8 +249,10 @@ def send(frame: bytes, config: Mapping[str, Any], connect=socket.create_connecti
             if scheme == "tls":
                 with tls_context(config).wrap_socket(raw, server_hostname=host) as tls:
                     tls.sendall(frame)
+                    _finish(tls)
             else:
                 raw.sendall(frame)
+                _finish(raw)
     except (OSError, ssl.SSLError) as e:
         raise SiemError(f"SIEM {host}:{port} unreachable ({type(e).__name__})") from None
 
