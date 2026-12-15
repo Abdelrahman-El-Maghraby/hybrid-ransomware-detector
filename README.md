@@ -41,7 +41,7 @@ echo "Meeting notes: agenda and action items." > notes.txt
 python RansomwareScanner.py --scan-file notes.txt --llm-provider none
 ```
 
-The report ends with the verdict (`Clean` for this file), the scan completeness and what was sent outside (`nothing`). A JSON report is written under `~/RansomwareScanner/scan_reports/`. For the full dependency guidance (optional libraries, OCR, Tkinter, the hash-pinned lock file) see [Requirements](#-requirements) and [Installation](#-installation). For a server, use the [Docker deployment](docs/DEPLOYMENT.md#0-docker-the-supported-deployment). Analyse real suspicious files only inside an isolated machine.
+The report ends with the verdict (`Clean` for this file), the scan completeness and what was sent outside (`nothing`). A JSON report is written under `~/RansomwareScanner/scan_reports/`. For the full dependency guidance (optional libraries, OCR, Tkinter, the hash-pinned lock file) see [Requirements](#-requirements) and [Installation](#-installation). For a server, use the [Docker deployment](docs/DEPLOYMENT.md#0-docker-the-supported-deployment) (one command: `deploy/install.sh`); for a desktop, the [installers](#installers-one-command). Analyse real suspicious files only inside an isolated machine.
 
 ## Documentation map
 
@@ -557,6 +557,16 @@ Notes:
 - **Settings in a packaged build** live in `~/RansomwareScanner/.env` (the bundle folder is temporary or read-only). Autostart and shortcuts launch the executable directly.
 - **Unsigned:** Windows SmartScreen will warn, and macOS needs `xattr -dr com.apple.quarantine "Hybrid Ransomware Detector.app"` (or code signing and notarisation).
 - Tesseract/Poppler (OCR fallback) stay system packages and are not bundled.
+
+### Installers (one command)
+
+| Where | Build | Install | Remove |
+|---|---|---|---|
+| Debian / Ubuntu | `python build.py --installer` (needs `dpkg-deb`) | `sudo apt install ./dist/aegis-sentinel_<version>_amd64.deb` | `sudo apt remove aegis-sentinel` |
+| Windows | `python build.py --installer` (needs Inno Setup 6) | run `aegis-sentinel-<version>-windows-x86_64-setup.exe` (per user, no admin; silent: `/VERYSILENT /CURRENTUSER`) | Apps & features, or `unins000.exe /VERYSILENT` |
+| Server (Docker) | - | `deploy/install.sh [--hostname NAME] [--cert FILE --key FILE] [--port N]` | `deploy/install.sh --uninstall [--purge]` |
+
+The `.deb` puts the bundle in `/opt/aegis-sentinel`, `hrd-scanner` and `hrd-scanner-gui` on the PATH and a menu entry. The Windows setup installs to `%LOCALAPPDATA%\Programs\Aegis Sentinel`, adds Start-menu entries and, unless unticked, the CLI to the user's PATH. Both keep settings and data in the user's home folder, as the archive build does, and are unsigned. `deploy/install.sh` makes the secrets and (without `--cert`) a self-signed certificate, starts the services and checks `/ready`; it is safe to run again and never overwrites a secret. Each is installed, run and removed in CI (`.github/workflows/installers.yml`).
 
 ## 🔑 Configuration
 

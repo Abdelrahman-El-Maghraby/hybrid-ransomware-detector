@@ -386,6 +386,19 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   recovery and the central console; six findings with severity, reproduction
   and the PR that fixes each (#104, #117, #126); what was checked and sound;
   residual risks.
+### Added (one-command install, Claude Duet test)
+
+- `python build.py --installer` (or `tools/make_installer.py deb|inno`) wraps the
+  folder build in a native installer: a `.deb` (bundle in `/opt/aegis-sentinel`,
+  launchers in `/usr/bin`, menu entry) and a per-user Windows setup made with
+  Inno Setup 6 (no admin rights, Start-menu entries, optional user PATH entry
+  removed again on uninstall). Both unsigned; SHA-256 added to `SHA256SUMS`.
+- `deploy/install.sh`: the Docker deployment in one command (secrets, your or a
+  self-signed certificate, settings in `deploy/install.env`, start, `/ready`),
+  safe to run again; `--uninstall [--purge]` removes it.
+- CI `installers.yml` builds each installer, installs it, runs the release smoke
+  test against the installed program and removes it; the server job installs,
+  scans through TLS, re-runs and purges.
 
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 

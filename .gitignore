@@ -61,3 +61,4 @@ coverage.xml
 deploy/secrets/
 deploy/tls/
 deploy/macos-es/build/
+deploy/install.env

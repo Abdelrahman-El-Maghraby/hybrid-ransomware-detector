@@ -51,7 +51,24 @@ compromised analysis service cannot use intel as a proxy. Every request needs
 `AEGIS_INTEL_TOKEN`; each operation is rate-limited (`AEGIS_INTEL_RATE_PER_MINUTE`,
 `AEGIS_INTEL_BURST`) and bodies are capped (`AEGIS_INTEL_MAX_UPLOAD_MB`).
 
-### Start it
+### One command
+
+```bash
+deploy/install.sh                                  # self-signed certificate for this host name
+deploy/install.sh --hostname aegis.example.internal --cert server.crt --key server.key --port 8443
+deploy/install.sh --uninstall                      # stop; --purge also deletes volumes, secrets, certificate
+```
+
+It does the steps below: new API and intel tokens and empty files for the
+external services in `deploy/secrets` (an existing file is never overwritten),
+your certificate or a self-signed one in `deploy/tls`, the port and folders in
+`deploy/install.env` (used with `docker compose --env-file deploy/install.env`;
+no `.env` is written in the checkout), then `docker compose up -d --build --wait`
+and `GET /ready` through TLS. Run it again after an upgrade: it keeps the
+secrets, the certificate and the port. The token is never printed; it is in
+`deploy/secrets/api_token`. A self-signed certificate is for evaluation only.
+
+### Start it (by hand)
 
 ```bash
 # 1. secrets: one file each, read by the containers (uid 10001 / 10002)
