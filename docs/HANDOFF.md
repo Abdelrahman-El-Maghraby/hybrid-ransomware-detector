@@ -55,7 +55,7 @@ written and may be out of date; the PR graph and git history win.
 | #131 | code quality (fuzz, mypy strict ratchet, coverage 93, SBOM) | main | 15 ok; `sbom-and-cve-scan` red (real finding: old Python base image, 58 fixable CVEs, owner's decision) | yes |
 | #132 | SIEM export (ECS/CEF over syslog TCP/TLS) | main | 14 ok (Windows TLS fix: drain the socket before closing) | yes |
 | #134 | event-trace replay (recorded traces drive the guard in CI) | #110 | 14 ok | yes |
-| #135 | Rust decision: no Rust; numpy byte counts for entropy and chi-square | main | running at 5fe9878 (earlier runs red on Python 3.9: last-bit entropy difference from the summing order, fixed in bf633a4 and 5fe9878) | yes |
+| #135 | Rust decision: no Rust; numpy byte counts for entropy and chi-square | main | 14 ok at 5fe9878 (earlier runs red on Python 3.9: last-bit entropy difference from the summing order, fixed in bf633a4 and 5fe9878; one Python 3.13 job failed at apt-get, a package-server 403, and passed on re-run) | yes |
 | #136 | detector plugins (entry point group `aegis_sentinel.detectors`) | main | 14 ok | yes |
 | #123 | this integration branch | main | 14 ok | yes |
 
@@ -120,9 +120,8 @@ Still open:
 
 - Committed and pushed: every branch of #93 to #136, and this handoff.
 - Not committed: nothing.
-- Not verified: CI of #135 at 5fe9878 (running when this was written; the
-  local suite passed, 2658 passed, 88 skipped, and the entropy values were
-  checked against the old code under Python 3.11).
+- Not verified: nothing pending. CI is green on every PR except the known
+  #131 `sbom-and-cve-scan` finding (owner's decision).
 - Local full suites on 2026-12-15 (Linux, Python 3.12): #128 2737 passed;
   #132 2674 passed; #133 2710 passed; #134 2765 passed; #135 2658 passed;
   #136 2679 passed (88 to 99 skipped each).
