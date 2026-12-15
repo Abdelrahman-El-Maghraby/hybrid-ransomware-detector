@@ -1,5 +1,18 @@
 # Current task handoff
 
+## Branch `dev/event-replay-claude-duet` (Claude Duet test, stacked on #110)
+
+- Built: `core/runtime_replay.py`, `tools/replay_events.py`,
+  `tools/make_replay_traces.py`, 18 traces in `tests/data/replay/`,
+  `tests/test_runtime_replay.py`, docs/RUNTIME_PROTECTION.md section 4.1.
+- No detection setting, rule or schema changed; the replay uses the guard's
+  own defaults.
+- Finding for the owner: copying short MP4/WebM clips at 10 per second into a
+  guarded folder trips the guard (trace `gap-video-copy`). A fix (recognising
+  media containers in the guard's content check) changes what the guard
+  counts, so it needs its own PR with a before/after table and the owner's word.
+- The true state of all PRs is in the HANDOFF on `claude/project-thread-0mylja` (#123).
+
 ## Branch `dev/windows-vss-claude-duet` (Claude Duet test, stacked on the ETW PR)
 
 - Built: shadow-deletion trip in `core/runtime_etw.py` (process starts +

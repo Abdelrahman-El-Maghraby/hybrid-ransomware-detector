@@ -6,6 +6,17 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (runtime-guard trace replay, Claude Duet test)
+
+- `core/runtime_replay.py`, `tools/replay_events.py`: replay recorded or
+  written event traces (file source or raw ETW records) through the runtime
+  guard on any platform, with no privileges and no real processes.
+- 18 bundled traces (`tests/data/replay/`, written by
+  `tools/make_replay_traces.py`): 7 encryptor scenarios that must trip, 7 busy
+  benign ones that must not, and 4 known gaps (a video copy that trips; slow,
+  fan-out and header-keeping encryptors that do not). Replayed in every CI job
+  by `tests/test_runtime_replay.py`.
+
 ### Added (Windows shadow copies, Claude Duet test)
 
 - The ETW runtime guard also watches process starts

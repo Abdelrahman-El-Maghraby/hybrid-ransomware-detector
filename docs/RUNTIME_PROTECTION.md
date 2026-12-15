@@ -237,6 +237,48 @@ milliseconds finishes before any notification-mode monitor can act; only a
 blocking hook (fanotify permission events, a minifilter, Endpoint Security
 `AUTH` events) prevents that, which is why file recovery (section 7) exists.
 
+### 4.1 Replaying traces (every platform, no privileges)
+
+`core/runtime_replay.py` replays a trace, the list of events a source would
+report, through the real tracker, the real content check
+(`encrypted_looking`) and, for ETW traces, the real `FileWrites`
+bookkeeping. The stopper only records what it would have done. The format is
+in the module's docstring; `tools/make_replay_traces.py` writes the bundled
+traces in `tests/data/replay/`, and `tests/test_runtime_replay.py` replays all
+of them in the normal test run, so every CI job (Linux, Windows, macOS)
+checks them. By hand:
+
+```
+python tools/replay_events.py tests/data/replay
+python tools/replay_events.py tests/data/replay --set runtime_guard_window_seconds=30
+```
+
+The traces are synthetic: each written file is described by what it starts
+with (`random`, `text`, `png`, `zip`, `kdbx`, `openpgp`, `mp4`, ...) and the
+replay builds a 64 KiB head from that. Results with the default settings
+(window 10 s, 10 files, or a ransom note plus 3):
+
+| Trace | Expected | Tripped at | Files lost |
+|---|---|---|---|
+| encryptor-fast-rename (20 files/s) | trip | 0.45 s | 10 |
+| encryptor-in-place (4 files/s) | trip | 2.25 s | 10 |
+| encryptor-note-first (note, then 1 file per 2 s) | trip | 5 s | 3 |
+| encryptor-next-to-a-backup (only the encryptor trips) | trip | 0.92 s | 10 |
+| shadow-copy-delete (vssadmin) | trip | at once | 0 |
+| etw-encryptor-fast | trip | 0.5 s | 10 |
+| etw-shadow-copy-delete (wmic) | trip | at once | 0 |
+| benign-backup-zips, benign-photo-import, benign-keepass-saves, benign-user-encryption (gpg, age, openssl), benign-archive-tools, benign-office-autosave, etw-benign-backup | no trip | | |
+
+Four traces record known gaps. They pass because they assert today's wrong
+result, so a fix shows up as a changed test, not a silent one:
+
+| Trace | Today | Why |
+|---|---|---|
+| gap-video-copy | **false positive**: a copy of 30 short clips trips | MP4 (`ftyp`) and WebM (EBML) are not known formats, so their compressed bodies look encrypted. Checked on real files: an MP4 from python-pptx's test data and a WebM made with ffmpeg both count as encrypted-looking; MP4, MKV and MOV made with ffmpeg's x264 and MP3, M4A, Ogg, FLAC and Opus audio did not |
+| gap-slow-encryptor | missed | 1 file every 1.5 s never reaches 10 files in the 10 s window |
+| gap-fan-out | missed | counts are per process; 8 workers with 6 files each stay under 10 |
+| gap-header-kept | missed | intermittent encryption that keeps a known header; the file layer's partial-encryption check finds these at rest |
+
 ## 5. Safety of the tests
 
 - The simulator refuses any folder that is not under the system temporary folder
