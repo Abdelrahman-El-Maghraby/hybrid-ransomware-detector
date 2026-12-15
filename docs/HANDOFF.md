@@ -25,7 +25,7 @@ written and may be out of date; the PR graph and git history win.
 | #101 | 5.12c GUI tests leave no .env | #100 | 14 ok | yes |
 | #102 | 5.12d Kubernetes docs | #101 | 14 ok | yes |
 | #121 | older CLI tests skip with a .env | #102 | 14 ok | yes |
-| #103 | runtime guard (Linux fanotify); `bc2b184` reused-ID fix | main | running on `bc2b184` | yes |
+| #103 | runtime guard (Linux fanotify); `bc2b184` reused-ID fix | main | 14 ok | yes |
 | #104 | file recovery | #103 | 14 ok | yes |
 | #109 | Windows ETW guard | #104 | 14 ok | yes |
 | #110 | Windows VSS watch and recovery | #109 | 14 ok | yes |
@@ -57,7 +57,7 @@ written and may be out of date; the PR graph and git history win.
 | #134 | event-trace replay (recorded traces drive the guard in CI) | #110 | 14 ok | yes |
 | #135 | Rust decision: no Rust; numpy byte counts for entropy and chi-square | main | 14 ok at 5fe9878 (earlier runs red on Python 3.9: last-bit entropy difference from the summing order, fixed in bf633a4 and 5fe9878; one Python 3.13 job failed at apt-get, a package-server 403, and passed on re-run) | yes |
 | #136 | detector plugins (entry point group `aegis_sentinel.detectors`) | main | 14 ok | yes |
-| #123 | this integration branch | main | Windows 3.12 red at `c101006` (fixed, see Unfinished); re-run pending | yes |
+| #123 | this integration branch | main | 14 ok (after the reused-ID fix) | yes |
 
 ### Merge order from main upward
 
@@ -140,7 +140,7 @@ Still open:
 
 - Committed and pushed: every branch of #93 to #136, and this handoff.
 - Not committed: nothing.
-- Not verified: CI of #103 at `bc2b184` and of this branch after the cherry-pick (running when written). #103 local full suite at `bc2b184`: 2691 passed, 89 skipped. CI is green on every PR except the known
+- Not verified: nothing pending. #103 at `bc2b184` and this branch at `797475f`: CI 14 ok each. Local full suites: #103 2691 passed, 89 skipped; this branch 3271 passed, 116 skipped. CI is green on every PR except the known
   #131 `sbom-and-cve-scan` finding (owner's decision).
 - Local full suites on 2026-12-15 (Linux, Python 3.12): #128 2737 passed;
   #132 2674 passed; #133 2710 passed; #134 2765 passed; #135 2658 passed;
