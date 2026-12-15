@@ -1,5 +1,5 @@
 """I-3 option A (owner-approved 2026-11-12): tools/refresh_locks.py regenerates
-the four hash-pinned locks into a scratch folder. Its commands must stay the ones
+the five hash-pinned locks into a scratch folder. Its commands must stay the ones
 written in each lock's header, and it must never write the tracked locks,
 install, commit or open a pull request. No network here: uv and pip-audit are
 replaced by stand-ins."""
@@ -84,7 +84,7 @@ def test_a_run_writes_only_the_output_folder(tmp_path, monkeypatch):
     assert [Path(c[c.index("-o") + 1]).name for c in compiles] == [x for x, _, _ in R.LOCKS]
     assert all(c[-2:] == ["--upgrade-package", "attrs"] for c in compiles)
     audits = [c for c in calls if c[0].endswith("pip-audit")]
-    assert len(audits) == 4 and all("--disable-pip" in c for c in audits)
+    assert len(audits) == len(R.LOCKS) and all("--disable-pip" in c for c in audits)
     server = compiles[1]
     assert server[server.index("-c") + 1] == str(out.resolve() / "requirements.lock")
 

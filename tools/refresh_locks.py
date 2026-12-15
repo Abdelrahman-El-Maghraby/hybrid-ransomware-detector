@@ -1,4 +1,4 @@
-"""Refresh the four hash-pinned lock files into a scratch folder (I-3, option A).
+"""Refresh the five hash-pinned lock files into a scratch folder (I-3, option A).
 
 Dependabot cannot regenerate these `uv pip compile --generate-hashes` outputs,
 so this is the step to run when the daily dependency audit opens an issue. The
@@ -44,6 +44,7 @@ LOCKS = [
      ["pyproject.toml"] + [a for e in SERVER_EXTRAS for a in ("--extra", e)], True),
     ("requirements-build.lock", ["requirements-build.txt"], True),
     ("requirements-sbom.lock", ["requirements-sbom.txt"], False),
+    ("requirements-pip.lock", ["requirements-pip.txt"], False),
 ]
 _PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==(\S+)", re.M)
 

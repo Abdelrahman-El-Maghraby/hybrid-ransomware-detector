@@ -22,7 +22,9 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   Newest `python:3.12-slim-trixie` digest (Python unchanged at 3.12.16),
   `apt-get upgrade` in the server stage, the venv's pip upgraded to 26.3.1 from
   the new hash-pinned `requirements-pip.lock`, and the base image's own pip
-  removed. Debian patch versions now follow the build day.
+  removed. `requirements-pip.lock` is compiled from `requirements-pip.txt`, so
+  the monthly lock refresh and the pip-audit gates cover it like the other locks.
+  Debian patch versions now follow the build day.
 
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 
