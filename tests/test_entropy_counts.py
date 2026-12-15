@@ -13,11 +13,22 @@ from detectors import entropy as E
 from detectors.file_integrity import chi_square_uniform
 
 
+def _old_order(data: bytes):
+    """The order the earlier code summed the counts in (byte order from 64 KiB,
+    Counter's first-occurrence order below). On Python before 3.12 a different
+    order can change the last bit of the entropy, so the order itself is pinned
+    here, which holds on every Python version."""
+    if E._np is not None and len(data) >= 64 * 1024:
+        c = Counter(data)
+        return [c[b] for b in range(256) if c[b]]
+    return list(Counter(data).values())
+
+
 def _old_entropy(data: bytes) -> float:
     n = len(data)
     if n == 0:
         return 0.0
-    counts = list(Counter(data).values())
+    counts = _old_order(data)
     if len(counts) == 1:
         return 0.0
     s = sum(E._C_LOG2_C[c] if c < E._TABLE_SIZE else c * math.log2(c) for c in counts)
@@ -53,17 +64,6 @@ def test_same_values_as_before(monkeypatch, numpy_on):
         counts = E.byte_counts(data)
         assert len(counts) == 256 and sum(counts) == len(data)
         assert all(counts[b] == data.count(bytes([b])) for b in set(data))
-
-
-def _old_order(data: bytes):
-    """The order the earlier code summed the counts in (byte order from 64 KiB,
-    Counter's first-occurrence order below). On Python before 3.12 a different
-    order can change the last bit of the entropy, so the order itself is pinned
-    here, which holds on every Python version."""
-    if E._np is not None and len(data) >= 64 * 1024:
-        c = Counter(data)
-        return [c[b] for b in range(256) if c[b]]
-    return list(Counter(data).values())
 
 
 @pytest.mark.parametrize("numpy_on", [True, False])
