@@ -159,11 +159,27 @@ def _ps_table(runner: Runner = subprocess.run) -> Dict[int, Tuple[int, str]]:
 
 
 def ancestors(pid: int, table: Dict[int, Tuple[int, str]]) -> Set[int]:
-    seen: Set[int] = set()
-    while pid and pid not in seen:
+    """`pid` and its parents that are still running. A parent ID missing from
+    the table belongs to a process that has exited; the system can give that ID
+    to a new process (Windows does so quickly), which must not inherit this
+    tool's protection, so the walk stops there."""
+    seen: Set[int] = {pid} if pid else set()
+    pid = table.get(pid, (0, ""))[0]
+    while pid and pid not in seen and pid in table:
         seen.add(pid)
-        pid = table.get(pid, (0, ""))[0]
+        pid = table[pid][0]
     return seen
+
+
+def started_after_me(pid: int, system: str = "", runner: Runner = subprocess.run) -> bool:
+    """True when `pid` provably started after this process, so it cannot be one
+    of its parents (its ID was reused after a parent exited). False when either
+    start time is unknown or not comparable (ps text on macOS)."""
+    me, it = process_start(os.getpid(), system, runner), process_start(pid, system, runner)
+    try:
+        return me is not None and it is not None and int(it) > int(me)
+    except ValueError:
+        return False
 
 
 def descendants(pid: int, table: Dict[int, Tuple[int, str]]) -> List[int]:
@@ -448,6 +464,9 @@ def contain_pids(pids: Sequence[int], terminate: bool = False,
         if h is None:
             continue                            # already gone
         why = protection_reason(h, keep, extra_protected)
+        if why and pid in keep and pid != os.getpid() and started_after_me(pid, system, runner):
+            # `keep` was computed earlier; this ID was a parent's and is now reused
+            why = protection_reason(h, keep - {pid}, extra_protected)
         if why:
             res.skipped.append(f"{h.label()}: {why}")
             continue

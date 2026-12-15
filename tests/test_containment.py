@@ -47,6 +47,40 @@ def test_tree_helpers():
     assert C.ancestors(60, TABLE) == {60, 50, 1}
     loop = {5: (6, "a"), 6: (5, "b")}
     assert C.ancestors(5, loop) == {5, 6}
+    # a parent that has exited is not kept: its ID can be given to a new process
+    assert C.ancestors(60, {60: (50, "python"), 1: (0, "init")}) == {60}
+    assert C.ancestors(60, {}) == {60}
+    assert C.ancestors(0, TABLE) == set()
+
+
+def test_started_after_me_compares_numeric_start_times(monkeypatch):
+    monkeypatch.setattr(C.os, "getpid", lambda: 60)
+    starts = {60: "1000", 50: "900", 70: "1100", 80: None}
+    monkeypatch.setattr(C, "process_start", lambda pid, system="", runner=None: starts[pid])
+    assert C.started_after_me(70) is True
+    assert not C.started_after_me(50)                       # a real parent: older
+    assert not C.started_after_me(80)                       # unknown: never assumed
+    starts.update({60: "Mon Dec 14 10:00:00 2026", 70: "Mon Dec 14 11:00:00 2026"})
+    assert not C.started_after_me(70)                       # ps text (macOS): not compared
+
+
+def test_contain_pids_stops_a_process_that_reused_a_parents_id(monkeypatch):
+    """`keep` computed earlier (runtime guard) still holds parent 50; that parent
+    exited and a newer process got ID 50. It is stopped, not spared."""
+    monkeypatch.setattr(C.os, "getpid", lambda: 60)
+    monkeypatch.setattr(C, "process_table", lambda s="": {60: (1, "python"), 50: (1, "evil")})
+    starts = {60: "1000", 50: "1500"}
+    monkeypatch.setattr(C, "process_start", lambda pid, system="", runner=None: starts.get(pid))
+    monkeypatch.setattr(C, "_describe",
+                        lambda pid, system, table, runner: Holder(pid, "evil", started=starts[pid]))
+    sent = []
+    monkeypatch.setattr(C, "signal_processes", lambda pids, t, s: sent.append(list(pids)) or [])
+    res = C.contain_pids([50], system="Windows", keep={60, 50, 1})
+    assert sent[0] == [50] and res.stopped
+    starts[50] = "900"                                      # the real, older parent
+    sent.clear()
+    res = C.contain_pids([50], system="Windows", keep={60, 50, 1})
+    assert not sent and "started it" in res.skipped[0]
 
 
 def test_protection_rules():
