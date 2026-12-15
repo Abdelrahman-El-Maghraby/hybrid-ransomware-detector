@@ -6,15 +6,15 @@ Read this section first. Older sections describe each branch when it was
 written and may be out of date; the PR graph and git history win.
 
 - `main` is at `83ee95c` (PR #92, part 5.6). Nothing above #92 is merged.
-- 41 open draft PRs, #93 to #133, all "Claude Duet test", none merged.
+- 44 open draft PRs, #93 to #136, all "Claude Duet test", none merged.
 - This branch (#123) merges the stacks #93 to #120 plus the #114 fix. It does
-  not contain #121, #122, #124 to #133. It is a check, not a merge candidate.
+  not contain #121, #122, #124 to #136. It is a check, not a merge candidate.
 
 ### Open PRs (base, CI of the last run, merges cleanly into its base)
 
 | PR | Purpose | Base | CI | Merges |
 |---|---|---|---|---|
-| #93 | 5.7 coverage inside scan workers | main | 13 ok, 1 red: `dependency-audit` timed out reaching pypi.org (network); re-run started 2026-12-15 | yes |
+| #93 | 5.7 coverage inside scan workers | main | 14 ok (re-run of the network time-out passed) | yes |
 | #94 | 5.7b worker shutdown, module tests | #93 | 14 ok | yes |
 | #95 | 5.8 end-to-end tests | #94 | 14 ok | yes |
 | #96 | 5.9 skip script-marker searches that cannot match | #95 | 14 ok | yes |
@@ -41,19 +41,22 @@ written and may be out of date; the PR graph and git history win.
 | #105 | central console | main | 14 ok | yes |
 | #117 | console TLS/mTLS/auth | #105 | 14 ok | yes |
 | #130 | console in Docker | #117 | 15 ok | yes |
-| #133 | console rule packs | #130 | running (opened 2026-12-15) | yes |
+| #133 | console rule packs | #130 | 15 ok (re-run: a macOS Py3.9 helper-cleanup timing flake and a Windows Py3.12 job that hit the 30-minute limit both passed) | yes |
 | #106 | PE depth (Authenticode, unpacking signs) | main | 14 ok | yes |
 | #107 | RAR volumes, hidden .ppt slides | main | 14 ok | yes |
 | #108 | fuzzy signatures, script/boot YARA rules | main | 14 ok | yes |
 | #111 | strict OpenPGP header check | main | 14 ok | yes |
 | #112 | YARA masquerading rule narrowed | main | 14 ok | yes |
 | #114 | partial encryption with header kept | main | 14 ok | yes |
-| #128 | detection report with CI gate | #114 | 15 ok on its old base | **no**: `docs/HANDOFF.md` conflicts after #114 round 2 |
+| #128 | detection report with CI gate | #114 | 15 ok; merged with #114 round 2, numbers regenerated; local suite 2737 passed, 88 skipped | yes |
 | #124 | MITRE ATT&CK mapping (docs) | main | 14 ok | yes |
 | #127 | self-pentest report (docs) | main | 14 ok | yes |
 | #129 | one-command install | main | 17 ok | yes |
-| #131 | code quality (fuzz, mypy strict ratchet, coverage 93, SBOM) | main | 14 ok; `sbom-and-cve-scan` red (real finding: old Python base image, 58 fixable CVEs, owner's decision); `lock-install-macos-py314` cancelled before start, re-run started | yes |
-| #132 | SIEM export (ECS/CEF over syslog TCP/TLS) | main | 12 ok, 2 red: Windows TLS test, collector gets no frame | yes |
+| #131 | code quality (fuzz, mypy strict ratchet, coverage 93, SBOM) | main | 15 ok; `sbom-and-cve-scan` red (real finding: old Python base image, 58 fixable CVEs, owner's decision) | yes |
+| #132 | SIEM export (ECS/CEF over syslog TCP/TLS) | main | 14 ok (Windows TLS fix: drain the socket before closing) | yes |
+| #134 | event-trace replay (recorded traces drive the guard in CI) | #110 | 14 ok | yes |
+| #135 | Rust decision: no Rust; numpy byte counts for entropy and chi-square | main | running at 5fe9878 (earlier runs red on Python 3.9: last-bit entropy difference from the summing order, fixed in bf633a4 and 5fe9878) | yes |
+| #136 | detector plugins (entry point group `aegis_sentinel.detectors`) | main | 14 ok | yes |
 | #123 | this integration branch | main | 14 ok | yes |
 
 ### Merge order from main upward
@@ -61,9 +64,9 @@ written and may be out of date; the PR graph and git history win.
 1. Stage 5: #93, #94, #95, #96, #97, #98, #99, #100, #101, #102, #121.
 2. File layer: #106, #107, #108, #111, #112, #114, then #128.
 3. Runtime: #103, #104, #109, #110, then #126 (on #103), then on #110:
-   #113, #115, #116, #118, #119, #120, #122, #125.
+   #113, #115, #116, #118, #119, #120, #122, #125, #134.
 4. Console: #105, #117, #130, #133.
-5. Independent: #124, #127, #129, #131, #132.
+5. Independent: #124, #127, #129, #131, #132, #135, #136.
 
 Within a group the order is required (stacks). Between groups any order
 works; the conflicts below are then text only.
@@ -81,30 +84,48 @@ works; the conflicts below are then text only.
 - #131 measures coverage (93 %) and mypy strict errors (baseline 1057) on
   main. Later merges can move both numbers; re-run
   `tools/mypy_strict_ratchet.py` and the coverage step after each merge.
-- #128 against its base #114: `docs/HANDOFF.md` only (fix in progress).
+- #135 against #114 (and #111, #128, #123, which contain it):
+  `detectors/file_integrity.py`, one import line. Keep both:
+  `from . import partial_encryption` and
+  `from .entropy import byte_counts, shannon_entropy`.
+- #136 against #106 (and #123): `detectors/scoring.py`, one import line.
+  Keep both names:
+  `from .signals import PeSignal, PluginSignal, Signals, WorstMember, as_signals`.
+  #136 adds its validation check as `CHECKS = CHECKS + (_plugins,)` at the end
+  of `engine/validation.py`, so it merges cleanly with #132, #133 and #123.
+- #134 against #116, #118, #119 and #120 (all on #110):
+  `tests/test_privilege_separation.py`, the `allowed` set of modules that may
+  import containment code. Each adds its own module names. Keep every name
+  in the set (checked with `git merge-tree`). The PR body of #134 says the
+  same.
 
-### Unfinished (2026-12-15)
+### Unfinished (2026-12-15, updated after the second pass)
 
-1. #132 Windows CI: fix written (`core/siem.py`: shut down the sending side
-   and read the TLS 1.3 session tickets before closing), not committed, not
-   verified.
-2. #128 does not merge into #114 after round 2; its report numbers come from
-   before round 2 and must be regenerated.
-3. #133 rule packs: pushed 2026-12-15; full suite running.
-4. #93 and #131: flaky or cancelled jobs re-run; results pending.
-5. #131 SBOM finding: owner decides whether to move the server image's base
+Done in the second pass: #132 Windows TLS fix (green), #128 merged with
+#114 round 2 and regenerated, #133 install script fix (the rule-pack key is
+no longer printed), #134 event-trace replay (privilege allow-list fix),
+#135 Rust decision, #136 detector plugins. #93 and #131 re-runs passed.
+
+Still open:
+
+1. #131 SBOM finding: owner decides whether to move the server image's base
    digest and upgrade pip.
-6. Not started: event-trace replay in CI (branch
-   `dev/event-replay-claude-duet` exists locally only, empty), Rust hot-path
-   decision, unified detector plugin interface.
+2. #134 found a false positive it does not fix: short MP4/WebM copies trip
+   the guard. Fixing it changes a detection threshold, so it needs the
+   owner's OK and a before/after table.
+3. The queue approved on 2026-12-14 is complete (rule packs #133, SIEM #132,
+   Rust decision #135, replay #134, plugins #136). Nothing else is started.
 
 ### Saved state
 
-- Committed and pushed: every branch of #93 to #133.
-- Not committed: the #132 `core/siem.py` fix (in a local worktree).
-- Not pushed: nothing else.
-- Not verified: the #132 fix; the #133 full suite (running); the re-runs of
-  #93 and #131.
+- Committed and pushed: every branch of #93 to #136, and this handoff.
+- Not committed: nothing.
+- Not verified: CI of #135 at 5fe9878 (running when this was written; the
+  local suite passed, 2658 passed, 88 skipped, and the entropy values were
+  checked against the old code under Python 3.11).
+- Local full suites on 2026-12-15 (Linux, Python 3.12): #128 2737 passed;
+  #132 2674 passed; #133 2710 passed; #134 2765 passed; #135 2658 passed;
+  #136 2679 passed (88 to 99 skipped each).
 
 ## Branch `claude/project-thread-0mylja`: integration of all drafts #93 to #120 (Claude Duet test, do not merge)
 
