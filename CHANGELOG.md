@@ -305,6 +305,13 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ### Changed (central console: TLS, mutual TLS and auth review, Claude Duet test)
 
+- Self-pentest fixes: alerts and heartbeats with NaN or Infinity are refused
+  (one such alert used to make GET /v1/events fail until it aged out), deeply
+  nested JSON (over 64 levels, `MAX_JSON_DEPTH`, checked before parsing so it
+  holds on every Python version) is refused with 400 instead of a server error, an oversized
+  heartbeat status is marked instead of stored as broken JSON, and each agent's
+  stored alerts are capped at AEGIS_CONSOLE_MAX_MB_PER_AGENT (256 MiB).
+
 - The console can serve TLS itself (`AEGIS_CONSOLE_TLS_CERT`/`_KEY`) and
   require client certificates from an agents CA (`AEGIS_CONSOLE_TLS_CLIENT_CA`,
   mutual TLS). Agents can pin the console's CA (`CONSOLE_CA_FILE`) and present

@@ -493,6 +493,12 @@ Still open:
   `tests/test_console_tls.py` (real uvicorn with TLS and mTLS on loopback).
 - Not fixed (documented in docs/CONSOLE.md): certificate not tied to an agent
   name, no CRL/OCSP, single admin token. Not merged; draft PR for the owner.
+- 2026-12-14 self-pentest fixes (docs/SELF_PENTEST.md on its own PR): F1 an
+  alert or heartbeat with NaN/Infinity is refused (400), and old stored rows
+  with them read as null (they made GET /v1/events and /v1/agents answer 500);
+  F2 deeply nested JSON is a 400, not a 500; F4 an oversized heartbeat status
+  is stored as {"status_too_large": true}, not cut into invalid JSON; F5 new
+  default AEGIS_CONSOLE_MAX_MB_PER_AGENT=256 caps one agent's stored alerts.
 
 ## Branch `dev/central-console-claude-duet` (Claude Duet test, item 3 of 5)
 

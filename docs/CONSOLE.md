@@ -144,8 +144,8 @@ heartbeat or alert came from it for 15 minutes.
   `Content-Security-Policy: default-src 'none'`, so a compromised machine
   cannot script the admin's browser through a crafted file name.
 * Alerts older than `AEGIS_CONSOLE_KEEP_DAYS` days are deleted, and each agent
-  keeps at most `AEGIS_CONSOLE_MAX_EVENTS_PER_AGENT` alerts (its oldest go
-  first), so one compromised machine cannot fill the console's disk or push
+  keeps at most `AEGIS_CONSOLE_MAX_EVENTS_PER_AGENT` alerts and
+  `AEGIS_CONSOLE_MAX_MB_PER_AGENT` MiB of them (its oldest go first), so one compromised machine cannot fill the console's disk or push
   out other machines' alerts.
 * Two lock-out tables: wrong admin tokens lock the address out of the admin
   endpoints; wrong agent tokens lock it out for unknown tokens only. A valid
@@ -180,6 +180,7 @@ New defaults, all documented here and in `.env.example`:
 | `AEGIS_CONSOLE_TLS_CLIENT_CA` | empty (no mutual TLS) | server |
 | `AEGIS_CONSOLE_ALLOW_PLAIN_HTTP` | off | server |
 | `AEGIS_CONSOLE_MAX_EVENTS_PER_AGENT` | `50000` | server |
+| `AEGIS_CONSOLE_MAX_MB_PER_AGENT` | `256` | server (new default, self-pentest F5) |
 | `CONSOLE_CA_FILE` | empty (system CAs) | agent |
 | `CONSOLE_CLIENT_CERT`, `CONSOLE_CLIENT_KEY` | empty | agent |
 
