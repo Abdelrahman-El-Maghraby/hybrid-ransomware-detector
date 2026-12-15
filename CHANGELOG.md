@@ -271,6 +271,15 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   harmless simulator encrypts throwaway documents, the runtime guard stops it,
   and the encrypted files are restored and checked byte for byte.
   `docs/DEMO.md` has the commands and a 3-minute shot list. No new dependency.
+### Fixed (runtime guard: copied videos counted as encrypted, Claude Duet test)
+
+- `detect_format()` knows media containers: `isobmff` (MP4, MOV, M4A, 3GP),
+  `matroska` (WebM, MKV), `ogg`, `flac`, `id3` (MP3) and `riff-media` (WAV,
+  AVI), each checked by structure. A copy of short MP4/WebM clips no longer
+  trips the runtime guard (217 media files: 28 counted before, 0 after);
+  random data and the encryptor traces are counted as before. No weight,
+  threshold or YARA rule changed. Table in docs/RUNTIME_PROTECTION.md 4.2.
+
 ### Added (runtime-guard trace replay, Claude Duet test)
 
 - `core/runtime_replay.py`, `tools/replay_events.py`: replay recorded or

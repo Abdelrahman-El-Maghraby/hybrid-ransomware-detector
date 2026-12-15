@@ -1,4 +1,4 @@
-{"about": "a file manager copies 30 short MP4 and WebM clips at 10 per second", "expect": "trip", "expect_pids": [9800], "known_gap": "false positive: MP4 and WebM headers are not known formats, so their compressed bodies count as encrypted", "source": "file", "trace": "gap-video-copy"}
+{"about": "a file manager copies 30 short MP4 and WebM clips at 10 per second (a false positive until 2026-12-15: MP4 and WebM were not known formats)", "expect": "no_trip", "source": "file", "trace": "benign-video-copy"}
 {"content": "mp4", "path": "Videos/clip-000.mp4", "pid": 9800, "process": "explorer.exe", "t": 0.0}
 {"content": "mp4", "path": "Videos/clip-001.mp4", "pid": 9800, "process": "explorer.exe", "t": 0.1}
 {"content": "mp4", "path": "Videos/clip-002.mp4", "pid": 9800, "process": "explorer.exe", "t": 0.2}
