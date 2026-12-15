@@ -9,11 +9,12 @@ written and may be out of date; the PR graph and git history win.
 - 44 open draft PRs, #93 to #136, all "Claude Duet test", none merged.
 - This branch (#123) merges the stacks #93 to #120 plus the #114 fix. It does
   not contain #121, #122, #124 to #136. It is a check, not a merge candidate.
-- It holds #114 up to `204ddae` (its current head): on 2026-12-15 the owner
+- It holds #114 up to `30438fa` (its current head): on 2026-12-15 the owner
   asked to update this branch, and #114 was merged into this branch only
-  (merge `d9a20bb`; nothing merged into main or any other branch). The one
-  conflict was `CHANGELOG.md` (both sides added entries; both kept, #114's
-  bullets under the partial-encryption entry).
+  (merges `d9a20bb` and, after the item 8 fix, a second clean merge; nothing
+  merged into main or any other branch). The one conflict was `CHANGELOG.md`
+  in the first merge (both sides added entries; both kept, #114's bullets
+  under the partial-encryption entry).
 
 ### Open PRs (base, CI of the last run, merges cleanly into its base)
 
@@ -34,7 +35,7 @@ written and may be out of date; the PR graph and git history win.
 | #104 | file recovery | #103 | 14 ok | yes |
 | #109 | Windows ETW guard | #104 | 14 ok | yes |
 | #110 | Windows VSS watch and recovery | #109 | 14 ok | yes |
-| #113 | tamper protection service | #110 | 14 ok at `d8a3726`; `6ccce79` (start-up allowance) run pending | yes |
+| #113 | tamper protection service | #110 | 14 ok at `6ccce79` (start-up allowance) | yes |
 | #115 | VSS deletion via WMI/VSS API | #110 | 14 ok | yes |
 | #116 | remote (SMB) encryption cut-off | #110 | 14 ok | yes |
 | #118 | macOS FSEvents guard | #110 | 14 ok | yes |
@@ -52,7 +53,7 @@ written and may be out of date; the PR graph and git history win.
 | #108 | fuzzy signatures, script/boot YARA rules | main | 14 ok | yes |
 | #111 | strict OpenPGP header check | main | 14 ok | yes |
 | #112 | YARA masquerading rule narrowed | main | 14 ok | yes |
-| #114 | partial encryption with header kept | main | 14 ok | yes |
+| #114 | partial encryption with header kept | main | 14 ok at `204ddae`; `30438fa` (item 8) run pending | yes |
 | #128 | detection report with CI gate | #114 | 15 ok; merged with #114 round 2, numbers regenerated; local suite 2737 passed, 88 skipped | yes |
 | #124 | MITRE ATT&CK mapping (docs) | main | 14 ok | yes |
 | #127 | self-pentest report (docs) | main | 14 ok | yes |
@@ -62,7 +63,7 @@ written and may be out of date; the PR graph and git history win.
 | #134 | event-trace replay (recorded traces drive the guard in CI) | #110 | 14 ok | yes |
 | #135 | Rust decision: no Rust; numpy byte counts for entropy and chi-square | main | 14 ok at 5fe9878 (earlier runs red on Python 3.9: last-bit entropy difference from the summing order, fixed in bf633a4 and 5fe9878; one Python 3.13 job failed at apt-get, a package-server 403, and passed on re-run) | yes |
 | #136 | detector plugins (entry point group `aegis_sentinel.detectors`) | main | 14 ok | yes |
-| #123 | this integration branch | main | 14 ok at `797475f` and `65bda50`; later runs failed on the JPEG test (item 5), the coverage step (item 6) and a macOS tamper test (item 7), all fixed; run after the #114 merge pending | yes |
+| #123 | this integration branch | main | 14 ok at `797475f` and `65bda50`; later runs failed on the JPEG test (item 5), the coverage step (item 6) and a macOS tamper test (item 7), all fixed; after the first #114 merge Ubuntu 3.14 failed on a new JPEG miss (item 8), fixed on #114 and merged again; run pending | yes |
 
 ### Merge order from main upward
 
@@ -181,11 +182,22 @@ Still open:
    for the freeze. #113 local full suite: 2756 passed, 100 skipped.
    Cherry-picked here (`-x`). No other open PR edits `core/tamper.py`.
 
+8. Fixed: after the first #114 merge, #123's Ubuntu 3.14 job failed
+   `test_a_small_chunk_anywhere_in_a_jpeg_is_found_by_the_full_walk` (about 1
+   run in 500). A random `FF Cx` pair inside the random chunk was taken as a
+   segment when its length landed on an `FF` byte, so the walk jumped over the
+   chunk. Fix `30438fa` on #114: `_jpeg_segment_end` accepts a segment only
+   when a real marker follows it. Synthetic misses 44 to 4 in 20,000; real
+   JPEGs flagged 0 to 0 (1,336 files); detection counts unchanged (table in
+   #114's body and `docs/PARTIAL_ENCRYPTION.md`). #114 full suite 2734
+   passed, 88 skipped. Merged into this branch again (clean). #128 also
+   touches these files; a test merge of #128 with `30438fa` is clean.
+
 ### Saved state
 
 - Committed and pushed: every branch of #93 to #136, and this handoff.
 - Not committed: nothing.
-- Not verified: CI on #113 at `6ccce79` and on this branch after the cherry-pick (both pushed, runs pending). This branch's full suite at `598add8`: 3273 passed, 116 skipped; not re-run for the tamper cherry-pick (ruff, mypy and the two tamper test files pass here). #103 at `bc2b184` and this branch at `797475f`: CI 14 ok each. Local full suites: #103 2691 passed, 89 skipped; this branch 3271 passed, 116 skipped. CI is green on every PR except the known
+- Not verified: CI on #114 at `30438fa` and on this branch after the second #114 merge (both pushed, runs pending). This branch's full suite after the second #114 merge: 3328 passed, 116 skipped; ruff and mypy (121 files) pass and the 80 partial-encryption tests pass. #113 at `6ccce79` and #93 at `3b0487a`: CI 14 ok each. CI is green on every PR except the known
   #131 `sbom-and-cve-scan` finding (owner's decision).
 - Local full suites on 2026-12-15 (Linux, Python 3.12): #128 2737 passed;
   #132 2674 passed; #133 2710 passed; #134 2765 passed; #135 2658 passed;
