@@ -58,13 +58,13 @@ written and may be out of date; the PR graph and git history win.
 | #124 | MITRE ATT&CK mapping (docs) | main | 14 ok | yes |
 | #127 | self-pentest report (docs) | main | 14 ok | yes |
 | #129 | one-command install | main | 17 ok | yes |
-| #131 | code quality (fuzz, mypy strict ratchet, coverage 93, SBOM) plus the server image fix (2026-12-15, owner approved) | main | `sbom-and-cve-scan` green at `3bfa7fe` (0 fixable, was 58); 3 lock-refresh tests failed there and are fixed in `ddd4039` (run pending) | yes |
+| #131 | code quality (fuzz, mypy strict ratchet, coverage 93, SBOM) plus the server image fix (2026-12-15, owner approved) | main | 16 ok at `ddd4039`, `sbom-and-cve-scan` included (0 fixable, was 58); `3bfa7fe` had 3 lock-refresh test failures, fixed in `ddd4039` | yes |
 | #132 | SIEM export (ECS/CEF over syslog TCP/TLS) | main | 14 ok (Windows TLS fix: drain the socket before closing) | yes |
 | #134 | event-trace replay (recorded traces drive the guard in CI) | #110 | 14 ok | yes |
 | #137 | runtime guard: copied MP4/WebM/MKV/Ogg/FLAC/MP3/WAV/AVI no longer count as encrypted (2026-12-15, owner approved) | #134 | 14 ok at `b39cc2b`; local full suite 2789 passed, 99 skipped | yes |
 | #135 | Rust decision: no Rust; numpy byte counts for entropy and chi-square | main | 14 ok at 5fe9878 (earlier runs red on Python 3.9: last-bit entropy difference from the summing order, fixed in bf633a4 and 5fe9878; one Python 3.13 job failed at apt-get, a package-server 403, and passed on re-run) | yes |
 | #136 | detector plugins (entry point group `aegis_sentinel.detectors`) | main | 14 ok | yes |
-| #123 | this integration branch | main | 14 ok at `797475f` and `65bda50`; later runs failed on the JPEG test (item 5), the coverage step (item 6) and a macOS tamper test (item 7), all fixed; after the first #114 merge Ubuntu 3.14 failed on a new JPEG miss (item 8), fixed on #114 and merged again; 14 ok at `8a51996` | yes |
+| #123 | this integration branch | main | 14 ok at `797475f` and `65bda50`; later runs failed on the JPEG test (item 5), the coverage step (item 6) and a macOS tamper test (item 7), all fixed; after the first #114 merge Ubuntu 3.14 failed on a new JPEG miss (item 8), fixed on #114 and merged again; 14 ok at `8a51996` and at `261a225` (the coverage job's first try hit a package-server 403 at apt-get and passed on its one re-run) | yes |
 
 ### Merge order from main upward
 
@@ -212,11 +212,11 @@ Still open:
 
 - Committed and pushed: every branch of #93 to #137, and this handoff.
 - Not committed: nothing.
-- Not verified: CI on #131 at `ddd4039` (pushed, run pending; the CVE scan
-  was already green at `3bfa7fe`). #114's `lock-install-macos-py314` never got
+- Not verified: #114's `lock-install-macos-py314` never got
   a macOS arm64 runner (twice), so it has not run at `30438fa`. The #131 Docker
   image was built and scanned in CI only (no Debian mirror here).
-- Verified: #123 CI 14 ok at `8a51996` (full suite 3328 passed, 116 skipped);
+- Verified: #123 CI 14 ok at `261a225` (full suite 3328 passed, 116 skipped);
+  #131 CI 16 ok at `ddd4039`;
   #137 CI 14 ok at `b39cc2b`; #114 13 ok at `30438fa`; #113 and #93 14 ok.
 - PR bodies: the GitHub tool here re-appends its own footer line to every PR
   body it edits, so the requested closing line does not stay on the PRs.
