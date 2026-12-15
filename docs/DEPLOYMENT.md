@@ -8,8 +8,10 @@ Kubernetes is an optional alternative with its own guide,
 [KUBERNETES](KUBERNETES.md): one Pod with the analysis service and the TLS proxy
 and no egress; external services only with the optional intel component, reached
 over TLS on one port (a different isolation contract from Docker's
-`network_mode: none`). Docker Compose (below) stays the reference deployment; the
-Kubernetes manifests have not been run on a cluster.
+`network_mode: none`). Docker Compose (below) stays the reference deployment. The
+Kubernetes manifests passed `verify-cluster.sh` on kind clusters and GitHub-hosted
+runners (kindnet, Calico, Cilium; VERIFICATION_MATRIX sections 32 to 36); managed
+clusters (EKS, GKE, AKS) are not verified.
 
 ## 0. Docker: the supported deployment
 
@@ -49,7 +51,24 @@ compromised analysis service cannot use intel as a proxy. Every request needs
 `AEGIS_INTEL_TOKEN`; each operation is rate-limited (`AEGIS_INTEL_RATE_PER_MINUTE`,
 `AEGIS_INTEL_BURST`) and bodies are capped (`AEGIS_INTEL_MAX_UPLOAD_MB`).
 
-### Start it
+### One command
+
+```bash
+deploy/install.sh                                  # self-signed certificate for this host name
+deploy/install.sh --hostname aegis.example.internal --cert server.crt --key server.key --port 8443
+deploy/install.sh --uninstall                      # stop; --purge also deletes volumes, secrets, certificate
+```
+
+It does the steps below: new API and intel tokens and empty files for the
+external services in `deploy/secrets` (an existing file is never overwritten),
+your certificate or a self-signed one in `deploy/tls`, the port and folders in
+`deploy/install.env` (used with `docker compose --env-file deploy/install.env`;
+no `.env` is written in the checkout), then `docker compose up -d --build --wait`
+and `GET /ready` through TLS. Run it again after an upgrade: it keeps the
+secrets, the certificate and the port. The token is never printed; it is in
+`deploy/secrets/api_token`. A self-signed certificate is for evaluation only.
+
+### Start it (by hand)
 
 ```bash
 # 1. secrets: one file each, read by the containers (uid 10001 / 10002)
@@ -123,7 +142,7 @@ request (`.github/workflows/docker.yml`).
 | Containment | not in the image (`.dockerignore`), refused by the production profile | the server cannot suspend, kill or lock anything (decision D3) |
 | TLS | Caddy with your certificate, HSTS, admin API off | the API itself speaks plain HTTP on a socket only |
 | Client address | Caddy replaces `X-Forwarded-For`; the API uses its last entry | rate limits and the token lockout apply to the real client |
-| Images | base images pinned by digest; Python packages from `requirements-server.lock`, installed with `--require-hashes` (the SHA-256 of every file is pinned) | rebuilds are reproducible, and a substituted package stops the build |
+| Images | base images pinned by digest; the server stage takes Debian security updates at build time (`apt-get upgrade`); pip from `requirements-pip.lock` and Python packages from `requirements-server.lock`, installed with `--require-hashes` (the SHA-256 of every file is pinned) | the Python layer rebuilds identically, a substituted package stops the build, and Debian fixes published after the base image are applied (so Debian patch versions can differ between build days; each build's SBOM records them) |
 
 ### Rule-pack updates
 

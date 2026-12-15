@@ -1,0 +1,59 @@
+# The central console (docs/CONSOLE.md) as its own small deployment, usually on
+# its own host: one container, TLS on AEGIS_CONSOLE_PORT, SQLite in a volume.
+# It reuses the server image (target: server) and runs as its own user.
+#
+#   deploy/install-console.sh                 # one command: token, certificate, start
+#   docker compose -f docker-compose.console.yml --env-file deploy/console.env up -d --build --wait
+#   docker compose -f docker-compose.console.yml --env-file deploy/console.env \
+#     exec console python -m api.console add-agent laptop-01
+name: aegis-console
+
+services:
+  console:
+    image: aegis-sentinel:${AEGIS_VERSION:-4.9.0}
+    build: {context: ., target: server}
+    command: ["python", "-m", "api.console", "serve", "--host", "0.0.0.0", "--port", "8766"]
+    user: "10004:10004"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "5"}
+    environment:
+      HOME: /var/lib/aegis-console
+      AEGIS_CONSOLE_DB: /var/lib/aegis-console/console.sqlite3
+      AEGIS_CONSOLE_ADMIN_TOKEN_FILE: /run/secrets/console_admin_token
+      AEGIS_CONSOLE_TLS_CERT: /etc/aegis-console/tls/cert.pem
+      AEGIS_CONSOLE_TLS_KEY: /etc/aegis-console/tls/key.pem
+      # mutual TLS: /etc/aegis-console/tls/client-ca.pem (install-console.sh --client-ca)
+      AEGIS_CONSOLE_TLS_CLIENT_CA: ${AEGIS_CONSOLE_TLS_CLIENT_CA:-}
+      AEGIS_CONSOLE_KEEP_DAYS: ${AEGIS_CONSOLE_KEEP_DAYS:-90}
+      # signed rule packs for the agents: the publisher's public key(s), base64,
+      # comma-separated (install-console.sh --rulepack-key); empty = off
+      AEGIS_CONSOLE_RULEPACK_PUBLIC_KEYS: ${AEGIS_CONSOLE_RULEPACK_PUBLIC_KEYS:-}
+      AEGIS_CONSOLE_RULEPACKS_KEEP: ${AEGIS_CONSOLE_RULEPACKS_KEEP:-5}
+      TMPDIR: /tmp
+    secrets: [console_admin_token]
+    volumes:
+      - console-data:/var/lib/aegis-console
+      - ${AEGIS_CONSOLE_TLS_DIR:-./deploy/console-tls}:/etc/aegis-console/tls:ro
+    tmpfs:
+      - /tmp:size=64m,mode=1777,noexec,nosuid,nodev
+    ports: ["${AEGIS_CONSOLE_PORT:-8766}:8766"]
+    healthcheck:
+      # listening on the TLS port; a full request would need a client certificate under mutual TLS
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8766), 5).close()"]
+      interval: 30s
+      timeout: 10s
+      start_period: 20s
+    mem_limit: ${AEGIS_CONSOLE_MEMORY:-512m}
+    cpus: ${AEGIS_CONSOLE_CPUS:-1}
+    pids_limit: 64
+
+secrets:
+  console_admin_token: {file: "${AEGIS_CONSOLE_SECRETS_DIR:-./deploy/console-secrets}/admin_token"}
+
+volumes:
+  console-data:

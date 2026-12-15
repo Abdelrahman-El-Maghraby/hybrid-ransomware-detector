@@ -11,6 +11,7 @@ import build
 import RansomwareScanner as RS
 from detectors import YARA_AVAILABLE, container_extractor
 from engine import capabilities as cap
+from tests.e2e_support import needs_no_env_file
 from tests.test_scanner_integration import _config
 
 
@@ -174,6 +175,7 @@ def test_build_checks_the_gui_toolkit_in_a_folder_bundle(tmp_path, monkeypatch, 
     assert "GUI toolkit (customtkinter) bundled" in out and "not inspected" in out
 
 
+@needs_no_env_file
 def test_capabilities_prints_nothing_but_json(tmp_path):
     """stdout of --capabilities is one JSON object (no log lines before it)."""
     import json

@@ -414,9 +414,15 @@ def _pe(sr: Dict) -> Lines:
     pe = sr.get("pe_analysis", {})
     if any(pe.get(k) for k in ("packed", "wx_sections", "injection_apis", "ransomware_apis",
                                "runtime_imports_only", "recovery_inhibition",
-                               "overlay_executable", "overlay_encrypted", "malformed")):
+                               "overlay_executable", "overlay_encrypted", "malformed",
+                               "unpacking_signs")) or _signature_broken(pe):
         return [f"  [PE]        {pe.get('detail', '')}"]
     return []
+
+
+def _signature_broken(pe: Dict) -> bool:
+    """A signature that does not match the file or fails its own check."""
+    return (pe.get("authenticode") or {}).get("status") in ("digest_mismatch", "bad_signature")
 
 
 def _sandbox(sr: Dict) -> Lines:

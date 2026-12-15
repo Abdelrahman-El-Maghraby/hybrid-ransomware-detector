@@ -313,7 +313,8 @@ class PeLayer(Layer):
             recovery_inhibition=res.recovery_inhibition,
             overlay_executable=res.overlay_executable, overlay_encrypted=res.overlay_encrypted,
             overlay_size=res.overlay_size, malformed=res.malformed,
-            signature_present=res.signature_present)
+            signature_present=res.signature_present, signature_vouches=res.signature_vouches,
+            signature_problem=res.signature_problem, unpacking_signs=res.unpacking)
 
 
 class ScriptLayer(Layer):

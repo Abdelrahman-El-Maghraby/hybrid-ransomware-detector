@@ -251,6 +251,31 @@ CONFIG: Dict[str, Any] = {
     "webhook_url": _getenv("WEBHOOK_URL", ""),
     "webhook_secret": _getenv("WEBHOOK_SECRET", ""),
     "webhook_min_verdict": _getenv("WEBHOOK_MIN_VERDICT", "High"),
+    # Central console (api/console.py; agent side core/console_client.py): this
+    # machine's alerts and a heartbeat go to one server for many machines.
+    # Desktop builds only. CONSOLE_TOKEN is the token `aegis-console add-agent`
+    # printed for this machine.
+    "console_url": _getenv("CONSOLE_URL", ""),
+    "console_token": _getenv("CONSOLE_TOKEN", ""),
+    # Optional TLS pinning and mutual TLS for the console (docs/CONSOLE.md)
+    "console_ca_file": _getenv("CONSOLE_CA_FILE", ""),
+    "console_client_cert": _getenv("CONSOLE_CLIENT_CERT", ""),
+    "console_client_key": _getenv("CONSOLE_CLIENT_KEY", ""),
+    "console_min_verdict": _getenv("CONSOLE_MIN_VERDICT", "Medium"),
+    "console_heartbeat_minutes": _env_int("CONSOLE_HEARTBEAT_MINUTES", 5),
+    # Off by default: when on, the background service asks the console for a newer
+    # signed rule pack at every heartbeat and installs it after checking it against
+    # this machine's own RULEPACK_PUBLIC_KEYS (core/console_client.update_rulepack)
+    "console_rulepack_updates": _env_bool("CONSOLE_RULEPACK_UPDATES", False),
+    # SIEM export (core/siem.py): alerts as ECS JSON or CEF, one RFC 5424 syslog
+    # message each over tls:// (or tcp://) - a third outbox channel. Desktop only.
+    "siem_url": _getenv("SIEM_URL", ""),
+    "siem_format": _getenv("SIEM_FORMAT", "ecs").lower(),
+    "siem_min_verdict": _getenv("SIEM_MIN_VERDICT", "Medium"),
+    "siem_syslog_facility": _getenv("SIEM_SYSLOG_FACILITY", "local0").lower(),
+    "siem_ca_file": _getenv("SIEM_CA_FILE", ""),
+    "siem_client_cert": _getenv("SIEM_CLIENT_CERT", ""),
+    "siem_client_key": _getenv("SIEM_CLIENT_KEY", ""),
     # E-mail alerts (core/mailer.py): metadata only, SMTP with TLS; the password
     # comes from the secret store (SMTP_PASSWORD). In Docker these belong to the
     # intel service, which sends for the analysis service.
@@ -341,6 +366,11 @@ CONFIG: Dict[str, Any] = {
     "skip_heavy_when_saturated": _env_bool("SKIP_HEAVY_WHEN_SATURATED", True),
     "parallel_heavy_layers": _env_bool("PARALLEL_HEAVY_LAYERS", True),
     "qr_scan_enabled": _env_bool("QR_SCAN_ENABLED", True),
+    # Detector plugins (engine/plugins.py): installed packages to load, by name
+    # (comma-separated; none by default), and the points a plugin's "high"
+    # finding adds (0, the default: reported, not scored; at most 20).
+    "plugins": [n.strip() for n in _getenv("PLUGINS", "").split(",") if n.strip()],
+    "plugin_max_points": _env_float("PLUGIN_MAX_POINTS", 0),
 
     # --- Quarantine ---------------------------------------------------------
     "quarantine_dir": str(QUARANTINE_DIR),
@@ -373,6 +403,52 @@ CONFIG: Dict[str, Any] = {
     "canary_contain_exclude": _getenv("CANARY_CONTAIN_EXCLUDE", ""),    # extra process names
     "canary_lock_dirs": _getenv("CANARY_LOCK_DIRS", ""),                # default: canary folders
     "containment_state_file": str(DATA_DIR / "containment_state.json"),
+
+    # --- Runtime protection (core/runtime_guard.py, background mode) ---------
+    # Off by default. Watches which process writes which file in RUNTIME_GUARD_DIRS
+    # (default: WATCH_DIRS) and stops one that writes encrypted-looking files at
+    # ransomware speed. The thresholds are this layer's own documented defaults
+    # (docs/RUNTIME_PROTECTION.md); no other layer's weight or threshold is used.
+    "runtime_guard": _env_bool("RUNTIME_GUARD", False),
+    "runtime_guard_dirs": _getenv("RUNTIME_GUARD_DIRS", ""),
+    "runtime_guard_source": _getenv("RUNTIME_GUARD_SOURCE", "auto"),   # fanotify, etw, endpointsecurity, fsevents, watchdog
+    # macOS: the Endpoint Security helper to start as a child when the system
+    # extension's socket is absent (deploy/macos-es, docs/MACOS_ENDPOINT_SECURITY.md).
+    "runtime_es_helper": _getenv("RUNTIME_ES_HELPER", ""),
+    "runtime_guard_window_seconds": _env_float("RUNTIME_GUARD_WINDOW_SECONDS", 10),
+    "runtime_guard_encrypted_files": _env_int("RUNTIME_GUARD_ENCRYPTED_FILES", 10),
+    "runtime_guard_note_files": _env_int("RUNTIME_GUARD_NOTE_FILES", 3),
+    "runtime_guard_mode": _getenv("RUNTIME_GUARD_MODE", "suspend"),    # or "terminate"
+    "runtime_guard_exclude": _getenv("RUNTIME_GUARD_EXCLUDE", ""),     # extra process names
+    "runtime_guard_response": _getenv("RUNTIME_GUARD_RESPONSE", ""),   # e.g. lock_folders
+    # Remote encryption over SMB (core/remote_sessions.py): end the client's
+    # session and block its address when the writer is the file server.
+    "remote_guard": _env_bool("REMOTE_GUARD", True),
+    "remote_guard_block": _env_bool("REMOTE_GUARD_BLOCK", True),
+    "remote_guard_ports": _getenv("REMOTE_GUARD_PORTS", "445,139"),
+    "remote_guard_never_block": _getenv("REMOTE_GUARD_NEVER_BLOCK", ""),
+    "remote_guard_poll_seconds": _env_float("REMOTE_GUARD_POLL_SECONDS", 0.5),
+    "samba_conf": _getenv("SAMBA_CONF", ""),
+    # Fileless / in-memory checks (core/fileless.py), part of runtime protection:
+    # script-host and LOLBin command lines, memfd programs, executable memory
+    # without a file, YARA rules in rules/memory/ on flagged processes' memory.
+    "runtime_fileless": _env_bool("RUNTIME_FILELESS", True),
+    "runtime_fileless_yara": _env_bool("RUNTIME_FILELESS_YARA", True),
+    "runtime_fileless_interval": _env_float("RUNTIME_FILELESS_INTERVAL", 1.0),
+    # --- File recovery store (core/recovery.py; fed by runtime protection) -----
+    # Keeps the last good copy of files in the protected folders so files
+    # encrypted before the guard stopped the process can be restored with
+    # --recover. New feature defaults, docs/RUNTIME_PROTECTION.md section 7.
+    "recovery_store": _env_bool("RECOVERY_STORE", False),
+    "recovery_dir": _getenv("RECOVERY_DIR", str(APP_DIR / "recovery")),
+    "recovery_max_mb": _env_int("RECOVERY_MAX_MB", 1024),
+    "recovery_max_file_mb": _env_int("RECOVERY_MAX_FILE_MB", 32),
+    "recovery_versions": _env_int("RECOVERY_VERSIONS", 3),
+    # --- Tamper protection (core/tamper.py, docs/TAMPER_PROTECTION.md) --------
+    # Where the background service keeps its run markers and heartbeats. The
+    # system service (--install-service) sets it to a folder only root /
+    # Administrators can write (/var/lib/aegis-sentinel and the like).
+    "service_state_dir": _getenv("SERVICE_STATE_DIR", str(DATA_DIR)),
 
     "report_directory": str(REPORT_DIR),
     "scan_interval_hours": _env_int("SCAN_INTERVAL_HOURS", 6),

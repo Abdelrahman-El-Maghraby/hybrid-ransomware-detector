@@ -60,3 +60,8 @@ coverage.xml
 # --- Docker deployment: secrets and certificates (never commit) ---
 deploy/secrets/
 deploy/tls/
+deploy/macos-es/build/
+deploy/install.env
+deploy/console-secrets/
+deploy/console-tls/
+deploy/console.env

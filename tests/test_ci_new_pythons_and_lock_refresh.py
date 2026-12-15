@@ -89,10 +89,10 @@ def test_only_the_proposing_job_may_write_and_it_runs_no_third_party_code():
     assert "--base main" in run
 
 
-def test_the_refresh_proposes_only_the_four_locks():
+def test_the_refresh_proposes_only_the_five_locks():
     run = _run_text(_load("lock-refresh.yml")["jobs"]["propose"])
     for lock in ("requirements.lock", "requirements-server.lock", "requirements-build.lock",
-                 "requirements-sbom.lock"):
+                 "requirements-sbom.lock", "requirements-pip.lock"):
         assert lock in run
     assert "git add -A" not in run and "git add ." not in run
 

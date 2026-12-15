@@ -1,0 +1,152 @@
+name: installers
+
+# The native installers, built as the release builds them and then really
+# installed, run and removed on disposable GitHub-hosted runners:
+#   deb      python build.py --installer on Ubuntu -> apt install ./*.deb, the
+#            release smoke test against the installed hrd-scanner (version, a clean
+#            PDF, a program disguised as a PDF, every required layer up),
+#            apt remove, nothing left under /opt
+#   windows  python build.py --installer with Inno Setup 6 -> silent per-user
+#            install, the same smoke test on the installed hrd-scanner.exe, check the user PATH entry,
+#            silent uninstall, folder and PATH entry gone
+#   server   deploy/install.sh on a fresh checkout -> GET /ready and one scan
+#            through TLS, run again (keeps the secrets), --uninstall --purge
+# Inputs are generated inert files only; no secrets are used.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - build.py
+      - scanner.spec
+      - tools/make_installer.py
+      - installers/**
+      - deploy/install.sh
+      - docker-compose.yml
+      - Dockerfile
+      - .github/workflows/installers.yml
+
+permissions:
+  contents: read
+
+env:
+  LLM_PROVIDER: none
+  PYTHONIOENCODING: utf-8
+
+jobs:
+  deb:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install pinned dependencies + PyInstaller (hash-checked)
+        run: |
+          python -m pip install --require-hashes -r requirements.lock
+          python -m pip install --require-hashes -r requirements-build.lock
+      - name: Build, smoke-test, archive and package as .deb
+        run: python build.py --clean --installer
+      - name: Install, run and remove the package
+        run: |
+          set -euxo pipefail
+          deb="$(ls dist/aegis-sentinel_*.deb)"
+          dpkg-deb -I "$deb"
+          sudo apt-get install -y --no-install-recommends "./$deb"
+          test -x /opt/aegis-sentinel/hrd-scanner && test -x /usr/bin/hrd-scanner
+          test -f /usr/share/applications/aegis-sentinel.desktop
+          # the release smoke test (version, a clean PDF, a program disguised as a
+          # PDF, every required layer up), now against the installed program
+          python -c 'import build, pathlib; build.smoke_test(pathlib.Path("/usr/bin/hrd-scanner"), build.engine_version())'
+          sudo apt-get remove -y aegis-sentinel
+          test ! -e /opt/aegis-sentinel && test ! -e /usr/bin/hrd-scanner
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: installer-deb
+          path: |
+            dist/*.deb
+            dist/SHA256SUMS
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Inno Setup 6
+        # Preinstalled on the hosted image; installed from Chocolatey only if missing.
+        run: |
+          iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          [ -f "$iscc" ] || choco install innosetup -y --no-progress
+          test -f "$iscc"
+          echo "ISCC=$iscc" >> "$GITHUB_ENV"
+      - name: Install pinned dependencies + PyInstaller (hash-checked)
+        run: |
+          python -m pip install --require-hashes -r requirements.lock
+          python -m pip install --require-hashes -r requirements-build.lock
+      - name: Build, smoke-test, archive and make the setup
+        run: python build.py --clean --installer
+      - name: Install silently for this user, run, uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $setup = Get-ChildItem dist\aegis-sentinel-*-setup.exe | Select-Object -First 1
+          $p = Start-Process $setup.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER","/LOG=$env:RUNNER_TEMP\setup.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 40; throw "setup exit $($p.ExitCode)" }
+          $app = Join-Path $env:LOCALAPPDATA "Programs\Aegis Sentinel"
+          $cli = Join-Path $app "hrd-scanner.exe"
+          if (-not (Test-Path $cli)) { throw "not installed at $app" }
+          $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+          if (-not ($userPath -split ";" -contains $app)) { throw "PATH entry missing" }
+          python -c "import build, pathlib, sys; build.smoke_test(pathlib.Path(sys.argv[1]), build.engine_version())" $cli
+          if ($LASTEXITCODE -ne 0) { throw "smoke test of the installed program failed" }
+          $p = Start-Process (Join-Path $app "unins000.exe") -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "uninstall exit $($p.ExitCode)" }
+          Start-Sleep -Seconds 5
+          if (Test-Path $cli) { throw "files left after uninstall" }
+          $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+          if ($userPath -split ";" -contains $app) { throw "PATH entry left after uninstall" }
+          "installed, ran and removed cleanly"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: installer-windows
+          path: |
+            dist/*-setup.exe
+            dist/SHA256SUMS
+
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: One-command install, scan, re-run, purge
+        run: |
+          set -euxo pipefail
+          deploy/install.sh --hostname localhost --port 18443
+          token="$(cat deploy/secrets/api_token)"
+          printf 'plain notes\n' > "$RUNNER_TEMP/note.txt"
+          curl -fsS --cacert deploy/tls/cert.pem -H "Authorization: Bearer $token" \
+            -F "file=@$RUNNER_TEMP/note.txt" https://localhost:18443/scan \
+            | python3 -c 'import json,sys; r=json.load(sys.stdin); print(r["verdict"], r["scan_status"]); assert r["verdict"] == "Clean"'
+          deploy/install.sh                  # again: keeps the token, the port, the host name and the certificate
+          test "$(cat deploy/secrets/api_token)" = "$token"
+          grep -q AEGIS_HTTPS_PORT=18443 deploy/install.env && grep -q AEGIS_HOSTNAME=localhost deploy/install.env
+          deploy/install.sh --uninstall --purge --yes
+          test ! -e deploy/secrets && test ! -e deploy/install.env
+          test -z "$(docker compose ps -q 2>/dev/null)"
+      - name: Logs on failure
+        if: failure()
+        run: |
+          test -f deploy/install.env && docker compose --env-file deploy/install.env ps -a || true
+          test -f deploy/install.env && docker compose --env-file deploy/install.env logs --no-color --tail 200 || true

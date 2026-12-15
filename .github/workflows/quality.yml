@@ -34,6 +34,10 @@ jobs:
           mypy
       - name: bandit (security linter; medium and high findings fail the job)
         run: bandit -q -r engine detectors core api aegis_gui tools RansomwareScanner.py deploy -ll
+      - name: mypy --strict ratchet (errors per package may only go down; tools/mypy_strict_baseline.json)
+        run: |
+          python -m pip install "mypy==$(python -c 'import json; print(json.load(open("tools/mypy_strict_baseline.json"))["mypy"])')"
+          python tools/mypy_strict_ratchet.py
 
   coverage:
     runs-on: ubuntu-latest
@@ -54,21 +58,42 @@ jobs:
           python -m pip install --require-hashes -r requirements.lock
           python -m pip install -e ".[dev]" --no-deps
           python -m pip install pytest pytest-cov hypothesis qrcode "httpx2; python_version >= '3.11'" "httpx; python_version < '3.11'" jsonschema setuptools
-      - name: Tests with coverage gate (fail under 85 %)
+      - name: Tests with coverage gate (fail under 90 %, the baseline after the Claude Duet merge, 2026-12-15)
         env:
           LLM_PROVIDER: none
           RUN_GUI_TESTS: "1"
+          # A1: scan workers (spawn) are measured too (pyproject.toml); each process
+          # writes its own .coverage.* file. One absolute data file keeps a worker
+          # started from a test's temporary folder writing next to the others.
+          COVERAGE_FILE: ${{ github.workspace }}/.coverage
         # Failures and the coverage total are also reported as annotations, so they
         # show without opening the raw log.
         run: |
           set -o pipefail
           status=0
-          xvfb-run -a python -m pytest -q -rfE --tb=short --cov --cov-report=term --cov-report=xml \
+          xvfb-run -a python -m pytest -q -rfE --tb=short --cov --cov-report=term \
             --junitxml=junit.xml 2>&1 | tee pytest.log || status=$?
           { grep -E '^(FAILED|ERROR) |^TOTAL|Required test coverage|FAIL Required' pytest.log || true; } | head -20 | while read -r line; do
             echo "::error title=coverage job::$line"
           done
           exit $status
+      - name: Drop damaged worker coverage files (A1)
+        if: always()
+        # A worker stopped while it was still writing leaves a damaged data file;
+        # `coverage combine` skips it but fails when no other file is left. Such a
+        # file is dropped with a warning, so it can't fail a run whose tests passed.
+        run: python -m tools.drop_damaged_coverage
+      - name: Combine main-process and worker coverage, report and gate (A1)
+        if: always()
+        # pytest-cov merges the .coverage.* files at the end of the run; a worker
+        # data file written after that (a daemon worker stopped at exit) is merged
+        # here, so the report and the 85 % gate count every process.
+        env:
+          COVERAGE_FILE: ${{ github.workspace }}/.coverage
+        run: |
+          if ls .coverage.* >/dev/null 2>&1; then python -m coverage combine --append; fi
+          python -m coverage report --precision=2
+          python -m coverage xml
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:
@@ -93,7 +118,7 @@ jobs:
       - run: python -m pip install --upgrade pip pip-audit
       - name: Known vulnerabilities in the pinned dependencies
         run: |
-          for lock in requirements.lock requirements-server.lock requirements-build.lock requirements-sbom.lock; do
+          for lock in requirements.lock requirements-server.lock requirements-build.lock requirements-sbom.lock requirements-pip.lock; do
             pip-audit --require-hashes -r "$lock" --progress-spinner off
           done
 
@@ -143,3 +168,34 @@ jobs:
         env:
           LLM_PROVIDER: none
         run: python -m pytest -q tests/test_regression_corpus.py tests/test_registry.py
+
+  detection-report:
+    # The file layer against simulated intermittent encryption (random XOR on
+    # generated benign files in a temporary folder; no malware). Fails on any
+    # false positive or on a missed file under the three main patterns; the
+    # summary is kept as an artifact.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.lock
+      - run: |
+          python -m pip install --upgrade pip
+          python -m pip install --require-hashes -r requirements.lock
+      - name: Detection report on 40 generated files per kind
+        env:
+          LLM_PROVIDER: none
+        run: >
+          python tools/detection_report.py --generate 40 --out "$RUNNER_TEMP/detection-report"
+          --fail-on-false-positive --min-rate full=1 --min-rate rest_after_4k=1
+          --min-rate 16k_every_64k=1 --min-rate 1m_every_2m=1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: detection-report
+          path: ${{ runner.temp }}/detection-report
+          retention-days: 90

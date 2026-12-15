@@ -38,8 +38,10 @@ from __future__ import annotations
 import ctypes
 import json
 import logging
+import ntpath
 import os
 import platform
+import posixpath
 import signal
 import stat
 import subprocess
@@ -74,6 +76,16 @@ PROTECTED_NAMES = frozenset({
     "clamd", "freshclam",
 })
 _SYSTEM_PREFIXES = ("/usr/sbin/", "/sbin/", "/usr/lib/", "/usr/libexec/", "/lib/", "/System/")
+
+# Where the programs behind PROTECTED_NAMES really live. A process that only
+# borrows such a name (malware calling itself svchost.exe from a user folder,
+# ATT&CK T1036.005) gets no protection. When the program's path cannot be read,
+# the name alone still protects it: stopping a real system process is worse.
+_POSIX_SYSTEM_DIRS = {
+    "Linux": ("/usr/", "/bin/", "/sbin/", "/lib/", "/lib64/"),
+    "Darwin": ("/System/", "/usr/libexec/", "/usr/sbin/", "/usr/bin/", "/sbin/",
+               "/Library/Apple/"),
+}
 
 
 @dataclass
@@ -159,11 +171,27 @@ def _ps_table(runner: Runner = subprocess.run) -> Dict[int, Tuple[int, str]]:
 
 
 def ancestors(pid: int, table: Dict[int, Tuple[int, str]]) -> Set[int]:
-    seen: Set[int] = set()
-    while pid and pid not in seen:
+    """`pid` and its parents that are still running. A parent ID missing from
+    the table belongs to a process that has exited; the system can give that ID
+    to a new process (Windows does so quickly), which must not inherit this
+    tool's protection, so the walk stops there."""
+    seen: Set[int] = {pid} if pid else set()
+    pid = table.get(pid, (0, ""))[0]
+    while pid and pid not in seen and pid in table:
         seen.add(pid)
-        pid = table.get(pid, (0, ""))[0]
+        pid = table[pid][0]
     return seen
+
+
+def started_after_me(pid: int, system: str = "", runner: Runner = subprocess.run) -> bool:
+    """True when `pid` provably started after this process, so it cannot be one
+    of its parents (its ID was reused after a parent exited). False when either
+    start time is unknown or not comparable (ps text on macOS)."""
+    me, it = process_start(os.getpid(), system, runner), process_start(pid, system, runner)
+    try:
+        return me is not None and it is not None and int(it) > int(me)
+    except ValueError:
+        return False
 
 
 def descendants(pid: int, table: Dict[int, Tuple[int, str]]) -> List[int]:
@@ -339,17 +367,84 @@ def _owner(path: str) -> Optional[int]:
 
 
 # ------------------------------------------------------------------ what is protected
+def _windows_system_dirs() -> Tuple[str, ...]:
+    root = os.environ.get("SystemRoot") or os.environ.get("windir") or r"C:\Windows"
+    pf = os.environ.get("ProgramFiles") or r"C:\Program Files"
+    pd = os.environ.get("ProgramData") or r"C:\ProgramData"
+    dirs = (os.path.join(root, "System32"), os.path.join(root, "SysWOW64"),
+            os.path.join(root, "SystemApps"),
+            os.path.join(pf, "Windows Defender"),
+            os.path.join(pf, "Windows Defender Advanced Threat Protection"),
+            os.path.join(pd, "Microsoft", "Windows Defender", "Platform"))
+    return tuple(d.replace("/", "\\").rstrip("\\").lower() + "\\" for d in dirs)
+
+
+def _windows_root_programs() -> Tuple[str, ...]:
+    """Protected programs that sit directly in the Windows folder."""
+    root = os.environ.get("SystemRoot") or os.environ.get("windir") or r"C:\Windows"
+    return tuple(os.path.join(root, n).replace("/", "\\").lower() for n in ("explorer.exe",))
+
+
+def runs_from_system_location(exe: str, system: str = "") -> Optional[bool]:
+    """True when `exe` is in a folder only the system writes to, False when it is
+    elsewhere, None when the path is unknown (empty or not absolute)."""
+    system = system or platform.system()
+    path = (exe or "").strip()
+    if path.endswith(" (deleted)"):           # Linux: binary replaced by an update
+        path = path[:-len(" (deleted)")]
+    if system == "Windows":
+        path = path.replace("/", "\\")
+        if path.startswith("\\\\?\\"):
+            path = path[4:]
+        if len(path) < 3 or path[1:3] != ":\\":
+            return None
+        low = ntpath.normpath(path).lower()
+        return low.startswith(_windows_system_dirs()) or low in _windows_root_programs()
+    if not path.startswith("/"):
+        return None
+    norm = posixpath.normpath(path)
+    return norm.startswith(_POSIX_SYSTEM_DIRS.get(system, _POSIX_SYSTEM_DIRS["Linux"]))
+
+
+def borrows_protected_name(h: Holder, extra_names: Iterable[str] = (), system: str = "",
+                           runner: Optional[Runner] = None) -> bool:
+    """True when `h` has a protected name and must be treated as protected: its
+    program runs from a system folder, or its path cannot be read. Names the user
+    added (extra_names) protect by name alone, since their programs live anywhere.
+    When the path is missing it is looked up once (runner given) and stored."""
+    name = (h.name or "").lower()
+    base = os.path.basename((h.exe or "").replace("\\", "/")).lower()
+    extra = {n.strip().lower() for n in extra_names if n.strip()}
+    if name in extra or base in extra:
+        return True
+    if name not in PROTECTED_NAMES and base not in PROTECTED_NAMES:
+        return False
+    system = system or platform.system()
+    where = runs_from_system_location(h.exe, system)
+    # Linux holders already carry /proc/<pid>/exe; elsewhere the lookup lists only
+    # names, so the path is read here, for the few processes this applies to.
+    if where is None and runner is not None and h.pid > 0 and system != "Linux":
+        found = process_exe(h.pid, system, runner)
+        if found:
+            h.exe = found
+            where = runs_from_system_location(found, system)
+    if where is False:
+        logger.warning("%s uses the name of a protected process but runs from %s; "
+                       "it is not protected", h.label(), h.exe)
+    return where is not False
+
+
 def protection_reason(h: Holder, keep: Set[int], extra_names: Iterable[str] = (),
-                      uid: Optional[int] = None) -> str:
+                      uid: Optional[int] = None, system: str = "",
+                      runner: Optional[Runner] = None) -> str:
     """Why this process must not be stopped ("" when it may be)."""
-    names = PROTECTED_NAMES | {n.strip().lower() for n in extra_names if n.strip()}
     if h.pid in keep:
         return "this scanner or the program that started it"
     if h.pid in (0, 1, 4):
         return "system process"
     if h.critical:
         return "critical to Windows"
-    if (h.name or "").lower() in names or os.path.basename(h.exe or "").lower() in names:
+    if borrows_protected_name(h, extra_names, system, runner):
         return "protected system / indexing / antivirus process"
     if uid is None:
         uid = os.getuid() if hasattr(os, "getuid") else None
@@ -406,8 +501,7 @@ def contain(dirs: Sequence[str], files: Sequence[str] = (), terminate: bool = Fa
     for h in holders:
         if h.pid in table:
             h.name = h.name or table[h.pid][1]
-            h.exe = h.exe or table[h.pid][1]
-        why = protection_reason(h, keep, extra_protected)
+        why = protection_reason(h, keep, extra_protected, system=system, runner=runner)
         if why:
             res.skipped.append(f"{h.label()}: {why}")
             continue
@@ -424,6 +518,99 @@ def contain(dirs: Sequence[str], files: Sequence[str] = (), terminate: bool = Fa
         extra = len(tree) - 1
         res.stopped.append(h.label() + (f" + {extra} child process(es)" if extra else ""))
     return res
+
+
+def contain_pids(pids: Sequence[int], terminate: bool = False,
+                 extra_protected: Iterable[str] = (), system: str = "",
+                 runner: Runner = subprocess.run,
+                 keep: Optional[Set[int]] = None) -> ContainmentResult:
+    """Stop known processes (runtime protection names the writer itself) with the
+    same rules as contain(): protected names, this tool and its parents, other
+    users, the pid-reuse check, and each process with its children.
+
+    Speed matters here: the named process is stopped as soon as it passes the
+    checks, before the (slower) full process table is read for its children.
+    `keep` (this tool and its parents) can be computed once in advance."""
+    system = system or platform.system()
+    res = ContainmentResult()
+    table: Dict[int, Tuple[int, str]] = {}
+    if keep is None or system != "Linux":
+        table = process_table(system)
+        keep = keep if keep is not None else ancestors(os.getpid(), table)
+    for pid in pids:
+        h = _describe(pid, system, table, runner)
+        if h is None:
+            continue                            # already gone
+        why = protection_reason(h, keep, extra_protected, system=system, runner=runner)
+        if why and pid in keep and pid != os.getpid() and started_after_me(pid, system, runner):
+            # `keep` was computed earlier; this ID was a parent's and is now reused
+            why = protection_reason(h, keep - {pid}, extra_protected, system=system,
+                                    runner=runner)
+        if why:
+            res.skipped.append(f"{h.label()}: {why}")
+            continue
+        if h.started is not None and process_start(pid, system, runner) != h.started:
+            res.skipped.append(f"{h.label()}: its pid now belongs to another process "
+                               "(start time changed); not stopped")
+            continue
+        failed = signal_processes([pid], terminate, system)      # the writer first
+        if failed:
+            res.failed.append(f"{h.label()}: {failed[0]}")
+            continue
+        table = table or process_table(system)
+        rest = [p for p in descendants(pid, table) if p not in keep and p != pid]
+        signal_processes(rest, terminate, system)
+        tree = [pid] + rest
+        res.pids += [p for p in tree if p not in res.pids]
+        res.stopped.append(h.label() + (f" + {len(rest)} child process(es)" if rest else ""))
+    return res
+
+
+def _describe(pid: int, system: str, table: Dict[int, Tuple[int, str]],
+              runner: Runner) -> Optional[Holder]:
+    """Name, program, owner and start time of `pid`; None when it is not running."""
+    if system == "Linux":
+        base = f"/proc/{pid}"
+        name = _read(f"{base}/comm").strip()
+        if not name and not os.path.exists(base):
+            return None
+        h = Holder(pid, name, _readlink(f"{base}/exe"), uid=_owner(base))
+    else:
+        if pid not in table:
+            return None
+        h = Holder(pid, table[pid][1], uid=_ps_uid(pid, system, runner))
+    h.started = process_start(pid, system, runner)
+    return h
+
+
+def process_exe(pid: int, system: str = "", runner: Runner = subprocess.run) -> str:
+    """Full path of the program `pid` runs, "" when it cannot be read."""
+    system = system or platform.system()
+    try:
+        if system == "Linux":
+            return _readlink(f"/proc/{pid}/exe")
+        if system == "Windows":
+            return _windows_image(pid)
+        ps = trusted_which("ps") or "/bin/ps"
+        out = runner([ps, "-o", "comm=", "-p", str(pid)], capture_output=True, text=True,
+                     timeout=TIMEOUT, check=False).stdout or ""
+        path = out.strip()
+        return path if path.startswith("/") else ""
+    except Exception:
+        return ""
+
+
+def _ps_uid(pid: int, system: str, runner: Runner) -> Optional[int]:
+    """The owner of `pid` on macOS / BSD (ps), None on Windows or when unknown."""
+    if system == "Windows":
+        return None
+    try:
+        ps = trusted_which("ps") or "/bin/ps"
+        out = runner([ps, "-o", "uid=", "-p", str(pid)], capture_output=True, text=True,
+                     timeout=TIMEOUT, check=False).stdout or ""
+        return int(out.strip()) if out.strip().isdigit() else None
+    except Exception:
+        return None
 
 
 def record_suspended(state_file: Path, pids: Sequence[int], system: str = "") -> None:
@@ -679,6 +866,27 @@ def _windows_call(pid: int, fn: str) -> None:
             status = call(handle)
             if status:
                 raise OSError(f"{fn} returned NTSTATUS 0x{status & 0xFFFFFFFF:08x}")
+    finally:
+        k32.CloseHandle(handle)
+
+
+def _windows_image(pid: int) -> str:
+    """QueryFullProcessImageNameW: the program's full Win32 path, "" when denied."""
+    k32 = _win("kernel32")
+    k32.OpenProcess.restype = ctypes.c_void_p
+    k32.CloseHandle.argtypes = [ctypes.c_void_p]
+    k32.QueryFullProcessImageNameW.argtypes = [ctypes.c_void_p, ctypes.c_uint32,
+                                               ctypes.c_wchar_p,
+                                               ctypes.POINTER(ctypes.c_uint32)]
+    handle = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return ""
+    try:
+        size = ctypes.c_uint32(32768)
+        buf = ctypes.create_unicode_buffer(size.value)
+        if not k32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+            return ""
+        return buf.value
     finally:
         k32.CloseHandle(handle)
 

@@ -1,0 +1,2 @@
+{"about": "ETW process start whose command line deletes shadow copies", "expect": "trip", "expect_pids": [4400], "expect_reason": "shadow copies", "source": "etw", "trace": "etw-shadow-copy-delete"}
+{"command": "wmic shadowcopy delete /nointeractive", "event": "process_start", "pid": 4400, "process": "wmic.exe", "t": 0.0}

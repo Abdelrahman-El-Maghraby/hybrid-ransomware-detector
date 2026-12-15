@@ -34,7 +34,7 @@ SECRETS = (("OPENAI_API_KEY", "chatgpt_api_key"), ("VIRUSTOTAL_API_KEY", "virust
            ("SANDBOX_TOKEN", "sandbox_token"), ("WEBHOOK_SECRET", "webhook_secret"),
            ("IMAP_PASSWORD", "imap_password"), ("SMTP_PASSWORD", "smtp_password"),
            ("CLOUD_SECRET_ACCESS_KEY", "cloud_secret_access_key"),
-           ("CLOUD_PSEUDONYM_KEY", "cloud_pseudonym_key"))
+           ("CLOUD_PSEUDONYM_KEY", "cloud_pseudonym_key"), ("CONSOLE_TOKEN", "console_token"))
 SECRET_NAMES = tuple(name for name, _ in SECRETS)
 
 # Names set in the process environment before any .env file was loaded into it.

@@ -89,6 +89,10 @@ class PeSignal:
     overlay_size: int = 0
     malformed: List[str] = _list()
     signature_present: bool = False
+    # None: same as signature_present (signals built before the signature check)
+    signature_vouches: Optional[bool] = None
+    signature_problem: str = ""
+    unpacking_signs: List[str] = _list()
 
 
 @dataclass
@@ -211,6 +215,16 @@ class EmulationSignal:
     url_count: int = 0
     commands: int = 0
     downloads_and_runs: bool = False
+
+
+@dataclass
+class PluginSignal:
+    """A detector plugin's finding (engine/plugins.py), kept in Signals.extra
+    under "plugin:<name>". `points` is 0 unless PLUGIN_MAX_POINTS is set."""
+    plugin: str
+    level: str = "none"
+    points: float = 0.0
+    reasons: List[str] = _list()
 
 
 # Legacy dict key for each container's worst member.

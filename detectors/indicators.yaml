@@ -6,7 +6,7 @@
 # Change a weight here, run the test suite and the regression corpus, and bump
 # `version` - reports record which registry version scored a file.
 
-version: "2026.12.08-1"
+version: "2026.12.12-1"
 
 caps:            # each category's total is capped, then the total is clamped to max_raw
   technical: 100.0
@@ -100,6 +100,7 @@ weights:         # points when an indicator fires fully
   W_PE_OVERLAY_EXECUTABLE: 25.0   # another program appended after the sections
   W_PE_OVERLAY_ENCRYPTED: 8.0   # unsigned, large near-random overlay of no known installer
   W_PE_MALFORMED: 10.0   # headers the Windows loader would reject or that point outside the file
+  W_PE_UNPACKING_CORROBORATED: 5.0   # unpacking signs + independent evidence, no signature that vouches
   W_QR_SUSPICIOUS_URL: 35.0   # QR code leads to an IP / shortener / punycode / lure URL
   W_QR_URL: 8.0   # semantic: a QR code carries a web link (quishing pattern)
   W_SCRIPT_BEHAVIOUR:   # script attachments (JS / VBS / HTA / PS1 / BAT), by category
@@ -140,6 +141,7 @@ indicators:      # name -> category, the weight it uses, label in the app
   vba_stomping: {category: technical, weight: W_VBA_STOMPING, label: "VBA stomping"}
   xlm_macros: {category: technical, weight: W_XLM_MACROS, label: "Excel 4.0 macros"}
   ml_classifier: {category: statistical, weight: W_ML, label: "ML model"}
+  detector_plugin: {category: statistical, label: "Detector plugin"}   # points from PLUGIN_MAX_POINTS
   emulated_dropper: {category: dynamic, weight: W_EMU_DROPPER, label: "emulation: download and run"}
   emulated_network: {category: dynamic, weight: W_EMU_NETWORK, label: "emulation: contacts a URL"}
   sandbox_ransomware_behaviour: {category: dynamic, weight: W_SANDBOX_RANSOMWARE, label: "sandbox: ransomware behaviour"}
@@ -186,6 +188,7 @@ indicators:      # name -> category, the weight it uses, label in the app
   pe_overlay_executable: {category: technical, weight: W_PE_OVERLAY_EXECUTABLE, label: "program appended to program"}
   pe_overlay_encrypted: {category: technical, weight: W_PE_OVERLAY_ENCRYPTED, label: "encrypted appended data"}
   pe_malformed: {category: technical, weight: W_PE_MALFORMED, label: "malformed Windows program"}
+  pe_unpacking_corroborated: {category: technical, weight: W_PE_UNPACKING_CORROBORATED, label: "unpacking signs with other evidence"}
   qr_code_suspicious_url: {category: technical, weight: W_QR_SUSPICIOUS_URL, label: "QR code to a risky link"}
   qr_code_url: {category: semantic, weight: W_QR_URL, label: "QR code with a link"}
   onenote_embedded_file: {category: technical, weight: W_ONENOTE_RISKY, label: "OneNote with runnable file"}

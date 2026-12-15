@@ -1,0 +1,8 @@
+{"about": "drops a ransom note, then encrypts slowly (1 file per 2 s)", "expect": "trip", "expect_pids": [6100], "expect_reason": "ransom note", "max_lost": 3, "source": "file", "trace": "encryptor-note-first"}
+{"content": "text", "path": "Documents/README_RESTORE_FILES.txt", "pid": 6100, "process": "upd.exe", "t": 0.0}
+{"content": "random", "path": "Documents/report-000.docx.crypt", "pid": 6100, "process": "upd.exe", "t": 1.0}
+{"content": "random", "path": "Documents/budget-001.docx.crypt", "pid": 6100, "process": "upd.exe", "t": 3.0}
+{"content": "random", "path": "Documents/contract-002.docx.crypt", "pid": 6100, "process": "upd.exe", "t": 5.0}
+{"content": "random", "path": "Documents/thesis-003.docx.crypt", "pid": 6100, "process": "upd.exe", "t": 7.0}
+{"content": "random", "path": "Documents/invoice-004.docx.crypt", "pid": 6100, "process": "upd.exe", "t": 9.0}
+{"content": "random", "path": "Documents/minutes-005.docx.crypt", "pid": 6100, "process": "upd.exe", "t": 11.0}

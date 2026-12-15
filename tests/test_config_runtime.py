@@ -13,6 +13,7 @@ import pytest
 from engine import config as cfg_mod
 from engine import logs
 from engine.validation import ConfigError, check_config, validate_config
+from tests.e2e_support import needs_no_env_file
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -166,6 +167,7 @@ def test_env_problems_are_errors():
     assert "SCAN_WORKERS='four'" in str(info.value)
 
 
+@needs_no_env_file
 def test_cli_stops_on_a_bad_configuration(tmp_path):
     out = subprocess.run([sys.executable, str(ROOT / "RansomwareScanner.py"), "--verify-canaries"],
                          capture_output=True, encoding="utf-8", errors="replace", timeout=120,

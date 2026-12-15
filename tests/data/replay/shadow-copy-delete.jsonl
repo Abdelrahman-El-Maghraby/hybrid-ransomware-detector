@@ -1,0 +1,2 @@
+{"about": "a process runs vssadmin to delete shadow copies, no file written", "expect": "trip", "expect_pids": [8800], "expect_reason": "shadow copies", "source": "file", "trace": "shadow-copy-delete"}
+{"command": "vssadmin.exe delete shadows /all /quiet", "kind": "inhibit", "pid": 8800, "process": "vssadmin.exe", "t": 0.0}

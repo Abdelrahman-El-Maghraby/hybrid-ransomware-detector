@@ -47,12 +47,12 @@ import re
 import struct
 import zipfile
 import zlib
-from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple, Union
 
-from .entropy import shannon_entropy
+from . import partial_encryption
+from .entropy import byte_counts, shannon_entropy
 
 PathLike = Union[str, Path]
 
@@ -160,9 +160,9 @@ def chi_square_uniform(data: bytes) -> float:
     n = len(data)
     if n == 0:
         return 0.0
-    counts = Counter(data)
+    counts = byte_counts(data)
     expected = n / 256.0
-    return sum((counts.get(i, 0) - expected) ** 2 for i in range(256)) / expected
+    return sum((counts[i] - expected) ** 2 for i in range(256)) / expected
 
 
 def random_entropy_threshold(n: int) -> float:
@@ -203,24 +203,176 @@ LUKS_MAGIC = b"LUKS\xba\xbe"                        # LUKS1/LUKS2 encrypted volu
 OPENSSL_SALTED = b"Salted__"                        # `openssl enc` output
 
 
-def is_openpgp_message(head: bytes) -> bool:
-    """A binary OpenPGP message: first packet is a public-key (tag 1) or
-    symmetric-key (tag 3) encrypted session key with a valid version byte.
-    Validating the structure (not just one byte) keeps a fake 1-byte prefix
-    from hiding ransomware output."""
-    if len(head) < 4 or not head[0] & 0x80:
-        return False
-    b0 = head[0]
+# OpenPGP (RFC 4880, LibrePGP, RFC 9580) values an encrypted message can use.
+_PGP_SYM = frozenset({1, 2, 3, 4, 7, 8, 9, 10, 11, 12, 13})     # IDEA .. Camellia-256
+_PGP_HASH = frozenset({1, 2, 3, 8, 9, 10, 11, 12, 14})          # MD5 .. SHA3-512
+_PGP_PK_ENCRYPT = frozenset({1, 2, 16, 18, 25, 26})             # RSA, Elgamal, ECDH, X25519, X448
+_PGP_AEAD_IV = {1: 16, 2: 15, 3: 12}                            # EAX, OCB, GCM nonce sizes
+_PGP_S2K_LEN = {0: 2, 1: 10, 3: 11}                             # simple, salted, iterated
+_PGP_ARGON2 = 4                                                  # RFC 9580 only (v6), 20 bytes
+_PGP_AFTER_ESK = frozenset({1, 3, 9, 18, 20})                   # more key packets, then data
+# ECDH ephemeral points, MPI bit count: first byte: Curve25519 and X448 in
+# native form, NIST P-256/384/521 and Brainpool P-256/384/512 uncompressed.
+_PGP_ECDH_POINTS = {263: 0x40, 455: 0x40, 515: 0x04, 771: 0x04, 1027: 0x04, 1059: 0x04}
+
+
+def _pgp_packet(head: bytes, off: int) -> Optional[Tuple[int, int, int]]:
+    """(tag, body offset, body length) of the packet at `off`, or None. Partial
+    and indeterminate lengths return length -1 (allowed only for data packets)."""
+    if off >= len(head) or not head[off] & 0x80:
+        return None
+    b0 = head[off]
     if b0 & 0x40:                                   # new packet format
-        tag, l1 = b0 & 0x3F, head[1]
-        lenlen = 1 if l1 < 192 else 2 if l1 < 224 else 5 if l1 == 255 else 1
-    else:                                           # old packet format
-        tag = (b0 >> 2) & 0x0F
-        lenlen = {0: 1, 1: 2, 2: 4, 3: 0}[b0 & 0x03]
-    if 1 + lenlen >= len(head):
+        if off + 1 >= len(head):
+            return None
+        tag, l1 = b0 & 0x3F, head[off + 1]
+        if l1 < 192:
+            return tag, off + 2, l1
+        if l1 < 224:
+            if off + 2 >= len(head):
+                return None
+            return tag, off + 3, ((l1 - 192) << 8) + head[off + 2] + 192
+        if l1 == 255:
+            if off + 5 >= len(head):
+                return None
+            return tag, off + 6, int.from_bytes(head[off + 2:off + 6], "big")
+        return tag, off + 2, -1                     # partial body length
+    tag, kind = (b0 >> 2) & 0x0F, b0 & 0x03         # old packet format
+    if kind == 3:
+        return tag, off + 1, -1                     # indeterminate length
+    n = (1, 2, 4)[kind]
+    if off + n >= len(head):
+        return None
+    return tag, off + 1 + n, int.from_bytes(head[off + 1:off + 1 + n], "big")
+
+
+def _pgp_mpi(body: bytes, at: int, length: int) -> Optional[int]:
+    """Byte size of a well-formed MPI at `at`: its bit count fits the packet and
+    agrees with its first byte (checked when that byte is in the sample). None
+    when malformed, -1 when the sample ends before its 2-byte bit count."""
+    if at + 3 > length:
+        return None
+    if at + 2 > len(body):
+        return -1
+    bits = int.from_bytes(body[at:at + 2], "big")
+    size = 2 + (bits + 7) // 8
+    if not 1 <= bits <= 16384 or at + size > length:
+        return None
+    if at + 2 < len(body) and body[at + 2].bit_length() != (bits - 1) % 8 + 1:
+        return None
+    return size
+
+
+def _pgp_s2k(body: bytes, at: int, argon2: bool) -> Optional[int]:
+    """Size of a valid string-to-key specifier at `at`, or None."""
+    if at >= len(body):
+        return None
+    kind = body[at]
+    if kind == _PGP_ARGON2:
+        return 20 if argon2 else None
+    if kind not in _PGP_S2K_LEN or at + 1 >= len(body) or body[at + 1] not in _PGP_HASH:
+        return None
+    return _PGP_S2K_LEN[kind]
+
+
+def _pgp_skesk(body: bytes, length: int) -> bool:
+    """Symmetric-key encrypted session key packet (tag 3), versions 4, 5 and 6."""
+    ver = body[0]
+    if ver == 4:                                    # RFC 4880
+        if body[1] not in _PGP_SYM:
+            return False
+        s2k = _pgp_s2k(body, 2, argon2=False)
+        # optionally followed by an encrypted session key: algorithm + 8..32 bytes
+        return s2k is not None and (length == 2 + s2k or 2 + s2k + 9 <= length <= 2 + s2k + 33)
+    if ver == 5:                                    # LibrePGP (GnuPG 2.3+ AEAD)
+        if len(body) < 4 or body[1] not in _PGP_SYM or body[2] not in _PGP_AEAD_IV:
+            return False
+        s2k = _pgp_s2k(body, 3, argon2=False)
+        # IV, encrypted session key (8..32 bytes) and a 16-byte tag follow
+        return s2k is not None and 3 + s2k + _PGP_AEAD_IV[body[2]] + 24 <= length <= 3 + s2k + _PGP_AEAD_IV[body[2]] + 48
+    if ver == 6:                                    # RFC 9580
+        if len(body) < 6 or body[2] not in _PGP_SYM or body[3] not in _PGP_AEAD_IV:
+            return False
+        s2k = _pgp_s2k(body, 5, argon2=True)
+        iv = _PGP_AEAD_IV[body[3]]
+        return (s2k is not None and body[4] == s2k and body[1] == 3 + s2k + iv
+                and 2 + body[1] + 24 <= length <= 2 + body[1] + 48)
+    return False
+
+
+def _pgp_pkesk(body: bytes, length: int) -> bool:
+    """Public-key encrypted session key packet (tag 1), versions 3 and 6."""
+    ver = body[0]
+    if ver == 3:                                    # key ID (8), algorithm, key material
+        at = 10
+        if len(body) <= at or body[9] not in _PGP_PK_ENCRYPT:
+            return False
+        algo = body[9]
+    elif ver == 6:                                  # RFC 9580: [key version + fingerprint]
+        n = body[1] if len(body) > 1 else -1
+        if n not in (0, 21, 33) or (n and len(body) <= 2) or (n and body[2] != (4 if n == 21 else 6)):
+            return False
+        at = 2 + n + 1
+        if len(body) < at or body[at - 1] not in _PGP_PK_ENCRYPT:
+            return False
+        algo = body[at - 1]
+    else:
         return False
-    version = head[1 + lenlen]
-    return (tag == 1 and version in (3, 6)) or (tag == 3 and version in (4, 5, 6))
+    if algo in (25, 26):                            # X25519 / X448: fixed-size point
+        # then a 1-byte size and the AES-wrapped key (24, 32 or 40 bytes), which
+        # v3 prefixes with the cleartext symmetric algorithm
+        wrapped = {24, 32, 40} if ver == 6 else {25, 33, 41}
+        point = 32 if algo == 25 else 56
+        if length not in {at + point + 1 + n for n in wrapped}:
+            return False
+        return len(body) <= at + point or at + point + 1 + body[at + point] == length
+    first = _pgp_mpi(body, at, length)
+    if first is None:
+        return False
+    if first < 0:
+        return True                                 # ran past the sample; what we saw holds
+    if algo in (1, 2):                              # RSA: exactly one MPI
+        return length == at + first
+    if algo == 16:                                  # Elgamal: two MPIs, both modulo p,
+        if abs(length - at - 2 * first) > 8:        # so about the same size
+            return False
+        second = _pgp_mpi(body, at + first, length)
+        return second is not None and (second < 0 or length == at + first + second)
+    # ECDH: an elliptic-curve point (native 0x40 or uncompressed 0x04 form),
+    # then the AES-wrapped key with a 1-byte size
+    bits = int.from_bytes(body[at:at + 2], "big")
+    if bits not in _PGP_ECDH_POINTS or (at + 2 < len(body) and body[at + 2] != _PGP_ECDH_POINTS[bits]):
+        return False
+    if len(body) <= at + first:
+        return length > at + first + 1
+    return length == at + first + 1 + body[at + first]
+
+
+def is_openpgp_message(head: bytes) -> bool:
+    """A binary OpenPGP message: it starts with a public-key (tag 1) or
+    symmetric-key (tag 3) encrypted session key packet whose fields hold: a valid
+    version, a known algorithm, a well-formed string-to-key or key material, and
+    a body length that matches them. When the whole first packet fits in `head`,
+    the next packet must be another key packet or the encrypted data.
+
+    Validating the structure (not just one byte) keeps a fake prefix from hiding
+    ransomware output. Before 2026-12-13 only the tag and version were checked,
+    and about 1 random buffer in 2,000 passed; now no random buffer passes in
+    10 million (tests/test_encrypted_containers.py)."""
+    pkt = _pgp_packet(head, 0)
+    if pkt is None:
+        return False
+    tag, start, length = pkt
+    if tag not in (1, 3) or length < 4:
+        return False
+    body = head[start:start + length]
+    if not (_pgp_pkesk(body, length) if tag == 1 else _pgp_skesk(body, length)):
+        return False
+    nxt = start + length
+    if nxt < len(head):                             # the next packet's tag is in its first byte
+        b0 = head[nxt]
+        return bool(b0 & 0x80) and (b0 & 0x3F if b0 & 0x40 else (b0 >> 2) & 0x0F) in _PGP_AFTER_ESK
+    return True
 
 
 VAULT_EXTENSIONS = {"kdbx": frozenset({".kdbx", ".kdb"}),
@@ -282,6 +434,64 @@ def _is_zlib(h: _Head) -> bool:
     return len(r) >= 2 and r[0] == 0x78 and r[1] in (0x01, 0x5E, 0x9C, 0xDA) and _inflates(r)
 
 
+# Media containers (2026-12-15). Their bodies are compressed audio/video and
+# read as random, so without these a copied clip looked like ransomware output
+# to the runtime guard (#134's video-copy trace). Each test checks a structure,
+# not just a magic number, so random bytes match far less often than 1 in 2**32.
+_ISO_FIRST_BOXES = (b"ftyp", b"moov", b"mdat", b"free", b"skip", b"wide", b"pnot")
+_EBML_DOCTYPES = (b"webm", b"matroska")
+
+
+def _is_isobmff(h: _Head) -> bool:
+    """MP4, MOV, M4A, 3GP, HEIF/AVIF: a first box with a sane size and a known
+    type; `ftyp` also needs a printable major brand."""
+    r = h.raw
+    if len(r) < 12:
+        return False
+    size, kind = int.from_bytes(r[:4], "big"), r[4:8]
+    if kind not in _ISO_FIRST_BOXES or not (size == 1 or 8 <= size):
+        return False
+    if kind == b"ftyp":
+        return 16 <= size <= 4096 and all(0x20 <= c < 0x7F for c in r[8:12])
+    return True
+
+
+def _is_ebml_media(h: _Head) -> bool:
+    """WebM / Matroska: the EBML magic and a DocType element naming one of them
+    in the header."""
+    r = h.raw
+    if not r.startswith(b"\x1a\x45\xdf\xa3"):
+        return False
+    window = r[4:80]
+    i = window.find(b"\x42\x82")
+    while i >= 0:
+        if i + 2 < len(window) and window[i + 2] & 0x80:
+            n = window[i + 2] & 0x7F
+            if window[i + 3:i + 3 + n] in _EBML_DOCTYPES:
+                return True
+        i = window.find(b"\x42\x82", i + 1)
+    return False
+
+
+def _is_ogg(h: _Head) -> bool:
+    """Ogg (Vorbis, Opus, Theora, FLAC in Ogg): version 0, beginning of stream."""
+    r = h.raw
+    return len(r) >= 27 and r[:5] == b"OggS\x00" and r[5] & 0x02 == 0x02
+
+
+def _is_flac(h: _Head) -> bool:
+    """Native FLAC: the magic, then a STREAMINFO block of 34 bytes."""
+    r = h.raw
+    return len(r) >= 8 and r[:4] == b"fLaC" and r[4] & 0x7F == 0 and r[5:8] == b"\x00\x00\x22"
+
+
+def _is_id3(h: _Head) -> bool:
+    """MP3 (and others) behind an ID3v2 tag: version 2 to 4, syncsafe size."""
+    r = h.raw
+    return (len(r) >= 10 and r[:3] == b"ID3" and 2 <= r[3] <= 4 and r[4] < 0xFF
+            and all(c < 0x80 for c in r[6:10]))
+
+
 def _mostly_printable(h: _Head) -> bool:
     sample = h.raw[:4096]
     printable = sum(1 for b in sample if 32 <= b < 127 or b in (9, 10, 13))
@@ -315,6 +525,12 @@ FORMAT_RULES: Tuple[Tuple[str, Callable[[_Head], bool]], ...] = (
     ("jpeg", _starts(b"\xff\xd8\xff")),
     ("gif", _starts(b"GIF87a", b"GIF89a")),
     ("webp", lambda h: h.raw[:4] == b"RIFF" and h.raw[8:12] == b"WEBP"),
+    ("isobmff", _is_isobmff),
+    ("matroska", _is_ebml_media),
+    ("ogg", _is_ogg),
+    ("flac", _is_flac),
+    ("id3", _is_id3),
+    ("riff-media", lambda h: h.raw[:4] == b"RIFF" and h.raw[8:12] in (b"WAVE", b"AVI ")),
     ("bmp", _is_bmp),
     ("zlib", _is_zlib),
     ("mht", lambda h: h.low.startswith(b"mime-version:")
@@ -593,6 +809,13 @@ class FileIntegrityAnalyzer:
             return res
 
         if not expected:
+            if partial_encryption.whole_text_encrypted(ext, fmt, head, looks_encrypted):
+                res.encrypted_likely = True
+                res.detail = (f"A '{ext}' text file whose content is statistically random - "
+                              f"consistent with ransomware encryption.")
+                return res
+            if self._partly_encrypted(path, fmt, ext, size, head, res):
+                return res
             res.detail = f"Detected format: {fmt} (extension '{ext}' not validated)."
             return res
 
@@ -604,6 +827,8 @@ class FileIntegrityAnalyzer:
                                  "Office document despite its extension.")
             if ext in IMAGE_EXTENSIONS:
                 self._check_image_tail(path, fmt, size, res)
+            if self._partly_encrypted(path, fmt, ext, size, head, res):
+                return res
             res.detail = res.notes[-1] if res.notes else f"Format signature OK ({fmt})."
             return res
 
@@ -619,6 +844,8 @@ class FileIntegrityAnalyzer:
             else:
                 res.notes.append(f"{fmt.upper()} content under '{ext}' - Office opens this "
                                  f"format natively (common for web exports).")
+            if self._partly_encrypted(path, fmt, ext, size, head, res):
+                return res
             res.detail = res.notes[-1]
             return res
 
@@ -637,6 +864,20 @@ class FileIntegrityAnalyzer:
         res.detail = (f"Content does not match its '{ext}' extension "
                       f"(expected {'/'.join(expected)}, found {fmt}).")
         return res
+
+    @staticmethod
+    def _partly_encrypted(path: Path, fmt: str, ext: str, size: int, head: bytes,
+                          res: IntegrityResult) -> bool:
+        """Header intact but sampled blocks further in are ciphertext (LockBit-style
+        intermittent encryption); see detectors/partial_encryption.py."""
+        reason = partial_encryption.check(path, fmt, ext, size, head, looks_random, image_end)
+        if not reason:
+            return False
+        res.encrypted_likely = True
+        res.notes.append(f"Partial/intermittent encryption: the {fmt.upper()} signature is "
+                         f"intact but {reason}.")
+        res.detail = res.notes[-1]
+        return True
 
     @staticmethod
     def _apple_metadata(path: Path, name: Optional[str], size: int) -> bool:

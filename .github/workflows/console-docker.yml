@@ -1,0 +1,97 @@
+name: console-docker
+
+# The central console as its own Docker deployment (docker-compose.console.yml):
+# one command installs it with a self-signed certificate, adds an agent, the
+# agent posts an alert over TLS, the admin reads it back, a run again keeps
+# the token, and --uninstall --purge leaves nothing behind.
+
+on:
+  pull_request:
+    paths:
+      - docker-compose.console.yml
+      - deploy/install-console.sh
+      - Dockerfile
+      - api/console.py
+      - core/rulepack.py
+      - api/limits.py
+      - requirements-server.lock
+      - .github/workflows/console-docker.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  console:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install, add an agent, post an alert, read it back, purge
+        run: |
+          set -euo pipefail
+          api=https://localhost:18766
+          ca=deploy/console-tls/cert.pem
+          deploy/install-console.sh --hostname localhost --port 18766
+          docker compose -f docker-compose.console.yml --env-file deploy/console.env ps
+          agent="$(deploy/install-console.sh --add-agent ci-agent | sed -n 's/^CONSOLE_TOKEN=//p')"
+          test -n "$agent"
+          admin="Authorization: Bearer $(cat deploy/console-secrets/admin_token)"
+          curl -fsS --cacert "$ca" "$api/health"; echo
+          curl -fsS --cacert "$ca" -H "Authorization: Bearer $agent" -H 'Content-Type: application/json' \
+            -d '{"alert_id":"ci-1","kind":"verdict","verdict":"High","risk_score":77,"file_path":"/tmp/x.docm","source":"aegis-sentinel"}' \
+            "$api/v1/events" | python3 -c 'import json,sys; r=json.load(sys.stdin); print(r); assert r["stored"]'
+          curl -fsS --cacert "$ca" -H "$admin" "$api/v1/agents" \
+            | python3 -c 'import json,sys; a=json.load(sys.stdin)["agents"]; print(a); assert [x["name"] for x in a] == ["ci-agent"]'
+          curl -fsS --cacert "$ca" -H "$admin" "$api/v1/events" \
+            | python3 -c 'import json,sys; e=json.load(sys.stdin)["events"]; assert len(e) == 1, e'
+          test "$(curl -sS -o /dev/null -w '%{http_code}' --cacert "$ca" -H "Authorization: Bearer $agent" "$api/v1/events")" = 401
+          echo "== signed rule packs: trust a publisher key, publish, an agent fetches it"
+          rpd="$RUNNER_TEMP/ci-rulepack"   # outside the build context: the key stays out of the image
+          mkdir -p "$rpd/rules"
+          printf 'rule CI_Pack_Marker { strings: $a = "AEGIS-CI-PACK" condition: $a }\n' > "$rpd"/rules/ci.yar
+          rp() { docker run --rm --user "$(id -u):$(id -g)" -v "$rpd:/work" --entrypoint python \
+                   aegis-sentinel:4.9.0 /app/tools/rulepack.py "$@"; }
+          rp keygen /work/keys
+          rp build /work/rules --version 2026.12.14 --out /work/pack.tar.gz
+          rp sign /work/pack.tar.gz --key /work/keys/rulepack_private.pem
+          pub="$(tr -d '[:space:]' < "$rpd"/keys/rulepack_public.txt)"
+          test "$(curl -sS -o /dev/null -w '%{http_code}' --cacert "$ca" -H "$admin" -H "X-Rulepack-Signature: $(cat "$rpd"/pack.tar.gz.sig)" \
+                  --data-binary @"$rpd"/pack.tar.gz "$api/v1/rulepacks")" = 503   # off until a key is trusted
+          deploy/install-console.sh --rulepack-key "$pub"
+          grep -q "AEGIS_CONSOLE_RULEPACK_PUBLIC_KEYS=$pub" deploy/console.env
+          deploy/install-console.sh --publish-rulepack "$rpd"/pack.tar.gz
+          if deploy/install-console.sh --publish-rulepack "$rpd"/pack.tar.gz; then echo "same version published twice"; exit 1; fi
+          curl -fsS --cacert "$ca" -H "Authorization: Bearer $agent" "$api/v1/rulepacks/latest" \
+            | python3 -c 'import json,sys; r=json.load(sys.stdin); print(r); assert r["version"] == "2026.12.14"'
+          curl -fsS --cacert "$ca" -H "Authorization: Bearer $agent" -D "$rpd"/headers -o "$rpd"/got.tar.gz "$api/v1/rulepacks/2026.12.14"
+          cmp "$rpd"/got.tar.gz "$rpd"/pack.tar.gz
+          grep -qi "^x-rulepack-signature: $(cat "$rpd"/pack.tar.gz.sig)" "$rpd"/headers
+          test "$(curl -sS -o /dev/null -w '%{http_code}' --cacert "$ca" -H "Authorization: Bearer $agent" -H "X-Rulepack-Signature: x" \
+                  --data-binary @"$rpd"/pack.tar.gz "$api/v1/rulepacks")" = 401   # agents cannot publish
+          echo "== the container runs as uid 10004 with a read-only root"
+          test "$(docker compose -f docker-compose.console.yml --env-file deploy/console.env exec -T console id -u)" = 10004
+          cid="$(docker compose -f docker-compose.console.yml --env-file deploy/console.env ps -q console)"
+          test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}}' "$cid")" = "true [ALL]"
+          echo "== a second run keeps the token, the database and the settings"
+          token="$(cat deploy/console-secrets/admin_token)"
+          deploy/install-console.sh
+          test "$(cat deploy/console-secrets/admin_token)" = "$token"
+          grep -q AEGIS_CONSOLE_PORT=18766 deploy/console.env && grep -q AEGIS_CONSOLE_HOSTNAME=localhost deploy/console.env
+          curl -fsS --cacert "$ca" -H "$admin" "$api/v1/agents" \
+            | python3 -c 'import json,sys; assert len(json.load(sys.stdin)["agents"]) == 1'
+          grep -q "AEGIS_CONSOLE_RULEPACK_PUBLIC_KEYS=$pub" deploy/console.env
+          curl -fsS --cacert "$ca" -H "$admin" "$api/v1/rulepacks" \
+            | python3 -c 'import json,sys; assert [p["version"] for p in json.load(sys.stdin)["rulepacks"]] == ["2026.12.14"]'
+          echo "== remove everything"
+          deploy/install-console.sh --uninstall --purge --yes
+          test ! -e deploy/console-secrets && test ! -e deploy/console-tls && test ! -e deploy/console.env
+          test -z "$(docker ps -aq --filter label=com.docker.compose.project=aegis-console)"
+          test -z "$(docker volume ls -q --filter name=aegis-console_console-data)"
+      - name: Logs on failure
+        if: failure()
+        run: |
+          test -f deploy/console.env && docker compose -f docker-compose.console.yml --env-file deploy/console.env ps -a || true
+          test -f deploy/console.env && docker compose -f docker-compose.console.yml --env-file deploy/console.env logs --no-color --tail 200 || true

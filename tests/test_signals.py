@@ -56,4 +56,5 @@ def test_changed_since_reports_only_new_values():
 def test_every_layer_has_a_scorer_in_report_order():
     names = [f.__name__ for f in SCORERS]
     assert names[:4] == ["_local_db", "_yara", "_fuzzy", "_macro"]
-    assert names[-1] == "_llm" and len(names) == len(set(names))
+    # detector plugins (engine/plugins.py) come after every built-in layer
+    assert names[-2:] == ["_llm", "_plugins"] and len(names) == len(set(names))

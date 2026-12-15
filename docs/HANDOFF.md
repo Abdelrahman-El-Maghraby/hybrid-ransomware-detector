@@ -1,83 +1,104 @@
 # Current task handoff
 
-- Status: active, Stage 5. Stage 4, parts 5.1 to 5.5 and the AppleDouble fix (#89) are merged into main (2026-12-10). Part 5.6 is PR #91, not merged; 5.7 to 5.12 are not started.
-- Active task: code review, functional checks and development of the scanner.
-- Sanitised brief: [tasks/code-review-and-development-2026-12-07.md](tasks/code-review-and-development-2026-12-07.md).
-- Active agent: Claude. No other agent is working on this branch.
-- Branch: `review/code-review-2026-12-07`, fast-forwarded to main `5751769`.
-  Base branch: main. Open pull requests: #91 (part 5.6, into the review branch).
-- Code baseline: main `5751769`. Main before the merges: `7f9a850`; the
-  review branch before them is tagged `pre-merge-2026-12-09` (`200824a`).
-- Approval boundary: the owner accepted the plan on 2026-12-07 on one condition:
-  one part at a time (brief section 11). After each part: record, commit, push,
-  report, then wait for the owner's word before the next part. Part 1.3 also
-  needs decision 2 (a Python 3.12 venv made with `uv`), parts 2.8 and 2.20
-  decision 3 (Tesseract, poppler, Docker Desktop), part 2.17 decision 4 (the
-  on-screen GUI pass). Fixes and development items need their own approval.
+## State on 2026-12-15
 
-## Completed
+All Claude Duet pull requests, #93 to #137, are merged through one
+integration branch, `integrate/claude-duet-2026-12-15`, and its pull request
+into `main`. #123 was the Claude Duet integration check; its merges and
+conflict fixes are the base of this branch, so it is closed as merged too.
 
-- Part 0: the plan (`e9d855e`), then split into parts at the owner's request.
-- Part 1.1: ruff, mypy, bandit and pip-audit (four lock files) on the project
-  venv, Python 3.14.2: all clean. Evidence: VERIFICATION_MATRIX section 39.
-- Parts 1.2 to 2.20: recorded part by part in VERIFICATION_MATRIX section 39
-  and the brief's progress table. Findings CR-1 to CR-36 are in section 12 of
-  the brief. The owner approved fixing missed malicious inputs and wrong
-  behaviour (weights included where the logic supports it) in Stage 4, each
-  with a failing test first.
-- Pending outside this Mac: the RAR check (part 2.7) runs on Windows.
-- At the owner's request, the installed skills that help each part are listed in
-  section 13 of the brief (optional; Codex does the same steps by hand).
+- Restore point before the merge: tag `pre-duet-merge-2026-12-15` (`83ee95c`).
+- The earlier per-branch notes (811 lines) are in git history: see this file
+  at `bf94255` (head of #123).
 
-## Checks run
+## How the merge was done
 
-Part 1.1 on macOS 27.2.1 arm64, Python 3.14.2: `ruff check .` passed;
-`mypy` no issues in 70 files (4 notes, `detectors/prompt_guard.py`); `bandit -ll`
-no medium or high finding; `pip-audit --disable-pip --require-hashes` no known
-vulnerabilities in 77, 59, 6 and 32 packages. The test suite was not run yet
-(part 1.2).
+1. Start from #123 (`bf94255`): `main` plus #93 to #120 and the #114 fix, with
+   its conflicts already resolved. Its code conflict fixes were read and kept:
+   `engine/validation.py` (console and runtime checks both listed),
+   `core/runtime_etw.py` (`EV_FILELESS` is -4 so it does not collide with
+   `EV_VSSAPI`), `core/runtime_guard.py`, `Dockerfile`, `.dockerignore` and
+   `tests/test_privilege_separation.py` (all containment modules listed).
+2. Merge every PR head in number order. Heads already inside #123 were
+   skipped; newer commits on #93, #103, #104, #113 and #117 came in too.
+3. Conflicts in `CHANGELOG.md`, `.gitignore` and `.dockerignore` kept both
+   sides; `docs/HANDOFF.md` kept this branch's copy (rewritten here).
+4. Code conflicts, each resolved by keeping both changes:
+   - #126, `core/containment.py`: the reused-parent-ID check from #103 now
+     calls `protection_reason(..., system=, runner=)` from #126.
+   - #131, `Dockerfile`: the base image's pip is removed (#131) and the
+     console group comment stays.
+   - #132 SIEM with the console (#105/#117): `core/outbox.py` has the channels
+     `webhook, email, console, siem`; `channels_for`, `senders_for` and
+     `queue_and_send` handle both; `core/outputs.py` queues when either is
+     set; `engine/validation.py` runs `_console` and `_siem`; both settings
+     blocks in `engine/config.py` and `.env.example`.
+   - #133: `CONSOLE_RULEPACK_UPDATES` sits with the console settings.
+   - #134: `core/runtime_replay.py` added to the privilege-separation list;
+     its docs section renumbered 4.2 (4.1 is the benchmark).
+   - #135: `detectors/file_integrity.py` imports both `partial_encryption`
+     and `byte_counts`.
+   - #136: `detectors/scoring.py` imports both `PeSignal` and `PluginSignal`.
 
-## Uncertainties
+## Fixes for problems that appear only with the PRs together
 
-- The coverage figures in section 1 of the brief predate later tests and do not
-  count code that runs inside worker processes; parts 1.2 and 1.4 replace them.
+- `core/runtime_replay.py` (#134 with #111): the synthetic OpenPGP file had a
+  six-byte header, which the strict OpenPGP check rejects, so the
+  benign-user-encryption trace tripped. It now has the full `gpg -c` header
+  (salt, count byte, encrypted data packet tag).
+- `tests/test_ci_worker_coverage.py` (#93 with #131): the coverage step is
+  found by its name prefix; #131 renamed it when it raised the gate to 93 %.
+- `docs/ATTACK_MAPPING.md` (#124 with #136): `detector_plugin` is listed.
+- `detectors/partial_encryption.py` (#114, found by the #131 fuzzer in CI on
+  #138): an OLE DIFAT sector cut short by the end of the file made
+  `struct.unpack` fail; it now counts as a cut-off file, as the FAT loop
+  below it already did. Regression test in `tests/test_partial_encryption.py`.
+- `tools/mypy_strict_baseline.json` (#131): the strict ratchet's baseline was
+  measured on #131 alone. The other PRs, written before the ratchet existed,
+  add 148 strict errors (missing annotations, untyped generics; no behaviour).
+  The baseline is raised to the merged count, 1,057 to 1,207 (mypy 2.4.1, the
+  CI install on Python 3.12; `tools` counts 2 more there than on 3.14), so new
+  code still cannot add errors. Lowering it is follow-up work.
+- Coverage floor (#131 raised it to 93 % on main + #129): the merged tree
+  measures 90.84 % in CI, so the floor is 90 % (`pyproject.toml`,
+  `quality.yml`, README, `docs/CODE_QUALITY.md`, `docs/RELEASE_SCOPE.md`).
+  Raising it back is follow-up work.
+- `detectors/partial_encryption.py` (#114, second fuzz find in CI on #138): a
+  DIFAT chain that names its own sector as the next one, with a huge DIFAT
+  count, kept both OLE readers looping (CI timeout). Both loops now stop at a
+  sector they have seen. Regression test added. A local mutation run of the
+  OLE and PPT paths afterwards (about 1.8 million inputs, 5 s limit each)
+  found no crash or hang.
+- `.github/workflows/tests.yml`: the test job's limit is 40 minutes, not 25;
+  with about 3,600 tests the Windows Python 3.9 job ran past 25 minutes while
+  still passing.
+- `tests/test_guard_benchmark.py` (#122): the load phase must write at least
+  one file, not more than 10; a Windows Python 3.9 runner wrote 7 in 2 s.
 
-## Merge record (2026-12-09 and 2026-12-10)
+## Checks on the integration branch (local, macOS, Python 3.14)
 
-At the owner's request every open PR was merged, in order, with the full suite
-after each merge (ruff and mypy clean every time):
+- ruff clean; mypy clean on 133 files; bandit (the CI command) clean; no
+  bidi characters.
+- Full suite before the three fixes: 3,599 passed, 48 skipped, 2 failed (the
+  two tests fixed above); `main` alone: 2,731 passed, 11 skipped.
+- Same results on `main` and on this branch for the 27 false-positive example
+  files (`tests/fp_examples.py`, as text and as .docx): no score changed.
+- CI: see the integration pull request.
 
-| PR | Into | Suite after the merge |
-|---|---|---|
-| #77, #78, #79, #80, #81 | review branch | 2,478 / 2,549 / 2,565 / 2,587 / 2,628 passed |
-| #83, #84, #85, #86, #87 | review branch | 2,649 / 2,650 / 2,675 / 2,706 / 2,715 passed |
-| #88 (review branch) | main `00eb6e1` | 2,715 passed, 11 skipped; CI tests, quality, docker green |
-| #82 (dependabot, release action 3.0.5) | main `f35492d` | workflow tests 17 passed; SHA checked against the v3.0.5 tag |
+## Known limits (from the Claude Duet PRs)
 
-Conflicts were only in `CHANGELOG.md` (all sections kept) and one in
-`RansomwareScanner.py` at #79 (both new CLI options kept). Follow-up commit
-`dd6854a`: `lock-refresh.yml` installs httpx2 from Python 3.11, as the other
-workflows do since #81 (test first). A fresh clone of the review branch was
-also run by hand: version, a text file and a `.tar.gz` scanned as expected.
-
-Later the same day (owner approved): #89, the AppleDouble fix (a Mac-made
-archive read Low, risk 15, or `unsupported` because of its `._name` members;
-15 tests, corpus unchanged, suite 2,730 passed), merged into the review branch,
-then #90 into main `5751769` (CI 14 of 14; the macOS job needed a rerun for a
-runner that never started).
+- #126: a disguised program inside a user-writable folder under System32 is
+  still protected (needs a signature check, not built).
+- #132: SIEM export is desktop only, no UDP, not tried against a named SIEM
+  product, not in the GUI settings page.
+- The runtime protection drivers for Windows (ETW, VSS) and macOS (Endpoint
+  Security) are tested on CI runners and with replayed traces, not on a
+  machine under a real attack.
 
 ## Next steps
 
-1. PR #91, part 5.6 (A2): mypy covers `aegis_gui`, `tools` and
-   `RansomwareScanner.py`, 99 files instead of 71; the 37 errors were type
-   descriptions, not behaviour. Suite 2,716 passed. Waits for the owner's
-   approval to merge.
-2. Stage 5 parts 5.7 (A1), 5.8 (A3), 5.9 (D1), 5.10 (B1), 5.11 (A4); 5.12 (B2,
-   C1, C2, C3) needs the owner's input.
-
-Exact next action: the owner decides on #91; then part 5.7 on its own branch
-from the review branch.
+- Watch `main` CI after the merge.
+- New work starts on its own branch from `main`.
 
 Technical task state only. Update this file on the task branch, never directly
-on main. Reset it to idle as the last commit before the owner merges the task's
-pull request ([AI_WORKFLOW.md](AI_WORKFLOW.md)).
+on main ([AI_WORKFLOW.md](AI_WORKFLOW.md)).

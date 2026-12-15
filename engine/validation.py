@@ -62,6 +62,14 @@ NUMBERS: Dict[str, Tuple[str, Optional[float], Optional[float]]] = {
     "watch_settle_seconds": ("WATCH_SETTLE_SECONDS", 0.2, 3_600),
     "watch_max_queue": ("WATCH_MAX_QUEUE", 1, 1_000_000),
     "watch_retry_minutes": ("WATCH_RETRY_MINUTES", 0.1, 1_440),
+    "runtime_guard_window_seconds": ("RUNTIME_GUARD_WINDOW_SECONDS", 1, 600),
+    "runtime_guard_encrypted_files": ("RUNTIME_GUARD_ENCRYPTED_FILES", 2, 10_000),
+    "runtime_guard_note_files": ("RUNTIME_GUARD_NOTE_FILES", 1, 10_000),
+    "runtime_fileless_interval": ("RUNTIME_FILELESS_INTERVAL", 0.1, 60),
+    "recovery_max_mb": ("RECOVERY_MAX_MB", 16, 1_048_576),
+    "recovery_max_file_mb": ("RECOVERY_MAX_FILE_MB", 1, 4096),
+    "recovery_versions": ("RECOVERY_VERSIONS", 1, 100),
+    "console_heartbeat_minutes": ("CONSOLE_HEARTBEAT_MINUTES", 1, 1_440),
     "cloud_spool_days": ("CLOUD_SPOOL_DAYS", 1, 365),
     "cloud_spool_max_mb": ("CLOUD_SPOOL_MAX_MB", 1, 1_048_576),
 }
@@ -72,13 +80,21 @@ CHOICES: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "llm_provider": ("LLM_PROVIDER", ("auto", "ollama", "openai", "none")),
     "sandbox_submit": ("SANDBOX_SUBMIT", ("suspicious", "all")),
     "webhook_min_verdict": ("WEBHOOK_MIN_VERDICT", VERDICTS),
+    "console_min_verdict": ("CONSOLE_MIN_VERDICT", VERDICTS),
     "auto_quarantine": ("AUTO_QUARANTINE", ("", "off", "medium", "high", "critical")),
     "canary_contain_mode": ("CANARY_CONTAIN_MODE", ("suspend", "terminate")),
+    "runtime_guard_mode": ("RUNTIME_GUARD_MODE", ("suspend", "terminate")),
+    "runtime_guard_source": ("RUNTIME_GUARD_SOURCE", ("auto", "fanotify", "etw", "endpointsecurity", "fsevents", "watchdog")),
     "smtp_security": ("SMTP_SECURITY", ("tls", "starttls")),         # no plaintext option
     "alert_email_min_verdict": ("ALERT_EMAIL_MIN_VERDICT", VERDICTS),
+    "siem_min_verdict": ("SIEM_MIN_VERDICT", VERDICTS),
+    "siem_format": ("SIEM_FORMAT", ("ecs", "cef")),
+    "siem_syslog_facility": ("SIEM_SYSLOG_FACILITY", ("local0", "local1", "local2", "local3",
+                                                      "local4", "local5", "local6", "local7",
+                                                      "user", "daemon", "auth", "security")),
 }
 
-URLS = {"ollama_host": "OLLAMA_HOST", "webhook_url": "WEBHOOK_URL",
+URLS = {"ollama_host": "OLLAMA_HOST", "webhook_url": "WEBHOOK_URL", "console_url": "CONSOLE_URL",
         "sandbox_url": "SANDBOX_URL", "chatgpt_api_url": ""}
 
 
@@ -150,9 +166,75 @@ def _urls(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> Non
                         "verify that alerts come from this scanner")
 
 
+def _console(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> None:
+    """Central console agent (core/console_client.py): HTTPS, a token, desktop."""
+    url = str(cfg.get("console_url") or "").strip()
+    token = str(cfg.get("console_token") or "")
+    if not url and not token:
+        return
+    if not url or not token:
+        errors.append("CONSOLE_URL and CONSOLE_TOKEN go together (the token comes from "
+                      "`aegis-console add-agent` on the console)")
+        return
+    if url.lower().startswith("http://") and not _is_local(url):
+        errors.append("CONSOLE_URL uses plain http to a remote host: the agent token and "
+                      "the alerts would travel unencrypted; use https")
+    if _with_intel(cfg):
+        errors.append("CONSOLE_URL is a desktop setting; the Docker edition has no route "
+                      "to the console yet")
+    if any(ch.isspace() or not ch.isprintable() for ch in token):
+        errors.append("CONSOLE_TOKEN contains spaces or control characters")
+    ca = str(cfg.get("console_ca_file") or "").strip()
+    cert = str(cfg.get("console_client_cert") or "").strip()
+    key = str(cfg.get("console_client_key") or "").strip()
+    for name, path in (("CONSOLE_CA_FILE", ca), ("CONSOLE_CLIENT_CERT", cert),
+                       ("CONSOLE_CLIENT_KEY", key)):
+        if path and not os.path.isfile(path):
+            errors.append(f"{name}: no such file {path}")
+    if key and not cert:
+        errors.append("CONSOLE_CLIENT_KEY is set without CONSOLE_CLIENT_CERT")
+    if cfg.get("console_rulepack_updates") and not [
+            k for k in (cfg.get("rulepack_public_keys") or []) if str(k).strip()]:
+        errors.append("CONSOLE_RULEPACK_UPDATES needs RULEPACK_PUBLIC_KEYS: a rule pack from "
+                      "the console is installed only if this machine trusts its signer")
+    if (ca or cert) and url.lower().startswith("http://"):
+        warnings.append("CONSOLE_CA_FILE / CONSOLE_CLIENT_CERT have no effect on a plain "
+                        "http CONSOLE_URL")
+
+
 def _is_local(url: str) -> bool:
     host = url.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0].lower()
     return host in ("localhost", "127.0.0.1", "::1", "[::1]")
+
+
+def _siem(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> None:
+    """SIEM export (core/siem.py): syslog over TLS or TCP, desktop only."""
+    url = str(cfg.get("siem_url") or "").strip()
+    if not url:
+        return
+    from core.siem import SiemError, parse_url
+    try:
+        scheme, host, _port = parse_url(url)
+    except SiemError as e:
+        errors.append(f"{e} (SIEM_URL={url!r})")
+        return
+    if scheme == "tcp" and host.lower() not in ("localhost", "127.0.0.1", "::1"):
+        warnings.append("SIEM_URL uses plain tcp to a remote host: alerts (file paths, "
+                        "hashes, verdicts) travel unencrypted; use tls://")
+    if _with_intel(cfg):
+        errors.append("SIEM_URL is a desktop setting; the Docker scan service has no route "
+                      "to a SIEM yet")
+    ca = str(cfg.get("siem_ca_file") or "").strip()
+    cert = str(cfg.get("siem_client_cert") or "").strip()
+    key = str(cfg.get("siem_client_key") or "").strip()
+    for name, path in (("SIEM_CA_FILE", ca), ("SIEM_CLIENT_CERT", cert),
+                       ("SIEM_CLIENT_KEY", key)):
+        if path and not os.path.isfile(path):
+            errors.append(f"{name}: no such file {path}")
+    if key and not cert:
+        errors.append("SIEM_CLIENT_KEY is set without SIEM_CLIENT_CERT")
+    if (ca or cert) and scheme == "tcp":
+        warnings.append("SIEM_CA_FILE / SIEM_CLIENT_CERT have no effect on a tcp:// SIEM_URL")
 
 
 def _canary(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> None:
@@ -235,6 +317,85 @@ def _watch(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> No
     for d in dirs:
         if not os.path.isdir(d):
             warnings.append(f"WATCH_DIRS: {d} is not a folder (not watched)")
+
+
+def _runtime_guard(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> None:
+    """Runtime protection (core/runtime_guard.py): desktop only, like containment."""
+    if not cfg.get("runtime_guard"):
+        return
+    production = str(cfg.get("profile") or "").strip().lower() == "production"
+    if _with_intel(cfg) or production:
+        errors.append("RUNTIME_GUARD suspends or kills processes on the host; it is part of "
+                      "the desktop builds only, outside the Docker edition and the production "
+                      "profile")
+        return
+    from core.folder_watch import split_dirs
+    dirs = split_dirs(cfg.get("runtime_guard_dirs")) or split_dirs(cfg.get("watch_dirs"))
+    if not dirs:
+        errors.append("RUNTIME_GUARD is on but there is no folder to watch: set "
+                      "RUNTIME_GUARD_DIRS (or WATCH_DIRS)")
+    for d in dirs:
+        if not os.path.isdir(d):
+            warnings.append(f"RUNTIME_GUARD_DIRS: {d} is not a folder (not watched)")
+    source = str(cfg.get("runtime_guard_source") or "auto").lower()
+    root = hasattr(os, "geteuid") and os.geteuid() == 0
+    try:
+        from core.runtime_etw import is_admin
+    except ImportError:                       # server image: no runtime protection
+        def is_admin() -> bool:
+            return False
+    win_admin = sys.platform == "win32" and is_admin()
+    if source == "fanotify" and not (sys.platform.startswith("linux") and root):
+        errors.append("RUNTIME_GUARD_SOURCE=fanotify needs Linux and root (CAP_SYS_ADMIN)")
+    elif source == "etw" and not win_admin:
+        errors.append("RUNTIME_GUARD_SOURCE=etw needs Windows and administrator rights")
+    elif source in ("fsevents", "endpointsecurity") and sys.platform != "darwin":
+        errors.append(f"RUNTIME_GUARD_SOURCE={source} needs macOS")
+    elif source == "endpointsecurity" and not root:
+        errors.append("RUNTIME_GUARD_SOURCE=endpointsecurity needs root, Apple's Endpoint "
+                      "Security entitlement and Full Disk Access "
+                      "(docs/MACOS_ENDPOINT_SECURITY.md)")
+    elif sys.platform == "darwin" and source in ("auto", "fsevents"):
+        warnings.append("Runtime protection on macOS: when the Endpoint Security helper is not "
+                        "installed and entitled, "
+                        "writers are found by sampling (FSEvents and libproc), best effort, "
+                        "and observe-only" + ("" if root else "; without root only your own "
+                                              "processes are seen")
+                        + " (docs/RUNTIME_PROTECTION.md)")
+    elif source != "watchdog" and not (sys.platform.startswith("linux") and root) \
+            and not win_admin:
+        warnings.append("Runtime protection without fanotify (Linux as root) or ETW (Windows as "
+                        "administrator): processes are "
+                        "found from file events and open files, best effort; a fast "
+                        "encryptor can be missed (docs/RUNTIME_PROTECTION.md)")
+    for a in (n.strip().lower() for n in str(cfg.get("runtime_guard_response") or "").split(",")):
+        if a:
+            from core.response import ACTIONS
+            if a not in ACTIONS:
+                errors.append(f"RUNTIME_GUARD_RESPONSE has an unknown action {a!r}; known: "
+                              f"{', '.join(ACTIONS)}")
+
+
+
+def _recovery(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> None:
+    """File recovery store (core/recovery.py): fed by runtime protection."""
+    if not cfg.get("recovery_store"):
+        return
+    if not cfg.get("runtime_guard"):
+        warnings.append("RECOVERY_STORE is on but RUNTIME_GUARD is off: nothing feeds the "
+                        "store, so no copies are kept")
+        return
+    from core.folder_watch import split_dirs
+    store = os.path.realpath(str(cfg.get("recovery_dir") or ""))
+    for d in split_dirs(cfg.get("runtime_guard_dirs")) or split_dirs(cfg.get("watch_dirs")):
+        real = os.path.realpath(d)
+        if store == real or store.startswith(real.rstrip(os.sep) + os.sep):
+            errors.append(f"RECOVERY_DIR is inside the protected folder {d}: ransomware "
+                          "walking that folder would reach the copies; put it elsewhere")
+    if not (hasattr(os, "geteuid") and os.geteuid() == 0):
+        warnings.append("The recovery store belongs to the same user as the files it "
+                        "protects: ransomware running as that user can delete it too "
+                        "(docs/RUNTIME_PROTECTION.md section 7)")
 
 
 _BUCKET = r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
@@ -438,6 +599,28 @@ def _intel(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> No
 
 
 Check = Callable[[Mapping[str, Any], List[str], List[str]], None]
-CHECKS: Tuple[Check, ...] = (_numbers, _choices, _urls, _canary, _imap, _email, _watch, _cloud,
+CHECKS: Tuple[Check, ...] = (_numbers, _choices, _urls, _console, _siem, _canary, _imap, _email,
+                             _watch, _runtime_guard, _recovery, _cloud,
                              _sandbox_wait,
                              _paths, _conflicts, _worker_memory, _profile, _intel)
+
+
+def _plugins(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> None:
+    """Detector plugins (engine/plugins.py): valid names and a points value the
+    statistical category can hold. Whether a plugin is installed is checked when
+    the scanner loads it (a missing one is a warning there, not a start-up error)."""
+    from engine.plugins import MAX_POINTS_LIMIT, NAME_RE, requested
+    for name in requested(dict(cfg)):
+        if not NAME_RE.match(name):
+            errors.append(f"PLUGINS: {name!r} is not a plugin name (lower-case letters, "
+                          "digits, '-' and '_', at most 40 characters)")
+    points = cfg.get("plugin_max_points", 0)
+    if isinstance(points, bool) or not isinstance(points, (int, float)) \
+            or not math.isfinite(points) or not 0 <= points <= MAX_POINTS_LIMIT:
+        errors.append(f"PLUGIN_MAX_POINTS={points!r} is out of range "
+                      f"(0..{MAX_POINTS_LIMIT:g})")
+    elif points > 0 and not requested(dict(cfg)):
+        warnings.append("PLUGIN_MAX_POINTS is set but PLUGINS lists no plugin")
+
+
+CHECKS = CHECKS + (_plugins,)

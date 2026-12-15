@@ -1,0 +1,121 @@
+{"about": "ETW records (Create, Write, Cleanup) of an encryptor, through the same FileWrites bookkeeping as the live source", "expect": "trip", "expect_pids": [4300], "max_lost": 10, "source": "etw", "trace": "etw-encryptor-fast"}
+{"content": "random", "event": "create", "object": 4096, "path": "Documents/report-000.docx", "pid": 4300, "process": "enc.exe", "t": 0.0}
+{"event": "write", "object": 4096, "pid": 4300, "process": "enc.exe", "t": 0.015}
+{"event": "cleanup", "object": 4096, "pid": 4300, "process": "enc.exe", "t": 0.03}
+{"content": "random", "event": "create", "object": 4104, "path": "Documents/budget-001.docx", "pid": 4300, "process": "enc.exe", "t": 0.05}
+{"event": "write", "object": 4104, "pid": 4300, "process": "enc.exe", "t": 0.065}
+{"event": "cleanup", "object": 4104, "pid": 4300, "process": "enc.exe", "t": 0.08}
+{"content": "random", "event": "create", "object": 4112, "path": "Documents/contract-002.docx", "pid": 4300, "process": "enc.exe", "t": 0.1}
+{"event": "write", "object": 4112, "pid": 4300, "process": "enc.exe", "t": 0.115}
+{"event": "cleanup", "object": 4112, "pid": 4300, "process": "enc.exe", "t": 0.13}
+{"content": "random", "event": "create", "object": 4120, "path": "Documents/thesis-003.docx", "pid": 4300, "process": "enc.exe", "t": 0.15}
+{"event": "write", "object": 4120, "pid": 4300, "process": "enc.exe", "t": 0.165}
+{"event": "cleanup", "object": 4120, "pid": 4300, "process": "enc.exe", "t": 0.18}
+{"content": "random", "event": "create", "object": 4128, "path": "Documents/invoice-004.docx", "pid": 4300, "process": "enc.exe", "t": 0.2}
+{"event": "write", "object": 4128, "pid": 4300, "process": "enc.exe", "t": 0.215}
+{"event": "cleanup", "object": 4128, "pid": 4300, "process": "enc.exe", "t": 0.23}
+{"content": "random", "event": "create", "object": 4136, "path": "Documents/minutes-005.docx", "pid": 4300, "process": "enc.exe", "t": 0.25}
+{"event": "write", "object": 4136, "pid": 4300, "process": "enc.exe", "t": 0.265}
+{"event": "cleanup", "object": 4136, "pid": 4300, "process": "enc.exe", "t": 0.28}
+{"content": "random", "event": "create", "object": 4144, "path": "Documents/plan-006.docx", "pid": 4300, "process": "enc.exe", "t": 0.3}
+{"event": "write", "object": 4144, "pid": 4300, "process": "enc.exe", "t": 0.315}
+{"event": "cleanup", "object": 4144, "pid": 4300, "process": "enc.exe", "t": 0.33}
+{"content": "random", "event": "create", "object": 4152, "path": "Documents/notes-007.docx", "pid": 4300, "process": "enc.exe", "t": 0.35}
+{"event": "write", "object": 4152, "pid": 4300, "process": "enc.exe", "t": 0.365}
+{"event": "cleanup", "object": 4152, "pid": 4300, "process": "enc.exe", "t": 0.38}
+{"content": "random", "event": "create", "object": 4160, "path": "Documents/letter-008.docx", "pid": 4300, "process": "enc.exe", "t": 0.4}
+{"event": "write", "object": 4160, "pid": 4300, "process": "enc.exe", "t": 0.415}
+{"event": "cleanup", "object": 4160, "pid": 4300, "process": "enc.exe", "t": 0.43}
+{"content": "random", "event": "create", "object": 4168, "path": "Documents/slides-009.docx", "pid": 4300, "process": "enc.exe", "t": 0.45}
+{"event": "write", "object": 4168, "pid": 4300, "process": "enc.exe", "t": 0.465}
+{"event": "cleanup", "object": 4168, "pid": 4300, "process": "enc.exe", "t": 0.48}
+{"content": "random", "event": "create", "object": 4176, "path": "Documents/photo-010.docx", "pid": 4300, "process": "enc.exe", "t": 0.5}
+{"event": "write", "object": 4176, "pid": 4300, "process": "enc.exe", "t": 0.515}
+{"event": "cleanup", "object": 4176, "pid": 4300, "process": "enc.exe", "t": 0.53}
+{"content": "random", "event": "create", "object": 4184, "path": "Documents/scan-011.docx", "pid": 4300, "process": "enc.exe", "t": 0.55}
+{"event": "write", "object": 4184, "pid": 4300, "process": "enc.exe", "t": 0.565}
+{"event": "cleanup", "object": 4184, "pid": 4300, "process": "enc.exe", "t": 0.58}
+{"content": "random", "event": "create", "object": 4192, "path": "Documents/report-012.docx", "pid": 4300, "process": "enc.exe", "t": 0.6}
+{"event": "write", "object": 4192, "pid": 4300, "process": "enc.exe", "t": 0.615}
+{"event": "cleanup", "object": 4192, "pid": 4300, "process": "enc.exe", "t": 0.63}
+{"content": "random", "event": "create", "object": 4200, "path": "Documents/budget-013.docx", "pid": 4300, "process": "enc.exe", "t": 0.65}
+{"event": "write", "object": 4200, "pid": 4300, "process": "enc.exe", "t": 0.665}
+{"event": "cleanup", "object": 4200, "pid": 4300, "process": "enc.exe", "t": 0.68}
+{"content": "random", "event": "create", "object": 4208, "path": "Documents/contract-014.docx", "pid": 4300, "process": "enc.exe", "t": 0.7}
+{"event": "write", "object": 4208, "pid": 4300, "process": "enc.exe", "t": 0.715}
+{"event": "cleanup", "object": 4208, "pid": 4300, "process": "enc.exe", "t": 0.73}
+{"content": "random", "event": "create", "object": 4216, "path": "Documents/thesis-015.docx", "pid": 4300, "process": "enc.exe", "t": 0.75}
+{"event": "write", "object": 4216, "pid": 4300, "process": "enc.exe", "t": 0.765}
+{"event": "cleanup", "object": 4216, "pid": 4300, "process": "enc.exe", "t": 0.78}
+{"content": "random", "event": "create", "object": 4224, "path": "Documents/invoice-016.docx", "pid": 4300, "process": "enc.exe", "t": 0.8}
+{"event": "write", "object": 4224, "pid": 4300, "process": "enc.exe", "t": 0.815}
+{"event": "cleanup", "object": 4224, "pid": 4300, "process": "enc.exe", "t": 0.83}
+{"content": "random", "event": "create", "object": 4232, "path": "Documents/minutes-017.docx", "pid": 4300, "process": "enc.exe", "t": 0.85}
+{"event": "write", "object": 4232, "pid": 4300, "process": "enc.exe", "t": 0.865}
+{"event": "cleanup", "object": 4232, "pid": 4300, "process": "enc.exe", "t": 0.88}
+{"content": "random", "event": "create", "object": 4240, "path": "Documents/plan-018.docx", "pid": 4300, "process": "enc.exe", "t": 0.9}
+{"event": "write", "object": 4240, "pid": 4300, "process": "enc.exe", "t": 0.915}
+{"event": "cleanup", "object": 4240, "pid": 4300, "process": "enc.exe", "t": 0.93}
+{"content": "random", "event": "create", "object": 4248, "path": "Documents/notes-019.docx", "pid": 4300, "process": "enc.exe", "t": 0.95}
+{"event": "write", "object": 4248, "pid": 4300, "process": "enc.exe", "t": 0.965}
+{"event": "cleanup", "object": 4248, "pid": 4300, "process": "enc.exe", "t": 0.98}
+{"content": "random", "event": "create", "object": 4256, "path": "Documents/letter-020.docx", "pid": 4300, "process": "enc.exe", "t": 1.0}
+{"event": "write", "object": 4256, "pid": 4300, "process": "enc.exe", "t": 1.015}
+{"event": "cleanup", "object": 4256, "pid": 4300, "process": "enc.exe", "t": 1.03}
+{"content": "random", "event": "create", "object": 4264, "path": "Documents/slides-021.docx", "pid": 4300, "process": "enc.exe", "t": 1.05}
+{"event": "write", "object": 4264, "pid": 4300, "process": "enc.exe", "t": 1.065}
+{"event": "cleanup", "object": 4264, "pid": 4300, "process": "enc.exe", "t": 1.08}
+{"content": "random", "event": "create", "object": 4272, "path": "Documents/photo-022.docx", "pid": 4300, "process": "enc.exe", "t": 1.1}
+{"event": "write", "object": 4272, "pid": 4300, "process": "enc.exe", "t": 1.115}
+{"event": "cleanup", "object": 4272, "pid": 4300, "process": "enc.exe", "t": 1.13}
+{"content": "random", "event": "create", "object": 4280, "path": "Documents/scan-023.docx", "pid": 4300, "process": "enc.exe", "t": 1.15}
+{"event": "write", "object": 4280, "pid": 4300, "process": "enc.exe", "t": 1.165}
+{"event": "cleanup", "object": 4280, "pid": 4300, "process": "enc.exe", "t": 1.18}
+{"content": "random", "event": "create", "object": 4288, "path": "Documents/report-024.docx", "pid": 4300, "process": "enc.exe", "t": 1.2}
+{"event": "write", "object": 4288, "pid": 4300, "process": "enc.exe", "t": 1.215}
+{"event": "cleanup", "object": 4288, "pid": 4300, "process": "enc.exe", "t": 1.23}
+{"content": "random", "event": "create", "object": 4296, "path": "Documents/budget-025.docx", "pid": 4300, "process": "enc.exe", "t": 1.25}
+{"event": "write", "object": 4296, "pid": 4300, "process": "enc.exe", "t": 1.265}
+{"event": "cleanup", "object": 4296, "pid": 4300, "process": "enc.exe", "t": 1.28}
+{"content": "random", "event": "create", "object": 4304, "path": "Documents/contract-026.docx", "pid": 4300, "process": "enc.exe", "t": 1.3}
+{"event": "write", "object": 4304, "pid": 4300, "process": "enc.exe", "t": 1.315}
+{"event": "cleanup", "object": 4304, "pid": 4300, "process": "enc.exe", "t": 1.33}
+{"content": "random", "event": "create", "object": 4312, "path": "Documents/thesis-027.docx", "pid": 4300, "process": "enc.exe", "t": 1.35}
+{"event": "write", "object": 4312, "pid": 4300, "process": "enc.exe", "t": 1.365}
+{"event": "cleanup", "object": 4312, "pid": 4300, "process": "enc.exe", "t": 1.38}
+{"content": "random", "event": "create", "object": 4320, "path": "Documents/invoice-028.docx", "pid": 4300, "process": "enc.exe", "t": 1.4}
+{"event": "write", "object": 4320, "pid": 4300, "process": "enc.exe", "t": 1.415}
+{"event": "cleanup", "object": 4320, "pid": 4300, "process": "enc.exe", "t": 1.43}
+{"content": "random", "event": "create", "object": 4328, "path": "Documents/minutes-029.docx", "pid": 4300, "process": "enc.exe", "t": 1.45}
+{"event": "write", "object": 4328, "pid": 4300, "process": "enc.exe", "t": 1.465}
+{"event": "cleanup", "object": 4328, "pid": 4300, "process": "enc.exe", "t": 1.48}
+{"content": "random", "event": "create", "object": 4336, "path": "Documents/plan-030.docx", "pid": 4300, "process": "enc.exe", "t": 1.5}
+{"event": "write", "object": 4336, "pid": 4300, "process": "enc.exe", "t": 1.515}
+{"event": "cleanup", "object": 4336, "pid": 4300, "process": "enc.exe", "t": 1.53}
+{"content": "random", "event": "create", "object": 4344, "path": "Documents/notes-031.docx", "pid": 4300, "process": "enc.exe", "t": 1.55}
+{"event": "write", "object": 4344, "pid": 4300, "process": "enc.exe", "t": 1.565}
+{"event": "cleanup", "object": 4344, "pid": 4300, "process": "enc.exe", "t": 1.58}
+{"content": "random", "event": "create", "object": 4352, "path": "Documents/letter-032.docx", "pid": 4300, "process": "enc.exe", "t": 1.6}
+{"event": "write", "object": 4352, "pid": 4300, "process": "enc.exe", "t": 1.615}
+{"event": "cleanup", "object": 4352, "pid": 4300, "process": "enc.exe", "t": 1.63}
+{"content": "random", "event": "create", "object": 4360, "path": "Documents/slides-033.docx", "pid": 4300, "process": "enc.exe", "t": 1.65}
+{"event": "write", "object": 4360, "pid": 4300, "process": "enc.exe", "t": 1.665}
+{"event": "cleanup", "object": 4360, "pid": 4300, "process": "enc.exe", "t": 1.68}
+{"content": "random", "event": "create", "object": 4368, "path": "Documents/photo-034.docx", "pid": 4300, "process": "enc.exe", "t": 1.7}
+{"event": "write", "object": 4368, "pid": 4300, "process": "enc.exe", "t": 1.715}
+{"event": "cleanup", "object": 4368, "pid": 4300, "process": "enc.exe", "t": 1.73}
+{"content": "random", "event": "create", "object": 4376, "path": "Documents/scan-035.docx", "pid": 4300, "process": "enc.exe", "t": 1.75}
+{"event": "write", "object": 4376, "pid": 4300, "process": "enc.exe", "t": 1.765}
+{"event": "cleanup", "object": 4376, "pid": 4300, "process": "enc.exe", "t": 1.78}
+{"content": "random", "event": "create", "object": 4384, "path": "Documents/report-036.docx", "pid": 4300, "process": "enc.exe", "t": 1.8}
+{"event": "write", "object": 4384, "pid": 4300, "process": "enc.exe", "t": 1.815}
+{"event": "cleanup", "object": 4384, "pid": 4300, "process": "enc.exe", "t": 1.83}
+{"content": "random", "event": "create", "object": 4392, "path": "Documents/budget-037.docx", "pid": 4300, "process": "enc.exe", "t": 1.85}
+{"event": "write", "object": 4392, "pid": 4300, "process": "enc.exe", "t": 1.865}
+{"event": "cleanup", "object": 4392, "pid": 4300, "process": "enc.exe", "t": 1.88}
+{"content": "random", "event": "create", "object": 4400, "path": "Documents/contract-038.docx", "pid": 4300, "process": "enc.exe", "t": 1.9}
+{"event": "write", "object": 4400, "pid": 4300, "process": "enc.exe", "t": 1.915}
+{"event": "cleanup", "object": 4400, "pid": 4300, "process": "enc.exe", "t": 1.93}
+{"content": "random", "event": "create", "object": 4408, "path": "Documents/thesis-039.docx", "pid": 4300, "process": "enc.exe", "t": 1.95}
+{"event": "write", "object": 4408, "pid": 4300, "process": "enc.exe", "t": 1.965}
+{"event": "cleanup", "object": 4408, "pid": 4300, "process": "enc.exe", "t": 1.98}

@@ -82,3 +82,12 @@ def test_a_missing_rules_folder_is_a_warning(tmp_path, caplog):
 
 def test_the_source_tree_still_uses_its_own_rules():
     assert config.BUNDLED_RULES_DIR == ROOT / "rules"
+
+
+def test_memory_rules_ship_in_the_wheel_too(setuptools_config):
+    import fnmatch
+    globs = setuptools_config["package-data"]["aegis_sentinel_rules"]
+    files = [f"memory/{p.name}" for p in (ROOT / "rules" / "memory").iterdir() if p.is_file()]
+    assert files and all(any(fnmatch.fnmatch(f, g) for g in globs) for f in files)
+    from core import fileless
+    assert fileless.RULES_DIR == config.BUNDLED_RULES_DIR / "memory"

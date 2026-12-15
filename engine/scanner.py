@@ -126,6 +126,8 @@ class RansomwareScanner(StagedPipelineMixin, ProtectionMixin, ReportMixin, Exter
         from detectors.registry import load_overrides
         self.scoring = ScoringMatrix(load_overrides(config.get("weights_override")) or None)
         self.pipeline: List[Layer] = default_pipeline()
+        from .plugins import with_plugins
+        self.pipeline, self.plugin_problems = with_plugins(self.pipeline, config)
         self._heavy_pool: Optional[ThreadPoolExecutor] = None
         self._init_external(config)
 

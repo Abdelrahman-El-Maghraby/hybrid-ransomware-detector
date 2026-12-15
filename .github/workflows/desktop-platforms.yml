@@ -124,6 +124,11 @@ jobs:
             tests/test_helper_cleanup.py tests/test_escaped_helpers.py \
             tests/test_background_scheduler.py tests/test_background_reliability.py 2>&1 \
             | tee "$RUNNER_TEMP/host-evidence/pytest.txt"
+      - name: Fileless checks on ordinary processes (false-positive measurement)
+        run: |
+          python -m pytest -v -rfs tests/test_fileless.py 2>&1 \
+            | tee "$RUNNER_TEMP/host-evidence/fileless-pytest.txt"
+          python tools/fileless_fp_check.py --json "$RUNNER_TEMP/host-evidence/fileless-fp.json"
       - name: Controlled Folder Access (Windows, restored afterwards)
         if: runner.os == 'Windows'
         run: python .github/desktop/windows_cfa.py "$RUNNER_TEMP/host-evidence/controlled-folder-access.txt"

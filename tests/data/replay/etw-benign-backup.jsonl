@@ -1,0 +1,301 @@
+{"about": "ETW records of a backup tool writing 100 ZIPs", "expect": "no_trip", "source": "etw", "trace": "etw-benign-backup"}
+{"content": "zip", "event": "create", "object": 4096, "path": "Backups/part-000.zip", "pid": 9700, "process": "backup.exe", "t": 0.0}
+{"event": "write", "object": 4096, "pid": 9700, "process": "backup.exe", "t": 0.015}
+{"event": "cleanup", "object": 4096, "pid": 9700, "process": "backup.exe", "t": 0.03}
+{"content": "zip", "event": "create", "object": 4104, "path": "Backups/part-001.zip", "pid": 9700, "process": "backup.exe", "t": 0.05}
+{"event": "write", "object": 4104, "pid": 9700, "process": "backup.exe", "t": 0.065}
+{"event": "cleanup", "object": 4104, "pid": 9700, "process": "backup.exe", "t": 0.08}
+{"content": "zip", "event": "create", "object": 4112, "path": "Backups/part-002.zip", "pid": 9700, "process": "backup.exe", "t": 0.1}
+{"event": "write", "object": 4112, "pid": 9700, "process": "backup.exe", "t": 0.115}
+{"event": "cleanup", "object": 4112, "pid": 9700, "process": "backup.exe", "t": 0.13}
+{"content": "zip", "event": "create", "object": 4120, "path": "Backups/part-003.zip", "pid": 9700, "process": "backup.exe", "t": 0.15}
+{"event": "write", "object": 4120, "pid": 9700, "process": "backup.exe", "t": 0.165}
+{"event": "cleanup", "object": 4120, "pid": 9700, "process": "backup.exe", "t": 0.18}
+{"content": "zip", "event": "create", "object": 4128, "path": "Backups/part-004.zip", "pid": 9700, "process": "backup.exe", "t": 0.2}
+{"event": "write", "object": 4128, "pid": 9700, "process": "backup.exe", "t": 0.215}
+{"event": "cleanup", "object": 4128, "pid": 9700, "process": "backup.exe", "t": 0.23}
+{"content": "zip", "event": "create", "object": 4136, "path": "Backups/part-005.zip", "pid": 9700, "process": "backup.exe", "t": 0.25}
+{"event": "write", "object": 4136, "pid": 9700, "process": "backup.exe", "t": 0.265}
+{"event": "cleanup", "object": 4136, "pid": 9700, "process": "backup.exe", "t": 0.28}
+{"content": "zip", "event": "create", "object": 4144, "path": "Backups/part-006.zip", "pid": 9700, "process": "backup.exe", "t": 0.3}
+{"event": "write", "object": 4144, "pid": 9700, "process": "backup.exe", "t": 0.315}
+{"event": "cleanup", "object": 4144, "pid": 9700, "process": "backup.exe", "t": 0.33}
+{"content": "zip", "event": "create", "object": 4152, "path": "Backups/part-007.zip", "pid": 9700, "process": "backup.exe", "t": 0.35}
+{"event": "write", "object": 4152, "pid": 9700, "process": "backup.exe", "t": 0.365}
+{"event": "cleanup", "object": 4152, "pid": 9700, "process": "backup.exe", "t": 0.38}
+{"content": "zip", "event": "create", "object": 4160, "path": "Backups/part-008.zip", "pid": 9700, "process": "backup.exe", "t": 0.4}
+{"event": "write", "object": 4160, "pid": 9700, "process": "backup.exe", "t": 0.415}
+{"event": "cleanup", "object": 4160, "pid": 9700, "process": "backup.exe", "t": 0.43}
+{"content": "zip", "event": "create", "object": 4168, "path": "Backups/part-009.zip", "pid": 9700, "process": "backup.exe", "t": 0.45}
+{"event": "write", "object": 4168, "pid": 9700, "process": "backup.exe", "t": 0.465}
+{"event": "cleanup", "object": 4168, "pid": 9700, "process": "backup.exe", "t": 0.48}
+{"content": "zip", "event": "create", "object": 4176, "path": "Backups/part-010.zip", "pid": 9700, "process": "backup.exe", "t": 0.5}
+{"event": "write", "object": 4176, "pid": 9700, "process": "backup.exe", "t": 0.515}
+{"event": "cleanup", "object": 4176, "pid": 9700, "process": "backup.exe", "t": 0.53}
+{"content": "zip", "event": "create", "object": 4184, "path": "Backups/part-011.zip", "pid": 9700, "process": "backup.exe", "t": 0.55}
+{"event": "write", "object": 4184, "pid": 9700, "process": "backup.exe", "t": 0.565}
+{"event": "cleanup", "object": 4184, "pid": 9700, "process": "backup.exe", "t": 0.58}
+{"content": "zip", "event": "create", "object": 4192, "path": "Backups/part-012.zip", "pid": 9700, "process": "backup.exe", "t": 0.6}
+{"event": "write", "object": 4192, "pid": 9700, "process": "backup.exe", "t": 0.615}
+{"event": "cleanup", "object": 4192, "pid": 9700, "process": "backup.exe", "t": 0.63}
+{"content": "zip", "event": "create", "object": 4200, "path": "Backups/part-013.zip", "pid": 9700, "process": "backup.exe", "t": 0.65}
+{"event": "write", "object": 4200, "pid": 9700, "process": "backup.exe", "t": 0.665}
+{"event": "cleanup", "object": 4200, "pid": 9700, "process": "backup.exe", "t": 0.68}
+{"content": "zip", "event": "create", "object": 4208, "path": "Backups/part-014.zip", "pid": 9700, "process": "backup.exe", "t": 0.7}
+{"event": "write", "object": 4208, "pid": 9700, "process": "backup.exe", "t": 0.715}
+{"event": "cleanup", "object": 4208, "pid": 9700, "process": "backup.exe", "t": 0.73}
+{"content": "zip", "event": "create", "object": 4216, "path": "Backups/part-015.zip", "pid": 9700, "process": "backup.exe", "t": 0.75}
+{"event": "write", "object": 4216, "pid": 9700, "process": "backup.exe", "t": 0.765}
+{"event": "cleanup", "object": 4216, "pid": 9700, "process": "backup.exe", "t": 0.78}
+{"content": "zip", "event": "create", "object": 4224, "path": "Backups/part-016.zip", "pid": 9700, "process": "backup.exe", "t": 0.8}
+{"event": "write", "object": 4224, "pid": 9700, "process": "backup.exe", "t": 0.815}
+{"event": "cleanup", "object": 4224, "pid": 9700, "process": "backup.exe", "t": 0.83}
+{"content": "zip", "event": "create", "object": 4232, "path": "Backups/part-017.zip", "pid": 9700, "process": "backup.exe", "t": 0.85}
+{"event": "write", "object": 4232, "pid": 9700, "process": "backup.exe", "t": 0.865}
+{"event": "cleanup", "object": 4232, "pid": 9700, "process": "backup.exe", "t": 0.88}
+{"content": "zip", "event": "create", "object": 4240, "path": "Backups/part-018.zip", "pid": 9700, "process": "backup.exe", "t": 0.9}
+{"event": "write", "object": 4240, "pid": 9700, "process": "backup.exe", "t": 0.915}
+{"event": "cleanup", "object": 4240, "pid": 9700, "process": "backup.exe", "t": 0.93}
+{"content": "zip", "event": "create", "object": 4248, "path": "Backups/part-019.zip", "pid": 9700, "process": "backup.exe", "t": 0.95}
+{"event": "write", "object": 4248, "pid": 9700, "process": "backup.exe", "t": 0.965}
+{"event": "cleanup", "object": 4248, "pid": 9700, "process": "backup.exe", "t": 0.98}
+{"content": "zip", "event": "create", "object": 4256, "path": "Backups/part-020.zip", "pid": 9700, "process": "backup.exe", "t": 1.0}
+{"event": "write", "object": 4256, "pid": 9700, "process": "backup.exe", "t": 1.015}
+{"event": "cleanup", "object": 4256, "pid": 9700, "process": "backup.exe", "t": 1.03}
+{"content": "zip", "event": "create", "object": 4264, "path": "Backups/part-021.zip", "pid": 9700, "process": "backup.exe", "t": 1.05}
+{"event": "write", "object": 4264, "pid": 9700, "process": "backup.exe", "t": 1.065}
+{"event": "cleanup", "object": 4264, "pid": 9700, "process": "backup.exe", "t": 1.08}
+{"content": "zip", "event": "create", "object": 4272, "path": "Backups/part-022.zip", "pid": 9700, "process": "backup.exe", "t": 1.1}
+{"event": "write", "object": 4272, "pid": 9700, "process": "backup.exe", "t": 1.115}
+{"event": "cleanup", "object": 4272, "pid": 9700, "process": "backup.exe", "t": 1.13}
+{"content": "zip", "event": "create", "object": 4280, "path": "Backups/part-023.zip", "pid": 9700, "process": "backup.exe", "t": 1.15}
+{"event": "write", "object": 4280, "pid": 9700, "process": "backup.exe", "t": 1.165}
+{"event": "cleanup", "object": 4280, "pid": 9700, "process": "backup.exe", "t": 1.18}
+{"content": "zip", "event": "create", "object": 4288, "path": "Backups/part-024.zip", "pid": 9700, "process": "backup.exe", "t": 1.2}
+{"event": "write", "object": 4288, "pid": 9700, "process": "backup.exe", "t": 1.215}
+{"event": "cleanup", "object": 4288, "pid": 9700, "process": "backup.exe", "t": 1.23}
+{"content": "zip", "event": "create", "object": 4296, "path": "Backups/part-025.zip", "pid": 9700, "process": "backup.exe", "t": 1.25}
+{"event": "write", "object": 4296, "pid": 9700, "process": "backup.exe", "t": 1.265}
+{"event": "cleanup", "object": 4296, "pid": 9700, "process": "backup.exe", "t": 1.28}
+{"content": "zip", "event": "create", "object": 4304, "path": "Backups/part-026.zip", "pid": 9700, "process": "backup.exe", "t": 1.3}
+{"event": "write", "object": 4304, "pid": 9700, "process": "backup.exe", "t": 1.315}
+{"event": "cleanup", "object": 4304, "pid": 9700, "process": "backup.exe", "t": 1.33}
+{"content": "zip", "event": "create", "object": 4312, "path": "Backups/part-027.zip", "pid": 9700, "process": "backup.exe", "t": 1.35}
+{"event": "write", "object": 4312, "pid": 9700, "process": "backup.exe", "t": 1.365}
+{"event": "cleanup", "object": 4312, "pid": 9700, "process": "backup.exe", "t": 1.38}
+{"content": "zip", "event": "create", "object": 4320, "path": "Backups/part-028.zip", "pid": 9700, "process": "backup.exe", "t": 1.4}
+{"event": "write", "object": 4320, "pid": 9700, "process": "backup.exe", "t": 1.415}
+{"event": "cleanup", "object": 4320, "pid": 9700, "process": "backup.exe", "t": 1.43}
+{"content": "zip", "event": "create", "object": 4328, "path": "Backups/part-029.zip", "pid": 9700, "process": "backup.exe", "t": 1.45}
+{"event": "write", "object": 4328, "pid": 9700, "process": "backup.exe", "t": 1.465}
+{"event": "cleanup", "object": 4328, "pid": 9700, "process": "backup.exe", "t": 1.48}
+{"content": "zip", "event": "create", "object": 4336, "path": "Backups/part-030.zip", "pid": 9700, "process": "backup.exe", "t": 1.5}
+{"event": "write", "object": 4336, "pid": 9700, "process": "backup.exe", "t": 1.515}
+{"event": "cleanup", "object": 4336, "pid": 9700, "process": "backup.exe", "t": 1.53}
+{"content": "zip", "event": "create", "object": 4344, "path": "Backups/part-031.zip", "pid": 9700, "process": "backup.exe", "t": 1.55}
+{"event": "write", "object": 4344, "pid": 9700, "process": "backup.exe", "t": 1.565}
+{"event": "cleanup", "object": 4344, "pid": 9700, "process": "backup.exe", "t": 1.58}
+{"content": "zip", "event": "create", "object": 4352, "path": "Backups/part-032.zip", "pid": 9700, "process": "backup.exe", "t": 1.6}
+{"event": "write", "object": 4352, "pid": 9700, "process": "backup.exe", "t": 1.615}
+{"event": "cleanup", "object": 4352, "pid": 9700, "process": "backup.exe", "t": 1.63}
+{"content": "zip", "event": "create", "object": 4360, "path": "Backups/part-033.zip", "pid": 9700, "process": "backup.exe", "t": 1.65}
+{"event": "write", "object": 4360, "pid": 9700, "process": "backup.exe", "t": 1.665}
+{"event": "cleanup", "object": 4360, "pid": 9700, "process": "backup.exe", "t": 1.68}
+{"content": "zip", "event": "create", "object": 4368, "path": "Backups/part-034.zip", "pid": 9700, "process": "backup.exe", "t": 1.7}
+{"event": "write", "object": 4368, "pid": 9700, "process": "backup.exe", "t": 1.715}
+{"event": "cleanup", "object": 4368, "pid": 9700, "process": "backup.exe", "t": 1.73}
+{"content": "zip", "event": "create", "object": 4376, "path": "Backups/part-035.zip", "pid": 9700, "process": "backup.exe", "t": 1.75}
+{"event": "write", "object": 4376, "pid": 9700, "process": "backup.exe", "t": 1.765}
+{"event": "cleanup", "object": 4376, "pid": 9700, "process": "backup.exe", "t": 1.78}
+{"content": "zip", "event": "create", "object": 4384, "path": "Backups/part-036.zip", "pid": 9700, "process": "backup.exe", "t": 1.8}
+{"event": "write", "object": 4384, "pid": 9700, "process": "backup.exe", "t": 1.815}
+{"event": "cleanup", "object": 4384, "pid": 9700, "process": "backup.exe", "t": 1.83}
+{"content": "zip", "event": "create", "object": 4392, "path": "Backups/part-037.zip", "pid": 9700, "process": "backup.exe", "t": 1.85}
+{"event": "write", "object": 4392, "pid": 9700, "process": "backup.exe", "t": 1.865}
+{"event": "cleanup", "object": 4392, "pid": 9700, "process": "backup.exe", "t": 1.88}
+{"content": "zip", "event": "create", "object": 4400, "path": "Backups/part-038.zip", "pid": 9700, "process": "backup.exe", "t": 1.9}
+{"event": "write", "object": 4400, "pid": 9700, "process": "backup.exe", "t": 1.915}
+{"event": "cleanup", "object": 4400, "pid": 9700, "process": "backup.exe", "t": 1.93}
+{"content": "zip", "event": "create", "object": 4408, "path": "Backups/part-039.zip", "pid": 9700, "process": "backup.exe", "t": 1.95}
+{"event": "write", "object": 4408, "pid": 9700, "process": "backup.exe", "t": 1.965}
+{"event": "cleanup", "object": 4408, "pid": 9700, "process": "backup.exe", "t": 1.98}
+{"content": "zip", "event": "create", "object": 4416, "path": "Backups/part-040.zip", "pid": 9700, "process": "backup.exe", "t": 2.0}
+{"event": "write", "object": 4416, "pid": 9700, "process": "backup.exe", "t": 2.015}
+{"event": "cleanup", "object": 4416, "pid": 9700, "process": "backup.exe", "t": 2.03}
+{"content": "zip", "event": "create", "object": 4424, "path": "Backups/part-041.zip", "pid": 9700, "process": "backup.exe", "t": 2.05}
+{"event": "write", "object": 4424, "pid": 9700, "process": "backup.exe", "t": 2.065}
+{"event": "cleanup", "object": 4424, "pid": 9700, "process": "backup.exe", "t": 2.08}
+{"content": "zip", "event": "create", "object": 4432, "path": "Backups/part-042.zip", "pid": 9700, "process": "backup.exe", "t": 2.1}
+{"event": "write", "object": 4432, "pid": 9700, "process": "backup.exe", "t": 2.115}
+{"event": "cleanup", "object": 4432, "pid": 9700, "process": "backup.exe", "t": 2.13}
+{"content": "zip", "event": "create", "object": 4440, "path": "Backups/part-043.zip", "pid": 9700, "process": "backup.exe", "t": 2.15}
+{"event": "write", "object": 4440, "pid": 9700, "process": "backup.exe", "t": 2.165}
+{"event": "cleanup", "object": 4440, "pid": 9700, "process": "backup.exe", "t": 2.18}
+{"content": "zip", "event": "create", "object": 4448, "path": "Backups/part-044.zip", "pid": 9700, "process": "backup.exe", "t": 2.2}
+{"event": "write", "object": 4448, "pid": 9700, "process": "backup.exe", "t": 2.215}
+{"event": "cleanup", "object": 4448, "pid": 9700, "process": "backup.exe", "t": 2.23}
+{"content": "zip", "event": "create", "object": 4456, "path": "Backups/part-045.zip", "pid": 9700, "process": "backup.exe", "t": 2.25}
+{"event": "write", "object": 4456, "pid": 9700, "process": "backup.exe", "t": 2.265}
+{"event": "cleanup", "object": 4456, "pid": 9700, "process": "backup.exe", "t": 2.28}
+{"content": "zip", "event": "create", "object": 4464, "path": "Backups/part-046.zip", "pid": 9700, "process": "backup.exe", "t": 2.3}
+{"event": "write", "object": 4464, "pid": 9700, "process": "backup.exe", "t": 2.315}
+{"event": "cleanup", "object": 4464, "pid": 9700, "process": "backup.exe", "t": 2.33}
+{"content": "zip", "event": "create", "object": 4472, "path": "Backups/part-047.zip", "pid": 9700, "process": "backup.exe", "t": 2.35}
+{"event": "write", "object": 4472, "pid": 9700, "process": "backup.exe", "t": 2.365}
+{"event": "cleanup", "object": 4472, "pid": 9700, "process": "backup.exe", "t": 2.38}
+{"content": "zip", "event": "create", "object": 4480, "path": "Backups/part-048.zip", "pid": 9700, "process": "backup.exe", "t": 2.4}
+{"event": "write", "object": 4480, "pid": 9700, "process": "backup.exe", "t": 2.415}
+{"event": "cleanup", "object": 4480, "pid": 9700, "process": "backup.exe", "t": 2.43}
+{"content": "zip", "event": "create", "object": 4488, "path": "Backups/part-049.zip", "pid": 9700, "process": "backup.exe", "t": 2.45}
+{"event": "write", "object": 4488, "pid": 9700, "process": "backup.exe", "t": 2.465}
+{"event": "cleanup", "object": 4488, "pid": 9700, "process": "backup.exe", "t": 2.48}
+{"content": "zip", "event": "create", "object": 4496, "path": "Backups/part-050.zip", "pid": 9700, "process": "backup.exe", "t": 2.5}
+{"event": "write", "object": 4496, "pid": 9700, "process": "backup.exe", "t": 2.515}
+{"event": "cleanup", "object": 4496, "pid": 9700, "process": "backup.exe", "t": 2.53}
+{"content": "zip", "event": "create", "object": 4504, "path": "Backups/part-051.zip", "pid": 9700, "process": "backup.exe", "t": 2.55}
+{"event": "write", "object": 4504, "pid": 9700, "process": "backup.exe", "t": 2.565}
+{"event": "cleanup", "object": 4504, "pid": 9700, "process": "backup.exe", "t": 2.58}
+{"content": "zip", "event": "create", "object": 4512, "path": "Backups/part-052.zip", "pid": 9700, "process": "backup.exe", "t": 2.6}
+{"event": "write", "object": 4512, "pid": 9700, "process": "backup.exe", "t": 2.615}
+{"event": "cleanup", "object": 4512, "pid": 9700, "process": "backup.exe", "t": 2.63}
+{"content": "zip", "event": "create", "object": 4520, "path": "Backups/part-053.zip", "pid": 9700, "process": "backup.exe", "t": 2.65}
+{"event": "write", "object": 4520, "pid": 9700, "process": "backup.exe", "t": 2.665}
+{"event": "cleanup", "object": 4520, "pid": 9700, "process": "backup.exe", "t": 2.68}
+{"content": "zip", "event": "create", "object": 4528, "path": "Backups/part-054.zip", "pid": 9700, "process": "backup.exe", "t": 2.7}
+{"event": "write", "object": 4528, "pid": 9700, "process": "backup.exe", "t": 2.715}
+{"event": "cleanup", "object": 4528, "pid": 9700, "process": "backup.exe", "t": 2.73}
+{"content": "zip", "event": "create", "object": 4536, "path": "Backups/part-055.zip", "pid": 9700, "process": "backup.exe", "t": 2.75}
+{"event": "write", "object": 4536, "pid": 9700, "process": "backup.exe", "t": 2.765}
+{"event": "cleanup", "object": 4536, "pid": 9700, "process": "backup.exe", "t": 2.78}
+{"content": "zip", "event": "create", "object": 4544, "path": "Backups/part-056.zip", "pid": 9700, "process": "backup.exe", "t": 2.8}
+{"event": "write", "object": 4544, "pid": 9700, "process": "backup.exe", "t": 2.815}
+{"event": "cleanup", "object": 4544, "pid": 9700, "process": "backup.exe", "t": 2.83}
+{"content": "zip", "event": "create", "object": 4552, "path": "Backups/part-057.zip", "pid": 9700, "process": "backup.exe", "t": 2.85}
+{"event": "write", "object": 4552, "pid": 9700, "process": "backup.exe", "t": 2.865}
+{"event": "cleanup", "object": 4552, "pid": 9700, "process": "backup.exe", "t": 2.88}
+{"content": "zip", "event": "create", "object": 4560, "path": "Backups/part-058.zip", "pid": 9700, "process": "backup.exe", "t": 2.9}
+{"event": "write", "object": 4560, "pid": 9700, "process": "backup.exe", "t": 2.915}
+{"event": "cleanup", "object": 4560, "pid": 9700, "process": "backup.exe", "t": 2.93}
+{"content": "zip", "event": "create", "object": 4568, "path": "Backups/part-059.zip", "pid": 9700, "process": "backup.exe", "t": 2.95}
+{"event": "write", "object": 4568, "pid": 9700, "process": "backup.exe", "t": 2.965}
+{"event": "cleanup", "object": 4568, "pid": 9700, "process": "backup.exe", "t": 2.98}
+{"content": "zip", "event": "create", "object": 4576, "path": "Backups/part-060.zip", "pid": 9700, "process": "backup.exe", "t": 3.0}
+{"event": "write", "object": 4576, "pid": 9700, "process": "backup.exe", "t": 3.015}
+{"event": "cleanup", "object": 4576, "pid": 9700, "process": "backup.exe", "t": 3.03}
+{"content": "zip", "event": "create", "object": 4584, "path": "Backups/part-061.zip", "pid": 9700, "process": "backup.exe", "t": 3.05}
+{"event": "write", "object": 4584, "pid": 9700, "process": "backup.exe", "t": 3.065}
+{"event": "cleanup", "object": 4584, "pid": 9700, "process": "backup.exe", "t": 3.08}
+{"content": "zip", "event": "create", "object": 4592, "path": "Backups/part-062.zip", "pid": 9700, "process": "backup.exe", "t": 3.1}
+{"event": "write", "object": 4592, "pid": 9700, "process": "backup.exe", "t": 3.115}
+{"event": "cleanup", "object": 4592, "pid": 9700, "process": "backup.exe", "t": 3.13}
+{"content": "zip", "event": "create", "object": 4600, "path": "Backups/part-063.zip", "pid": 9700, "process": "backup.exe", "t": 3.15}
+{"event": "write", "object": 4600, "pid": 9700, "process": "backup.exe", "t": 3.165}
+{"event": "cleanup", "object": 4600, "pid": 9700, "process": "backup.exe", "t": 3.18}
+{"content": "zip", "event": "create", "object": 4608, "path": "Backups/part-064.zip", "pid": 9700, "process": "backup.exe", "t": 3.2}
+{"event": "write", "object": 4608, "pid": 9700, "process": "backup.exe", "t": 3.215}
+{"event": "cleanup", "object": 4608, "pid": 9700, "process": "backup.exe", "t": 3.23}
+{"content": "zip", "event": "create", "object": 4616, "path": "Backups/part-065.zip", "pid": 9700, "process": "backup.exe", "t": 3.25}
+{"event": "write", "object": 4616, "pid": 9700, "process": "backup.exe", "t": 3.265}
+{"event": "cleanup", "object": 4616, "pid": 9700, "process": "backup.exe", "t": 3.28}
+{"content": "zip", "event": "create", "object": 4624, "path": "Backups/part-066.zip", "pid": 9700, "process": "backup.exe", "t": 3.3}
+{"event": "write", "object": 4624, "pid": 9700, "process": "backup.exe", "t": 3.315}
+{"event": "cleanup", "object": 4624, "pid": 9700, "process": "backup.exe", "t": 3.33}
+{"content": "zip", "event": "create", "object": 4632, "path": "Backups/part-067.zip", "pid": 9700, "process": "backup.exe", "t": 3.35}
+{"event": "write", "object": 4632, "pid": 9700, "process": "backup.exe", "t": 3.365}
+{"event": "cleanup", "object": 4632, "pid": 9700, "process": "backup.exe", "t": 3.38}
+{"content": "zip", "event": "create", "object": 4640, "path": "Backups/part-068.zip", "pid": 9700, "process": "backup.exe", "t": 3.4}
+{"event": "write", "object": 4640, "pid": 9700, "process": "backup.exe", "t": 3.415}
+{"event": "cleanup", "object": 4640, "pid": 9700, "process": "backup.exe", "t": 3.43}
+{"content": "zip", "event": "create", "object": 4648, "path": "Backups/part-069.zip", "pid": 9700, "process": "backup.exe", "t": 3.45}
+{"event": "write", "object": 4648, "pid": 9700, "process": "backup.exe", "t": 3.465}
+{"event": "cleanup", "object": 4648, "pid": 9700, "process": "backup.exe", "t": 3.48}
+{"content": "zip", "event": "create", "object": 4656, "path": "Backups/part-070.zip", "pid": 9700, "process": "backup.exe", "t": 3.5}
+{"event": "write", "object": 4656, "pid": 9700, "process": "backup.exe", "t": 3.515}
+{"event": "cleanup", "object": 4656, "pid": 9700, "process": "backup.exe", "t": 3.53}
+{"content": "zip", "event": "create", "object": 4664, "path": "Backups/part-071.zip", "pid": 9700, "process": "backup.exe", "t": 3.55}
+{"event": "write", "object": 4664, "pid": 9700, "process": "backup.exe", "t": 3.565}
+{"event": "cleanup", "object": 4664, "pid": 9700, "process": "backup.exe", "t": 3.58}
+{"content": "zip", "event": "create", "object": 4672, "path": "Backups/part-072.zip", "pid": 9700, "process": "backup.exe", "t": 3.6}
+{"event": "write", "object": 4672, "pid": 9700, "process": "backup.exe", "t": 3.615}
+{"event": "cleanup", "object": 4672, "pid": 9700, "process": "backup.exe", "t": 3.63}
+{"content": "zip", "event": "create", "object": 4680, "path": "Backups/part-073.zip", "pid": 9700, "process": "backup.exe", "t": 3.65}
+{"event": "write", "object": 4680, "pid": 9700, "process": "backup.exe", "t": 3.665}
+{"event": "cleanup", "object": 4680, "pid": 9700, "process": "backup.exe", "t": 3.68}
+{"content": "zip", "event": "create", "object": 4688, "path": "Backups/part-074.zip", "pid": 9700, "process": "backup.exe", "t": 3.7}
+{"event": "write", "object": 4688, "pid": 9700, "process": "backup.exe", "t": 3.715}
+{"event": "cleanup", "object": 4688, "pid": 9700, "process": "backup.exe", "t": 3.73}
+{"content": "zip", "event": "create", "object": 4696, "path": "Backups/part-075.zip", "pid": 9700, "process": "backup.exe", "t": 3.75}
+{"event": "write", "object": 4696, "pid": 9700, "process": "backup.exe", "t": 3.765}
+{"event": "cleanup", "object": 4696, "pid": 9700, "process": "backup.exe", "t": 3.78}
+{"content": "zip", "event": "create", "object": 4704, "path": "Backups/part-076.zip", "pid": 9700, "process": "backup.exe", "t": 3.8}
+{"event": "write", "object": 4704, "pid": 9700, "process": "backup.exe", "t": 3.815}
+{"event": "cleanup", "object": 4704, "pid": 9700, "process": "backup.exe", "t": 3.83}
+{"content": "zip", "event": "create", "object": 4712, "path": "Backups/part-077.zip", "pid": 9700, "process": "backup.exe", "t": 3.85}
+{"event": "write", "object": 4712, "pid": 9700, "process": "backup.exe", "t": 3.865}
+{"event": "cleanup", "object": 4712, "pid": 9700, "process": "backup.exe", "t": 3.88}
+{"content": "zip", "event": "create", "object": 4720, "path": "Backups/part-078.zip", "pid": 9700, "process": "backup.exe", "t": 3.9}
+{"event": "write", "object": 4720, "pid": 9700, "process": "backup.exe", "t": 3.915}
+{"event": "cleanup", "object": 4720, "pid": 9700, "process": "backup.exe", "t": 3.93}
+{"content": "zip", "event": "create", "object": 4728, "path": "Backups/part-079.zip", "pid": 9700, "process": "backup.exe", "t": 3.95}
+{"event": "write", "object": 4728, "pid": 9700, "process": "backup.exe", "t": 3.965}
+{"event": "cleanup", "object": 4728, "pid": 9700, "process": "backup.exe", "t": 3.98}
+{"content": "zip", "event": "create", "object": 4736, "path": "Backups/part-080.zip", "pid": 9700, "process": "backup.exe", "t": 4.0}
+{"event": "write", "object": 4736, "pid": 9700, "process": "backup.exe", "t": 4.015}
+{"event": "cleanup", "object": 4736, "pid": 9700, "process": "backup.exe", "t": 4.03}
+{"content": "zip", "event": "create", "object": 4744, "path": "Backups/part-081.zip", "pid": 9700, "process": "backup.exe", "t": 4.05}
+{"event": "write", "object": 4744, "pid": 9700, "process": "backup.exe", "t": 4.065}
+{"event": "cleanup", "object": 4744, "pid": 9700, "process": "backup.exe", "t": 4.08}
+{"content": "zip", "event": "create", "object": 4752, "path": "Backups/part-082.zip", "pid": 9700, "process": "backup.exe", "t": 4.1}
+{"event": "write", "object": 4752, "pid": 9700, "process": "backup.exe", "t": 4.115}
+{"event": "cleanup", "object": 4752, "pid": 9700, "process": "backup.exe", "t": 4.13}
+{"content": "zip", "event": "create", "object": 4760, "path": "Backups/part-083.zip", "pid": 9700, "process": "backup.exe", "t": 4.15}
+{"event": "write", "object": 4760, "pid": 9700, "process": "backup.exe", "t": 4.165}
+{"event": "cleanup", "object": 4760, "pid": 9700, "process": "backup.exe", "t": 4.18}
+{"content": "zip", "event": "create", "object": 4768, "path": "Backups/part-084.zip", "pid": 9700, "process": "backup.exe", "t": 4.2}
+{"event": "write", "object": 4768, "pid": 9700, "process": "backup.exe", "t": 4.215}
+{"event": "cleanup", "object": 4768, "pid": 9700, "process": "backup.exe", "t": 4.23}
+{"content": "zip", "event": "create", "object": 4776, "path": "Backups/part-085.zip", "pid": 9700, "process": "backup.exe", "t": 4.25}
+{"event": "write", "object": 4776, "pid": 9700, "process": "backup.exe", "t": 4.265}
+{"event": "cleanup", "object": 4776, "pid": 9700, "process": "backup.exe", "t": 4.28}
+{"content": "zip", "event": "create", "object": 4784, "path": "Backups/part-086.zip", "pid": 9700, "process": "backup.exe", "t": 4.3}
+{"event": "write", "object": 4784, "pid": 9700, "process": "backup.exe", "t": 4.315}
+{"event": "cleanup", "object": 4784, "pid": 9700, "process": "backup.exe", "t": 4.33}
+{"content": "zip", "event": "create", "object": 4792, "path": "Backups/part-087.zip", "pid": 9700, "process": "backup.exe", "t": 4.35}
+{"event": "write", "object": 4792, "pid": 9700, "process": "backup.exe", "t": 4.365}
+{"event": "cleanup", "object": 4792, "pid": 9700, "process": "backup.exe", "t": 4.38}
+{"content": "zip", "event": "create", "object": 4800, "path": "Backups/part-088.zip", "pid": 9700, "process": "backup.exe", "t": 4.4}
+{"event": "write", "object": 4800, "pid": 9700, "process": "backup.exe", "t": 4.415}
+{"event": "cleanup", "object": 4800, "pid": 9700, "process": "backup.exe", "t": 4.43}
+{"content": "zip", "event": "create", "object": 4808, "path": "Backups/part-089.zip", "pid": 9700, "process": "backup.exe", "t": 4.45}
+{"event": "write", "object": 4808, "pid": 9700, "process": "backup.exe", "t": 4.465}
+{"event": "cleanup", "object": 4808, "pid": 9700, "process": "backup.exe", "t": 4.48}
+{"content": "zip", "event": "create", "object": 4816, "path": "Backups/part-090.zip", "pid": 9700, "process": "backup.exe", "t": 4.5}
+{"event": "write", "object": 4816, "pid": 9700, "process": "backup.exe", "t": 4.515}
+{"event": "cleanup", "object": 4816, "pid": 9700, "process": "backup.exe", "t": 4.53}
+{"content": "zip", "event": "create", "object": 4824, "path": "Backups/part-091.zip", "pid": 9700, "process": "backup.exe", "t": 4.55}
+{"event": "write", "object": 4824, "pid": 9700, "process": "backup.exe", "t": 4.565}
+{"event": "cleanup", "object": 4824, "pid": 9700, "process": "backup.exe", "t": 4.58}
+{"content": "zip", "event": "create", "object": 4832, "path": "Backups/part-092.zip", "pid": 9700, "process": "backup.exe", "t": 4.6}
+{"event": "write", "object": 4832, "pid": 9700, "process": "backup.exe", "t": 4.615}
+{"event": "cleanup", "object": 4832, "pid": 9700, "process": "backup.exe", "t": 4.63}
+{"content": "zip", "event": "create", "object": 4840, "path": "Backups/part-093.zip", "pid": 9700, "process": "backup.exe", "t": 4.65}
+{"event": "write", "object": 4840, "pid": 9700, "process": "backup.exe", "t": 4.665}
+{"event": "cleanup", "object": 4840, "pid": 9700, "process": "backup.exe", "t": 4.68}
+{"content": "zip", "event": "create", "object": 4848, "path": "Backups/part-094.zip", "pid": 9700, "process": "backup.exe", "t": 4.7}
+{"event": "write", "object": 4848, "pid": 9700, "process": "backup.exe", "t": 4.715}
+{"event": "cleanup", "object": 4848, "pid": 9700, "process": "backup.exe", "t": 4.73}
+{"content": "zip", "event": "create", "object": 4856, "path": "Backups/part-095.zip", "pid": 9700, "process": "backup.exe", "t": 4.75}
+{"event": "write", "object": 4856, "pid": 9700, "process": "backup.exe", "t": 4.765}
+{"event": "cleanup", "object": 4856, "pid": 9700, "process": "backup.exe", "t": 4.78}
+{"content": "zip", "event": "create", "object": 4864, "path": "Backups/part-096.zip", "pid": 9700, "process": "backup.exe", "t": 4.8}
+{"event": "write", "object": 4864, "pid": 9700, "process": "backup.exe", "t": 4.815}
+{"event": "cleanup", "object": 4864, "pid": 9700, "process": "backup.exe", "t": 4.83}
+{"content": "zip", "event": "create", "object": 4872, "path": "Backups/part-097.zip", "pid": 9700, "process": "backup.exe", "t": 4.85}
+{"event": "write", "object": 4872, "pid": 9700, "process": "backup.exe", "t": 4.865}
+{"event": "cleanup", "object": 4872, "pid": 9700, "process": "backup.exe", "t": 4.88}
+{"content": "zip", "event": "create", "object": 4880, "path": "Backups/part-098.zip", "pid": 9700, "process": "backup.exe", "t": 4.9}
+{"event": "write", "object": 4880, "pid": 9700, "process": "backup.exe", "t": 4.915}
+{"event": "cleanup", "object": 4880, "pid": 9700, "process": "backup.exe", "t": 4.93}
+{"content": "zip", "event": "create", "object": 4888, "path": "Backups/part-099.zip", "pid": 9700, "process": "backup.exe", "t": 4.95}
+{"event": "write", "object": 4888, "pid": 9700, "process": "backup.exe", "t": 4.965}
+{"event": "cleanup", "object": 4888, "pid": 9700, "process": "backup.exe", "t": 4.98}

@@ -1,0 +1,15 @@
+# pip itself, for the server image's virtual environment (requirements-pip.txt).
+# `python -m venv` seeds the venv with the pip bundled in the base image's Python
+# (25.0.1 in 3.12.16), which has fixed advisories (the SBOM scan's PyPI findings).
+# The image upgrades it from this file first, hash-checked like every other
+# download (PR-12); the monthly lock refresh keeps it current with the others.
+# Resolved for Python 3.12 and later on every platform (universal markers), with
+# the SHA-256 of every published file. Install with:
+#    pip install --require-hashes -r requirements-pip.lock
+# Regenerate after a deliberate upgrade:
+#    uv pip compile requirements-pip.txt --python-version 3.12 --universal \
+#        --generate-hashes --no-header --prerelease=disallow -o requirements-pip.lock
+pip==26.3.1 \
+    --hash=sha256:5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb \
+    --hash=sha256:ee241985dd691cdaad474d27452e5014a546fb24b174c8b6419f8b77792c6a79
+    # via -r requirements-pip.txt

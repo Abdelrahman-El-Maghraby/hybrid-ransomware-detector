@@ -13,7 +13,8 @@ jobs:
   pytest:
     name: ${{ matrix.os }} · Python ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    # 3,600 tests after the Claude Duet merge; Windows on Python 3.9 passed 25 min
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -112,6 +113,101 @@ jobs:
             echo "::error title=${{ runner.os }} / Python ${{ matrix.python }}::$line"
           done
           exit $status
+
+      # Runtime protection's exact source (fanotify) needs root, which the suite
+      # above does not have. Run its tests again as root on Linux, where a skip
+      # is a failure (AEGIS_REQUIRE_FANOTIFY). They only overwrite throwaway files
+      # in a new temporary folder and may stop only the simulator they started.
+      - name: Runtime protection with fanotify (Linux, root)
+        if: runner.os == 'Linux'
+        env:
+          LLM_PROVIDER: none
+          AEGIS_REQUIRE_FANOTIFY: "1"
+        run: |
+          sudo -E env "PATH=$PATH" "$(command -v python)" -m pytest -q -rs -p no:cacheprovider \
+            tests/test_runtime_fanotify.py
+
+      # Remote encryption over a network share (Linux): the test starts its own
+      # smbd on a free port in a new temporary folder, lets smbclient upload
+      # random bytes through it, and expects the guard to end only that client's
+      # smbd child and add (then remove) an iptables rule for that port only.
+      - name: Remote encryption over SMB (Linux, Samba, root)
+        if: runner.os == 'Linux' && matrix.python == '3.12'
+        timeout-minutes: 10
+        env:
+          LLM_PROVIDER: none
+          AEGIS_REQUIRE_SAMBA: "1"
+        run: |
+          sudo apt-get install -y samba smbclient
+          sudo -E env "PATH=$PATH" "$(command -v python)" -m pytest -q -rs -p no:cacheprovider \
+            tests/test_remote_samba.py
+
+      # The Windows exact source (ETW) needs administrator rights, which GitHub's
+      # Windows runners have, so the suite above already ran it; run it again
+      # where a skip is a failure (AEGIS_REQUIRE_ETW). Same limits as above:
+      # throwaway files in a new temporary folder, only the simulator is stopped.
+      - name: Runtime protection with ETW (Windows, administrator)
+        if: runner.os == 'Windows'
+        env:
+          LLM_PROVIDER: none
+          AEGIS_REQUIRE_ETW: "1"
+          # throwaway runner: the VSS test may make one shadow copy and deletes it
+          AEGIS_VSS_TEST: "1"
+        run: python -m pytest -q -rs -p no:cacheprovider tests/test_runtime_etw.py tests/test_shadow_copies.py tests/test_vss_guard.py
+
+      # Tamper protection (docs/TAMPER_PROTECTION.md): install the real system
+      # service on this throwaway runner, try to stop it as the runner user, kill
+      # and freeze it as administrator, check the alerts it sends to a receiver on
+      # 127.0.0.1, then remove it. It scans only an empty temporary folder and
+      # touches only the service it installed. Python 3.12 jobs (it takes minutes).
+      - name: Tamper protection service (installs, kills and removes its own test service)
+        if: matrix.python == '3.12'
+        timeout-minutes: 10
+        env:
+          LLM_PROVIDER: none
+          AEGIS_SERVICE_TEST: "1"
+        run: python -m pytest -v -rfs -s -p no:cacheprovider tests/test_tamper_service.py
+
+      # Remote encryption over SMB (Windows): shares a new temporary folder,
+      # writes to it through \\localhost, and expects the guard to end that SMB
+      # session and add (then remove) a firewall rule; the share is removed.
+      - name: Remote encryption over SMB (Windows, administrator)
+        if: runner.os == 'Windows' && matrix.python == '3.12'
+        timeout-minutes: 10
+        env:
+          LLM_PROVIDER: none
+          AEGIS_SMB_TEST: "1"
+        run: python -m pytest -q -rs -p no:cacheprovider tests/test_remote_smb_windows.py
+
+      # Guard benchmark (tools/guard_benchmark.py): the runtime guard's CPU, memory
+      # and time to stop the encryption simulator, with the exact source where the
+      # runner allows it (fanotify as root on Linux, ETW on Windows; watchdog on
+      # macOS). Non-blocking for now: the numbers are recorded in the job summary
+      # and an artifact, not judged. Same limits as the tests: throwaway files in
+      # a new temporary folder, only the simulator it started is stopped.
+      - name: Guard benchmark (non-blocking)
+        if: matrix.python == '3.12'
+        continue-on-error: true
+        env:
+          LLM_PROVIDER: none
+          PYTHONIOENCODING: utf-8
+        run: |
+          mkdir -p "$RUNNER_TEMP/guard-benchmark"
+          out="$RUNNER_TEMP/guard-benchmark/guard-benchmark-${{ runner.os }}.json"
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            sudo -E env "PATH=$PATH" "$(command -v python)" tools/guard_benchmark.py --json "$out" | tee "$RUNNER_TEMP/bench.txt"
+          else
+            python tools/guard_benchmark.py --json "$out" | tee "$RUNNER_TEMP/bench.txt"
+          fi
+          { echo '### Guard benchmark (${{ runner.os }})'; echo '```'; cat "$RUNNER_TEMP/bench.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the guard benchmark
+        if: matrix.python == '3.12' && always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: guard-benchmark-${{ matrix.os }}
+          path: ${{ runner.temp }}/guard-benchmark
+          if-no-files-found: ignore
 
       - name: No API or fuzz test skipped for a missing package (PR-05)
         run: |

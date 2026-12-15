@@ -122,32 +122,42 @@ def build(samples: Path, labels: Optional[Path] = None, benign: Optional[Path] =
 
     dropped: List[Dict] = []
     if benign:
-        checker = FuzzyHasher()
-        for path in _files(benign):
-            d = _digest(path)
-            if d is None:
-                continue
-            checker.signatures = signatures
-            hits = {m.family for m in checker.match(d["tlsh"], d["ssdeep"])}
-            if not hits:
-                continue
-            keep = []
-            for s in signatures:
-                checker.signatures = [s]
-                if checker.match(d["tlsh"], d["ssdeep"]):
-                    dropped.append({"family": s["family"], "sha256": s["sha256"]})
-                    if local_report is not None:
-                        local_report.append({"family": s["family"], "sha256": s["sha256"],
-                                             "benign_file": str(path.relative_to(benign))})
-                else:
-                    keep.append(s)
-            signatures = keep
+        signatures, dropped = drop_benign_matches(signatures, benign, local_report)
         stats["dropped_benign_match"] = len(dropped)
 
     return {"version": 1,
             "_comment": "Fuzzy-hash signatures of confirmed malicious samples, built with "
                         "tools/build_fuzzy_db.py. Digests only - no sample content.",
             "signatures": signatures, "stats": stats, "dropped": dropped}
+
+
+def drop_benign_matches(signatures: List[Dict], benign: Path,
+                        local_report: Optional[List[Dict]] = None):
+    """(kept, dropped): any signature that matches a file under `benign` with the
+    scanner's own thresholds is dropped. The benign file's name goes only to
+    `local_report` (L-C11: the database may leave the machine)."""
+    dropped: List[Dict] = []
+    checker = FuzzyHasher()
+    for path in _files(benign):
+        d = _digest(path)
+        if d is None:
+            continue
+        checker.signatures = signatures
+        hits = {m.family for m in checker.match(d["tlsh"], d["ssdeep"])}
+        if not hits:
+            continue
+        keep = []
+        for s in signatures:
+            checker.signatures = [s]
+            if checker.match(d["tlsh"], d["ssdeep"]):
+                dropped.append({"family": s["family"], "sha256": s["sha256"]})
+                if local_report is not None:
+                    local_report.append({"family": s["family"], "sha256": s["sha256"],
+                                         "benign_file": str(path.relative_to(benign))})
+            else:
+                keep.append(s)
+        signatures = keep
+    return signatures, dropped
 
 
 def main(argv=None) -> int:

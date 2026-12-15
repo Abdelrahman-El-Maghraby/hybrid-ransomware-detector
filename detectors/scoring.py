@@ -65,7 +65,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple, Union
 
 from .registry import REGISTRY
-from .signals import Signals, WorstMember, as_signals
+from .signals import PeSignal, PluginSignal, Signals, WorstMember, as_signals
 
 # ---- Category weight ceilings ---------------------------------------------
 # Each category's summed contribution is capped here, then categories are added
@@ -549,7 +549,7 @@ def _pe(m: ScoringMatrix, s: Signals) -> List[Contribution]:
             ("run-time imports", pe.runtime_imports_only),
             ("appended program", pe.overlay_executable),
             ("encrypted appended data", pe.overlay_encrypted)) if present]
-        if hiding and not pe.signature_present:
+        if hiding and not _vouched(pe):
             # CR-8: debuggers and installers import the chain too, but rarely
             # unsigned and hiding their code
             out.append(C("pe_injection_corroborated", "technical", m.W_PE_INJECTION_CORROBORATED,
@@ -584,7 +584,41 @@ def _pe(m: ScoringMatrix, s: Signals) -> List[Contribution]:
     if pe.malformed:
         out.append(C("pe_malformed", "technical", m.W_PE_MALFORMED,
                      "Malformed Windows program: " + "; ".join(pe.malformed[:2]) + "."))
+    unpacking = _unpacking_corroborated(pe, s)
+    if unpacking:
+        signs, backing = unpacking
+        out.append(C("pe_unpacking_corroborated", "technical", m.W_PE_UNPACKING_CORROBORATED,
+                     "Program shows static unpacking signs (" + ", ".join(signs[:3])
+                     + ") together with " + ", ".join(backing[:3]) + "."))
     return out
+
+
+def _vouched(pe: PeSignal) -> bool:
+    return pe.signature_present if pe.signature_vouches is None else pe.signature_vouches
+
+
+def _unpacking_corroborated(pe: PeSignal, s: Signals) -> Optional[Tuple[List[str], List[str]]]:
+    """Unpacking signs alone stay report-only: packers and installers show them
+    too. They count only in a program with no signature that vouches for it and
+    with independent evidence. Packing itself is not that evidence: it is the
+    same trait seen another way."""
+    from .pe_analysis import strong_unpacking_signs, unpacking_text
+    signs = strong_unpacking_signs(pe.unpacking_signs)
+    if not signs or _vouched(pe):
+        return None
+    backing = [what for what, present in (
+        ("a signature that does not hold", bool(pe.signature_problem)),
+        ("injection imports", bool(pe.injection)),
+        ("encrypt-and-rewrite imports", bool(pe.ransomware_apis)),
+        ("backup-deletion commands", bool(pe.recovery_inhibition)),
+        ("an appended program", pe.overlay_executable),
+        ("encrypted appended data", pe.overlay_encrypted),
+        ("a YARA match", bool(s.yara and s.yara.matched)),
+        ("a fuzzy-hash match", bool(s.fuzzy and s.fuzzy.matched)),
+    ) if present]
+    if not backing:
+        return None
+    return [unpacking_text(c) for c in signs], backing
 
 
 def _script(m: ScoringMatrix, s: Signals) -> List[Contribution]:
@@ -727,12 +761,26 @@ def _llm(m: ScoringMatrix, s: Signals) -> List[Contribution]:
     return [C("llm_semantic", "semantic", m.W_LLM * conf, detail)]
 
 
+def _plugins(m: ScoringMatrix, s: Signals) -> List[Contribution]:
+    """Detector plugins (engine/plugins.py). Their points are set by
+    PLUGIN_MAX_POINTS (default 0: report only, nothing here). Statistical: capped
+    with the ML layer, and never above Medium without hard evidence."""
+    out = []
+    for key in sorted(s.extra):
+        sig = s.extra[key]
+        if isinstance(sig, PluginSignal) and sig.points > 0:
+            why = "; ".join(sig.reasons[:3]) or "no reason given"
+            out.append(C("detector_plugin", "statistical", float(sig.points),
+                         f"[{sig.plugin}] plugin rates the file {sig.level}: {why}"))
+    return out
+
+
 # The order here is the order of contributions in reports and breakdowns.
 SCORERS: Tuple[Scorer, ...] = (
     _local_db, _yara, _fuzzy, _macro,
     _integrity, _file_name, _prompt_guard, _appended_payload, _relationships, _archive,
     _mail, _web, _elf, _qr, _pe, _script, _embedded, _scan_failed,
-    _ml, _emulation, _sandbox, _virustotal, _llm,
+    _ml, _emulation, _sandbox, _virustotal, _llm, _plugins,
 )
 
 

@@ -283,7 +283,7 @@ class _Alerts:
 
     def __init__(self, config: Dict):
         from core.mailer import email_configured
-        self.config = dict(config, webhook_url="")
+        self.config = dict(config, webhook_url="", console_url="")
         from core.intel_client import intel_configured
         self.enabled = intel_configured(self.config) or email_configured(self.config)
         if self.enabled:

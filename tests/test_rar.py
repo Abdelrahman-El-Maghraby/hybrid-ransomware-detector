@@ -11,7 +11,7 @@ import pytest
 import detectors.container_extractor as ce
 import RansomwareScanner as RS
 from detectors.container_extractor import ContainerExtractor, detect_container
-from tests.rar_builder import build_rar
+from tests.rar_builder import build_rar, build_volumes, split, whole
 from tests.test_file_integrity import _pe_bytes
 from tests.test_scanner_integration import _config, _indicators
 
@@ -144,6 +144,58 @@ def test_corrupt_archives_are_unreadable_not_empty(tmp_path):
     p.write_bytes(bytes(data))
     with ContainerExtractor().open(p) as res:
         assert res.unreadable_members == 1 and res.members[0].skipped_reason == "could not extract"
+
+
+def _volume_set(folder):
+    """a.txt and big.bin|vol1-2 ... b.txt and c.exe|vol2-3: files cross the cuts."""
+    big = split("big.bin", b"B" * 3000, 2)
+    lure = split("invoice.pdf.exe", _pe_bytes(2048), 2)
+    return build_volumes(folder, "set", [[whole("a.txt", b"hello"), big[0]],
+                                         [big[1], whole("b.txt", b"bee"), lure[0]],
+                                         [lure[1]]])
+
+
+def test_a_whole_volume_set_is_unpacked_from_its_first_volume(tmp_path):
+    first = _volume_set(tmp_path)[0]
+    with ContainerExtractor().open(first) as res:
+        assert names(res) == ["a.txt", "big.bin", "b.txt", "invoice.pdf.exe"]
+        assert all(m.extracted for m in res.members) and res.unreadable_members == 0
+        assert Path(res.members[3].path).read_bytes()[:2] == b"MZ"
+        assert res.double_extension_members == ["set.part1.rar!/invoice.pdf.exe"]
+
+
+def test_a_later_volume_alone_is_read_as_far_as_it_goes(tmp_path):
+    second = _volume_set(tmp_path)[1]
+    with ContainerExtractor().open(second) as res:
+        assert names(res) == ["(continued from an earlier volume)", "b.txt", "invoice.pdf.exe"]
+        tail, inside, lure = res.members
+        assert tail.skipped_reason == ce.RAR_LATER_VOLUME and not tail.extracted
+        assert inside.extracted and Path(inside.path).read_bytes() == b"bee"
+        # The file that runs on into the next volume is not unpacked, but its
+        # name still goes through the lure checks.
+        assert lure.skipped_reason == ce.RAR_MISSING_VOLUME and not lure.extracted
+        assert res.double_extension_members == ["set.part2.rar!/invoice.pdf.exe"]
+        assert res.unreadable_members == 2
+
+
+def test_a_first_volume_without_the_rest_is_partial(tmp_path):
+    first, second, third = _volume_set(tmp_path)
+    second.unlink()
+    third.unlink()
+    with ContainerExtractor().open(first) as res:
+        assert names(res) == ["a.txt", "big.bin"]
+        assert res.members[0].extracted
+        assert res.members[1].skipped_reason == ce.RAR_MISSING_VOLUME
+        assert res.unreadable_members == 1
+
+
+def test_a_lone_volume_is_scanned_as_partial(tmp_path):
+    s = RS.RansomwareScanner(_config(tmp_path))
+    r = s.scan_file(str(_volume_set(tmp_path)[1]))
+    arc = r["scan_results"]["archive"]
+    assert arc["container_type"] == "rar" and arc["unreadable_members"] == 2
+    assert "archive_double_extension" in _indicators(r)
+    assert r["scan_status"] == "partial"
 
 
 def test_without_a_decompressor_names_are_still_checked(tmp_path, no_rar_tool):

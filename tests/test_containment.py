@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -22,6 +23,7 @@ from core.response import (
     configured_actions,
     respond,
 )
+from tests.e2e_support import needs_no_env_file
 
 ROOT = Path(__file__).resolve().parent.parent
 POSIX = os.name == "posix"
@@ -47,6 +49,40 @@ def test_tree_helpers():
     assert C.ancestors(60, TABLE) == {60, 50, 1}
     loop = {5: (6, "a"), 6: (5, "b")}
     assert C.ancestors(5, loop) == {5, 6}
+    # a parent that has exited is not kept: its ID can be given to a new process
+    assert C.ancestors(60, {60: (50, "python"), 1: (0, "init")}) == {60}
+    assert C.ancestors(60, {}) == {60}
+    assert C.ancestors(0, TABLE) == set()
+
+
+def test_started_after_me_compares_numeric_start_times(monkeypatch):
+    monkeypatch.setattr(C.os, "getpid", lambda: 60)
+    starts = {60: "1000", 50: "900", 70: "1100", 80: None}
+    monkeypatch.setattr(C, "process_start", lambda pid, system="", runner=None: starts[pid])
+    assert C.started_after_me(70) is True
+    assert not C.started_after_me(50)                       # a real parent: older
+    assert not C.started_after_me(80)                       # unknown: never assumed
+    starts.update({60: "Mon Dec 14 10:00:00 2026", 70: "Mon Dec 14 11:00:00 2026"})
+    assert not C.started_after_me(70)                       # ps text (macOS): not compared
+
+
+def test_contain_pids_stops_a_process_that_reused_a_parents_id(monkeypatch):
+    """`keep` computed earlier (runtime guard) still holds parent 50; that parent
+    exited and a newer process got ID 50. It is stopped, not spared."""
+    monkeypatch.setattr(C.os, "getpid", lambda: 60)
+    monkeypatch.setattr(C, "process_table", lambda s="": {60: (1, "python"), 50: (1, "evil")})
+    starts = {60: "1000", 50: "1500"}
+    monkeypatch.setattr(C, "process_start", lambda pid, system="", runner=None: starts.get(pid))
+    monkeypatch.setattr(C, "_describe",
+                        lambda pid, system, table, runner: Holder(pid, "evil", started=starts[pid]))
+    sent = []
+    monkeypatch.setattr(C, "signal_processes", lambda pids, t, s: sent.append(list(pids)) or [])
+    res = C.contain_pids([50], system="Windows", keep={60, 50, 1})
+    assert sent[0] == [50] and res.stopped
+    starts[50] = "900"                                      # the real, older parent
+    sent.clear()
+    res = C.contain_pids([50], system="Windows", keep={60, 50, 1})
+    assert not sent and "started it" in res.skipped[0]
 
 
 def test_protection_rules():
@@ -54,7 +90,8 @@ def test_protection_rules():
     assert protection_reason(Holder(50, "bash"), keep).startswith("this scanner")
     assert protection_reason(Holder(4, "System"), set()) == "system process"
     assert "antivirus" in protection_reason(Holder(900, "MsMpEng.exe"), set())
-    assert "antivirus" in protection_reason(Holder(900, "x", exe="/opt/x/SearchIndexer.exe"), set())
+    assert "antivirus" in protection_reason(
+        Holder(900, "x", exe=r"C:\Windows\System32\SearchIndexer.exe"), set(), system="Windows")
     assert protection_reason(Holder(900, "Finder"), set())
     assert protection_reason(Holder(900, "mysync"), set(), extra_names=["MySync"])
     assert protection_reason(Holder(900, "x", critical=True), set()) == "critical to Windows"
@@ -424,6 +461,7 @@ def test_respond_runs_the_new_actions(monkeypatch):
 
 
 # ------------------------------------------------------------- CLI
+@needs_no_env_file
 def test_cli_resume_and_unlock(tmp_path):
     env = dict(os.environ, HOME=str(tmp_path), USERPROFILE=str(tmp_path),
                PYTHONIOENCODING="utf-8")
@@ -600,3 +638,82 @@ def test_restart_manager_structures_match_the_windows_layout():
     p = C._RmUniqueProcess()
     p.ProcessStartTime.low, p.ProcessStartTime.high = 5, 1
     assert C._filetime(p.ProcessStartTime) == (1 << 32) | 5
+
+
+# ------------------------------------------- protected names are checked by location
+@pytest.mark.parametrize("system,exe", [
+    ("Windows", r"C:\Users\bob\AppData\Local\Temp\svchost.exe"),
+    ("Windows", r"C:\Windows\Temp\explorer.exe"),
+    ("Windows", r"C:\Windows\System32\..\..\Users\bob\svchost.exe"),
+    ("Windows", r"\\?\D:\tools\MsMpEng.exe"),
+    ("Linux", "/tmp/systemd"),
+    ("Linux", "/home/bob/.cache/tracker-miner-fs-3"),
+    ("Linux", "/usr/../tmp/init"),
+    ("Darwin", "/Users/bob/Downloads/Finder"),
+])
+def test_a_borrowed_protected_name_is_not_protected(system, exe):
+    """ATT&CK T1036.005: ransomware named like a system process outside the
+    system folders is stopped like any other writer."""
+    name = exe.replace("\\", "/").rsplit("/", 1)[-1]
+    assert protection_reason(Holder(900, name, exe=exe, uid=1000), set(),
+                             uid=1000, system=system) == ""
+
+
+@pytest.mark.parametrize("system,exe", [
+    ("Windows", r"C:\Windows\System32\svchost.exe"),
+    ("Windows", r"C:\WINDOWS\explorer.exe"),
+    ("Windows", r"\\?\C:\Windows\SysWOW64\RuntimeBroker.exe"),
+    ("Windows", r"C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.1\MsMpEng.exe"),
+    ("Linux", "/usr/lib/systemd/systemd"),
+    ("Linux", "/lib/systemd/systemd (deleted)"),
+    ("Linux", "/usr/libexec/tracker-miner-fs-3"),
+    ("Darwin", "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder"),
+    ("Darwin", "/Library/Apple/System/Library/CoreServices/XProtect.app/Contents/MacOS/XProtect"),
+])
+def test_the_real_system_programs_stay_protected(system, exe, monkeypatch):
+    monkeypatch.setenv("SystemRoot", r"C:\Windows")
+    monkeypatch.setenv("ProgramFiles", r"C:\Program Files")
+    monkeypatch.setenv("ProgramData", r"C:\ProgramData")
+    name = exe.replace("\\", "/").rsplit("/", 1)[-1].replace(" (deleted)", "")
+    assert "protected" in protection_reason(Holder(900, name, exe=exe, uid=1000), set(),
+                                            uid=1000, system=system)
+
+
+def test_an_unknown_path_keeps_the_name_protected():
+    """Stopping a real system process is worse than missing a disguised one."""
+    for exe in ("", "svchost.exe"):
+        assert protection_reason(Holder(900, "svchost.exe", exe=exe), set(),
+                                 system="Windows")
+
+
+def test_the_path_is_looked_up_when_the_list_gave_only_names(monkeypatch):
+    seen = []
+
+    def runner(cmd, **kw):
+        seen.append(cmd)
+        return SimpleNamespace(stdout="/Users/bob/Downloads/Finder\n", returncode=0)
+    h = Holder(900, "Finder")
+    assert protection_reason(h, set(), system="Darwin", runner=runner) == ""
+    assert h.exe == "/Users/bob/Downloads/Finder" and seen and "comm=" in seen[0]
+    monkeypatch.setattr(C, "_windows_image", lambda pid: r"C:\Windows\System32\lsass.exe")
+    assert protection_reason(Holder(901, "lsass.exe"), set(), system="Windows", runner=runner)
+    monkeypatch.setattr(C, "_windows_image", lambda pid: r"C:\Users\Public\lsass.exe")
+    assert protection_reason(Holder(902, "lsass.exe"), set(), system="Windows", runner=runner) == ""
+
+
+def test_names_the_user_added_protect_wherever_the_program_lives():
+    assert protection_reason(Holder(900, "mysync", exe="/opt/mysync/mysync"), set(),
+                             extra_names=["MySync"], system="Linux")
+
+
+def test_contain_stops_a_writer_that_borrows_a_system_name(monkeypatch):
+    monkeypatch.setattr(C, "find_holders", lambda *a: [
+        Holder(100, "svchost.exe", exe="/tmp/x/svchost.exe"),
+        Holder(200, "systemd", exe="/usr/lib/systemd/systemd")])
+    monkeypatch.setattr(C, "process_table", lambda s: {100: (1, "svchost.exe"),
+                                                         200: (1, "systemd"), 60: (1, "py")})
+    monkeypatch.setattr(C.os, "getpid", lambda: 60)
+    sent = []
+    monkeypatch.setattr(C, "signal_processes", lambda pids, t, s: sent.append(list(pids)) or [])
+    res = contain(["/docs"], system="Linux")
+    assert sent == [[100]] and any("systemd" in s for s in res.skipped)
