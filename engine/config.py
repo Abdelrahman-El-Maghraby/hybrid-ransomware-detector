@@ -263,6 +263,15 @@ CONFIG: Dict[str, Any] = {
     "console_client_key": _getenv("CONSOLE_CLIENT_KEY", ""),
     "console_min_verdict": _getenv("CONSOLE_MIN_VERDICT", "Medium"),
     "console_heartbeat_minutes": _env_int("CONSOLE_HEARTBEAT_MINUTES", 5),
+    # SIEM export (core/siem.py): alerts as ECS JSON or CEF, one RFC 5424 syslog
+    # message each over tls:// (or tcp://) - a third outbox channel. Desktop only.
+    "siem_url": _getenv("SIEM_URL", ""),
+    "siem_format": _getenv("SIEM_FORMAT", "ecs").lower(),
+    "siem_min_verdict": _getenv("SIEM_MIN_VERDICT", "Medium"),
+    "siem_syslog_facility": _getenv("SIEM_SYSLOG_FACILITY", "local0").lower(),
+    "siem_ca_file": _getenv("SIEM_CA_FILE", ""),
+    "siem_client_cert": _getenv("SIEM_CLIENT_CERT", ""),
+    "siem_client_key": _getenv("SIEM_CLIENT_KEY", ""),
     # E-mail alerts (core/mailer.py): metadata only, SMTP with TLS; the password
     # comes from the secret store (SMTP_PASSWORD). In Docker these belong to the
     # intel service, which sends for the analysis service.

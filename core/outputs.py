@@ -121,8 +121,9 @@ def deliver(results: List[Dict], config: Dict, jsonl_path: Optional[str] = None)
     from .intel_client import intel_configured
     from .mailer import email_configured
     from .outbox import outbox_for, queue_and_send, results_alerts
-    if config.get("webhook_url") or email_configured(config) or intel_configured(config) \
-            or console_configured(config):
+    from .siem import siem_configured
+    if (config.get("webhook_url") or email_configured(config) or intel_configured(config)
+            or console_configured(config) or siem_configured(config)):
         queue_and_send(results_alerts(results), config)
         try:
             outcome["alerts_undelivered"] = int(outbox_for(config).status()["pending"])
