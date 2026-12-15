@@ -68,3 +68,25 @@ def test_quality_jobs_keep_hash_mode_and_audit_every_lock():
         if "pip install" in line:
             assert "--require-hashes" in line, line
     assert "requirements-server.lock requirements-build.lock requirements-sbom.lock" in text
+
+
+def test_the_image_upgrades_pip_from_a_hash_pinned_lock_first():
+    # The venv's seeded pip (from the base image's Python) has fixed advisories;
+    # the SBOM scan fails on them. The upgrade is hash-checked like the rest.
+    docker = (ROOT / "Dockerfile").read_text()
+    pip_step = docker.index("--require-hashes -r requirements-pip.lock")
+    assert pip_step < docker.index("--require-hashes -r requirements-server.lock")
+    lines = [ln.strip() for ln in (ROOT / "requirements-pip.lock").read_text().splitlines()
+             if ln.strip() and not ln.lstrip().startswith("#")]
+    assert re.fullmatch(r"pip==\d+(\.\d+)+ \\", lines[0])
+    assert len(lines) == 3 and all(re.fullmatch(r"--hash=sha256:[0-9a-f]{64}( \\)?", ln)
+                                   for ln in lines[1:])
+    audit = (ROOT / ".github/workflows/dependency-audit.yml").read_text()
+    assert "requirements-pip.lock" in audit
+
+
+def test_the_server_stage_takes_debian_security_updates_and_drops_the_base_pip():
+    docker = (ROOT / "Dockerfile").read_text()
+    server = docker[docker.index("AS server"):]
+    assert "apt-get upgrade -y" in server.split("COPY --from=build")[0]
+    assert "/usr/local/bin/python -m pip uninstall -y" in server

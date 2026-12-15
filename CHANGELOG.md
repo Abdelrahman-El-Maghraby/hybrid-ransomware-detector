@@ -18,6 +18,11 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 - `fuzz-smoke.yml` and `fuzz/fuzz_pe_rar_ole.py`: five minutes of atheris
   fuzzing of the PE analyzer, RAR walking and OLE macro and integrity parsing
   on pull requests that change them. See docs/CODE_QUALITY.md.
+- Server image: the 58 fixable advisories the first scan found are cleared.
+  Newest `python:3.12-slim-trixie` digest (Python unchanged at 3.12.16),
+  `apt-get upgrade` in the server stage, the venv's pip upgraded to 26.3.1 from
+  the new hash-pinned `requirements-pip.lock`, and the base image's own pip
+  removed. Debian patch versions now follow the build day.
 
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 

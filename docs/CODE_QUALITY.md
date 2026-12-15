@@ -51,6 +51,18 @@ SBOMs are unchanged.
 Not covered: the Caddy proxy image (Alpine), and Debian vulnerabilities with no
 fix, which are listed but do not fail the job.
 
+First run (2026-12-14) found 58 fixable advisories: 46 in Debian packages
+(apt, glibc, libzstd, openssl, shadow, zlib) and 12 in the venv's pip 25.0.1,
+which `python -m venv` seeds from the base image's Python. Fix (2026-12-15,
+owner's decision): the base digest moved to the newest `python:3.12-slim-trixie`
+(same Python 3.12.16); the server stage runs `apt-get upgrade`, because the
+Debian fixes are newer than any published base image; the venv's pip is upgraded
+from `requirements-pip.lock` (hash-pinned, audited by `dependency-audit.yml`,
+bumped by hand); and the base image's own pip is removed from the server stage.
+Trade-off: with `apt-get upgrade`, two builds of the same commit on different
+days can carry different Debian patch versions. The SBOM of each build records
+what it shipped.
+
 ## Fuzzing
 
 See [fuzz/README.md](../fuzz/README.md). The hour-long campaigns stay manual
