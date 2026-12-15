@@ -94,7 +94,10 @@ def test_containment_is_only_reached_from_desktop_entry_points(module):
     allowed = {"RansomwareScanner.py", "engine/protection.py", "engine/validation.py",
                "core/response.py", "core/runtime_guard.py", "core/runtime_sources.py",
                "core/runtime_etw.py", "core/shadow_copies.py", "core/remote_sessions.py",
-               "core/runtime_macos.py", "core/runtime_es.py", "core/fileless.py"}
+               "core/runtime_macos.py", "core/runtime_es.py", "core/fileless.py",
+               # trace replay drives the guard with a stopper that only records;
+               # only tools/replay_events.py and the tests import it
+               "core/runtime_replay.py"}
     assert set(users) <= allowed, users
 
 
