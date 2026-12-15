@@ -63,7 +63,15 @@ reversible **suspend** and `RUNTIME_GUARD_EXCLUDE` names programs never to stop.
 2. The containment rules of the canary response apply unchanged: this tool and
    its parents, PIDs 0, 1 and 4, the protected system, indexing and antivirus
    names, other users' processes, and root's system binaries are never stopped;
-   the PID-reuse check runs just before the signal.
+   the PID-reuse check runs just before the signal. A protected name counts only
+   when the program runs from a system folder (Windows: `System32`, `SysWOW64`,
+   `SystemApps`, `explorer.exe` in the Windows folder, the Defender folders;
+   Linux: `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64`; macOS: `/System`,
+   `/usr/libexec`, `/usr/sbin`, `/usr/bin`, `/sbin`, `/Library/Apple`), so
+   ransomware that calls itself `svchost.exe` or `systemd` from a user or temp
+   folder (ATT&CK T1036.005) is stopped like any other writer. When the path
+   cannot be read the name alone still protects, because stopping a real system
+   process is worse. Names added with `extra_protected` protect by name alone.
 3. The suspension is recorded in the containment state file, so
    `--resume-pid PID` (or `all`) undoes it after a false alarm, as for the canaries.
 4. An alert of the new kind `runtime` goes through the alert outbox to every
@@ -128,7 +136,7 @@ other file open, is **not seen**. On Windows the Restart Manager cannot tell
 reads from writes, and it names the processes holding files but not which
 files, so there the lookup is made once per changed folder (at most 16 per
 poll). Processes the guard would never stop (critical, system, indexing and
-antivirus processes) are left out of the lookup, so an antivirus scanning the
+antivirus processes running from their system folders) are left out of the lookup, so an antivirus scanning the
 same new files does not hide the writer. It needs no special rights and is the
 fallback everywhere.
 

@@ -336,6 +336,17 @@ def test_watchdog_attribution_without_file_names(tmp_path):
     assert len(asked) == 1                                         # one folder: one lookup
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX paths")
+def test_a_writer_named_like_a_system_process_is_still_the_writer(tmp_path):
+    f = tmp_path / "0.docx"
+    f.write_bytes(RANDOM)
+    disguised = Holder(500, "svchost.exe", exe="/tmp/drop/svchost.exe", files=[str(f)])
+    real = Holder(77, "tracker-miner-fs-3", exe="/usr/libexec/tracker-miner-fs-3",
+                  files=[str(f)])
+    src = S.WatchdogSource([str(tmp_path)], holders=lambda d, fs: [real, disguised])
+    assert [e.pid for e in src.attribute([str(f)], now=1.0)] == [500]
+
+
 def test_best_source(tmp_path, monkeypatch):
     monkeypatch.setattr(S.FanotifySource, "available", lambda self: False)
     from core.runtime_etw import EtwSource

@@ -288,6 +288,15 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   changed): `SETTLE_SECONDS` 0.5, `MTIME_SLACK` 0.05 s, `MAX_OPEN_OBJECTS` 200,000, `MAX_QUEUE`
   100,000, session buffers 8 KiB x 64 to 512, flush every 100 ms (`FLUSH_MS`). CI runs the ETW
   tests on the Windows runners as administrator, where a skip is a failure.
+### Fixed (self-pentest, Claude Duet test)
+
+- Containment no longer protects a process by its name alone. A protected name
+  (svchost.exe, explorer.exe, systemd, Finder ...) counts only when the program
+  runs from a system folder; malware using such a name elsewhere (ATT&CK
+  T1036.005) is stopped. The path is read from /proc (Linux),
+  QueryFullProcessImageNameW (Windows) or `ps -o comm=` (macOS); when it cannot
+  be read the name still protects. The runtime guard's writer lookup uses the
+  same rule.
 
 ### Added (runtime protection, Claude Duet test)
 

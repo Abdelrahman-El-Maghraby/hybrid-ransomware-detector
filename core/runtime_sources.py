@@ -40,6 +40,7 @@ import logging
 import os
 import select
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -292,13 +293,16 @@ class WatchdogSource(EventSource):
         where each one writes. Processes the guard would never stop (this tool,
         critical, system, indexing and antivirus processes) are left out: they
         would only hide the real writer when they scan the same new files."""
-        from core.containment import PROTECTED_NAMES
+        from core.containment import borrows_protected_name
         own = os.getpid()
 
         def usable(found):
+            # A protected name counts only for a program in a system folder, so
+            # malware named like svchost.exe elsewhere is still the writer.
             return [h for h in found if h.pid != own and not h.critical
-                    and (h.name or "").lower() not in PROTECTED_NAMES
-                    and os.path.basename(h.exe or "").lower() not in PROTECTED_NAMES]
+                    and not borrows_protected_name(h, runner=runner)]
+
+        runner = subprocess.run if self._holders is None else None
 
         dirs = sorted({os.path.dirname(p) for p in paths})
         if not dirs:
