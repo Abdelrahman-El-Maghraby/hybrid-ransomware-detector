@@ -52,7 +52,7 @@ The report ends with the verdict (`Clean` for this file), the scan completeness 
 | Security model | [Threat model](docs/THREAT_MODEL.md) · [data policy](docs/DATA_POLICY.md) |
 | Deploying and running | [Deployment](docs/DEPLOYMENT.md) (Docker, API, TLS, systemd) · [Kubernetes (optional)](docs/KUBERNETES.md) · [central console for many machines](docs/CONSOLE.md) · [operations](docs/OPERATIONS.md) · [runbooks](docs/RUNBOOKS.md) · [`.env.example`](.env.example) |
 | API contract | [Result JSON schema](api/scan_result.schema.json) · [API limits and health checks](docs/DEPLOYMENT.md#2-the-rest-api-behind-a-tls-reverse-proxy) |
-| Detection content | [Rule packs](docs/RULE_PACKS.md) · [YARA rules](rules/) |
+| Detection content | [Rule packs](docs/RULE_PACKS.md) · [YARA rules](rules/) · [MITRE ATT&CK mapping](docs/ATTACK_MAPPING.md) |
 | Support | [Reporting a false positive or a miss](docs/SUPPORT.md) |
 | Evidence and status | [Verification matrix](docs/VERIFICATION_MATRIX.md) (checks actually run) · [findings register](docs/FINDINGS_REGISTER.md) (status of every finding) · [project map](docs/PROJECT_MAP.md) |
 | Releases | [Changelog](CHANGELOG.md) · [releasing](docs/RELEASING.md) · [release readiness (4.7 history)](docs/RELEASE_READINESS.md) · [release scope](docs/RELEASE_SCOPE.md) |

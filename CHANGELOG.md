@@ -349,6 +349,12 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   (default 5). Validation refuses plain http to a remote console. Off unless
   both URL and token are set; no existing weight, threshold, rule or result
   field changed. See `docs/CONSOLE.md`.
+### Added (MITRE ATT&CK mapping, Claude Duet test)
+
+- `docs/ATTACK_MAPPING.md`: every scoring indicator, YARA rule and runtime
+  check mapped to ATT&CK techniques (marking which draft PR adds each), plus an
+  honest list of gaps. `tests/test_attack_mapping.py` fails when an indicator
+  or rule is missing from the page. Docs and a test only; no detection change.
 
 ### Fixed (code review 2026-12-07, batch 4.1: missed malicious input)
 
