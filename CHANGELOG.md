@@ -113,6 +113,41 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   `encrypted_likely` field and weight; a text file whose whole content is random
   is now flagged too. Design, new defaults and measurements:
   `docs/PARTIAL_ENCRYPTION.md`.
+- ZIP, Office Open XML and OpenDocument files are judged by the container's
+  structure, never by how random their bytes look: each member a random block
+  touches must still match the size and CRC-32 its directory records, its
+  local header must still name it, and the directory must still parse and be
+  the file's own (not a nested archive's). A cut-off download is not taken for
+  encryption. False positives on intact documents with stored media: 0 of
+  1,400 generated files; detection on 143 real documents unchanged or better.
+- Every ZIP member is now checked, not only those a sampled block lands in;
+  bzip2 and LZMA members are decompressed and judged like deflate, with a
+  decompression cap against zip bombs. A failing member counts only when it
+  holds random bytes. PNG chunk CRCs and JPEG scan data are checked in full.
+  "10 chunks of 1 %" on 143 real documents: 138 caught (51 before); still 0
+  false positives on 1,400 generated and 42,329 real files.
+- Text and PDF files (up to 64 MiB) are now checked whole too: text by random
+  windows and by small clusters of control bytes that are invalid UTF-8, PDF by
+  inflating every FlateDecode stream, scanning the syntax between streams and
+  reading each stream's `/Length`. "10 chunks of 1 %" on real files: `.txt`
+  431/445 (32 before), `.json` 1,135/1,179 (44), `.pdf` 239/500 (26); 0 false
+  positives on 81,010 real text-like files and 599 real PDFs. New defaults:
+  `PDF_INFLATE_BUDGET`, `TEXT_CLUSTER_*`, `TEXT_MIN_CLUSTERS`.
+- JPEG: an end-of-image marker that random bytes formed no longer ends the
+  walk when random bytes follow it (and no appended JPEG, archive or video),
+  so a chunk that happens to start with one is still found.
+- PNG: every chunk's CRC is checked whatever its bytes look like, with known
+  damage excused (one flipped bit, a zeroed sector, no valid chunk at all, a
+  cut-off file); Pillow's deliberately broken PNG is no longer flagged.
+  OLE (`.doc .xls .ppt .msg`): the whole compound file is checked (header,
+  DIFAT, FAT, MiniFAT, directory, Excel records, PowerPoint record tree, Word
+  FIB and text) instead of sampled sectors. Small Office members: a compressed
+  member that fails counts at any size. "10 chunks of 1 %" on the 2,770-file
+  report: 2,126 (1,563 before); PNG 806/815 (256), OLE 9/11 (0), Office Open
+  XML 126/127 (122); false positives 0 (1 before). New defaults:
+  `PNG_TAIL_MIN`, `PNG_BITFLIP_MAX_BYTES`, `OLE_SECTOR_SLACK`,
+  `OLE_BAD_ENTRIES`, `BIFF_MAX_RECORD`; `MIN_OVERLAP` removed.
+
 ### Added (tamper protection, Claude Duet test)
 
 - `--install-service` / `--remove-service` (administrator / root): the

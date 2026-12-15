@@ -266,6 +266,34 @@ Still open:
   `test_7z_with_encrypted_names_and_unknown_password` (archive code, untouched
   here; passed 3/3 alone and 150/150 in a loop, so it looks like a rare flaky
   case under load, also possible on main).
+- 2026-12-14, on the owner's request: the ZIP-family check was rebuilt to
+  judge the container by structure (directory, local headers, per-member size
+  and CRC-32; nested-archive and truncation cases), replacing the 1 KiB
+  overlap rule. 0/700 + 0/700 false positives on generated documents, 0 on
+  real benign files, detection 143/143 on real documents for the two main
+  simulator patterns. Full suite: 2691 passed, 88 skipped.
+- 2026-12-14, on the owner's request ("fix them"): every ZIP member is checked
+  (not only sampled ones), bzip2 and LZMA members are decompressed with a
+  zip-bomb cap (`ZIP_OUTPUT_BUDGET` 256 MiB, new), a failing member needs a
+  random 1 KiB window, the directory is parsed strictly with a fallback walk;
+  PNG chunks and JPEG scan data are checked in full. 1 % pattern on 143 real
+  documents: 138/143 (51 before); 0 false positives kept. Numbers in
+  `docs/PARTIAL_ENCRYPTION.md`.
+- 2026-12-14, second commit for the same request: text and PDF are checked
+  whole (text: random windows and small garbled clusters; PDF: every Flate
+  stream inflated within `PDF_INFLATE_BUDGET`, syntax between streams,
+  `/Length` at stream ends); ZIP local headers that no longer read as headers
+  are judged where bytes are random. 1 % pattern: `.txt` 431/445, `.pdf`
+  239/500; 0 false positives on 81,010 real text-like files and 599 real
+  PDFs. The first commit's message said 142/143 documents; the right figure
+  is 138/143.
+- 2026-12-14, round 2 on the owner's request: PNG chunk CRCs checked whatever
+  the bytes look like (one-bit, zeroed-sector, all-chunks-fail and cut-off
+  cases excused), the whole OLE compound file checked (`_Cfb`), compressed
+  ZIP members that fail count at any size. 2,770-file report: 1 % pattern
+  2,126 (1,563 before), false positives 0 (1 before); PNG large-chunk
+  patterns lost 17 to 26 files (tail under 1 KiB reads as cut off). Numbers
+  in `docs/PARTIAL_ENCRYPTION.md` ("round 2").
 - Not merged; draft PR for the owner's review.
 
 ## Branch `dev/tamper-protection-claude-duet` (Claude Duet test, stacked on #110)
