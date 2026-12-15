@@ -866,7 +866,16 @@ def _jpeg_segment_end(data: bytes, at: int) -> Optional[int]:
         return None
     if data[at + 1] == 0xDA:                   # SOS: 6 + 2 * components
         return end if at + 4 < n and 1 <= data[at + 4] <= 4 and length == 6 + 2 * data[at + 4] else None
-    return end if end < n and data[end] == 0xFF else None
+    # A real segment is followed by a marker (after any FF fill bytes). An FF
+    # alone is not enough: entropy data is full of stuffed FF 00 pairs, and a
+    # marker that random bytes formed could then jump over the rest of them.
+    nxt = end
+    while nxt + 1 < n and data[nxt] == 0xFF and data[nxt + 1] == 0xFF:
+        nxt += 1
+    if nxt + 1 < n and data[nxt] == 0xFF and data[nxt + 1] >= 0xC0 \
+            and not 0xD0 <= data[nxt + 1] <= 0xD7:
+        return end
+    return None
 
 
 # What may follow a real end of image: another JPEG (a thumbnail or MPF image),
