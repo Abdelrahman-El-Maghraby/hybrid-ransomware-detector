@@ -44,9 +44,12 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from core.runtime_guard import EventSource, FileEvent, encrypted_looking, read_head
+
+if TYPE_CHECKING:
+    from core.containment import Holder
 from detectors.file_integrity import HEAD_BYTES
 
 logger = logging.getLogger("RansomwareScanner.runtime")
@@ -236,7 +239,7 @@ class _Handler(FileSystemEventHandler):  # type: ignore[misc]
         super().__init__()
         self.source = source
 
-    def on_any_event(self, event):
+    def on_any_event(self, event: Any) -> None:
         if event.event_type not in _CHANGE_EVENTS or event.is_directory:
             return
         path = getattr(event, "dest_path", "") or event.src_path
@@ -248,7 +251,7 @@ class WatchdogSource(EventSource):
     name = "watchdog"
 
     def __init__(self, roots: Sequence[str], interval: float = 0.2,
-                 holders=None):
+                 holders: Optional[Callable[..., List[Holder]]] = None):
         self.roots = [os.path.abspath(r) for r in roots if os.path.isdir(r)]
         self.interval = max(0.05, float(interval))
         self._holders = holders                 # tests may replace the lookup
@@ -280,13 +283,13 @@ class WatchdogSource(EventSource):
         observer.start()
         self._observer = observer
 
-    def _lookup(self, dirs: Sequence[str], files: Sequence[str]):
+    def _lookup(self, dirs: Sequence[str], files: Sequence[str]) -> List[Holder]:
         if self._holders is not None:
             return self._holders(dirs, files)
         from core.containment import find_holders
         return find_holders(dirs, files)
 
-    def _holders_by_folder(self, paths: Sequence[str]):
+    def _holders_by_folder(self, paths: Sequence[str]) -> List[Tuple[str, List[Holder]]]:
         """(folder, holders) pairs. Linux and macOS name the files each process
         holds; Windows' Restart Manager names only the processes, so there the
         lookup is made per folder (at most MAX_FOLDER_LOOKUPS per batch) to know
@@ -296,7 +299,7 @@ class WatchdogSource(EventSource):
         from core.containment import borrows_protected_name
         own = os.getpid()
 
-        def usable(found):
+        def usable(found: Iterable[Holder]) -> List[Holder]:
             # A protected name counts only for a program in a system folder, so
             # malware named like svchost.exe elsewhere is still the writer.
             return [h for h in found if h.pid != own and not h.critical

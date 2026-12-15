@@ -406,24 +406,27 @@ class _ConsoleAuth:
         return client_ip(request.scope, self.trust_proxy)
 
     @staticmethod
-    def _wait(status: int, detail: str, wait: float):
+    def _wait(status: int, detail: str, wait: float) -> Exception:
         from fastapi import HTTPException
-        return HTTPException(status_code=status, detail=detail,
-                             headers={"Retry-After": str(max(1, int(wait + 0.999)))})
+        exc: Exception = HTTPException(status_code=status, detail=detail,
+                                       headers={"Retry-After": str(max(1, int(wait + 0.999)))})
+        return exc
 
     def _locked(self, request: Any, guard: Any = None) -> None:
         wait = (guard or self.guard).locked_for(self._ip(request))
         if wait > 0:
             raise self._wait(429, "too many failed authentication attempts", wait)
 
-    def _refuse(self, request: Any, basic: bool, guard: Any = None):
+    def _refuse(self, request: Any, basic: bool, guard: Any = None) -> Exception:
         from fastapi import HTTPException
         ip = self._ip(request)
         if (guard or self.guard).failure(ip):
             logger.warning("Console: %s locked out after repeated wrong tokens", ip,
                            extra={"event": "auth_lockout", "client": ip})
         headers = {"WWW-Authenticate": 'Basic realm="Aegis console"' if basic else "Bearer"}
-        return HTTPException(status_code=401, detail="missing or wrong token", headers=headers)
+        exc: Exception = HTTPException(status_code=401, detail="missing or wrong token",
+                                       headers=headers)
+        return exc
 
     def _pass(self, request: Any, key: str) -> None:
         self.guard.success(self._ip(request))
@@ -470,7 +473,7 @@ def _rulepack_routes(app: Any, store: ConsoleStore, require_admin: Any, require_
 
     @app.post("/v1/rulepacks", status_code=201)
     async def post_rulepack(request: Request, authorization: str = Header(default=""),
-                            x_rulepack_signature: str = Header(default="")):
+                            x_rulepack_signature: str = Header(default="")) -> Dict[str, Any]:
         require_admin(request, authorization)
         if not rulepack_keys:
             raise HTTPException(status_code=503, detail="rule pack distribution is off: set "
@@ -490,12 +493,12 @@ def _rulepack_routes(app: Any, store: ConsoleStore, require_admin: Any, require_
         return info
 
     @app.get("/v1/rulepacks")
-    def get_rulepacks(request: Request, authorization: str = Header(default="")):
+    def get_rulepacks(request: Request, authorization: str = Header(default="")) -> Dict[str, Any]:
         require_admin(request, authorization)
         return {"rulepacks": store.rulepacks()}
 
     @app.get("/v1/rulepacks/latest")
-    def get_latest_rulepack(request: Request, authorization: str = Header(default="")):
+    def get_latest_rulepack(request: Request, authorization: str = Header(default="")) -> Dict[str, Any]:
         require_agent(request, authorization)
         packs = store.rulepacks()
         if not packs:
@@ -503,7 +506,8 @@ def _rulepack_routes(app: Any, store: ConsoleStore, require_admin: Any, require_
         return {k: packs[0][k] for k in ("version", "sha256", "size")}
 
     @app.get("/v1/rulepacks/{version}")
-    def get_rulepack(version: str, request: Request, authorization: str = Header(default="")):
+    def get_rulepack(version: str, request: Request,
+                     authorization: str = Header(default="")) -> Any:
         require_agent(request, authorization)
         try:
             check_version(version)
@@ -518,7 +522,7 @@ def _rulepack_routes(app: Any, store: ConsoleStore, require_admin: Any, require_
                                  "Cache-Control": "no-store"})
 
 
-def create_app(store: ConsoleStore, admin_token: str, keep_days: float = 90.0):
+def create_app(store: ConsoleStore, admin_token: str, keep_days: float = 90.0) -> Any:
     from fastapi import FastAPI, Header, HTTPException, Request
     from fastapi.responses import HTMLResponse
 
@@ -564,7 +568,7 @@ def create_app(store: ConsoleStore, admin_token: str, keep_days: float = 90.0):
         return {"ok": True}
 
     @app.post("/v1/events", status_code=201)
-    async def post_event(request: Request, authorization: str = Header(default="")):
+    async def post_event(request: Request, authorization: str = Header(default="")) -> Dict[str, Any]:
         agent_id, name = require_agent(request, authorization)
         body = await json_body(request)
         try:
@@ -580,7 +584,8 @@ def create_app(store: ConsoleStore, admin_token: str, keep_days: float = 90.0):
         return {"stored": new, "duplicate": not new}
 
     @app.post("/v1/heartbeat")
-    async def post_heartbeat(request: Request, authorization: str = Header(default="")):
+    async def post_heartbeat(request: Request,
+                             authorization: str = Header(default="")) -> Dict[str, Any]:
         agent_id, _name = require_agent(request, authorization)
         store.heartbeat(agent_id, await json_body(request))
         return {"ok": True}
@@ -588,18 +593,18 @@ def create_app(store: ConsoleStore, admin_token: str, keep_days: float = 90.0):
     _rulepack_routes(app, store, require_admin, require_agent)
 
     @app.get("/v1/agents")
-    def get_agents(request: Request, authorization: str = Header(default="")):
+    def get_agents(request: Request, authorization: str = Header(default="")) -> Dict[str, Any]:
         require_admin(request, authorization)
         return {"agents": store.agents()}
 
     @app.get("/v1/events")
     def get_events(request: Request, authorization: str = Header(default=""), agent: str = "",
-                   kind: str = "", min_verdict: str = "", limit: int = 100):
+                   kind: str = "", min_verdict: str = "", limit: int = 100) -> Dict[str, Any]:
         require_admin(request, authorization)
         return {"events": store.events(agent, kind, min_verdict, limit)}
 
     @app.get("/", response_class=HTMLResponse)
-    def overview(request: Request, authorization: str = Header(default="")):
+    def overview(request: Request, authorization: str = Header(default="")) -> Any:
         require_admin(request, authorization, basic=True)
         return HTMLResponse(render_overview(store.agents(), store.events(limit=100)),
                             headers={"Content-Security-Policy":

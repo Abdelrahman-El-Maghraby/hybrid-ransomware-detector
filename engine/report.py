@@ -5,7 +5,7 @@ import logging
 import os
 import re
 from datetime import datetime
-from typing import Callable, Dict, List, Optional, TextIO, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, TextIO, Tuple
 
 from detectors import FUZZY_AVAILABLE, OLEVBA_AVAILABLE, YARA_AVAILABLE
 from detectors.qr_scanner import QR_AVAILABLE
@@ -18,7 +18,7 @@ from .logs import printable
 logger = logging.getLogger("RansomwareScanner")
 
 
-def _folders_not_read_section(impact: Optional[Dict]) -> str:
+def _folders_not_read_section(impact: Optional[Dict[str, Any]]) -> str:
     """CR-1: scan folders that could not be read or do not exist, so a scan that
     skipped them does not read as a full scan."""
     folders = (impact or {}).get("folders_not_read") or []
@@ -37,8 +37,8 @@ class ReportMixin:
 
     report_dir: str          # provided by RansomwareScanner
 
-    def generate_report(self, results: List[Dict], impact: Optional[Dict] = None,
-                        canary_report=None) -> str:
+    def generate_report(self, results: List[Dict[str, Any]], impact: Optional[Dict[str, Any]] = None,
+                        canary_report: Any = None) -> str:
         """Generate a comprehensive report based on scan results.
 
         The report reflects the multi-layer engine: files are grouped by
@@ -68,7 +68,7 @@ class ReportMixin:
 
         # Group flagged files by verdict band, most severe first.
         band_order = ["Critical", "High", "Medium", "Low"]
-        grouped: Dict[str, List[Dict]] = {b: [] for b in band_order}
+        grouped: Dict[str, List[Dict[str, Any]]] = {b: [] for b in band_order}
         for r in flagged:
             verdict = r.get("verdict", "Low")
             grouped.setdefault(verdict, []).append(r)
@@ -147,7 +147,7 @@ LLM posture:            {self._llm_posture_label()}
         return report_text
 
     @staticmethod
-    def _impact_section(results: List[Dict], impact: Optional[Dict]) -> str:
+    def _impact_section(results: List[Dict[str, Any]], impact: Optional[Dict[str, Any]]) -> str:
         """Folder-level ransomware-impact summary (empty string if nothing seen)."""
         encrypted = [r.get("file_path") for r in results
                      if r.get("scan_results", {}).get("file_integrity", {}).get("encrypted_likely")]
@@ -173,7 +173,7 @@ LLM posture:            {self._llm_posture_label()}
             out += "".join(f"    - {printable(p)}\n" for p in ext_files[:10])
         return out
 
-    def _format_file_finding(self, result: Dict) -> str:
+    def _format_file_finding(self, result: Dict[str, Any]) -> str:
         """Render one flagged file's evidence block for the text report: a header,
         one block per layer that found something (FINDING_SECTIONS), then the
         quarantine note and the score breakdown."""
@@ -263,7 +263,7 @@ def _new_report_file(report_dir: str, stem: str) -> Tuple[str, TextIO]:
             n += 1
 
 
-def _provenance_lines(results: List[Dict], fallback: Dict) -> str:
+def _provenance_lines(results: List[Dict[str, Any]], fallback: Dict[str, Any]) -> str:
     """What produced these results: rules, registry, schema, profile, external services."""
     pv = next((r["provenance"] for r in results if r.get("provenance")), fallback)
     if not pv:
@@ -279,7 +279,7 @@ def _provenance_lines(results: List[Dict], fallback: Dict) -> str:
             f"Sent outside:           {_shared_summary(results)}\n")
 
 
-def _shared_summary(results: List[Dict]) -> str:
+def _shared_summary(results: List[Dict[str, Any]]) -> str:
     """What these scans sent to external services (provenance.shared, schema 1.3),
     e.g. "virustotal sha256 for 3 file(s); llm text (cloud) for 1 file(s)"."""
     counts: Dict[str, int] = {}
@@ -291,7 +291,7 @@ def _shared_summary(results: List[Dict]) -> str:
     return "; ".join(f"{k} for {n} file(s)" for k, n in sorted(counts.items())) or "nothing"
 
 
-def _completeness_label(results: List[Dict]) -> str:
+def _completeness_label(results: List[Dict[str, Any]]) -> str:
     """"12 complete, 1 partial, 1 locked" in severity order."""
     counts = {s: 0 for s in PRECEDENCE}
     for r in results:
@@ -301,7 +301,7 @@ def _completeness_label(results: List[Dict]) -> str:
                      if n) or "n/a"
 
 
-def _gap_lines(result: Dict, limit: int = 5) -> Lines:
+def _gap_lines(result: Dict[str, Any], limit: int = 5) -> Lines:
     """Why a scan is not complete: one line per gap (member, layer, reason)."""
     reasons = result.get("incomplete_reasons") or []
     if result.get("scan_status", COMPLETE) == COMPLETE or not reasons:
@@ -316,7 +316,7 @@ def _gap_lines(result: Dict, limit: int = 5) -> Lines:
     return lines
 
 
-def _incomplete_section(results: List[Dict]) -> str:
+def _incomplete_section(results: List[Dict[str, Any]]) -> str:
     """Files that scored Low/Clean but were not fully inspected: never silently 'clean'."""
     if not results:
         return ""
@@ -328,19 +328,19 @@ def _incomplete_section(results: List[Dict]) -> str:
     return out
 
 
-def _members(results, indent: str = "              - ") -> Lines:
+def _members(results: Any, indent: str = "              - ") -> Lines:
     """Non-clean members / attachments / payloads, one line each."""
     return [f"{indent}{m.get('name')}: {m.get('verdict')} (risk {m.get('risk_score', 0)}/100)"
             for m in results or [] if m.get("verdict", "Clean") != "Clean"]
 
 
-def _local_db(sr: Dict) -> Lines:
+def _local_db(sr: Dict[str, Any]) -> Lines:
     if sr.get("local_database", {}).get("is_malicious"):
         return ["  [Local DB]  Exact hash match against known-bad database."]
     return []
 
 
-def _fuzzy(sr: Dict) -> Lines:
+def _fuzzy(sr: Dict[str, Any]) -> Lines:
     fuzzy = sr.get("fuzzy_hash", {})
     if not fuzzy.get("matched"):
         return []
@@ -350,7 +350,7 @@ def _fuzzy(sr: Dict) -> Lines:
     return [f"  [Fuzzy]     Structural similarity to {', '.join(fams)} (confidence {conf:.2f})."]
 
 
-def _macro(sr: Dict) -> Lines:
+def _macro(sr: Dict[str, Any]) -> Lines:
     macro = sr.get("macro_analysis", {})
     if not macro.get("has_macros"):
         return []
@@ -374,7 +374,7 @@ def _macro(sr: Dict) -> Lines:
     return out
 
 
-def _yara(sr: Dict) -> Lines:
+def _yara(sr: Dict[str, Any]) -> Lines:
     yara_res = sr.get("yara", {})
     if not yara_res.get("matched"):
         return []
@@ -383,7 +383,7 @@ def _yara(sr: Dict) -> Lines:
             f"(top severity '{yara_res.get('top_severity', 'medium')}')."]
 
 
-def _integrity(sr: Dict) -> Lines:
+def _integrity(sr: Dict[str, Any]) -> Lines:
     integ = sr.get("file_integrity", {})
     if (integ.get("disguised_executable") or integ.get("encrypted_likely")
             or integ.get("format_mismatch")):
@@ -391,7 +391,7 @@ def _integrity(sr: Dict) -> Lines:
     return []
 
 
-def _prompt_guard(sr: Dict) -> Lines:
+def _prompt_guard(sr: Dict[str, Any]) -> Lines:
     guard = sr.get("prompt_guard", {})
     out: Lines = []
     if guard.get("hidden_text_found"):
@@ -403,14 +403,14 @@ def _prompt_guard(sr: Dict) -> Lines:
     return out
 
 
-def _elf(sr: Dict) -> Lines:
+def _elf(sr: Dict[str, Any]) -> Lines:
     elf = sr.get("elf_analysis", {})
     if elf.get("behaviour") or elf.get("packed") or elf.get("no_section_table"):
         return [f"  [ELF]       {elf.get('detail', '')}"]
     return []
 
 
-def _pe(sr: Dict) -> Lines:
+def _pe(sr: Dict[str, Any]) -> Lines:
     pe = sr.get("pe_analysis", {})
     if any(pe.get(k) for k in ("packed", "wx_sections", "injection_apis", "ransomware_apis",
                                "runtime_imports_only", "recovery_inhibition",
@@ -420,12 +420,12 @@ def _pe(sr: Dict) -> Lines:
     return []
 
 
-def _signature_broken(pe: Dict) -> bool:
+def _signature_broken(pe: Dict[str, Any]) -> bool:
     """A signature that does not match the file or fails its own check."""
     return (pe.get("authenticode") or {}).get("status") in ("digest_mismatch", "bad_signature")
 
 
-def _sandbox(sr: Dict) -> Lines:
+def _sandbox(sr: Dict[str, Any]) -> Lines:
     sb = sr.get("sandbox", {})
     if not sb:
         return []
@@ -434,7 +434,7 @@ def _sandbox(sr: Dict) -> Lines:
                for h in (sb.get("network_hosts") or [])[:3]])
 
 
-def _allowlist(sr: Dict) -> Lines:
+def _allowlist(sr: Dict[str, Any]) -> Lines:
     allow = sr.get("allowlist", {})
     if allow.get("allowlisted"):
         return [f"  [Allowlist] known-good SHA-256 ({allow.get('note') or 'no note'}); "
@@ -442,7 +442,7 @@ def _allowlist(sr: Dict) -> Lines:
     return []
 
 
-def _script(sr: Dict) -> Lines:
+def _script(sr: Dict[str, Any]) -> Lines:
     sc = sr.get("script_analysis", {})
     if not (sc.get("behaviour") or sc.get("encoded") or len(sc.get("obfuscation") or []) >= 2):
         return []
@@ -450,7 +450,7 @@ def _script(sr: Dict) -> Lines:
             + [f"              - {defang(url)}" for url in (sc.get("urls") or [])[:3]])
 
 
-def _embedded(sr: Dict) -> Lines:
+def _embedded(sr: Dict[str, Any]) -> Lines:
     emb = sr.get("embedded", {})
     if not emb:
         return []
@@ -460,7 +460,7 @@ def _embedded(sr: Dict) -> Lines:
                for m in (emb.get("member_results") or [])[:5] if m.get("risk_score", 0) > 0])
 
 
-def _qr(sr: Dict) -> Lines:
+def _qr(sr: Dict[str, Any]) -> Lines:
     qr = sr.get("qr_codes", {})
     out = [f"  [QR]        {defang(c.get('payload', ''))} "
            f"({'; '.join(c.get('suspicious_reasons') or []) or 'ordinary link'})"
@@ -470,17 +470,17 @@ def _qr(sr: Dict) -> Lines:
     return out
 
 
-def _relationships(sr: Dict) -> Lines:
+def _relationships(sr: Dict[str, Any]) -> Lines:
     return [f"  [External]  {f.get('kind')} -> {defang(str(f.get('target', '')))}"
             for f in (sr.get("relationships", {}).get("findings") or [])[:3]]
 
 
-def _archive(sr: Dict) -> Lines:
+def _archive(sr: Dict[str, Any]) -> Lines:
     arc = sr.get("archive", {})
     if not arc:
         return []
     out = [f"  [Archive]   {arc.get('detail', '')}"]
-    shown: set = set()
+    shown: Set[str] = set()
     for label, key in (("double extension", "double_extension_members"),
                        ("RTLO spoof", "rtlo_members"), ("executable", "executable_members")):
         for name in [n for n in (arc.get(key) or []) if n not in shown][:3]:
@@ -489,7 +489,7 @@ def _archive(sr: Dict) -> Lines:
     return out + _members(arc.get("member_results"))
 
 
-def _mail(sr: Dict) -> Lines:
+def _mail(sr: Dict[str, Any]) -> Lines:
     mail = sr.get("mail", {})
     if not mail:
         return []
@@ -504,7 +504,7 @@ def _mail(sr: Dict) -> Lines:
 _URL = re.compile(r"https?://[^\s;,'\")]+")
 
 
-def _web(sr: Dict) -> Lines:
+def _web(sr: Dict[str, Any]) -> Lines:
     web = sr.get("web", {})
     if not web:
         return []
@@ -514,7 +514,7 @@ def _web(sr: Dict) -> Lines:
             + _members(web.get("payload_results")))
 
 
-def _ml(sr: Dict) -> Lines:
+def _ml(sr: Dict[str, Any]) -> Lines:
     ml = sr.get("ml_classifier", {})
     if ml.get("label") != "suspicious":
         return []
@@ -522,7 +522,7 @@ def _ml(sr: Dict) -> Lines:
             f"{'; '.join((ml.get('indicators') or [])[:3])}"]
 
 
-def _virustotal(sr: Dict) -> Lines:
+def _virustotal(sr: Dict[str, Any]) -> Lines:
     vt = sr.get("virustotal", {})
     if not vt.get("is_malicious"):
         return []
@@ -533,7 +533,7 @@ def _virustotal(sr: Dict) -> Lines:
     return out
 
 
-def _llm(sr: Dict) -> Lines:
+def _llm(sr: Dict[str, Any]) -> Lines:
     llm = sr.get("chatgpt_analysis", {})
     if not llm.get("is_malicious"):
         return []
@@ -544,7 +544,7 @@ def _llm(sr: Dict) -> Lines:
     return out
 
 
-def _emulation(sr: Dict) -> Lines:
+def _emulation(sr: Dict[str, Any]) -> Lines:
     emu = sr.get("emulation", {})
     if not emu.get("ran"):
         return []
@@ -553,21 +553,21 @@ def _emulation(sr: Dict) -> Lines:
             + [f"              - ran {c}" for c in (emu.get("commands") or [])[:3]])
 
 
-def _skipped(sr: Dict) -> Lines:
+def _skipped(sr: Dict[str, Any]) -> Lines:
     skipped = sr.get("skipped_layers") or {}
     if skipped.get("layers"):
         return [f"  [Skipped]   {', '.join(skipped['layers'])}: score already 100/100."]
     return []
 
 
-FINDING_SECTIONS: Tuple[Callable[[Dict], Lines], ...] = (
+FINDING_SECTIONS: Tuple[Callable[[Dict[str, Any]], Lines], ...] = (
     _local_db, _fuzzy, _macro, _yara, _integrity, _prompt_guard, _elf, _pe, _sandbox,
     _allowlist, _script, _embedded, _qr, _relationships, _archive, _mail, _web, _ml,
     _virustotal, _llm, _emulation, _skipped,
 )
 
 
-def _quarantine_lines(quarantine: Dict) -> Lines:
+def _quarantine_lines(quarantine: Dict[str, Any]) -> Lines:
     if quarantine.get("id"):
         return [f"  [Quarantine] Moved to the encrypted vault (id {quarantine['id']})."]
     if quarantine.get("error"):
@@ -575,7 +575,7 @@ def _quarantine_lines(quarantine: Dict) -> Lines:
     return []
 
 
-def _breakdown_lines(breakdown: Dict) -> Lines:
+def _breakdown_lines(breakdown: Dict[str, Any]) -> Lines:
     """The weighted score breakdown: the "why" behind the number."""
     contribs = breakdown.get("contributions", []) or []
     if not contribs:

@@ -182,7 +182,7 @@ class BehaviourTracker:
         self.encrypted_files = max(1, int(encrypted_files))
         self.note_files = max(1, int(note_files))
         self.reader = reader
-        self._events: Dict[int, Deque[tuple]] = {}      # pid -> (ts, path, signal)
+        self._events: Dict[int, Deque[Tuple[float, str, str]]] = {}      # pid -> (ts, path, signal)
         self._names: Dict[int, str] = {}
         self._suspects: Dict[int, Tuple[float, str]] = {}   # pid -> (ts, finding)
         self.tripped: Set[int] = set()
@@ -257,11 +257,11 @@ class BehaviourTracker:
             encrypted = bool(head) and encrypted_looking(head or b"")
         return "encrypted" if encrypted else None
 
-    def _expire(self, history: Deque[tuple], now: float) -> None:
+    def _expire(self, history: Deque[Tuple[float, str, str]], now: float) -> None:
         while history and now - history[0][0] > self.window:
             history.popleft()
 
-    def _judge(self, pid: int, history: Deque[tuple], now: float) -> Optional[Verdict]:
+    def _judge(self, pid: int, history: Deque[Tuple[float, str, str]], now: float) -> Optional[Verdict]:
         encrypted = sorted({p for _t, p, s in history if s == "encrypted"})
         notes = sorted({p for _t, p, s in history if s == "note"})
         command = ""

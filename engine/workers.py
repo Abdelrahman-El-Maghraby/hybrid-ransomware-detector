@@ -75,7 +75,7 @@ class IsolationUnavailable(RuntimeError):
     """Isolated scan workers could not start, so the file was not scanned."""
 
 
-def isolation_unavailable(result: Dict) -> bool:
+def isolation_unavailable(result: Dict[str, Any]) -> bool:
     """True for the result of a file that was not scanned because no isolated
     worker could start."""
     failed = (result.get("scan_results") or {}).get("scan_failed") or {}
@@ -663,7 +663,7 @@ def replay_worker_logs(records: Any) -> None:
             continue
 
 
-def _worker_main(config: Dict, memory_mb: int, conn, temp_dir: str = "",
+def _worker_main(config: Dict[str, Any], memory_mb: int, conn, temp_dir: str = "",
                  log_level: int = logging.WARNING) -> None:
     """Worker loop: build one scanner, then scan paths sent over the pipe. Every
     temporary file goes under `temp_dir`, which the parent removes when this
@@ -719,7 +719,7 @@ def _worker_main(config: Dict, memory_mb: int, conn, temp_dir: str = "",
             pass
     _SCANNER.external_listener = report_external      # read by engine/external.py
 
-    def report_provisional(result: Dict, settled: bool = False) -> None:
+    def report_provisional(result: Dict[str, Any], settled: bool = False) -> None:
         try:                                     # over the size limit: not sent
             send_reply(conn, "settled" if settled else "provisional", result)
         except Exception:
@@ -734,7 +734,7 @@ def _worker_main(config: Dict, memory_mb: int, conn, temp_dir: str = "",
             send_reply(conn, "sandbox", {"submission": state, "task_id": task})
         except Exception:
             pass
-    def report_completed(result: Dict) -> None:
+    def report_completed(result: Dict[str, Any]) -> None:
         try:
             send_reply(conn, "completed", result)
         except Exception:
@@ -880,7 +880,7 @@ def sweep_stale_worker_dirs(folder: Optional[str] = None) -> int:
 
 
 class _Worker:
-    def __init__(self, ctx, config: Dict, memory_mb: int):
+    def __init__(self, ctx, config: Dict[str, Any], memory_mb: int):
         global _SWEPT
         if not _SWEPT:                       # once per scanner process
             _SWEPT = True
@@ -910,11 +910,11 @@ class _Worker:
         self.retired = False                 # killed and not replaced (workers cannot start)
         self.evidence = Evidence()           # H6 (b): members finished for self.path
         self.identity: Optional[Tuple[int, ...]] = None   # FI-1: of self.path at dispatch
-        self.provisional: Optional[Dict] = None      # M26: checked, for self.path
+        self.provisional: Optional[Dict[str, Any]] = None      # M26: checked, for self.path
         self.settled = False                         # ... and holding the sandbox outcome
         self.external: Dict[str, Dict[str, Any]] = {}  # I-6: what may have left, per service
         self.pgid: Optional[int] = None              # L-E5: its own process group (POSIX)
-        self.sandbox_state: Optional[Dict] = None
+        self.sandbox_state: Optional[Dict[str, Any]] = None
         self.descendants = track_descendants(self.proc.pid)
 
     def note_group(self) -> None:
@@ -973,7 +973,7 @@ def file_identity(path: str) -> Optional[Tuple[int, ...]]:
 
 def failure_result(scanner, path: str, reason: str, code: str = "",
                    isolation: str = "worker", evidence: Optional[Evidence] = None,
-                   identity: Optional[Tuple[int, ...]] = None) -> Dict:
+                   identity: Optional[Tuple[int, ...]] = None) -> Dict[str, Any]:
     """A result for a file whose scan timed out or crashed the worker, or (code
     ISOLATION_UNAVAILABLE, isolation "unavailable") that was never scanned because
     no isolated worker could start. That file was not opened, so it gets no
@@ -1041,8 +1041,8 @@ def failure_result(scanner, path: str, reason: str, code: str = "",
     return result
 
 
-def stopped_result(provisional: Dict, state: Optional[Dict], external: Dict[str, Dict[str, Any]],
-                   timeout: float, elapsed: float) -> Dict:
+def stopped_result(provisional: Dict[str, Any], state: Optional[Dict[str, Any]], external: Dict[str, Dict[str, Any]],
+                   timeout: float, elapsed: float) -> Dict[str, Any]:
     """M26, I-6: the result of a file whose worker was stopped at the scan time
     limit while a slow layer waited on its service: the checked provisional
     result, each stopped layer completed from what the worker reported before
@@ -1071,7 +1071,7 @@ def _stopped_text(what: str, timeout: float) -> str:
             f"was stopped and the other layers' findings are kept")
 
 
-def _stop_sandbox(box: Dict[str, Any], state: Optional[Dict], timeout: float,
+def _stop_sandbox(box: Dict[str, Any], state: Optional[Dict[str, Any]], timeout: float,
                   shared: List[Dict[str, Any]]) -> str:
     submission = str((state or {}).get("submission") or "not_attempted")
     task = (state or {}).get("task_id") if submission == "confirmed" else None
@@ -1201,7 +1201,7 @@ def wait_ready(w: _Worker, timeout: float) -> bool:
 
 
 def scan_isolated(scanner, targets: List[str], workers: int, timeout: float, memory_mb: int,
-                  on_result: Callable[[int, str, Dict], None],
+                  on_result: Callable[[int, str, Dict[str, Any]], None],
                   cancel_event=None, spare: Optional[_Worker] = None) -> int:
     """Scan `targets` in worker processes; call on_result(index, path, result) as files
     finish (index is the 1-based count of finished files). `spare` (start_worker)
@@ -1223,7 +1223,7 @@ class _IsolatedScan:
     GROUP_SAMPLES = 2                        # Linux: helpers' share over the limit this many reads
 
     def __init__(self, scanner, targets: List[str], workers: int, timeout: float,
-                 memory_mb: int, on_result: Callable[[int, str, Dict], None], cancel_event,
+                 memory_mb: int, on_result: Callable[[int, str, Dict[str, Any]], None], cancel_event,
                  spare: Optional[_Worker] = None):
         self.scanner = scanner
         self.total = len(targets)
@@ -1483,7 +1483,7 @@ class _IsolatedScan:
         except Exception:
             return "dead", None
 
-    def _finish(self, path: str, result: Dict) -> None:
+    def _finish(self, path: str, result: Dict[str, Any]) -> None:
         self.done += 1
         self.on_result(self.done, path, result)
 
@@ -1552,7 +1552,7 @@ class _IsolatedScan:
                                               ISOLATION_UNAVAILABLE, "unavailable"))
 
 
-def default_workers(config: Dict) -> int:
+def default_workers(config: Dict[str, Any]) -> int:
     configured = int(config.get("scan_workers", 0) or 0)
     if config.get("virustotal_api_key") and float(config.get("virustotal_requests_per_minute", 4) or 0) > 0:
         return 1                            # the free VirusTotal quota is per process

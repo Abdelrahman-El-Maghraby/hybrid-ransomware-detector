@@ -34,7 +34,7 @@ if TYPE_CHECKING:  # pragma: no cover
 logger = logging.getLogger("RansomwareScanner")
 
 
-def member_summary(r: Dict) -> Dict:
+def member_summary(r: Dict[str, Any]) -> Dict[str, Any]:
     """The short form of a member's result kept inside its container's result."""
     contributions = r.get("score_breakdown", {}).get("contributions", []) or []
     return {
@@ -62,33 +62,33 @@ class ContainerHandler:
     def applies(self, ctx: ScanContext) -> bool:
         raise NotImplementedError
 
-    def open(self, scanner: RansomwareScanner, path: str):
+    def open(self, scanner: RansomwareScanner, path: str) -> Any:
         """Context manager yielding a view with `.as_dict()`; sandbox lives inside it."""
         raise NotImplementedError
 
     def budget(self, scanner: RansomwareScanner) -> int:
         raise NotImplementedError
 
-    def items(self, view, ctx: ScanContext) -> Iterator[Tuple[str, str, str]]:
+    def items(self, view: Any, ctx: ScanContext) -> Iterator[Tuple[str, str, str]]:
         """Yield (sandbox path, display name, log label) for each scannable member."""
         raise NotImplementedError
 
-    def first(self, view, items: List[Tuple[str, str, str]]) -> List[Tuple[str, str, str]]:
+    def first(self, view: Any, items: List[Tuple[str, str, str]]) -> List[Tuple[str, str, str]]:
         """I-2: the order in which members get the scan budget when there are more
         members than places; by default the container's own order."""
         return items
 
-    def member_context(self, scanner: RansomwareScanner, view):
+    def member_context(self, scanner: RansomwareScanner, view: Any) -> Any:
         """Context in which the members are scanned (e.g. extra archive passwords)."""
         return contextlib.nullcontext()
 
-    def capture(self, view, ctx: ScanContext) -> None:
+    def capture(self, view: Any, ctx: ScanContext) -> None:
         """Copy anything else the pipeline needs out of the view before it closes."""
 
-    def decorate(self, view_dict: Dict, summaries: List[Dict]) -> None:
+    def decorate(self, view_dict: Dict[str, Any], summaries: List[Dict[str, Any]]) -> None:
         """Attach container-level findings to member summaries."""
 
-    def signals(self, view_dict: Dict) -> Any:
+    def signals(self, view_dict: Dict[str, Any]) -> Any:
         """The container's own findings as its typed signal (detectors/signals.py;
         it must have a `worst` field), or a plain dict for a third-party
         container the scorer does not know."""
@@ -98,7 +98,7 @@ class ContainerHandler:
 def scan_container(scanner: RansomwareScanner, handler: ContainerHandler,
                    ctx: ScanContext) -> None:
     """Unpack, scan every member through the pipeline, record result + signals."""
-    member_results: List[Dict] = []
+    member_results: List[Dict[str, Any]] = []
     skipped_for_budget = 0
     # H6 (b): in a worker, the outer file's findings are reported as they are made
     listener = getattr(scanner, "member_listener", None) if ctx.depth == 0 else None
@@ -168,16 +168,16 @@ class ArchiveHandler(ContainerHandler):
     FLAG_SOURCES = (("double_extension", "double_extension_members"),
                     ("rtlo_spoof", "rtlo_members"), ("executable", "executable_members"))
 
-    def applies(self, ctx):
+    def applies(self, ctx: ScanContext) -> bool:
         return ctx.is_archive
 
-    def open(self, scanner, path):
+    def open(self, scanner: RansomwareScanner, path: str) -> Any:
         return scanner.container_extractor.open(path)
 
-    def budget(self, scanner):
+    def budget(self, scanner: RansomwareScanner) -> int:
         return scanner.archive_scan_members
 
-    def items(self, view, ctx):
+    def items(self, view: Any, ctx: ScanContext) -> Iterator[Tuple[str, str, str]]:
         prefix = os.path.basename(ctx.path) + "!"
         for member in view.members:
             if not member.extracted or not member.path:
@@ -186,13 +186,13 @@ class ArchiveHandler(ContainerHandler):
                 continue       # nested archives are already expanded
             yield member.path, member.name.replace(prefix, ctx.display + "!", 1), member.name
 
-    def first(self, view, items):
+    def first(self, view: Any, items: List[Tuple[str, str, str]]) -> List[Tuple[str, str, str]]:
         # I-2: programs, scripts, containers and RTLO names take the scan budget
         # first; the sort is stable, so archive order holds inside each group.
         risky = {m.path for m in view.members if m.executable or _priority_name(m.name)}
         return sorted(items, key=lambda it: 0 if it[0] in risky else 1)
 
-    def decorate(self, view_dict, summaries):
+    def decorate(self, view_dict: Dict[str, Any], summaries: List[Dict[str, Any]]) -> None:
         # Archive-level findings about a member (lure names, executables) are
         # attached to that member so it is never shown as plainly "Clean".
         for summary in summaries:
@@ -201,7 +201,7 @@ class ArchiveHandler(ContainerHandler):
                 flag for flag, key in self.FLAG_SOURCES
                 if any(str(n).split("!/", 1)[-1] == inner for n in view_dict.get(key, []))]
 
-    def signals(self, d: Dict) -> ArchiveSignal:
+    def signals(self, d: Dict[str, Any]) -> ArchiveSignal:
         return ArchiveSignal(
             zip_slip=d["zip_slip"], zip_bomb=d["zip_bomb"],
             encrypted_unreadable=d["encrypted_unreadable"],
@@ -222,21 +222,21 @@ class WebHandler(ContainerHandler):
     worst_default_name = "payload"
     error_label = "embedded payload"
 
-    def applies(self, ctx):
+    def applies(self, ctx: ScanContext) -> bool:
         return ctx.is_web
 
-    def open(self, scanner, path):
+    def open(self, scanner: RansomwareScanner, path: str) -> Any:
         return scanner.web_analyzer.open(path)
 
-    def budget(self, scanner):
+    def budget(self, scanner: RansomwareScanner) -> int:
         return 5
 
-    def items(self, view, ctx):
+    def items(self, view: Any, ctx: ScanContext) -> Iterator[Tuple[str, str, str]]:
         for payload in view.payloads:
             if payload.path:
                 yield payload.path, f"{ctx.display}!/{payload.name}", payload.name
 
-    def signals(self, d: Dict) -> WebSignal:
+    def signals(self, d: Dict[str, Any]) -> WebSignal:
         return WebSignal(
             smuggling=d["smuggling"], smuggling_construct=d["smuggling_construct"],
             smuggling_reasons=d["smuggling_reasons"],
@@ -256,21 +256,21 @@ class EmbeddedHandler(ContainerHandler):
     worst_default_name = "embedded file"
     error_label = "embedded file"
 
-    def applies(self, ctx):
+    def applies(self, ctx: ScanContext) -> bool:
         return bool(ctx.embedded_kind) and not (ctx.is_archive or ctx.is_mail or ctx.is_web)
 
-    def open(self, scanner, path):
+    def open(self, scanner: RansomwareScanner, path: str) -> Any:
         return scanner.embedded_analyzer.open(path)
 
-    def budget(self, scanner):
+    def budget(self, scanner: RansomwareScanner) -> int:
         return 25
 
-    def items(self, view, ctx):
+    def items(self, view: Any, ctx: ScanContext) -> Iterator[Tuple[str, str, str]]:
         for m in view.members:
             if m.path:
                 yield m.path, f"{ctx.display}!/{m.name}", m.name
 
-    def signals(self, d: Dict) -> EmbeddedSignal:
+    def signals(self, d: Dict[str, Any]) -> EmbeddedSignal:
         return EmbeddedSignal(
             kind=d["kind"], risky_members=d["risky_members"], chm_shortcut=d["chm_shortcut"],
             msi_script_actions=d["msi_script_actions"], xll_addin=d["xll_addin"],
@@ -287,33 +287,33 @@ class MailHandler(ContainerHandler):
     worst_default_name = "attachment"
     error_label = "attachment"
 
-    def applies(self, ctx):
+    def applies(self, ctx: ScanContext) -> bool:
         return ctx.is_mail
 
-    def open(self, scanner, path):
+    def open(self, scanner: RansomwareScanner, path: str) -> Any:
         return scanner.mail_analyzer.open(path)
 
-    def budget(self, scanner):
+    def budget(self, scanner: RansomwareScanner) -> int:
         return scanner.mail_scan_attachments
 
-    def items(self, view, ctx):
+    def items(self, view: Any, ctx: ScanContext) -> Iterator[Tuple[str, str, str]]:
         for att in view.attachments:
             if not att.path:
                 continue
             yield att.path, f"{ctx.display}!/{att.filename}", att.filename
 
-    def member_context(self, scanner, view):
+    def member_context(self, scanner: RansomwareScanner, view: Any) -> Any:
         # "Password: 4471" in the message opens the encrypted ZIP / 7z / RAR it carries
         return scanner.container_extractor.extra_passwords(view.archive_passwords)
 
-    def capture(self, view, ctx):
+    def capture(self, view: Any, ctx: ScanContext) -> None:
         ctx.text = view.body_text   # the prompt-guard and LLM layers read the body
         ctx.mail_hidden = view.html_hidden   # CR-9: hidden HTML for the prompt guard
 
     FLAG_SOURCES = (("double_extension", "double_extension_attachments"),
                     ("rtlo_spoof", "rtlo_attachments"), ("executable", "executable_attachments"))
 
-    def decorate(self, view_dict, summaries):
+    def decorate(self, view_dict: Dict[str, Any], summaries: List[Dict[str, Any]]) -> None:
         written = set(view_dict.get("archive_passwords") or [])
         view_dict["archives_opened_with_mail_password"] = [
             s["name"] for s in summaries if s.get("archive_password") in written]
@@ -324,7 +324,7 @@ class MailHandler(ContainerHandler):
             summary["mail_flags"] = [flag for flag, key in self.FLAG_SOURCES
                                      if inner in (view_dict.get(key) or [])]
 
-    def signals(self, d: Dict) -> MailSignal:
+    def signals(self, d: Dict[str, Any]) -> MailSignal:
         return MailSignal(
             from_domain=d["from_domain"], reply_to_domain=d["reply_to_domain"],
             auth_failures=d["auth"]["failures"], display_name_spoof=d["display_name_spoof"],

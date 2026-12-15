@@ -445,7 +445,7 @@ def _directory_break(z: _Zip) -> Optional[int]:
     if 0xFFFF in (total,) or 0xFFFFFFFF in (cd_size,):
         return None                            # ZIP64: sizes live in other records
     end = base + at
-    pos = end - cd_size
+    pos = end - int(cd_size)
     if pos < 0:
         return end
     fh.seek(pos)
@@ -843,7 +843,7 @@ def _jpeg_scan_start(head: bytes) -> Optional[int]:
         if marker == 0xFF:
             pos += 1
             continue
-        length = struct.unpack(">H", head[pos + 2:pos + 4])[0]
+        length = int(struct.unpack(">H", head[pos + 2:pos + 4])[0])
         if marker == 0xDA:
             return pos + 2 + length
         pos += 2 + length
@@ -860,7 +860,7 @@ def _jpeg_segment_end(data: bytes, at: int) -> Optional[int]:
     n = len(data)
     if at + 4 > n:
         return None
-    length = struct.unpack(">H", data[at + 2:at + 4])[0]
+    length = int(struct.unpack(">H", data[at + 2:at + 4])[0])
     end = at + 2 + length
     if length < 2 or end > n:
         return None
