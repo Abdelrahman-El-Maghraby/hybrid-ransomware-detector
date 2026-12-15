@@ -58,7 +58,7 @@ jobs:
           python -m pip install --require-hashes -r requirements.lock
           python -m pip install -e ".[dev]" --no-deps
           python -m pip install pytest pytest-cov hypothesis qrcode "httpx2; python_version >= '3.11'" "httpx; python_version < '3.11'" jsonschema setuptools
-      - name: Tests with coverage gate (fail under 90 %, the baseline after the Claude Duet merge, 2026-12-15)
+      - name: Tests with coverage gate (fail under 93 %, raised back after the coverage PRs #139 to #142, 2026-12-16)
         env:
           LLM_PROVIDER: none
           RUN_GUI_TESTS: "1"
