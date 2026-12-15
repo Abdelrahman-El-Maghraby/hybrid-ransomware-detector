@@ -17,7 +17,7 @@ written and may be out of date; the PR graph and git history win.
 
 | PR | Purpose | Base | CI | Merges |
 |---|---|---|---|---|
-| #93 | 5.7 coverage inside scan workers | main | 14 ok before the coverage fix; `b7a3b2d` broke one test (fixed in `3b0487a`); new run pending | yes |
+| #93 | 5.7 coverage inside scan workers | main | 14 ok at `3b0487a` (damaged coverage file fix) | yes |
 | #94 | 5.7b worker shutdown, module tests | #93 | 14 ok | yes |
 | #95 | 5.8 end-to-end tests | #94 | 14 ok | yes |
 | #96 | 5.9 skip script-marker searches that cannot match | #95 | 14 ok | yes |
@@ -32,7 +32,7 @@ written and may be out of date; the PR graph and git history win.
 | #104 | file recovery | #103 | 14 ok | yes |
 | #109 | Windows ETW guard | #104 | 14 ok | yes |
 | #110 | Windows VSS watch and recovery | #109 | 14 ok | yes |
-| #113 | tamper protection service | #110 | 14 ok | yes |
+| #113 | tamper protection service | #110 | 14 ok at `d8a3726`; `6ccce79` (start-up allowance) run pending | yes |
 | #115 | VSS deletion via WMI/VSS API | #110 | 14 ok | yes |
 | #116 | remote (SMB) encryption cut-off | #110 | 14 ok | yes |
 | #118 | macOS FSEvents guard | #110 | 14 ok | yes |
@@ -163,14 +163,26 @@ Still open:
    warning annotation. First attempt `b7a3b2d` edited the combine step itself
    and broke `test_ci_coverage_job_combines_worker_data_before_the_gate`
    (Ubuntu 3.9 on #93); `3b0487a` moved it to its own step, with tests. #93
-   local full suite after `3b0487a`: 2723 passed, 88 skipped. Both commits
-   cherry-picked here (`-x`). No product code changed.
+   local full suite after `3b0487a`: 2723 passed, 88 skipped; CI 14 ok.
+   Both commits cherry-picked here (`-x`). No product code changed.
+
+7. Fixed: #123's macOS Python 3.12 job failed at `598add8` in
+   `tests/test_tamper.py::test_real_worker_suspended_is_resumed` (same test
+   failed once on #113 at `94a9df3`). The supervisor counted a worker with no
+   first heartbeat as frozen after `stall_seconds` (1 s in that test) and
+   killed it 1 s later; the runner needed over 2 s to start the stand-in, so
+   every attempt was killed before it beat. Fix `6ccce79` on #113:
+   `Supervisor(startup_seconds=...)`, the time a new worker may take to write
+   its first heartbeat, defaulting to `stall_seconds` (service behaviour
+   unchanged: 60 s for both); the test uses 30 s for start-up and keeps 1 s
+   for the freeze. #113 local full suite: 2756 passed, 100 skipped.
+   Cherry-picked here (`-x`). No other open PR edits `core/tamper.py`.
 
 ### Saved state
 
 - Committed and pushed: every branch of #93 to #136, and this handoff.
 - Not committed: nothing.
-- Not verified: CI on #93 at `3b0487a` and on this branch after the cherry-pick (both pushed, runs pending). This branch's full suite was not re-run locally for these two commits (ruff, mypy and `tests/test_ci_worker_coverage.py` pass here). #103 at `bc2b184` and this branch at `797475f`: CI 14 ok each. Local full suites: #103 2691 passed, 89 skipped; this branch 3271 passed, 116 skipped. CI is green on every PR except the known
+- Not verified: CI on #113 at `6ccce79` and on this branch after the cherry-pick (both pushed, runs pending). This branch's full suite at `598add8`: 3273 passed, 116 skipped; not re-run for the tamper cherry-pick (ruff, mypy and the two tamper test files pass here). #103 at `bc2b184` and this branch at `797475f`: CI 14 ok each. Local full suites: #103 2691 passed, 89 skipped; this branch 3271 passed, 116 skipped. CI is green on every PR except the known
   #131 `sbom-and-cve-scan` finding (owner's decision).
 - Local full suites on 2026-12-15 (Linux, Python 3.12): #128 2737 passed;
   #132 2674 passed; #133 2710 passed; #134 2765 passed; #135 2658 passed;
