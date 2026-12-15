@@ -95,9 +95,44 @@ conflict fixes are the base of this branch, so it is closed as merged too.
   Security) are tested on CI runners and with replayed traces, not on a
   machine under a real attack.
 
+## Quality gates back to the pre-merge levels (2026-12-16)
+
+Goal: coverage back to 93 % and the `mypy --strict` baseline back to 1,057
+or less, with tests and annotations only (no behaviour change). All PRs are
+drafts into `main`; none is merged.
+
+| PR | Branch | What | State |
+|---|---|---|---|
+| #139 | `claude/cov-runtime-etw` | tests with fakes: `core/runtime_etw.py` 273 missed to 0 | CI running |
+| #140 | `claude/cov-winservice` | `core/winservice.py` 196 to 0, `core/service_install.py` 61 to 0 | CI running |
+| #141 | `claude/cov-runtime-sources` | `core/fileless.py` 97 to 0, `core/runtime_macos.py` 91 to 0, `core/runtime_sources.py` 38 to 0 | Linux 3.9 failed in the timing tests below; one re-run |
+| #142 | `claude/cov-vss-remote` | `core/vss_guard.py` 37 to 0, `core/shadow_copies.py` 30 to 0, `core/remote_sessions.py` 56 to 0 | same as #141 |
+| #143 | `claude/mypy-core` | annotations in `core/`; strict total 1,169 to 1,033, core 141 to 5; baseline updated | CI running |
+| #144 | `claude/coverage-gate-93` | `fail_under = 93`, step name, README, RELEASE_SCOPE, CODE_QUALITY; stacked on #139 to #142 | CI running; merge last |
+
+- Missed-line figures are local (Linux, Python 3.13). Main plus #139 to #142
+  measured 95.02 % locally (22,744 statements, 1,133 missed; 3,799 passed,
+  114 skipped). Plain main measured 91.12 % locally and 90.88 % in CI.
+- No product bug was found; no product code changed in #139 to #142.
+- The coverage PRs only add test files and do not overlap each other or #143.
+  #144 contains the four as merge commits; after they merge, its diff is one
+  config-and-docs commit.
+- On #141 and #142 the Linux Python 3.9 job failed in
+  `tests/test_demo_guard.py` and `tests/test_guard_benchmark.py` (the watchdog
+  guard stopped nothing in time). Those files run before the new test files
+  (alphabetical order) and the new files have no module-level side effects,
+  so this looks like runner timing; one re-run each.
+- Strict errors left in `core` on purpose (5): `core/sandbox.py` `_finite`
+  and `_severity` (any JSON value), `core/mailbox.py` `_new_uids` (imaplib
+  accepts a `None` charset, typeshed says `str`), and `on_any_event` in
+  `core/canary_watch.py` and `core/folder_watch.py` (watchdog's `src_path`
+  is `bytes | str`; `core/runtime_sources.py` already decodes it).
+- Next for strict typing, if wanted: `detectors` 176, `engine` 206, `api` 65,
+  `aegis_gui` 462.
+
 ## Next steps
 
-- Watch `main` CI after the merge.
+- Watch CI on #139 to #144; after #139 to #142 merge, merge #144.
 - New work starts on its own branch from `main`.
 
 Technical task state only. Update this file on the task branch, never directly
