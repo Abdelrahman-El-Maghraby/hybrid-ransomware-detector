@@ -242,7 +242,7 @@ def _finish(sock: socket.socket) -> None:
 
 
 def send(frame: bytes, config: Mapping[str, Any],
-         connect: Callable[..., Any] = socket.create_connection) -> None:
+         connect: Callable[..., socket.socket] = socket.create_connection) -> None:
     """Deliver one framed message. SiemError names the host, never a secret."""
     scheme, host, port = parse_url(str(config.get("siem_url") or ""))
     try:
@@ -258,7 +258,8 @@ def send(frame: bytes, config: Mapping[str, Any],
         raise SiemError(f"SIEM {host}:{port} unreachable ({type(e).__name__})") from None
 
 
-def sender(config: Mapping[str, Any], connect: Callable[..., Any] = socket.create_connection
+def sender(config: Mapping[str, Any],
+           connect: Callable[..., socket.socket] = socket.create_connection
            ) -> Callable[[Dict[str, Any]], None]:
     """The outbox sender for the "siem" channel."""
     settings = dict(config)

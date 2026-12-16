@@ -41,7 +41,10 @@ import sys
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
+
+if TYPE_CHECKING:
+    from core.containment import Holder
 
 from core.runtime_sources import WatchdogSource
 
@@ -325,7 +328,7 @@ class FsEventsSource(WatchdogSource):
             self._wake.wait(wait)
             self._wake.clear()
 
-    def _lookup(self, dirs: Sequence[str], files: Sequence[str]):
+    def _lookup(self, dirs: Sequence[str], files: Sequence[str]) -> List[Holder]:
         from core.containment import Holder
         if self.sampler is None:
             return []

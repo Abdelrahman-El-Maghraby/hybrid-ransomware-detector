@@ -37,14 +37,14 @@ try:
     WATCHDOG_AVAILABLE = True
 except ImportError:  # pragma: no cover - depends on the environment
     FileSystemEventHandler = object  # type: ignore
-    Observer = None  # type: ignore[assignment,misc]
+    Observer = None  # type: ignore[assignment]
     WATCHDOG_AVAILABLE = False
 
 # Event types that mean something changed (watchdog's names).
 _CHANGE_EVENTS = frozenset({"created", "deleted", "modified", "moved", "closed"})
 
 
-class _Handler(FileSystemEventHandler):  # type: ignore[misc]
+class _Handler(FileSystemEventHandler):
     def __init__(self, watcher: CanaryWatcher):
         super().__init__()
         self.watcher = watcher

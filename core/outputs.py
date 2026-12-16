@@ -17,13 +17,16 @@ import hmac
 import json
 import logging
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Union
+from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Optional, Union
+
+if TYPE_CHECKING:
+    import requests
 
 logger = logging.getLogger("RansomwareScanner")
 
 
 
-def write_jsonl(results: Iterable[Dict], path: Union[str, Path]) -> int:
+def write_jsonl(results: Iterable[Dict[str, Any]], path: Union[str, Path]) -> int:
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     n = 0
@@ -34,7 +37,7 @@ def write_jsonl(results: Iterable[Dict], path: Union[str, Path]) -> int:
     return n
 
 
-def alert_payload(r: Dict) -> Dict:
+def alert_payload(r: Dict[str, Any]) -> Dict[str, Any]:
     contribs = sorted((r.get("score_breakdown") or {}).get("contributions") or [],
                       key=lambda c: -float(c.get("points", 0) or 0))
     return {
@@ -49,7 +52,7 @@ def alert_payload(r: Dict) -> Dict:
     }
 
 
-def _quarantine(r: Dict) -> Dict:
+def _quarantine(r: Dict[str, Any]) -> Dict[str, Any]:
     """The automatic quarantine taken on this file, when there was one (F3)."""
     q = r.get("quarantine") or {}
     if q.get("id"):
@@ -78,7 +81,8 @@ class WebhookError(RuntimeError):
         self.status = status
 
 
-def post_alert(payload: Dict, url: str, secret: str = "", session=None,
+def post_alert(payload: Dict[str, Any], url: str, secret: str = "",
+               session: Optional[requests.Session] = None,
                timeout: float = 10) -> None:
     """POST one alert payload, signed when there is a secret; raises when it was
     not accepted (2xx), so the outbox retries it."""
@@ -99,7 +103,7 @@ def post_alert(payload: Dict, url: str, secret: str = "", session=None,
         raise WebhookError(f"webhook answered HTTP {status}", status=status)
 
 
-def deliver(results: List[Dict], config: Dict, jsonl_path: Optional[str] = None) -> Dict:
+def deliver(results: List[Dict[str, Any]], config: Dict[str, Any], jsonl_path: Optional[str] = None) -> Dict[str, Any]:
     """Send results to every configured output: the JSON Lines file, and an alert
     per qualifying result through the outbox (webhook, e-mail).
 
@@ -108,7 +112,7 @@ def deliver(results: List[Dict], config: Dict, jsonl_path: Optional[str] = None)
     CR-17: returns what was not delivered, so a one-off CLI scan can say so in its
     exit code: {"jsonl_error": the write error or "", "alerts_undelivered": alerts
     still in the outbox after this delivery run}."""
-    outcome: Dict = {"jsonl_error": "", "alerts_undelivered": 0}
+    outcome: Dict[str, Any] = {"jsonl_error": "", "alerts_undelivered": 0}
     path = jsonl_path or config.get("jsonl_path")
     if path:
         try:

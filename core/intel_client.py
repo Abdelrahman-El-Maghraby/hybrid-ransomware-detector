@@ -274,14 +274,14 @@ class IntelClient:
         self.socket_path, self.token, self.timeout = socket_path, token, timeout
         self.tls = tls
         self._clock = clock
-        self._caps: Optional[Dict] = None
+        self._caps: Optional[Dict[str, Any]] = None
         self._caps_at: Optional[float] = None
         self._caps_failed_at: Optional[float] = None
         self._lock = threading.Lock()
 
-    def call(self, method: str, url: str, payload: Optional[Dict] = None,
+    def call(self, method: str, url: str, payload: Optional[Dict[str, Any]] = None,
              data: Optional[bytes] = None, headers: Optional[Dict[str, str]] = None,
-             timeout: Optional[float] = None) -> Dict:
+             timeout: Optional[float] = None) -> Dict[str, Any]:
         send = {"Authorization": f"Bearer {self.token}", **(headers or {})}
         body = data
         if payload is not None:
@@ -325,7 +325,7 @@ class IntelClient:
             raise IntelError(f"intel {url}: not a JSON object", status=status)
         return answer
 
-    def capabilities(self) -> Dict:
+    def capabilities(self) -> Dict[str, Any]:
         """The services the intel side has configured, asked again after
         CAPABILITIES_MAX_AGE_SECONDS and after a call that could not reach intel
         (CR-22). A failure is retried after RETRY_CAPABILITIES_SECONDS; until then
@@ -348,7 +348,7 @@ class IntelClient:
                 self._caps_failed_at = self._clock()
                 return {"unreachable": True}
 
-    def service(self, name: str) -> Dict:
+    def service(self, name: str) -> Dict[str, Any]:
         caps = self.capabilities()
         if caps.get("unreachable"):
             return {"enabled": False, "unreachable": True}
@@ -360,18 +360,18 @@ class IntelClient:
         return dict(entry)
 
     # ------------------------------------------------------------ operations
-    def vt_lookup(self, sha256: str, timeout: Optional[float] = None) -> Dict:
+    def vt_lookup(self, sha256: str, timeout: Optional[float] = None) -> Dict[str, Any]:
         """`timeout`: I-6, an isolated worker's time left (default: the client's)."""
         return self.call("POST", "/v1/virustotal/lookup", {"sha256": sha256},
                          timeout=None if timeout is None else max(0.01, timeout))
 
-    def alert_email(self, fields: Dict) -> None:
+    def alert_email(self, fields: Dict[str, Any]) -> None:
         """Hand an e-mail alert (core/mailer.EMAIL_FIELDS, metadata only) to the
         intel service, which holds the SMTP settings; raises IntelError so the
         outbox retries it."""
         self.call("POST", "/v1/alert/email", dict(fields), timeout=60)
 
-    def vt_upload(self, path: str, timeout: Optional[float] = None) -> Dict:
+    def vt_upload(self, path: str, timeout: Optional[float] = None) -> Dict[str, Any]:
         """`timeout`: I-6, the time an isolated worker has left (default 600 s)."""
         with open(path, "rb") as fh:
             data = fh.read()
@@ -403,7 +403,7 @@ class IntelLLMBackend(LLMBackend):
     def available(self) -> bool:
         return bool(self.client.service("llm").get("enabled"))
 
-    def analyze(self, combined_content: str, timeout: Optional[float] = None) -> Dict:
+    def analyze(self, combined_content: str, timeout: Optional[float] = None) -> Dict[str, Any]:
         if self.client.service("llm").get("unreachable"):
             return _empty_analysis("Intel service unreachable; semantic layer skipped.", error=True)
         if not self.available:
@@ -467,7 +467,7 @@ class IntelSandbox:
             unreadable = ""
             while True:
                 if deadline is None:
-                    polled: Optional[Dict] = self.client.call(
+                    polled: Optional[Dict[str, Any]] = self.client.call(
                         "POST", "/v1/sandbox/poll", {"task_id": task_id}, timeout=None)
                 else:
                     polled = self._poll_bounded(task_id, deadline)
@@ -488,7 +488,7 @@ class IntelSandbox:
                 res.detail += "; the intel service may still have submitted the file"
             return res
 
-    def _poll_bounded(self, task_id: int, deadline: float) -> Optional[Dict]:
+    def _poll_bounded(self, task_id: int, deadline: float) -> Optional[Dict[str, Any]]:
         """One status check within the deadline; None (pending) when there is no
         time for it or it failed in a way a later check may not (no answer, a
         time-out, HTTP 429 or 5xx)."""
@@ -535,7 +535,7 @@ def intel_configured(config: Any) -> bool:
     return bool(config.get("intel_socket") or config.get("intel_url"))
 
 
-def client_from_config(config: Dict) -> Optional[IntelClient]:
+def client_from_config(config: Dict[str, Any]) -> Optional[IntelClient]:
     """An IntelClient for AEGIS_INTEL_SOCKET (Docker) or AEGIS_INTEL_URL (Kubernetes),
     else None (in-process lookups). The configuration check refuses an invalid URL
     or both at once before this runs; here an invalid URL gives no client."""

@@ -49,7 +49,7 @@ import time
 import zlib
 from dataclasses import dataclass
 from pathlib import Path, PurePath
-from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Set, Tuple
 
 logger = logging.getLogger("RansomwareScanner.recovery")
 
@@ -460,7 +460,7 @@ class Recorder:
     def __init__(self, store: RecoveryStore):
         self.store = store
         self.dropped = 0
-        self.stopped_writers: set = set()
+        self.stopped_writers: Set[int] = set()
         self._q: queue.Queue[Optional[Tuple[str, int]]] = queue.Queue(QUEUE_SIZE)
         self._thread: Optional[threading.Thread] = None
 

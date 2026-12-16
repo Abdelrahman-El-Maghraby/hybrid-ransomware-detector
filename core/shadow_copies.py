@@ -25,7 +25,7 @@ import subprocess  # nosec B404
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 from core.recovery import _looks_encrypted, _newly_random, _private_dir, _unique
 
@@ -139,7 +139,7 @@ def plan(folder: str, shadows: Sequence[Shadow], mount: str, volume: str
     that a shadow copy of its volume holds in a good state, newest shadow first."""
     folder = os.path.abspath(folder)
     out: List[Tuple[str, str, str]] = []
-    done: set = set()
+    done: Set[str] = set()
     for shadow in shadows:
         if volume and shadow.volume and shadow.volume.lower() != volume.lower():
             continue

@@ -30,7 +30,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, Optional, Union
+from typing import Any, Dict, Optional, Tuple, Union
 
 logger = logging.getLogger("RansomwareScanner.cache")
 
@@ -88,7 +88,8 @@ class ResultCache:
                     self.misses += 1
                     return None
                 self.hits += 1
-                return json.loads(row[0])
+                value: Dict[str, Any] = json.loads(row[0])
+                return value
         except Exception as e:
             logger.debug("Cache read failed (%s/%s): %s", sha256, layer, e)
             return None
@@ -147,7 +148,7 @@ class ResultCache:
             self.enabled = False
 
     # -------------------------------------------------------------- helpers
-    def _execute_delete(self, sql: str, params: tuple) -> int:
+    def _execute_delete(self, sql: str, params: Tuple[float, ...]) -> int:
         if not self.enabled:
             return 0
         try:

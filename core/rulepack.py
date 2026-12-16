@@ -41,7 +41,7 @@ import shutil
 import tarfile
 import time
 from pathlib import Path, PurePosixPath
-from typing import Dict, Iterable, List, Optional, Tuple, Union
+from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
@@ -72,8 +72,8 @@ def check_version(version: object, what: str = "version") -> str:
     return v
 
 
-def _version_key(v: str) -> Tuple:
-    parts = []
+def _version_key(v: str) -> Tuple[Tuple[int, Union[int, str]], ...]:
+    parts: List[Tuple[int, Union[int, str]]] = []
     for p in v.replace("-", ".").split("."):
         parts.append((0, int(p)) if p.isdigit() else (1, p))
     return tuple(parts)
@@ -162,7 +162,7 @@ def rollback_pack(previous: PathLike, public_keys: Iterable[str], version: str,
     return _write_pack(files, manifest, out)
 
 
-def _write_pack(files: Dict[str, bytes], manifest: Dict, out: PathLike) -> Path:
+def _write_pack(files: Dict[str, bytes], manifest: Dict[str, Any], out: PathLike) -> Path:
     out = Path(out)
     with tarfile.open(out, "w:gz") as tar:
         for name, data in [("manifest.json", json.dumps(manifest, indent=1).encode())] + sorted(files.items()):
@@ -181,7 +181,7 @@ def sign_pack(pack: PathLike, private_key: PathLike) -> Path:
 
 # ------------------------------------------------------------------ verify / install
 def verify_pack(pack: PathLike, public_keys: Iterable[str],
-                signature: Optional[PathLike] = None) -> Dict:
+                signature: Optional[PathLike] = None) -> Dict[str, Any]:
     """Check signature and contents; returns {manifest, files} (bytes in memory)."""
     pack = Path(pack)
     public_keys = list(public_keys)
@@ -195,7 +195,7 @@ def verify_pack(pack: PathLike, public_keys: Iterable[str],
     return verify_pack_bytes(pack.read_bytes(), sig_path.read_text(), public_keys)
 
 
-def verify_pack_bytes(data: bytes, signature_b64: str, public_keys: Iterable[str]) -> Dict:
+def verify_pack_bytes(data: bytes, signature_b64: str, public_keys: Iterable[str]) -> Dict[str, Any]:
     """verify_pack for a pack held in memory (the console checks an upload this
     way): the archive bytes and the base64 text of its detached signature."""
     if len(data) > MAX_PACK_BYTES:
@@ -256,7 +256,7 @@ def verify_pack_bytes(data: bytes, signature_b64: str, public_keys: Iterable[str
     return {"manifest": manifest, "files": files, "signer": signer}
 
 
-def active_pack(data_dir: PathLike, public_keys: Optional[Iterable[str]] = None) -> Optional[Dict]:
+def active_pack(data_dir: PathLike, public_keys: Optional[Iterable[str]] = None) -> Optional[Dict[str, Any]]:
     """The installed pack in use, or None. A pack whose signing key is not among
     `public_keys` is not used (key compromise: remove the key and the content it
     signed is dropped at once). M27 (owner-approved 2026-11-12): that holds when
@@ -267,7 +267,7 @@ def active_pack(data_dir: PathLike, public_keys: Optional[Iterable[str]] = None)
     if not f.exists():
         return None                                     # no pack installed
     try:
-        info = json.loads(f.read_text())
+        info: Dict[str, Any] = json.loads(f.read_text())
         rules_dir = Path(info["path"]) / "rules"
     except Exception as e:
         logger.warning("Rule pack record %s cannot be read (%s): bundled rules instead.",
@@ -295,7 +295,7 @@ def active_pack(data_dir: PathLike, public_keys: Optional[Iterable[str]] = None)
 
 def install_pack(pack: PathLike, data_dir: PathLike, public_keys: Iterable[str],
                  engine_version: str, allow_downgrade: bool = False,
-                 signature: Optional[PathLike] = None) -> Dict:
+                 signature: Optional[PathLike] = None) -> Dict[str, Any]:
     if allow_downgrade:
         raise RulePackError("older content is not installed (it could be a replay of a pack "
                             "with known gaps); ask the publisher for a signed rollback - the "
@@ -323,7 +323,7 @@ def install_pack(pack: PathLike, data_dir: PathLike, public_keys: Iterable[str],
     for name, blob in checked["files"].items():
         (staging / name).write_bytes(blob)
     try:
-        import yara  # type: ignore
+        import yara
 
         from detectors.yara_engine import YARA_EXTERNALS
         yara.compile(filepaths={p.name: str(p) for p in (staging / "rules").iterdir()},

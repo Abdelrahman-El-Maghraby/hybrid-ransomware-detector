@@ -23,7 +23,7 @@ import os
 import sys
 import threading
 import time
-from typing import Any, Dict, Iterable, Optional
+from typing import IO, Any, Callable, Dict, Iterable, Optional
 from urllib.parse import urlsplit
 
 import requests
@@ -68,7 +68,7 @@ class AllowlistSession(requests.Session):
         super().__init__()
         self.allowed = frozenset(origin(o) for o in allowed_origins)
 
-    def send(self, request, **kwargs):          # type: ignore[override]
+    def send(self, request: requests.PreparedRequest, **kwargs: Any) -> requests.Response:
         try:
             target = origin(request.url or "")
         except ValueError:
@@ -108,7 +108,8 @@ class RateLimiter:
     `per_minute <= 0` disables limiting (e.g. for a premium VirusTotal key).
     """
 
-    def __init__(self, per_minute: float, clock=time.monotonic, sleep=time.sleep):
+    def __init__(self, per_minute: float, clock: Callable[[], float] = time.monotonic,
+                 sleep: Callable[[float], None] = time.sleep):
         self.interval = 60.0 / per_minute if per_minute and per_minute > 0 else 0.0
         self._clock = clock
         self._sleep = sleep
@@ -144,7 +145,8 @@ class SharedRateLimiter(RateLimiter):
 
     MAX_AHEAD = 3600.0
 
-    def __init__(self, per_minute: float, path: str, clock=time.time, sleep=time.sleep):
+    def __init__(self, per_minute: float, path: str, clock: Callable[[], float] = time.time,
+                 sleep: Callable[[float], None] = time.sleep):
         super().__init__(per_minute, clock, sleep)
         self.path = path
 
@@ -195,7 +197,7 @@ class SharedRateLimiter(RateLimiter):
         return shared
 
 
-def _lock_file(fh) -> None:
+def _lock_file(fh: IO[bytes]) -> None:
     """Block until this process holds the file's lock (held for microseconds)."""
     fh.seek(0)
     if sys.platform == "win32":
@@ -206,7 +208,7 @@ def _lock_file(fh) -> None:
         fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
 
 
-def _unlock_file(fh) -> None:
+def _unlock_file(fh: IO[bytes]) -> None:
     fh.seek(0)
     try:
         if sys.platform == "win32":
@@ -219,7 +221,7 @@ def _unlock_file(fh) -> None:
         pass
 
 
-def safe_json(response: Optional[requests.Response]) -> dict:
+def safe_json(response: Optional[requests.Response]) -> Dict[str, Any]:
     """Parse a JSON body without raising (returns {} on any problem)."""
     if response is None:
         return {}
