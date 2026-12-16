@@ -49,7 +49,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-from core.tools import trusted_which
+from core.tools import (
+    trusted_which as trusted_which,  # re-exported: callers and tests use core.containment.trusted_which
+)
 
 logger = logging.getLogger("RansomwareScanner.containment")
 
