@@ -92,7 +92,7 @@ invented here.
 
 | ID | Criterion |
 |---|---|
-| S1 | Every gate green on the integrated tree: ruff, mypy, bandit (medium/high = fail), pip-audit on the shipped dependencies, coverage ≥ 90 %, the 13-file regression corpus, the registry test, the full suite on Python 3.9 and 3.12. |
+| S1 | Every gate green on the integrated tree: ruff, mypy, bandit (medium/high = fail), pip-audit on the shipped dependencies, coverage ≥ 93 %, the 13-file regression corpus, the registry test, the full suite on Python 3.9 and 3.12. |
 | S2 | No secret in logs, reports, results, error messages or the image. Secrets come from the OS keyring (desktop) or environment / Docker secrets (service). |
 | S3 | API: a per-IP limit applies before authentication; failed tokens lock out the source IP. Rotating invalid tokens does not reset the limit. Authenticated quotas are kept. Regression tests cover each rule. |
 | S4 | The analysis service has no route to the internet, and can reach only the intel service. Intel calls only allowlisted destinations, through fixed operations. Each property has a test. |
