@@ -96,11 +96,23 @@ def _supervisor_pid():
 
 def _worker_pid(supervisor):
     import psutil
+    # Only the background worker counts: right after a restart the supervisor
+    # can also have a short-lived helper child, which was once taken for the
+    # worker and was gone by the time the test tried to freeze it.
     try:
         kids = psutil.Process(supervisor).children()
     except psutil.Error:
         return 0
-    return kids[0].pid if kids else 0
+    unreadable = []
+    for kid in kids:
+        try:
+            if "--background" in kid.cmdline():
+                return int(kid.pid)
+        except psutil.AccessDenied:
+            unreadable.append(int(kid.pid))
+        except psutil.Error:
+            continue
+    return unreadable[0] if unreadable else 0     # cannot tell: the old guess
 
 
 def _pids():

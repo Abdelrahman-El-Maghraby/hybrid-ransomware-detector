@@ -111,12 +111,22 @@ main = `b09dd81`, no open pull requests.
   goes back to `core.containment`, which re-exports the name explicitly.
   Lesson: update each PR with main and let CI run again before merging, not
   only after its own run.
-- Timing-sensitive tests fail now and then on slow runners and pass on rerun:
-  `test_guard_benchmark`, `test_demo_guard`, `test_recovery`
-  (`test_files_encrypted_before_the_stop_are_recovered`), `test_runtime_guard`
-  (`test_watchdog_guard_stops_a_slow_encryptor`), `test_tamper_service`, and
-  `test_partial_encryption` (`test_tiny_random_chunks_in_a_small_text_file_are_found`)
-  once on Windows 3.9. Not fixed yet.
+- Timing-sensitive tests that failed now and then on slow runners (2026-12-16):
+  - `test_guard_benchmark` and `test_recovery`
+    (`test_files_encrypted_before_the_stop_are_recovered`): with 80 and 60
+    files the simulator sometimes finished before the best-effort watchdog
+    source saw it (Linux CI). They now use 300 and 200 files, and the
+    benchmark row reports `unattributed` events for the next failure.
+  - `test_tamper_service`: the test took the supervisor's first child for the
+    worker; right after a restart that was once a short-lived helper. It now
+    picks the child started with `--background`.
+  - A real fault found the same way: on Windows, containment also stopped
+    older processes whose dead parent's ID had been reused by the stopped
+    process (`test_vss_guard`, fixed in #148).
+  - `test_runtime_guard` (`test_watchdog_guard_stops_a_slow_encryptor`) failed
+    only on Duet development branches of 2026-12-12; `test_demo_guard` and
+    `test_partial_encryption` (`test_tiny_random_chunks_in_a_small_text_file_are_found`)
+    left no failure log that is still kept. Unchanged; watch for them.
 
 ## Known limits (from the Claude Duet PRs)
 
@@ -130,7 +140,7 @@ main = `b09dd81`, no open pull requests.
 
 ## Next steps
 
-- Make the timing-sensitive tests above steady on slow runners.
+- If a timing-sensitive test above fails again, read its failure log before rerunning.
 - New work starts on its own branch from `main`.
 
 Technical task state only. Update this file on the task branch, never directly
