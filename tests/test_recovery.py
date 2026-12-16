@@ -368,7 +368,9 @@ def test_files_encrypted_before_the_stop_are_recovered():
     each file in pieces, so a half-encrypted file is seen too; it must not
     become the copy that is restored."""
     from core import runtime_sources as S
-    encrypted, restored = recover_after_attack(S.WatchdogSource)
+    # 200 files: with 60 the simulator sometimes finished before the
+    # best-effort source saw it on a busy Linux runner (CI, Python 3.9)
+    encrypted, restored = recover_after_attack(S.WatchdogSource, n=200)
     assert len(restored) == len(encrypted)
 
 

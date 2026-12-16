@@ -308,7 +308,10 @@ def one_detection(files: int, source: str, sim_args: Sequence[str],
                                    "encrypted_before_stop": encrypted,
                                    "cpu_percent_of_one_core": s.result()["cpu_percent_of_one_core"],
                                    "simulator_finished": sim.poll() is not None
-                                   and not bench.stops}
+                                   and not bench.stops,
+                                   # events the best-effort source could not tie
+                                   # to a process (why a run was not stopped)
+                                   "unattributed": getattr(bench.source, "unattributed", None)}
             if bench.stops:
                 stop = bench.stops[0]
                 firsts = [os.stat(p).st_mtime for p in stop["verdict"].encrypted_files
