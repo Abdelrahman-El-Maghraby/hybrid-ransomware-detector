@@ -196,19 +196,42 @@ def started_after_me(pid: int, system: str = "", runner: Runner = subprocess.run
         return False
 
 
-def descendants(pid: int, table: Dict[int, Tuple[int, str]]) -> List[int]:
+def descendants(pid: int, table: Dict[int, Tuple[int, str]],
+                started: Optional[Callable[[int], Optional[str]]] = None) -> List[int]:
     """`pid` and every process below it, parents first (a stopped parent cannot
-    start new children while the rest of the tree is being stopped)."""
+    start new children while the rest of the tree is being stopped).
+
+    `started` (pid -> start time) drops a "child" that started before its parent.
+    Windows keeps the parent ID of a process after that parent exits, so when the
+    ID is reused, older unrelated processes look like children of the new one."""
     children: Dict[int, List[int]] = {}
     for p, (pp, _name) in table.items():
         children.setdefault(pp, []).append(p)
     order, seen = [pid], {pid}
     for p in order:                         # breadth first; `order` grows as we go
         for c in sorted(children.get(p, [])):
-            if c not in seen:
+            if c not in seen and not (started and _started_before(c, p, started)):
                 seen.add(c)
                 order.append(c)
     return order
+
+
+def _started_before(child: int, parent: int,
+                    started: Callable[[int], Optional[str]]) -> bool:
+    """True when `child` provably started before `parent` (so it is not its child)."""
+    c, p = started(child), started(parent)
+    try:
+        return c is not None and p is not None and int(c) < int(p)
+    except ValueError:
+        return False
+
+
+def _start_lookup(system: str, runner: Runner) -> Optional[Callable[[int], Optional[str]]]:
+    """Start-time lookup for descendants(): Windows only (elsewhere an orphan gets a
+    new parent, so a stale parent ID cannot point at a newer process)."""
+    if system != "Windows":
+        return None
+    return lambda p: process_start(p, system, runner)
 
 
 # ------------------------------------------------------------------ who holds files
@@ -511,7 +534,8 @@ def contain(dirs: Sequence[str], files: Sequence[str] = (), terminate: bool = Fa
             res.skipped.append(f"{h.label()}: its pid now belongs to another process "
                                "(start time changed); not stopped")
             continue
-        tree = [p for p in descendants(h.pid, table) if p not in keep] or [h.pid]
+        tree = [p for p in descendants(h.pid, table, _start_lookup(system, runner))
+                if p not in keep] or [h.pid]
         failed = signal_processes(tree, terminate, system)
         if failed and len(failed) == len(tree):
             res.failed.append(f"{h.label()}: {failed[0]}")
@@ -560,7 +584,8 @@ def contain_pids(pids: Sequence[int], terminate: bool = False,
             res.failed.append(f"{h.label()}: {failed[0]}")
             continue
         table = table or process_table(system)
-        rest = [p for p in descendants(pid, table) if p not in keep and p != pid]
+        rest = [p for p in descendants(pid, table, _start_lookup(system, runner))
+                if p not in keep and p != pid]
         signal_processes(rest, terminate, system)
         tree = [pid] + rest
         res.pids += [p for p in tree if p not in res.pids]
