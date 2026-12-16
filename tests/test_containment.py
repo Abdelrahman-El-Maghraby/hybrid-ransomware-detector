@@ -85,6 +85,40 @@ def test_contain_pids_stops_a_process_that_reused_a_parents_id(monkeypatch):
     assert not sent and "started it" in res.skipped[0]
 
 
+def test_descendants_skips_older_processes_with_a_reused_parent_id():
+    """Windows keeps a dead parent's ID in its children. When that ID is reused,
+    the older processes are not children of the new process."""
+    table = {100: (1, "evil"), 101: (100, "evil-child"), 102: (101, "grandchild"),
+             300: (100, "old-orphan"), 301: (300, "its-child")}
+    starts = {100: "1000", 101: "1100", 102: "1200", 300: "500", 301: "600"}
+    assert descendants(100, table, starts.get) == [100, 101, 102]
+    assert descendants(100, table) == [100, 101, 300, 102, 301]   # no start times
+    starts[300] = None                                             # unknown: kept
+    assert 300 in descendants(100, table, starts.get)
+    starts[300] = "Mon Dec 14 10:00:00 2026"                       # not comparable: kept
+    assert 300 in descendants(100, table, starts.get)
+
+
+def test_contain_pids_on_windows_spares_processes_with_a_stale_parent_id(monkeypatch):
+    """The VSS guard test stopped four unrelated processes on a Windows runner:
+    their parent had exited and its ID was given to the stopped process."""
+    monkeypatch.setattr(C.os, "getpid", lambda: 60)
+    table = {60: (1, "python"), 50: (1, "evil"), 51: (50, "evil-child"),
+             70: (50, "unrelated")}
+    monkeypatch.setattr(C, "process_table", lambda s="": table)
+    starts = {60: "100", 50: "1000", 51: "1100", 70: "400"}
+    monkeypatch.setattr(C, "process_start", lambda pid, system="", runner=None: starts.get(pid))
+    monkeypatch.setattr(C, "_describe",
+                        lambda pid, system, table, runner: Holder(pid, "evil", started=starts[pid]))
+    sent = []
+    monkeypatch.setattr(C, "signal_processes", lambda pids, t, s: sent.append(list(pids)) or [])
+    res = C.contain_pids([50], system="Windows", keep={60, 1})
+    assert res.pids == [50, 51] and sent == [[50], [51]]
+    sent.clear()                                            # Linux: orphans are re-parented
+    res = C.contain_pids([50], system="Darwin", keep={60, 1})
+    assert res.pids == [50, 51, 70]
+
+
 def test_protection_rules():
     keep = {60, 50, 1}
     assert protection_reason(Holder(50, "bash"), keep).startswith("this scanner")
