@@ -85,6 +85,39 @@ conflict fixes are the base of this branch, so it is closed as merged too.
   files (`tests/fp_examples.py`, as text and as .docx): no score changed.
 - CI: see the integration pull request.
 
+## Gates restored on 2026-12-16 (#139 to #146)
+
+The two gates relaxed for the merge are back at or past their earlier level.
+main = `b09dd81`, no open pull requests.
+
+| Gate | Before the merge | After the merge (#138) | Now |
+|---|---|---|---|
+| Coverage floor (`fail_under`) | 93 % | 90 % | 93 % (#144; measured locally 95.02 %) |
+| mypy --strict baseline | 1,057 | 1,207 | 948 (#143, #145) |
+
+- #139 to #142: tests with fakes for the ETW, Windows service, service
+  installers, fileless, macOS, runtime sources, VSS, shadow copies and remote
+  sessions modules. Two test fixes before merging: #139's
+  ETW-unavailable test started a real session on the Windows runner (as
+  administrator) and hung both Windows jobs, so it now sets the platform to
+  linux; #141's fanotify decode tests reached `os.pread`, which Windows lacks,
+  so they fake it.
+- #143 (core) and #145 (api, detectors, engine): type annotations only. The
+  baseline is counted without the optional packages, as the lint job runs it;
+  `tools` stays 80, its count on CI's Python 3.12 (78 on 3.14).
+- #146: #145 had moved `core/fileless.py` to import `trusted_which` from
+  `core.tools`, but #141's macOS tests replace `core.containment.trusted_which`,
+  so main failed on every Linux and Windows job once both were in. The import
+  goes back to `core.containment`, which re-exports the name explicitly.
+  Lesson: update each PR with main and let CI run again before merging, not
+  only after its own run.
+- Timing-sensitive tests fail now and then on slow runners and pass on rerun:
+  `test_guard_benchmark`, `test_demo_guard`, `test_recovery`
+  (`test_files_encrypted_before_the_stop_are_recovered`), `test_runtime_guard`
+  (`test_watchdog_guard_stops_a_slow_encryptor`), `test_tamper_service`, and
+  `test_partial_encryption` (`test_tiny_random_chunks_in_a_small_text_file_are_found`)
+  once on Windows 3.9. Not fixed yet.
+
 ## Known limits (from the Claude Duet PRs)
 
 - #126: a disguised program inside a user-writable folder under System32 is
@@ -97,7 +130,7 @@ conflict fixes are the base of this branch, so it is closed as merged too.
 
 ## Next steps
 
-- Watch `main` CI after the merge.
+- Make the timing-sensitive tests above steady on slow runners.
 - New work starts on its own branch from `main`.
 
 Technical task state only. Update this file on the task branch, never directly
