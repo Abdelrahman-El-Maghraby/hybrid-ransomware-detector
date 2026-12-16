@@ -684,7 +684,7 @@ def _worker_main(config: Dict[str, Any], memory_mb: int, conn, temp_dir: str = "
             pass
     _limit_memory(memory_mb)
     logging.getLogger("RansomwareScanner").setLevel(logging.WARNING)
-    cfg = dict(config, isolate_scans=False, scan_workers=1, _isolation="worker")
+    cfg: Dict[str, Any] = dict(config, isolate_scans=False, scan_workers=1, _isolation="worker")
     factory = cfg.get("_scanner_factory")          # "module:callable"; used by the tests
     if factory:
         import importlib
