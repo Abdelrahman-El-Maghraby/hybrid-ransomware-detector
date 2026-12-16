@@ -25,18 +25,18 @@ logger = logging.getLogger("RansomwareScanner")
 
 
 class StagedPipelineMixin:
-    config: Dict
+    config: Dict[str, Any]
     pipeline: List[Layer]
     scoring: Any
     _heavy_pool: Optional[ThreadPoolExecutor]
-    provisional_listener: Optional[Callable[[Dict, bool], None]]   # set in a worker (M26)
+    provisional_listener: Optional[Callable[[Dict[str, Any], bool], None]]   # set in a worker (M26)
 
-    completed_listener: Optional[Callable[[Dict], None]]
+    completed_listener: Optional[Callable[[Dict[str, Any]], None]]
     clear_provisional_listener: Optional[Callable[[], None]]
 
     # ------------------------------------------------------------- scanning
     def scan_file(self, file_path: str, _depth: int = 0,
-                  _display_name: Optional[str] = None) -> Dict:
+                  _display_name: Optional[str] = None) -> Dict[str, Any]:
         """Scan a single file through every layer of the pipeline and score it.
 
         `_depth` / `_display_name` are used internally when scanning the
@@ -81,7 +81,7 @@ class StagedPipelineMixin:
                    "duration_ms": result["scan_duration_ms"]})
         return result
 
-    def _assemble(self, ctx: ScanContext) -> Dict:
+    def _assemble(self, ctx: ScanContext) -> Dict[str, Any]:
         """Score the file and write the verdict, completeness and provenance into
         ctx.result. No logging and no other side effect: the M26 provisional
         result is built with it too."""
@@ -100,7 +100,7 @@ class StagedPipelineMixin:
         return result
 
     def assembled_copy(self, ctx: ScanContext, entries: Dict[str, Tuple[str, Dict[str, Any]]]
-                       ) -> Dict:
+                       ) -> Dict[str, Any]:
         """The result the file would get with `entries` ({layer: (result key,
         result)}) added, assembled on a copy (ctx is not changed)."""
         sub = copy.copy(ctx)
@@ -113,7 +113,7 @@ class StagedPipelineMixin:
         return self._assemble(sub)
 
     def provisional_result(self, ctx: ScanContext,
-                           stopped: Dict[str, Tuple[str, Dict[str, Any]]]) -> Dict:
+                           stopped: Dict[str, Tuple[str, Dict[str, Any]]]) -> Dict[str, Any]:
         """M26, I-6: the result the file gets if the worker must be stopped while
         the `stopped` layers (sandbox, VirusTotal, LLM) wait on their service:
         those layers at `timeout`, named in `scan_results.stopped_layers`. The
@@ -259,7 +259,7 @@ class StagedPipelineMixin:
 
     @staticmethod
     def _merge_layer(ctx: ScanContext, sub: ScanContext, before_signals: Any,
-                     before_result: Dict) -> None:
+                     before_result: Dict[str, Any]) -> None:
         ctx.scan_results.update({k: v for k, v in sub.scan_results.items() if k != "layer_errors"})
         if sub.scan_results.get("layer_errors"):
             ctx.scan_results.setdefault("layer_errors", {}).update(sub.scan_results["layer_errors"])
