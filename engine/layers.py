@@ -554,6 +554,7 @@ class SandboxLayer(Layer):
         key = "sandbox:" + hashlib.sha256(f"{client.url}|{client.options}".encode()).hexdigest()[:12]
         cached = scanner.cache.get(sha, key) if (scanner.cache and sha) else None
         deadline, no_time = _sandbox_deadline(scanner, client)
+        data: Dict[str, Any]
         if cached:
             # a report this cache already had: nothing was sent for this scan
             data = dict(cached, status="cached", submission="not_attempted", transmission="none")

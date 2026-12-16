@@ -93,7 +93,7 @@ main = `b09dd81`, no open pull requests.
 | Gate | Before the merge | After the merge (#138) | Now |
 |---|---|---|---|
 | Coverage floor (`fail_under`) | 93 % | 90 % | 93 % (#144; measured locally 95.02 %) |
-| mypy --strict baseline | 1,057 | 1,207 | 948 (#143, #145) |
+| mypy --strict baseline | 1,057 | 1,207 | 945 (#143, #145, #152 on mypy 2.5.0) |
 
 - #139 to #142: tests with fakes for the ETW, Windows service, service
   installers, fileless, macOS, runtime sources, VSS, shadow copies and remote
@@ -135,6 +135,11 @@ main = `b09dd81`, no open pull requests.
   job now installs the mypy version in `tools/mypy_strict_baseline.json`, as
   the strict ratchet already did. Moving to a newer mypy is a separate change:
   fix its new errors and raise the version in that file together.
+- #152 moves both mypy runs to 2.5.0: `data` in the sandbox layer and `cfg`
+  in the scan worker are annotated `Dict[str, Any]` (mypy 2.5.0 had inferred
+  the value type from the first keyword arguments). Clean on 2.4.1 and 2.5.0.
+  The strict baseline is 945 (aegis_gui, api and engine one lower each under
+  2.5.0); `tools` stays 80, its count on CI (78 on macOS).
 
 ## Known limits (from the Claude Duet PRs)
 
