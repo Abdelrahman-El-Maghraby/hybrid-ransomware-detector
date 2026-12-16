@@ -538,7 +538,7 @@ class TdhReader:
                                             ctypes.c_uint32, ctypes.c_void_p]
         self._names: Dict[str, ctypes.Array[ctypes.c_wchar]] = {}
 
-    def raw(self, record: Any, name: str) -> Optional[bytes]:
+    def raw(self, record: ctypes._Pointer[EVENT_RECORD], name: str) -> Optional[bytes]:
         wname = self._names.get(name)
         if wname is None:
             wname = self._names[name] = ctypes.create_unicode_buffer(name)
@@ -553,11 +553,11 @@ class TdhReader:
             return None
         return buf.raw
 
-    def number(self, record: Any, name: str) -> Optional[int]:
+    def number(self, record: ctypes._Pointer[EVENT_RECORD], name: str) -> Optional[int]:
         raw = self.raw(record, name)
         return int.from_bytes(raw, "little") if raw else None
 
-    def text(self, record: Any, name: str) -> str:
+    def text(self, record: ctypes._Pointer[EVENT_RECORD], name: str) -> str:
         raw = self.raw(record, name)
         if not raw:
             return ""
@@ -609,7 +609,7 @@ class EtwSource(EventSource):
             return False
         return True
 
-    def _on_record(self, rec: Any) -> None:
+    def _on_record(self, rec: ctypes._Pointer[EVENT_RECORD]) -> None:
         try:
             r = rec.contents
             eid = r.EventHeader.EventDescriptor.Id

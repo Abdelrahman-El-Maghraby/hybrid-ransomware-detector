@@ -46,10 +46,14 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-from core.runtime_guard import EventSource, FileEvent, encrypted_looking, read_head
-
 if TYPE_CHECKING:
+    from watchdog.events import FileSystemEvent
+
     from core.containment import Holder
+
+    HolderLookup = Callable[[Sequence[str], Sequence[str]], List[Holder]]
+
+from core.runtime_guard import EventSource, FileEvent, encrypted_looking, read_head
 from detectors.file_integrity import HEAD_BYTES
 
 logger = logging.getLogger("RansomwareScanner.runtime")
@@ -225,7 +229,7 @@ try:
     WATCHDOG_AVAILABLE = True
 except ImportError:  # pragma: no cover - depends on the environment
     FileSystemEventHandler = object  # type: ignore
-    Observer = None  # type: ignore[assignment,misc]
+    Observer = None  # type: ignore[assignment]
     WATCHDOG_AVAILABLE = False
 
 _CHANGE_EVENTS = frozenset({"created", "modified", "moved", "closed"})
@@ -234,12 +238,12 @@ MAX_PENDING_PATHS = 5000
 MAX_FOLDER_LOOKUPS = 16     # per batch, where the lookup cannot name files (Windows)
 
 
-class _Handler(FileSystemEventHandler):  # type: ignore[misc]
+class _Handler(FileSystemEventHandler):
     def __init__(self, source: WatchdogSource):
         super().__init__()
         self.source = source
 
-    def on_any_event(self, event: Any) -> None:
+    def on_any_event(self, event: FileSystemEvent) -> None:
         if event.event_type not in _CHANGE_EVENTS or event.is_directory:
             return
         path = getattr(event, "dest_path", "") or event.src_path
@@ -251,7 +255,7 @@ class WatchdogSource(EventSource):
     name = "watchdog"
 
     def __init__(self, roots: Sequence[str], interval: float = 0.2,
-                 holders: Optional[Callable[..., List[Holder]]] = None):
+                 holders: Optional[HolderLookup] = None):
         self.roots = [os.path.abspath(r) for r in roots if os.path.isdir(r)]
         self.interval = max(0.05, float(interval))
         self._holders = holders                 # tests may replace the lookup
@@ -299,7 +303,7 @@ class WatchdogSource(EventSource):
         from core.containment import borrows_protected_name
         own = os.getpid()
 
-        def usable(found: Iterable[Holder]) -> List[Holder]:
+        def usable(found: List[Holder]) -> List[Holder]:
             # A protected name counts only for a program in a system folder, so
             # malware named like svchost.exe elsewhere is still the writer.
             return [h for h in found if h.pid != own and not h.critical

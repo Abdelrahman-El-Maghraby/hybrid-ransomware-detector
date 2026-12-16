@@ -55,7 +55,7 @@ from core.tools import (
 
 logger = logging.getLogger("RansomwareScanner.containment")
 
-Runner = Callable[..., subprocess.CompletedProcess]
+Runner = Callable[..., "subprocess.CompletedProcess[str]"]
 TIMEOUT = 30
 MAX_FILES_PER_DIR = 1000          # Restart Manager registration (Windows)
 MAX_LOCK_ENTRIES = 50_000         # files + folders whose permissions are changed

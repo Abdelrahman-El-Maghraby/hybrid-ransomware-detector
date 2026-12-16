@@ -61,7 +61,7 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import IO, Any, Dict, List, Optional, Union
 
 from engine.fsutil import write_atomic
 
@@ -405,7 +405,8 @@ class QuarantineVault:
         return meta
 
     # -------------------------------------------------------------- decrypt
-    def _decrypt_stream(self, vault_file: Path, sink) -> tuple[Dict[str, Any], str]:
+    def _decrypt_stream(self, vault_file: Path, sink: Optional[IO[bytes]]
+                       ) -> tuple[Dict[str, Any], str]:
         """Authenticate + decrypt a vault file. Writes plaintext to `sink` (a
         binary file object) when given. Returns (metadata, sha256 of plaintext).
         Raises QuarantineError on any tampering, truncation or wrong key."""

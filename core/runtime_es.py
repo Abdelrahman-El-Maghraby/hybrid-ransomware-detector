@@ -118,7 +118,7 @@ class EsSource(EventSource):
         self._command = list(command) if command else None   # tests: a fake producer
         self.own = os.getpid() if own_pid is None else own_pid
         self._error = ""
-        self._proc: Optional[subprocess.Popen] = None
+        self._proc: Optional[subprocess.Popen[str]] = None
         self._sock: Optional[socket.socket] = None
         self._stream: Optional[IO[str]] = None
         self._lines: queue.Queue[Optional[str]] = queue.Queue()

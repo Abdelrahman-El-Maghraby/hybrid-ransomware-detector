@@ -53,7 +53,7 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Seque
 
 logger = logging.getLogger("RansomwareScanner.remote")
 
-Runner = Callable[..., Any]
+Runner = Callable[..., "subprocess.CompletedProcess[str]"]
 
 # New defaults of this layer (engine/config.py, docs/REMOTE_ENCRYPTION.md).
 DEFAULT_PORTS = "445,139"
@@ -82,7 +82,7 @@ class RemoteSession:
 
 
 def _run(cmd: Sequence[str], runner: Runner = subprocess.run,
-         timeout: int = COMMAND_TIMEOUT) -> Any:
+         timeout: int = COMMAND_TIMEOUT) -> subprocess.CompletedProcess[str]:
     return runner(list(cmd), capture_output=True, text=True, timeout=timeout,
                   check=False)
 
@@ -174,7 +174,7 @@ def parse_smb_open_files(text: str) -> List[Dict[str, Any]]:
     return [r for r in rows if isinstance(r, dict) and r.get("Path")]
 
 
-def _powershell(script: str, runner: Runner = subprocess.run) -> Any:
+def _powershell(script: str, runner: Runner = subprocess.run) -> subprocess.CompletedProcess[str]:
     return _run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], runner)
 
 

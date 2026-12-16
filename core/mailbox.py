@@ -30,9 +30,12 @@ import ssl
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Set, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from engine import own_temp
+
+if TYPE_CHECKING:
+    from engine.scanner import RansomwareScanner
 
 logger = logging.getLogger("RansomwareScanner.mailbox")
 
@@ -58,7 +61,7 @@ class ImapSettings:
     timeout: int = 60
 
     @classmethod
-    def from_config(cls, config: Dict) -> ImapSettings:
+    def from_config(cls, config: Dict[str, Any]) -> ImapSettings:
         if not config.get("imap_host") or not config.get("imap_user"):
             raise MailboxError("set IMAP_HOST and IMAP_USER (and IMAP_PASSWORD, an app password)")
         return cls(host=config["imap_host"], user=config["imap_user"],
@@ -87,7 +90,7 @@ class _CutMessage(bytes):
 
 @dataclass
 class MailboxRun:
-    results: List[Dict] = field(default_factory=list)
+    results: List[Dict[str, Any]] = field(default_factory=list)
     skipped_too_large: List[int] = field(default_factory=list)
     fetch_failed: List[int] = field(default_factory=list)   # the server did not return the body
     new_messages: int = 0
@@ -95,7 +98,7 @@ class MailboxRun:
     not_scanned: int = 0               # no isolated worker could start; retried next run
 
 
-def _default_connect(s: ImapSettings):
+def _default_connect(s: ImapSettings) -> imaplib.IMAP4:
     context = ssl.create_default_context()        # verifies certificate + host name
     if s.starttls:
         conn = imaplib.IMAP4(s.host, s.port, timeout=s.timeout)
@@ -128,20 +131,22 @@ def _relabel(value: Any, temp_paths: Tuple[str, ...], label: str) -> Any:
 class MailboxScanner:
     """Fetch new messages from one IMAP folder and scan them with the engine."""
 
-    def __init__(self, scanner, settings: ImapSettings,
+    def __init__(self, scanner: RansomwareScanner, settings: ImapSettings,
                  connect: Callable[[ImapSettings], Any] = _default_connect):
         self.scanner = scanner
         self.settings = settings
         self.connect = connect
 
     # ------------------------------------------------------------------ state
-    def _load_state(self) -> Dict:
+    def _load_state(self) -> Dict[str, Any]:
         try:
-            return json.loads(Path(self.settings.state_path).read_text(encoding="utf-8"))
+            state: Dict[str, Any] = json.loads(
+                Path(self.settings.state_path).read_text(encoding="utf-8"))
+            return state
         except (OSError, ValueError, TypeError):
             return {}
 
-    def _save_state(self, state: Dict) -> None:
+    def _save_state(self, state: Dict[str, Any]) -> None:
         if not self.settings.state_path:
             return
         path = Path(self.settings.state_path)
@@ -247,7 +252,7 @@ class MailboxScanner:
         uids = sorted({int(x) for x in b" ".join(d for d in data if d).split() if x.isdigit()})
         return [u for u in uids if u > last_uid]   # "N:*" also returns the last one
 
-    def _fetch(self, conn, uid: int) -> Any:
+    def _fetch(self, conn: imaplib.IMAP4, uid: int) -> Any:
         """The message, None when it is over the size limit, or _FETCH_FAILED."""
         typ, data = conn.uid("FETCH", str(uid), "(RFC822.SIZE)")
         size_match = _SIZE.search(b" ".join(_flatten(data))) if typ == "OK" else None
@@ -287,7 +292,7 @@ def _quote(folder: str) -> str:
     return '"' + folder.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def _first_int(values) -> int:
+def _first_int(values: Optional[Iterable[object]]) -> int:
     for v in values or []:
         if v is None:
             continue
@@ -297,7 +302,7 @@ def _first_int(values) -> int:
     return 0
 
 
-def _flatten(data) -> List[bytes]:
+def _flatten(data: Optional[Iterable[object]]) -> List[bytes]:
     out: List[bytes] = []
     for item in data or []:
         if isinstance(item, tuple):

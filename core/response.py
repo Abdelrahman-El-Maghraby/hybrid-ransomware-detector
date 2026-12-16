@@ -42,13 +42,13 @@ import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence, Type
+from typing import Any, Callable, Dict, List, Optional, Sequence, Type
 
 from core.tools import trusted_which
 
 logger = logging.getLogger("RansomwareScanner.response")
 
-Runner = Callable[..., subprocess.CompletedProcess]
+Runner = Callable[..., "subprocess.CompletedProcess[str]"]
 TIMEOUT = 60
 
 
@@ -66,20 +66,20 @@ class ResponseAction:
     name = ""
     priority = 50                                        # lower runs first
 
-    def __init__(self, config: Dict, runner: Runner = subprocess.run, system: str = ""):
+    def __init__(self, config: Dict[str, Any], runner: Runner = subprocess.run, system: str = ""):
         self.config = config
         self.runner = runner
         self.system = system or platform.system()
 
-    def run(self, alert: Dict) -> ActionResult:          # pragma: no cover - interface
+    def run(self, alert: Dict[str, Any]) -> ActionResult:          # pragma: no cover - interface
         raise NotImplementedError
 
-    def _exec(self, argv: Sequence[str], stdin: Optional[str] = None) -> subprocess.CompletedProcess:
+    def _exec(self, argv: Sequence[str], stdin: Optional[str] = None) -> subprocess.CompletedProcess[str]:
         return self.runner(list(argv), input=stdin, capture_output=True, text=True,
                            timeout=TIMEOUT, check=False)
 
 
-def canary_dirs(alert: Dict) -> List[str]:
+def canary_dirs(alert: Dict[str, Any]) -> List[str]:
     """Folders where a canary changed or a file event was seen."""
     paths = [f.get("path", "") for f in alert.get("findings") or []]
     paths += list(alert.get("touched") or [])
@@ -91,7 +91,7 @@ class StopWritersAction(ResponseAction):
     name = "stop_writers"
     priority = 10
 
-    def run(self, alert: Dict) -> ActionResult:
+    def run(self, alert: Dict[str, Any]) -> ActionResult:
         from core.containment import contain
         terminate = str(self.config.get("canary_contain_mode") or "suspend").lower() == "terminate"
         extra = str(self.config.get("canary_contain_exclude") or "").split(",")
@@ -117,14 +117,14 @@ class LockFoldersAction(ResponseAction):
     name = "lock_folders"
     priority = 20
 
-    def folders(self, alert: Dict) -> List[str]:
+    def folders(self, alert: Dict[str, Any]) -> List[str]:
         raw = str(self.config.get("canary_lock_dirs") or "")
         # ";" everywhere; ":" too on POSIX (it is part of a Windows drive path).
         seps = r";" if self.system == "Windows" else r"[;:]"
         dirs = [d.strip() for d in re.split(seps, raw) if d.strip()]
         return dirs or canary_dirs(alert)
 
-    def run(self, alert: Dict) -> ActionResult:
+    def run(self, alert: Dict[str, Any]) -> ActionResult:
         from core.containment import lock_folders
         state = Path(self.config.get("containment_state_file") or "containment_state.json")
         locked, problems = lock_folders(self.folders(alert), state, system=self.system,
@@ -142,7 +142,7 @@ class ControlledFolderAccessAction(ResponseAction):
     name = "controlled_folder_access"
     priority = 25
 
-    def run(self, alert: Dict) -> ActionResult:
+    def run(self, alert: Dict[str, Any]) -> ActionResult:
         if self.system != "Windows":
             return ActionResult(self.name, False, "Controlled Folder Access exists only on Windows")
         ps = trusted_which("powershell") or trusted_which("powershell.exe")
@@ -182,7 +182,7 @@ class NetworkOffAction(ResponseAction):
             return [[tool, "-setnetworkserviceenabled", s, "off"] for s in services]
         return []
 
-    def run(self, alert: Dict) -> ActionResult:
+    def run(self, alert: Dict[str, Any]) -> ActionResult:
         cmds = self.commands()
         if not cmds:
             return ActionResult(self.name, False, f"no supported network tool on {self.system}")
@@ -201,7 +201,7 @@ class ScriptAction(ResponseAction):
     name = "script"
     priority = 40
 
-    def run(self, alert: Dict) -> ActionResult:
+    def run(self, alert: Dict[str, Any]) -> ActionResult:
         script = str(self.config.get("canary_response_script") or "")
         problem = _script_problem(script)
         if problem:
@@ -237,7 +237,7 @@ def _script_problem(script: str) -> str:
     return ""
 
 
-def configured_actions(config: Dict) -> List[str]:
+def configured_actions(config: Dict[str, Any]) -> List[str]:
     raw = config.get("canary_response") or ""
     names = [n.strip().lower() for n in str(raw).split(",") if n.strip()]
     unknown = [n for n in names if n not in ACTIONS]
@@ -247,7 +247,7 @@ def configured_actions(config: Dict) -> List[str]:
     return sorted(known, key=lambda n: ACTIONS[n].priority)
 
 
-def respond(config: Dict, alert: Dict, runner: Runner = subprocess.run,
+def respond(config: Dict[str, Any], alert: Dict[str, Any], runner: Runner = subprocess.run,
             system: str = "") -> List[ActionResult]:
     """Run every configured action; never raises."""
     results: List[ActionResult] = []

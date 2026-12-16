@@ -46,7 +46,10 @@ import threading
 import time
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
+
+if TYPE_CHECKING:
+    from engine.scanner import RansomwareScanner
 
 from engine import own_temp
 from engine.fsutil import open_regular
@@ -59,7 +62,7 @@ try:
     WATCHDOG_AVAILABLE = True
 except ImportError:  # pragma: no cover - depends on the environment
     FileSystemEventHandler = object  # type: ignore
-    Observer = None  # type: ignore[assignment,misc]
+    Observer = None  # type: ignore[assignment]
     WATCHDOG_AVAILABLE = False
 
 _EVENTS = frozenset({"created", "modified", "moved", "closed"})
@@ -123,7 +126,7 @@ def _not_taken(result: Mapping[str, Any]) -> bool:
     return isolation_unavailable(dict(result))
 
 
-def _scanned_only(results: List[Dict]) -> List[Dict]:
+def _scanned_only(results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """The results of files a worker scanned (finished, failed or stopped)."""
     return [r for r in results if not _not_taken(r)]
 
@@ -135,7 +138,7 @@ class _Pending:
     changed: float                       # last time size/mtime changed (monotonic)
 
 
-class _Handler(FileSystemEventHandler):  # type: ignore[misc]
+class _Handler(FileSystemEventHandler):
     def __init__(self, monitor: FolderMonitor):
         super().__init__()
         self.monitor = monitor
@@ -154,9 +157,9 @@ class FolderMonitor:
     results of an isolated scan (default: the scanner's own path, with the
     report, outputs and automatic quarantine)."""
 
-    def __init__(self, scanner: Any, roots: Iterable[str], settle: float = 2.0,
+    def __init__(self, scanner: RansomwareScanner, roots: Iterable[str], settle: float = 2.0,
                  max_queue: int = 1000, retry_minutes: float = 5.0,
-                 on_results: Optional[Callable[[List[Dict]], None]] = None,
+                 on_results: Optional[Callable[[List[Dict[str, Any]]], None]] = None,
                  clock: Callable[[], float] = time.monotonic):
         self.scanner = scanner
         self.config = scanner.config
@@ -179,7 +182,7 @@ class FolderMonitor:
         self.paused_reason = ""
         self._paused_at = 0.0
         self.counts = {"queued": 0, "scanned": 0, "dropped": 0, "duplicates": 0, "ignored": 0}
-        self.last_results: List[Dict] = []
+        self.last_results: List[Dict[str, Any]] = []
 
     # ------------------------------------------------------------- control
     @property
@@ -352,7 +355,7 @@ class FolderMonitor:
                 return False
         return True
 
-    def scan_due(self) -> List[Dict]:
+    def scan_due(self) -> List[Dict[str, Any]]:
         """One pass: scan what settled. Returns the results."""
         paths = self.due()
         if not paths:
@@ -392,7 +395,7 @@ class FolderMonitor:
                 logger.error("Folder monitor: result callback failed: %s", e)
         return results
 
-    def scan_batch(self, paths: List[str]) -> List[Dict]:
+    def scan_batch(self, paths: List[str]) -> List[Dict[str, Any]]:
         """Isolated scan with the normal outputs: report, JSON Lines, alerts and
         automatic quarantine (inside _scan_targets)."""
         results = self.scanner._scan_targets(paths)
@@ -422,7 +425,7 @@ class FolderMonitor:
 
 
 def monitor_from_config(scanner: Any, config: Mapping[str, Any],
-                        on_results: Optional[Callable[[List[Dict]], None]] = None
+                        on_results: Optional[Callable[[List[Dict[str, Any]]], None]] = None
                         ) -> Optional[FolderMonitor]:
     roots = split_dirs(config.get("watch_dirs"))
     if not roots:
