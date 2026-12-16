@@ -234,8 +234,14 @@ def _open_fds(n: int) -> List[int]:
     return fds
 
 
+def _no_pread(_fd, _n, _offset):
+    # what a pipe gives on Linux; Windows has no os.pread, and fanotify is Linux only
+    raise OSError(errno.ESPIPE, "illegal seek")
+
+
 def test_decode_reports_a_write_under_the_roots_even_when_unreadable(monkeypatch, tmp_path):
     src = S.FanotifySource([str(tmp_path)])
+    monkeypatch.setattr(S.os, "pread", _no_pread, raising=False)
     target = os.path.join(src.roots[0], "a.docx")
     (fd,) = _open_fds(1)
     monkeypatch.setattr(S.os, "readlink", lambda p: target)
@@ -270,6 +276,7 @@ def test_decode_skips_own_writes_unreadable_links_and_other_folders(monkeypatch,
 def test_decode_caps_a_batch_and_still_closes_the_rest(monkeypatch, tmp_path):
     src = S.FanotifySource([str(tmp_path)])
     fds = _open_fds(3)
+    monkeypatch.setattr(S.os, "pread", _no_pread, raising=False)
     monkeypatch.setattr(S, "MAX_BATCH", 1)
     monkeypatch.setattr(S.os, "readlink", lambda p: os.path.join(src.roots[0], "x"))
     events = src._decode_records([(S.FAN_CLOSE_WRITE, fd, 50) for fd in fds], own=1)
