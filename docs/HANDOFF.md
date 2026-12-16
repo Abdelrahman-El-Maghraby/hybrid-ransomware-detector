@@ -117,6 +117,8 @@ main = `b09dd81`, no open pull requests.
     files the simulator sometimes finished before the best-effort watchdog
     source saw it (Linux CI). They now use 300 and 200 files, and the
     benchmark row reports `unattributed` events for the next failure.
+  - `test_demo_guard` (#151): the same race with 60 files on Linux CI,
+    Python 3.9 (2026-12-16); it now uses 200, the demo's default.
   - `test_tamper_service`: the test took the supervisor's first child for the
     worker; right after a restart that was once a short-lived helper. It now
     picks the child started with `--background`.
@@ -124,9 +126,15 @@ main = `b09dd81`, no open pull requests.
     older processes whose dead parent's ID had been reused by the stopped
     process (`test_vss_guard`, fixed in #148).
   - `test_runtime_guard` (`test_watchdog_guard_stops_a_slow_encryptor`) failed
-    only on Duet development branches of 2026-12-12; `test_demo_guard` and
-    `test_partial_encryption` (`test_tiny_random_chunks_in_a_small_text_file_are_found`)
-    left no failure log that is still kept. Unchanged; watch for them.
+    only on Duet development branches of 2026-12-12; `test_partial_encryption`
+    (`test_tiny_random_chunks_in_a_small_text_file_are_found`) left no failure
+    log that is still kept. Unchanged; watch for them.
+- mypy 2.5.0 came out on 2026-12-16 and the lint job, which installed the
+  latest mypy, failed on main right after #149 with four new errors in
+  `engine/layers.py` and `engine/workers.py` (no code had changed). The lint
+  job now installs the mypy version in `tools/mypy_strict_baseline.json`, as
+  the strict ratchet already did. Moving to a newer mypy is a separate change:
+  fix its new errors and raise the version in that file together.
 
 ## Known limits (from the Claude Duet PRs)
 
