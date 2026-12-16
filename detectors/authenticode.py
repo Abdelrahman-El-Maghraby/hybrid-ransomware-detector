@@ -39,7 +39,7 @@ import os
 import platform
 import struct
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 MAX_SIGNATURE_BYTES = 4 * 1024 * 1024
 MAX_HASH_BYTES = 512 * 1024 * 1024
@@ -261,7 +261,7 @@ def pe_layout(header: bytes) -> Optional[Tuple[int, int, int, int]]:
     return opt + 64, entry, cert_off, cert_size
 
 
-def authenticode_hash(read, size: int, layout: Tuple[int, int, int, int],
+def authenticode_hash(read: Callable[[int, int], bytes], size: int, layout: Tuple[int, int, int, int],
                       algorithm: str) -> bytes:
     """The Authenticode digest. `read(offset, count)` returns file bytes."""
     checksum, entry, cert_off, cert_size = layout
@@ -361,7 +361,7 @@ def check_bytes(data: bytes) -> AuthenticodeResult:
     return res
 
 
-def _check(read, size: int, res: AuthenticodeResult) -> None:
+def _check(read: Callable[[int, int], bytes], size: int, res: AuthenticodeResult) -> None:
     layout = pe_layout(read(0, 4096))
     if layout is None or not layout[2] or not layout[3]:
         return
