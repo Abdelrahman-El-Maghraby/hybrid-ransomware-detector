@@ -326,7 +326,7 @@ def command_line(pid: int) -> str:
         from core.runtime_etw import command_line as win_cmd
         return win_cmd(pid)[:MAX_CMDLINE]
     try:
-        from core.tools import trusted_which
+        from core.containment import trusted_which
         ps = trusted_which("ps") or "/bin/ps"
         out = subprocess.run([ps, "-ww", "-o", "args=", "-p", str(int(pid))],  # nosec B603
                              capture_output=True, text=True, timeout=5, check=False)
@@ -341,7 +341,7 @@ def bulk_command_lines() -> Optional[Dict[int, str]]:
     if sys.platform != "darwin":
         return None
     try:
-        from core.tools import trusted_which
+        from core.containment import trusted_which
         ps = trusted_which("ps") or "/bin/ps"
         out = subprocess.run([ps, "-A", "-ww", "-o", "pid=,args="],  # nosec B603
                              capture_output=True, text=True, timeout=10, check=False).stdout
