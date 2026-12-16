@@ -123,6 +123,12 @@ main = `b09dd81`, no open pull requests.
   - A real fault found the same way: on Windows, containment also stopped
     older processes whose dead parent's ID had been reused by the stopped
     process (`test_vss_guard`, fixed in #148).
+- mypy 2.5.0 came out on 2026-12-16 and the lint job, which installed the
+  latest mypy, failed on main right after #149 with four new errors in
+  `engine/layers.py` and `engine/workers.py` (no code had changed). The lint
+  job now installs the mypy version in `tools/mypy_strict_baseline.json`, as
+  the strict ratchet already did. Moving to a newer mypy is a separate change:
+  fix its new errors and raise the version in that file together.
   - `test_runtime_guard` (`test_watchdog_guard_stops_a_slow_encryptor`) failed
     only on Duet development branches of 2026-12-12; `test_demo_guard` and
     `test_partial_encryption` (`test_tiny_random_chunks_in_a_small_text_file_are_found`)
