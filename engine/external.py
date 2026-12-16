@@ -56,7 +56,7 @@ class ExternalLookupsMixin:
 
     def analyze_with_llm(self, file_path: str, file_content: Optional[str] = None,
                          embedded_strings: Optional[str] = None,
-                         sha256: Optional[str] = None, complete: bool = True) -> Dict:
+                         sha256: Optional[str] = None, complete: bool = True) -> Dict[str, Any]:
         """Send document content + embedded strings to the configured LLM backend.
 
         The backend is chosen once at init (local Ollama by default for OPSEC,
@@ -132,7 +132,7 @@ class ExternalLookupsMixin:
             }
 
     # Backward-compatible alias: older callers / docs reference analyze_with_chatgpt.
-    def analyze_with_chatgpt(self, file_path: str) -> Dict:
+    def analyze_with_chatgpt(self, file_path: str) -> Dict[str, Any]:
         return self.analyze_with_llm(file_path)
 
     def _vt_end(self) -> Optional[float]:
@@ -182,18 +182,18 @@ class ExternalLookupsMixin:
         from core.http import build_session
         return build_session(total_retries=0), True
 
-    def _vt_not_uploaded(self) -> Dict:
+    def _vt_not_uploaded(self) -> Dict[str, Any]:
         return self._vt_empty(not_found=True, status="timeout",
                               details="Hash unknown to VirusTotal; not uploaded: no time left "
                                       "in the scan limit.")
 
-    def _vt_empty(self, **extra) -> Dict:
+    def _vt_empty(self, **extra) -> Dict[str, Any]:
         result = {"is_malicious": False, "detection_ratio": 0, "malicious_detections": 0,
                   "suspicious_detections": 0, "total_engines": 0, "permalink": ""}
         result.update(extra)
         return result
 
-    def scan_file_with_virustotal(self, file_path: str, hashes: Optional[Dict] = None) -> Dict:
+    def scan_file_with_virustotal(self, file_path: str, hashes: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Look the file up on VirusTotal by SHA-256 (upload only if opted in).
 
         Results are cached per SHA-256 (24 h for verdicts, 6 h for "unknown"),
@@ -204,7 +204,7 @@ class ExternalLookupsMixin:
         result = self._virustotal(file_path, hashes, sent)
         return dict(result, sent=sent) if sent else result
 
-    def _virustotal(self, file_path: str, hashes: Optional[Dict], sent: List[str]) -> Dict:
+    def _virustotal(self, file_path: str, hashes: Optional[Dict[str, Any]], sent: List[str]) -> Dict[str, Any]:
         if self.intel is not None:
             return self._virustotal_via_intel(file_path, hashes, sent)
         if not self.config.get("virustotal_api_key"):
@@ -239,8 +239,8 @@ class ExternalLookupsMixin:
             logger.error("Error in VirusTotal scan for %s: %s", file_path, str(e))
             return self._vt_empty(error=str(e))
 
-    def _vt_lookup(self, file_path: str, file_hash: str, headers: Dict, check_url: str,
-                   sent: List[str], http: Any, end: Optional[float]) -> Dict:
+    def _vt_lookup(self, file_path: str, file_hash: str, headers: Dict[str, Any], check_url: str,
+                   sent: List[str], http: Any, end: Optional[float]) -> Dict[str, Any]:
         try:
             self.vt_limiter.wait()
             sent.append("sha256")
@@ -313,8 +313,8 @@ class ExternalLookupsMixin:
             logger.error("Error in VirusTotal scan for %s: %s", file_path, str(e))
             return self._vt_empty(error=str(e))
 
-    def _virustotal_via_intel(self, file_path: str, hashes: Optional[Dict],
-                              sent: List[str]) -> Dict:
+    def _virustotal_via_intel(self, file_path: str, hashes: Optional[Dict[str, Any]],
+                              sent: List[str]) -> Dict[str, Any]:
         """The same look-up through the intel service (no network here): the hash
         first, the file only when it is unknown and intel allows uploads."""
         from core.intel_client import IntelError
@@ -358,7 +358,7 @@ class ExternalLookupsMixin:
                 self.cache.put(sha, layer, result, ttl_seconds=6 * 3600)
         return result
 
-    def _vt_upload_and_wait(self, file_path: str, headers: Dict, check_url: str,
+    def _vt_upload_and_wait(self, file_path: str, headers: Dict[str, Any], check_url: str,
                             end: Optional[float] = None, http: Any = None):
         """Opt-in upload of an unknown file; returns the final file report response,
         None, or _VT_CUT when `end` (an isolated worker's limit, I-6) came first:

@@ -73,7 +73,7 @@ class ScanContext:
     path: str                     # where the bytes are (a sandbox path for members)
     display: str                  # what the report calls it ("mail.eml!/invoice.pdf")
     depth: int                    # 0 for a top-level file, +1 per container level
-    result: Dict
+    result: Dict[str, Any]
     is_archive: bool = False
     is_mail: bool = False
     is_web: bool = False
@@ -96,18 +96,18 @@ class ScanContext:
             except OSError:
                 self._data = None
         return self._data
-    hashes: Dict = field(default_factory=dict)
+    hashes: Dict[str, Any] = field(default_factory=dict)
     text: str = ""                # visible text (or the e-mail body)
     mail_hidden: Any = None       # CR-9: HiddenTextResult of an e-mail's HTML body
     strings: str = ""             # printable strings from the raw bytes
     text_complete: bool = True    # RV-L2: False when text or strings were partly read
     signals: Signals = field(default_factory=Signals)
     # incomplete_reasons of the members scanned through this file (engine/completeness.py)
-    member_reasons: List[Dict] = field(default_factory=list)
+    member_reasons: List[Dict[str, Any]] = field(default_factory=list)
     # (layer, outcome) for provenance: ran | not applicable | error | skipped
     layer_log: List[Tuple[str, str]] = field(default_factory=list)
     # what the members scanned through this file sent to external services
-    member_shared: List[Dict] = field(default_factory=list)
+    member_shared: List[Dict[str, Any]] = field(default_factory=list)
 
     @classmethod
     def start(cls, scanner: RansomwareScanner, path: str, depth: int, display: str,
@@ -129,7 +129,7 @@ class ScanContext:
                    embedded_kind=embedded_sniff(path))
 
     @property
-    def scan_results(self) -> Dict:
+    def scan_results(self) -> Dict[str, Any]:
         return self.result["scan_results"]
 
 
@@ -581,7 +581,7 @@ class SandboxLayer(Layer):
 
     @staticmethod
     def _analyze(scanner: RansomwareScanner, ctx: ScanContext, client: Any,
-                 deadline: Optional[float]) -> Dict:
+                 deadline: Optional[float]) -> Dict[str, Any]:
         """M26: inside an isolated worker (a deadline), first send the parent a
         provisional result (the static findings, the sandbox at `timeout`), then
         report the submission state as it changes; the parent uses them only if
