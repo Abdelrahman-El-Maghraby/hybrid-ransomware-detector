@@ -595,12 +595,14 @@ def test_events_turn_raw_records_into_batches(tmp_path, monkeypatch, caplog, tab
     assert "another machine or an unknown process" in caplog.text
 
 
-def test_events_yield_nothing_when_etw_is_unavailable(tmp_path, caplog):
+def test_events_yield_nothing_when_etw_is_unavailable(tmp_path, caplog, monkeypatch):
+    # Off Windows even on a Windows runner: there, as administrator, a real
+    # session would start and events() would wait for a stop that never comes.
+    monkeypatch.setattr(E.sys, "platform", "linux")
     src = E.EtwSource([str(tmp_path)])
     with caplog.at_level(logging.WARNING, logger="RansomwareScanner.runtime"):
         assert list(src.events(threading.Event())) == []
-    if E.sys.platform != "win32":
-        assert "ETW unavailable (ETW is Windows only)" in caplog.text
+    assert "ETW unavailable (ETW is Windows only)" in caplog.text
 
 
 def test_events_yield_nothing_when_the_session_does_not_start(tmp_path, monkeypatch):
