@@ -404,6 +404,16 @@ def _windows_system_dirs() -> Tuple[str, ...]:
     return tuple(d.replace("/", "\\").rstrip("\\").lower() + "\\" for d in dirs)
 
 
+def _windows_flat_dirs() -> Tuple[str, ...]:
+    """System32 and SysWOW64: protected programs sit directly in them. Some of
+    their subfolders are writable by ordinary users (Tasks, spool\\drivers\\color,
+    Microsoft\\Crypto\\RSA\\MachineKeys), so a protected name one level down is
+    a disguise, not the system program."""
+    root = os.environ.get("SystemRoot") or os.environ.get("windir") or r"C:\Windows"
+    return tuple(os.path.join(root, d).replace("/", "\\").rstrip("\\").lower() + "\\"
+                 for d in ("System32", "SysWOW64"))
+
+
 def _windows_root_programs() -> Tuple[str, ...]:
     """Protected programs that sit directly in the Windows folder."""
     root = os.environ.get("SystemRoot") or os.environ.get("windir") or r"C:\Windows"
@@ -424,6 +434,10 @@ def runs_from_system_location(exe: str, system: str = "") -> Optional[bool]:
         if len(path) < 3 or path[1:3] != ":\\":
             return None
         low = ntpath.normpath(path).lower()
+        folder = ntpath.dirname(low) + "\\"
+        flat = _windows_flat_dirs()
+        if low.startswith(flat):
+            return folder in flat
         return low.startswith(_windows_system_dirs()) or low in _windows_root_programs()
     if not path.startswith("/"):
         return None

@@ -143,8 +143,11 @@ main = `b09dd81`, no open pull requests.
 
 ## Known limits (from the Claude Duet PRs)
 
-- #126: a disguised program inside a user-writable folder under System32 is
-  still protected (needs a signature check, not built).
+- #126: a disguised program inside a user-writable folder under System32 or
+  SysWOW64 (Tasks, spool\drivers\color, ...) was still protected. Fixed in
+  #153: a protected name counts as the system program only directly in those
+  two folders. No signature check: a program in System32 itself needs
+  administrator rights to put there.
 - #132: SIEM export is desktop only, no UDP, not tried against a named SIEM
   product, not in the GUI settings page.
 - The runtime protection drivers for Windows (ETW, VSS) and macOS (Endpoint
