@@ -35,6 +35,11 @@ FIELDS: Dict[str, Tuple[str, str]] = {
     "CLOUD_PREFIX": ("cloud_prefix", "str"), "CLOUD_ACCESS_KEY_ID": ("cloud_access_key_id", "str"),
     "CLOUD_CA_BUNDLE": ("cloud_ca_bundle", "str"),
     "CLOUD_UPLOAD_FULL": ("cloud_upload_full", "bool"),
+    "SIEM_URL": ("siem_url", "str"), "SIEM_FORMAT": ("siem_format", "str"),
+    "SIEM_MIN_VERDICT": ("siem_min_verdict", "str"),
+    "SIEM_SYSLOG_FACILITY": ("siem_syslog_facility", "str"),
+    "SIEM_CA_FILE": ("siem_ca_file", "str"), "SIEM_CLIENT_CERT": ("siem_client_cert", "str"),
+    "SIEM_CLIENT_KEY": ("siem_client_key", "str"),
 }
 SECRETS: Dict[str, str] = {"SMTP_PASSWORD": "smtp_password", "WEBHOOK_SECRET": "webhook_secret",
                            "CLOUD_SECRET_ACCESS_KEY": "cloud_secret_access_key"}
@@ -144,6 +149,22 @@ def send_test_email(config: MutableMapping[str, Any], mailer: Any = None) -> str
     except MailError as e:
         return f"The test e-mail was not sent: {e}"
     return "Test e-mail sent. Check the recipients' inboxes."
+
+
+def send_test_siem(config: MutableMapping[str, Any],
+                   deliver: Optional[Callable[[Dict[str, Any]], None]] = None) -> str:
+    """Send one test alert to the SIEM now (not through the outbox); a sentence."""
+    from core.siem import SiemError, sender, siem_configured
+    if deliver is None and not siem_configured(config):
+        return "SIEM export is not configured: set the SIEM URL."
+    payload = dict(test_alert(), file_path="test message from the Aegis Sentinel settings")
+    try:
+        (deliver or sender(config))(payload)
+    except SiemError as e:
+        return f"The test alert was not sent: {e}"
+    if str(config.get("siem_url") or "").strip().lower().startswith("udp:"):
+        return "Test alert sent over UDP. Check the SIEM: nothing confirms it arrived."
+    return "Test alert sent. Check the SIEM for it."
 
 
 def send_test_upload(config: MutableMapping[str, Any], uploader: Any = None) -> str:

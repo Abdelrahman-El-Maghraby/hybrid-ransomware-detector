@@ -268,7 +268,8 @@ CONFIG: Dict[str, Any] = {
     # this machine's own RULEPACK_PUBLIC_KEYS (core/console_client.update_rulepack)
     "console_rulepack_updates": _env_bool("CONSOLE_RULEPACK_UPDATES", False),
     # SIEM export (core/siem.py): alerts as ECS JSON or CEF, one RFC 5424 syslog
-    # message each over tls:// (or tcp://) - a third outbox channel. Desktop only.
+    # message each over tls:// (or tcp://, or udp://) - a third outbox channel.
+    # Desktop only.
     "siem_url": _getenv("SIEM_URL", ""),
     "siem_format": _getenv("SIEM_FORMAT", "ecs").lower(),
     "siem_min_verdict": _getenv("SIEM_MIN_VERDICT", "Medium"),

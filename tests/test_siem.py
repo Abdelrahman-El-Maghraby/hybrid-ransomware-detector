@@ -222,7 +222,7 @@ def test_syslog_frame_counts_octets_and_sets_priority():
         S.syslog_frame("x" * (S.MAX_MESSAGE_BYTES + 1), "Low", 16, "h")
 
 
-@pytest.mark.parametrize("url", ["udp://h:514", "tls://h", "https://h:6514", "tls://u:p@h:1",
+@pytest.mark.parametrize("url", ["udp://h", "tls://h", "https://h:6514", "tls://u:p@h:1",
                                  "tcp://h:1/path", "tls://:6514", "tcp://h:99999"])
 def test_bad_urls(url):
     with pytest.raises(S.SiemError):
@@ -232,6 +232,7 @@ def test_bad_urls(url):
 def test_good_urls():
     assert S.parse_url("tls://siem.example.org:6514") == ("tls", "siem.example.org", 6514)
     assert S.parse_url("TCP://127.0.0.1:5514/") == ("tcp", "127.0.0.1", 5514)
+    assert S.parse_url("udp://siem.example.org:514") == ("udp", "siem.example.org", 514)
 
 
 # ------------------------------------------------------------------ transport
@@ -283,6 +284,32 @@ def test_tls_refuses_an_unknown_ca_and_a_wrong_name(pki):
         assert col.frames == []
     finally:
         col.close()
+
+
+def test_udp_delivery_sends_one_unframed_message_per_datagram():
+    """RFC 5426: over UDP each datagram holds exactly one syslog message, with
+    no octet count in front of it."""
+    col = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    col.bind(("127.0.0.1", 0))
+    col.settimeout(5)
+    try:
+        port = col.getsockname()[1]
+        for fmt in ("ecs", "cef"):
+            S.sender({"siem_url": f"udp://127.0.0.1:{port}", "siem_format": fmt,
+                      "siem_syslog_facility": "local4"})(webhook_payload())
+        got = [col.recvfrom(65535)[0] for _ in range(2)]
+    finally:
+        col.close()
+    assert all(d.startswith(b"<") for d in got)
+    pri, _, _, msg = syslog_parts(got[0])
+    assert pri == 20 * 8 + 3                                      # local4, error (High)
+    assert json.loads(msg)["file"]["hash"]["sha256"] == SHA
+    assert syslog_parts(got[1])[3].startswith("CEF:0|Aegis Sentinel|")
+
+
+def test_udp_refuses_a_message_too_large_for_one_datagram():
+    with pytest.raises(S.SiemError, match="too large"):
+        S.send(b"<134>1 " + b"x" * 70000, {"siem_url": "udp://127.0.0.1:9"})
 
 
 def test_a_closed_port_is_an_error_naming_the_host_only():
@@ -338,8 +365,12 @@ def test_outbox_keeps_a_siem_alert_until_the_collector_is_up(tmp_path):
 def test_validation(tmp_path):
     def check(**cfg):
         return validate_config(cfg)
-    errors, warnings = check(siem_url="udp://h:514")
+    errors, warnings = check(siem_url="udp://h")
     assert any("SIEM_URL" in e for e in errors)
+    errors, warnings = check(siem_url="udp://siem.example.org:514")
+    assert not errors and any("udp" in w and "unencrypted" in w for w in warnings)
+    errors, warnings = check(siem_url="udp://127.0.0.1:514")
+    assert not errors and any("not confirmed" in w for w in warnings)
     errors, warnings = check(siem_url="tcp://siem.example.org:514")
     assert not errors and any("plain tcp" in w for w in warnings)
     errors, warnings = check(siem_url="tls://siem.example.org:6514", siem_format="leef")

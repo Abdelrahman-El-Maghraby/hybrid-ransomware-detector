@@ -208,7 +208,7 @@ def _is_local(url: str) -> bool:
 
 
 def _siem(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> None:
-    """SIEM export (core/siem.py): syslog over TLS or TCP, desktop only."""
+    """SIEM export (core/siem.py): syslog over TLS, TCP or UDP, desktop only."""
     url = str(cfg.get("siem_url") or "").strip()
     if not url:
         return
@@ -218,9 +218,12 @@ def _siem(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> Non
     except SiemError as e:
         errors.append(f"{e} (SIEM_URL={url!r})")
         return
-    if scheme == "tcp" and host.lower() not in ("localhost", "127.0.0.1", "::1"):
-        warnings.append("SIEM_URL uses plain tcp to a remote host: alerts (file paths, "
+    if scheme in ("tcp", "udp") and host.lower() not in ("localhost", "127.0.0.1", "::1"):
+        warnings.append(f"SIEM_URL uses plain {scheme} to a remote host: alerts (file paths, "
                         "hashes, verdicts) travel unencrypted; use tls://")
+    if scheme == "udp":
+        warnings.append("SIEM_URL uses udp: delivery is not confirmed, so an alert lost on "
+                        "the way is not sent again; use tls:// or tcp:// where you can")
     if _with_intel(cfg):
         errors.append("SIEM_URL is a desktop setting; the Docker scan service has no route "
                       "to a SIEM yet")
@@ -233,8 +236,9 @@ def _siem(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> Non
             errors.append(f"{name}: no such file {path}")
     if key and not cert:
         errors.append("SIEM_CLIENT_KEY is set without SIEM_CLIENT_CERT")
-    if (ca or cert) and scheme == "tcp":
-        warnings.append("SIEM_CA_FILE / SIEM_CLIENT_CERT have no effect on a tcp:// SIEM_URL")
+    if (ca or cert) and scheme in ("tcp", "udp"):
+        warnings.append(f"SIEM_CA_FILE / SIEM_CLIENT_CERT have no effect on a {scheme}:// "
+                        "SIEM_URL")
 
 
 def _canary(cfg: Mapping[str, Any], errors: List[str], warnings: List[str]) -> None:

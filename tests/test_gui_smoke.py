@@ -225,6 +225,23 @@ def test_monitoring_alerts_cloud_and_key_backup(app, tmp_path, monkeypatch):
     out.cloud_var.set(True)
     out._save_cloud()
     assert out.cloud_label.cget("text").startswith("Not saved") and not cfg["cloud_upload"]
+    # SIEM: save a local UDP collector, then send the test alert to it
+    import socket
+    col = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    col.bind(("127.0.0.1", 0))
+    col.settimeout(5)
+    try:
+        out.entries["SIEM_URL"].insert(0, f"udp://127.0.0.1:{col.getsockname()[1]}")
+        out._save_siem()
+        assert out.siem_label.cget("text").startswith("Saved") and "SIEM_URL" in env.read_text()
+        out._test_siem()
+        deadline = time.time() + 10
+        while time.time() < deadline and not out.siem_label.cget("text").startswith("Test"):
+            _pump(app, 0.1)
+        assert out.siem_label.cget("text").startswith("Test alert sent")
+        assert b"test_message" in col.recvfrom(65535)[0]
+    finally:
+        col.close()
     out.refresh_status()
     assert out.status_label.cget("text").startswith("Alerts waiting: 0")
 

@@ -1,5 +1,5 @@
-"""Alerts & cloud page (F2 for F4, F5 and the outbox): e-mail and webhook alerts
-with a test send, optional cloud storage with a test upload, and what is still
+"""Alerts & cloud page (F2 for F4, F5 and the outbox): e-mail, webhook and SIEM
+alerts with a test send, optional cloud storage with a test upload, and what is still
 waiting to be delivered."""
 
 import threading
@@ -27,6 +27,11 @@ VERDICTS = ["Low", "Medium", "High", "Critical"]
 EMAIL_FIELDS = [("SMTP_HOST", "SMTP server", ""), ("SMTP_PORT", "Port", ""),
                 ("SMTP_USER", "User name", ""), ("ALERT_EMAIL_FROM", "From", ""),
                 ("ALERT_EMAIL_TO", "To (comma-separated)", "")]
+SIEM_FIELDS = [("SIEM_URL", "URL (tls://, tcp://, udp://)", ""),
+               ("SIEM_SYSLOG_FACILITY", "Syslog facility", ""),
+               ("SIEM_CA_FILE", "CA file (optional)", ""),
+               ("SIEM_CLIENT_CERT", "Client certificate (optional)", ""),
+               ("SIEM_CLIENT_KEY", "Client key file (optional)", "")]
 CLOUD_FIELDS = [("CLOUD_ENDPOINT", "Endpoint (https://)", ""), ("CLOUD_REGION", "Region", ""),
                 ("CLOUD_BUCKET", "Bucket", ""), ("CLOUD_PREFIX", "Prefix", ""),
                 ("CLOUD_ACCESS_KEY_ID", "Access key id", ""),
@@ -70,6 +75,21 @@ class OutputsPage(BasePage):
                      str(cfg.get("webhook_min_verdict") or "High"))
         self._secret(sec, "WEBHOOK_SECRET", "Signing secret", cfg.get("webhook_secret"))
         self.webhook_label = self._buttons(sec, [("Save", self._save_webhook)])
+
+        # -- SIEM ---------------------------------------------------------------------
+        sec = Section(outer, "SIEM export (syslog)", app)
+        sec.pack(fill="x", pady=(14, 0))
+        self._note(sec, "Each alert as one syslog message, ECS JSON or CEF - metadata only. "
+                        "Prefer tls://; udp:// is unencrypted and nothing confirms an alert "
+                        "arrived. See docs/SIEM.md.")
+        for name, label, _ in SIEM_FIELDS:
+            self._entry(sec, name, label, cfg)
+        self._choice(sec, "SIEM_FORMAT", "Format", ["ecs", "cef"],
+                     str(cfg.get("siem_format") or "ecs"))
+        self._choice(sec, "SIEM_MIN_VERDICT", "Alert from", VERDICTS,
+                     str(cfg.get("siem_min_verdict") or "Medium"))
+        self.siem_label = self._buttons(sec, [("Save", self._save_siem),
+                                              ("Send test alert", self._test_siem)])
 
         # -- cloud --------------------------------------------------------------------
         sec = Section(outer, "Cloud storage of reports and logs (optional)", app)
@@ -189,6 +209,10 @@ class OutputsPage(BasePage):
     def _save_webhook(self):
         self._apply(self.webhook_label, ["WEBHOOK_URL", "WEBHOOK_MIN_VERDICT"], ["WEBHOOK_SECRET"])
 
+    def _save_siem(self):
+        self._apply(self.siem_label, [n for n, _, _ in SIEM_FIELDS]
+                    + ["SIEM_FORMAT", "SIEM_MIN_VERDICT"], [])
+
     def _save_cloud(self):
         extra = {"CLOUD_UPLOAD": "true" if self.cloud_var.get() else "false",
                  "CLOUD_UPLOAD_FULL": "true" if self.full_var.get() else "false"}
@@ -211,12 +235,16 @@ class OutputsPage(BasePage):
         from aegis_gui.integration import send_test_email
         self._run(self.email_label, send_test_email)
 
+    def _test_siem(self):
+        from aegis_gui.integration import send_test_siem
+        self._run(self.siem_label, send_test_siem)
+
     def _test_upload(self):
         from aegis_gui.integration import send_test_upload
         self._run(self.cloud_label, send_test_upload)
 
     def show_test_result(self, label, message):
-        ok = message.startswith(("Test e-mail sent", "Test upload stored"))
+        ok = message.startswith(("Test e-mail sent", "Test upload stored", "Test alert sent"))
         label.configure(text=message, text_color=ACCENT_SOFT if ok else RED_SOFT)
 
     # -- status --------------------------------------------------------------------------
