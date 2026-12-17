@@ -693,6 +693,22 @@ def test_a_borrowed_protected_name_is_not_protected(system, exe):
                              uid=1000, system=system) == ""
 
 
+@pytest.mark.parametrize("exe", [
+    r"C:\Windows\System32\Tasks\svchost.exe",
+    r"C:\Windows\System32\spool\drivers\color\lsass.exe",
+    r"C:\Windows\SysWOW64\Tasks\RuntimeBroker.exe",
+    r"\\?\C:\Windows\System32\Microsoft\Crypto\RSA\MachineKeys\csrss.exe",
+])
+def test_a_protected_name_in_a_system32_subfolder_is_not_protected(exe, monkeypatch):
+    """Some folders under System32 and SysWOW64 are writable by ordinary users
+    (Tasks, spool\\drivers\\color, ...). The programs behind the protected names
+    sit directly in those two folders, so a copy one level down is a disguise."""
+    monkeypatch.setenv("SystemRoot", r"C:\Windows")
+    name = exe.rsplit("\\", 1)[-1]
+    assert protection_reason(Holder(900, name, exe=exe, uid=1000), set(),
+                             uid=1000, system="Windows") == ""
+
+
 @pytest.mark.parametrize("system,exe", [
     ("Windows", r"C:\Windows\System32\svchost.exe"),
     ("Windows", r"C:\WINDOWS\explorer.exe"),
