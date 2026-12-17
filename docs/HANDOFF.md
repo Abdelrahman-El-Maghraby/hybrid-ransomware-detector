@@ -148,8 +148,11 @@ main = `b09dd81`, no open pull requests.
   #153: a protected name counts as the system program only directly in those
   two folders. No signature check: a program in System32 itself needs
   administrator rights to put there.
-- #132: SIEM export is desktop only, no UDP, not tried against a named SIEM
-  product, not in the GUI settings page.
+- #132: SIEM export is desktop only (D22: the Docker scan service has no
+  network route out) and not tried against a named SIEM product. #154 added
+  `udp://` (RFC 5426; plain, and the outbox cannot know whether it arrived)
+  and a SIEM section with a test send on the desktop app's Alerts & cloud page.
+  That page is now fully annotated: strict baseline `aegis_gui` 461 to 417.
 - The runtime protection drivers for Windows (ETW, VSS) and macOS (Endpoint
   Security) are tested on CI runners and with replayed traces, not on a
   machine under a real attack.
@@ -157,6 +160,10 @@ main = `b09dd81`, no open pull requests.
 ## Next steps
 
 - If a timing-sensitive test above fails again, read its failure log before rerunning.
+- Owner's request (2026-12-17): when the known limits above are done, test the
+  program on Windows (the owner's Windows PC, or the GitHub-runner workflow
+  with the owner's approval; inert simulators only). This Mac cannot run x86
+  Windows.
 - New work starts on its own branch from `main`.
 
 Technical task state only. Update this file on the task branch, never directly

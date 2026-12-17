@@ -1,19 +1,20 @@
 # SIEM export
 
 Aegis Sentinel can send each alert to a SIEM as one syslog message: RFC 5424,
-framed by octet counting (RFC 5425), over TLS or plain TCP. The message body is
+framed by octet counting (RFC 5425), over TLS or plain TCP, or one message per
+datagram over plain UDP (RFC 5426). The message body is
 either an Elastic Common Schema (ECS) JSON document or a CEF:0 line. It is a
 third outbox channel beside the webhook and e-mail, so a SIEM that is down
 gets the alert later (`core/outbox.py` retries until `OUTBOX_MAX_AGE_HOURS`).
 
-Code: `core/siem.py`. Tests: `tests/test_siem.py` (real TCP and TLS collectors
-on 127.0.0.1, mutual TLS included).
+Code: `core/siem.py`. Tests: `tests/test_siem.py` (real TCP, TLS and UDP
+collectors on 127.0.0.1, mutual TLS included).
 
 ## Settings (desktop)
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `SIEM_URL` | empty (off) | `tls://host:port` (6514 is the usual port) or `tcp://host:port` |
+| `SIEM_URL` | empty (off) | `tls://host:port` (6514 is the usual port), `tcp://host:port` or `udp://host:port` (514) |
 | `SIEM_FORMAT` | `ecs` | `ecs` (JSON) or `cef` |
 | `SIEM_MIN_VERDICT` | `Medium` | lowest verdict sent; canary trips and scan notices (failed or incomplete scans) always go |
 | `SIEM_SYSLOG_FACILITY` | `local0` | `local0`..`local7`, `user`, `daemon`, `auth`, `security` |
@@ -22,8 +23,15 @@ on 127.0.0.1, mutual TLS included).
 
 TLS checks the collector's certificate and name and needs TLS 1.2 or newer.
 The configuration check at start-up stops the program on a bad URL, missing files or a key without a
-certificate, and logs a warning for plain `tcp://` to a remote host
-(paths, hashes and verdicts would travel unencrypted).
+certificate, and logs a warning for plain `tcp://` or `udp://` to a remote host
+(paths, hashes and verdicts would travel unencrypted) and for any `udp://`.
+
+UDP is for collectors that accept nothing else. Nothing confirms a datagram
+arrived, so the outbox counts an alert as delivered once it is sent: an alert
+lost on the network is not sent again. An alert larger than one datagram
+(65,507 bytes) is an error; use TLS or TCP for those. Prefer `tls://`.
+
+The settings are also on the Outputs page of the desktop app.
 
 New thresholds for the owner's review: `SIEM_MIN_VERDICT=Medium` (the webhook
 default is `High`; a SIEM usually wants more), `SIEM_FORMAT=ecs`,
@@ -66,6 +74,6 @@ score), `filePath`, `fname`, `fileHash`, `msg`. Header fields escape `\` and
 - Desktop only. The Docker scan service has no network route out, and the
   intel service does not relay SIEM messages yet; the configuration check refuses
   `SIEM_URL` there.
-- No UDP syslog (it loses alerts silently) and no RFC 3164.
+- UDP gives no delivery confirmation (see above). No RFC 3164.
 - One connection per alert; fine for alert volumes, not a log shipper.
 - Tested against local collectors only, not against a named SIEM product.

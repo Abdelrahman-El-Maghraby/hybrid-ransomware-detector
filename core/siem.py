@@ -1,5 +1,5 @@
 """
-SIEM export: alerts as ECS JSON or CEF, over syslog on TCP or TLS.
+SIEM export: alerts as ECS JSON or CEF, over syslog on TLS, TCP or UDP.
 
 A third channel of the alert outbox (core/outbox.py, channel "siem"), so a SIEM
 outage loses nothing: an alert waits and is retried like a webhook. Each alert
@@ -13,8 +13,11 @@ section 3.4.1: "LENGTH SP MESSAGE"), whose MSG part is either
     ArcSight, Sentinel's CEF connector and others parse.
 
 SIEM_URL is tls://host:port (verified against the system CAs or SIEM_CA_FILE,
-optional client certificate SIEM_CLIENT_CERT / SIEM_CLIENT_KEY) or tcp://host:port
-(plain: for a collector on the same machine or a trusted segment). The payload
+optional client certificate SIEM_CLIENT_CERT / SIEM_CLIENT_KEY), tcp://host:port
+(plain: for a collector on the same machine or a trusted segment) or
+udp://host:port (RFC 5426: one message per datagram, no octet count; plain, and
+nothing confirms the collector received it, so the outbox counts a datagram
+sent as delivered). The payload
 is the webhook's metadata (verdict, score, SHA-256, reason codes, path), never
 file content and never a secret.
 """
@@ -34,6 +37,8 @@ DRAIN_SECONDS = 2.0        # wait for the collector to close after an alert
 ECS_VERSION = "8.11.0"
 FORMATS = ("ecs", "cef")
 MAX_MESSAGE_BYTES = 64 * 1024        # one alert; larger ones are cut at the field level
+MAX_DATAGRAM_BYTES = 65507           # the largest UDP payload over IPv4
+SCHEMES = ("tls", "tcp", "udp")
 APP_NAME = "aegis-sentinel"
 # RFC 5424 facility codes accepted in SIEM_SYSLOG_FACILITY
 FACILITIES = {f"local{i}": 16 + i for i in range(8)}
@@ -52,19 +57,20 @@ def siem_configured(config: Mapping[str, Any]) -> bool:
 
 
 def parse_url(url: str) -> Tuple[str, str, int]:
-    """(scheme, host, port) of SIEM_URL; SiemError when it is not tcp:// or tls://."""
+    """(scheme, host, port) of SIEM_URL; SiemError when it is not tls://, tcp://
+    or udp://."""
     parts = urlsplit(str(url or "").strip())
     scheme = parts.scheme.lower()
-    if scheme not in ("tcp", "tls"):
-        raise SiemError("SIEM_URL must be tls://host:port or tcp://host:port")
+    if scheme not in SCHEMES:
+        raise SiemError("SIEM_URL must be tls://host:port, tcp://host:port or udp://host:port")
     try:
         port = parts.port
     except ValueError:
         port = None
     if not parts.hostname or not port or parts.path not in ("", "/") or parts.query \
             or parts.username or parts.password:
-        raise SiemError("SIEM_URL must be tls://host:port or tcp://host:port (no path, "
-                        "user or query)")
+        raise SiemError("SIEM_URL must be tls://host:port, tcp://host:port or "
+                        "udp://host:port (no path, user or query)")
     return scheme, parts.hostname, port
 
 
@@ -187,8 +193,9 @@ def to_cef(payload: Mapping[str, Any], host: str = "") -> str:
 
 
 def syslog_frame(message: str, verdict: str, facility: int, host: str,
-                 now: Optional[float] = None) -> bytes:
-    """One RFC 5424 message framed by octet counting (RFC 5425)."""
+                 now: Optional[float] = None, octet_counted: bool = True) -> bytes:
+    """One RFC 5424 message, framed by octet counting (RFC 5425) for TCP and TLS,
+    or bare for UDP (RFC 5426, octet_counted=False)."""
     sev = SEVERITY.get(verdict, SEVERITY["Clean"])[0]
     stamp = datetime.fromtimestamp(time.time() if now is None else now, timezone.utc)
     hostname = "".join(ch for ch in (host or "-") if 33 <= ord(ch) <= 126)[:255] or "-"
@@ -197,6 +204,8 @@ def syslog_frame(message: str, verdict: str, facility: int, host: str,
         + message.encode("utf-8")
     if len(line) > MAX_MESSAGE_BYTES:
         raise SiemError("alert too large for one syslog message")
+    if not octet_counted:
+        return line
     return str(len(line)).encode("ascii") + b" " + line
 
 
@@ -212,7 +221,9 @@ def format_alert(payload: Mapping[str, Any], config: Mapping[str, Any],
         message = json.dumps(to_ecs(payload, host), ensure_ascii=False, separators=(",", ":"),
                              allow_nan=False, default=str)
     facility = FACILITIES.get(str(config.get("siem_syslog_facility") or "local0").lower(), 16)
-    return syslog_frame(message, str(payload.get("verdict") or "Clean"), facility, host)
+    udp = str(config.get("siem_url") or "").strip().lower().startswith("udp:")
+    return syslog_frame(message, str(payload.get("verdict") or "Clean"), facility, host,
+                        octet_counted=not udp)
 
 
 # ------------------------------------------------------------------ transport
@@ -245,6 +256,9 @@ def send(frame: bytes, config: Mapping[str, Any],
          connect: Callable[..., socket.socket] = socket.create_connection) -> None:
     """Deliver one framed message. SiemError names the host, never a secret."""
     scheme, host, port = parse_url(str(config.get("siem_url") or ""))
+    if scheme == "udp":
+        _send_datagram(frame, host, port)
+        return
     try:
         with connect((host, port), timeout=TIMEOUT_SECONDS) as raw:
             if scheme == "tls":
@@ -255,6 +269,21 @@ def send(frame: bytes, config: Mapping[str, Any],
                 raw.sendall(frame)
                 _finish(raw)
     except (OSError, ssl.SSLError) as e:
+        raise SiemError(f"SIEM {host}:{port} unreachable ({type(e).__name__})") from None
+
+
+def _send_datagram(message: bytes, host: str, port: int) -> None:
+    """One syslog message in one UDP datagram (RFC 5426). Nothing comes back:
+    an error here means the message could not be sent, not that it was lost."""
+    if len(message) > MAX_DATAGRAM_BYTES:
+        raise SiemError("alert too large for one UDP datagram; use tls:// or tcp://")
+    try:
+        family, kind, proto, _, addr = socket.getaddrinfo(
+            host, port, type=socket.SOCK_DGRAM)[0]
+        with socket.socket(family, kind, proto) as sock:
+            sock.settimeout(TIMEOUT_SECONDS)
+            sock.sendto(message, addr)
+    except OSError as e:
         raise SiemError(f"SIEM {host}:{port} unreachable ({type(e).__name__})") from None
 
 

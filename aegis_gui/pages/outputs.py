@@ -1,8 +1,9 @@
-"""Alerts & cloud page (F2 for F4, F5 and the outbox): e-mail and webhook alerts
-with a test send, optional cloud storage with a test upload, and what is still
+"""Alerts & cloud page (F2 for F4, F5 and the outbox): e-mail, webhook and SIEM
+alerts with a test send, optional cloud storage with a test upload, and what is still
 waiting to be delivered."""
 
 import threading
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from aegis_gui.common import (
     ACCENT,
@@ -27,6 +28,11 @@ VERDICTS = ["Low", "Medium", "High", "Critical"]
 EMAIL_FIELDS = [("SMTP_HOST", "SMTP server", ""), ("SMTP_PORT", "Port", ""),
                 ("SMTP_USER", "User name", ""), ("ALERT_EMAIL_FROM", "From", ""),
                 ("ALERT_EMAIL_TO", "To (comma-separated)", "")]
+SIEM_FIELDS = [("SIEM_URL", "URL (tls://, tcp://, udp://)", ""),
+               ("SIEM_SYSLOG_FACILITY", "Syslog facility", ""),
+               ("SIEM_CA_FILE", "CA file (optional)", ""),
+               ("SIEM_CLIENT_CERT", "Client certificate (optional)", ""),
+               ("SIEM_CLIENT_KEY", "Client key file (optional)", "")]
 CLOUD_FIELDS = [("CLOUD_ENDPOINT", "Endpoint (https://)", ""), ("CLOUD_REGION", "Region", ""),
                 ("CLOUD_BUCKET", "Bucket", ""), ("CLOUD_PREFIX", "Prefix", ""),
                 ("CLOUD_ACCESS_KEY_ID", "Access key id", ""),
@@ -34,12 +40,12 @@ CLOUD_FIELDS = [("CLOUD_ENDPOINT", "Endpoint (https://)", ""), ("CLOUD_REGION", 
 
 
 class OutputsPage(BasePage):
-    def __init__(self, app):
+    def __init__(self, app: Any) -> None:
         super().__init__(app)
         from aegis_gui.integration import FIELDS
         self._fields = FIELDS
-        self.entries = {}
-        self.secret_entries = {}
+        self.entries: Dict[str, Any] = {}
+        self.secret_entries: Dict[str, Any] = {}
         cfg = app.scanner.config
         outer = ctk.CTkScrollableFrame(self, fg_color="transparent")
         outer.pack(fill="both", expand=True)
@@ -70,6 +76,21 @@ class OutputsPage(BasePage):
                      str(cfg.get("webhook_min_verdict") or "High"))
         self._secret(sec, "WEBHOOK_SECRET", "Signing secret", cfg.get("webhook_secret"))
         self.webhook_label = self._buttons(sec, [("Save", self._save_webhook)])
+
+        # -- SIEM ---------------------------------------------------------------------
+        sec = Section(outer, "SIEM export (syslog)", app)
+        sec.pack(fill="x", pady=(14, 0))
+        self._note(sec, "Each alert as one syslog message, ECS JSON or CEF - metadata only. "
+                        "Prefer tls://; udp:// is unencrypted and nothing confirms an alert "
+                        "arrived. See docs/SIEM.md.")
+        for name, label, _ in SIEM_FIELDS:
+            self._entry(sec, name, label, cfg)
+        self._choice(sec, "SIEM_FORMAT", "Format", ["ecs", "cef"],
+                     str(cfg.get("siem_format") or "ecs"))
+        self._choice(sec, "SIEM_MIN_VERDICT", "Alert from", VERDICTS,
+                     str(cfg.get("siem_min_verdict") or "Medium"))
+        self.siem_label = self._buttons(sec, [("Save", self._save_siem),
+                                              ("Send test alert", self._test_siem)])
 
         # -- cloud --------------------------------------------------------------------
         sec = Section(outer, "Cloud storage of reports and logs (optional)", app)
@@ -103,19 +124,19 @@ class OutputsPage(BasePage):
         self.status_label.pack(fill="x", padx=14, pady=12)
 
     # -- building blocks ---------------------------------------------------------------
-    def _note(self, sec, text):
+    def _note(self, sec: Section, text: str) -> None:
         ctk.CTkLabel(sec.body, text=text, font=self.app.font_small, text_color=MUTED,
                      anchor="w", wraplength=720, justify="left").pack(fill="x", padx=14,
                                                                      pady=(12, 6))
 
-    def _row(self, sec, label):
+    def _row(self, sec: Section, label: str) -> Any:
         row = ctk.CTkFrame(sec.body, fg_color="transparent")
         row.pack(fill="x", padx=14, pady=3)
         ctk.CTkLabel(row, text=label, width=190, anchor="w", font=self.app.font_ui,
                      text_color=TEXT).pack(side="left")
         return row
 
-    def _entry(self, sec, name, label, cfg):
+    def _entry(self, sec: Section, name: str, label: str, cfg: Mapping[str, Any]) -> None:
         entry = ctk.CTkEntry(self._row(sec, label), width=360, fg_color=BG,
                              border_color=BORDER_2, text_color=TEXT)
         value = cfg.get(self._fields[name][0])
@@ -124,14 +145,15 @@ class OutputsPage(BasePage):
         entry.pack(side="left")
         self.entries[name] = entry
 
-    def _choice(self, sec, name, label, values, current):
+    def _choice(self, sec: Section, name: str, label: str, values: List[str],
+                current: str) -> None:
         var = ctk.StringVar(value=current if current in values else values[0])
         ctk.CTkSegmentedButton(self._row(sec, label), values=values, variable=var,
                                selected_color=ACCENT, selected_hover_color=ACCENT_HOVER,
                                font=self.app.font_small).pack(side="left")
         self.entries[name] = var
 
-    def _secret(self, sec, name, label, current):
+    def _secret(self, sec: Section, name: str, label: str, current: Any) -> None:
         row = self._row(sec, label)
         entry = ctk.CTkEntry(row, show="•", width=360, fg_color=BG, border_color=BORDER_2,
                              text_color=TEXT, placeholder_text="unchanged" if current else "")
@@ -140,7 +162,8 @@ class OutputsPage(BasePage):
                      text_color=MUTED).pack(side="left", padx=8)
         self.secret_entries[name] = entry
 
-    def _buttons(self, sec, buttons):
+    def _buttons(self, sec: Section,
+                 buttons: Sequence[Tuple[str, Callable[[], None]]]) -> Any:
         row = ctk.CTkFrame(sec.body, fg_color="transparent")
         row.pack(fill="x", padx=14, pady=(8, 2))
         for i, (text, command) in enumerate(buttons):
@@ -157,10 +180,11 @@ class OutputsPage(BasePage):
         return label
 
     # -- saving --------------------------------------------------------------------------
-    def _values(self, names):
+    def _values(self, names: Sequence[str]) -> Dict[str, str]:
         return {n: self.entries[n].get() for n in names}
 
-    def _apply(self, label, names, secret_names, extra=None):
+    def _apply(self, label: Any, names: Sequence[str], secret_names: Sequence[str],
+               extra: Optional[Dict[str, str]] = None) -> bool:
         from aegis_gui.integration import apply_settings
         from engine.secret_store import SecretStoreError
         updates = dict(self._values(names), **(extra or {}))
@@ -182,24 +206,28 @@ class OutputsPage(BasePage):
         self.app.config_changed()
         return True
 
-    def _save_email(self):
+    def _save_email(self) -> None:
         names = [n for n, _, _ in EMAIL_FIELDS] + ["SMTP_SECURITY", "ALERT_EMAIL_MIN_VERDICT"]
         self._apply(self.email_label, names, ["SMTP_PASSWORD"])
 
-    def _save_webhook(self):
+    def _save_webhook(self) -> None:
         self._apply(self.webhook_label, ["WEBHOOK_URL", "WEBHOOK_MIN_VERDICT"], ["WEBHOOK_SECRET"])
 
-    def _save_cloud(self):
+    def _save_siem(self) -> None:
+        self._apply(self.siem_label, [n for n, _, _ in SIEM_FIELDS]
+                    + ["SIEM_FORMAT", "SIEM_MIN_VERDICT"], [])
+
+    def _save_cloud(self) -> None:
         extra = {"CLOUD_UPLOAD": "true" if self.cloud_var.get() else "false",
                  "CLOUD_UPLOAD_FULL": "true" if self.full_var.get() else "false"}
         self._apply(self.cloud_label, [n for n, _, _ in CLOUD_FIELDS], ["CLOUD_SECRET_ACCESS_KEY"],
                     extra)
 
     # -- tests (off the UI thread; the answer arrives on the bus) --------------------------
-    def _run(self, label, work):
+    def _run(self, label: Any, work: Callable[[Any], str]) -> None:
         label.configure(text="Working…", text_color=MUTED)
 
-        def go():
+        def go() -> None:
             try:
                 message = work(self.app.scanner.config)
             except Exception as e:                       # never crash the window
@@ -207,23 +235,27 @@ class OutputsPage(BasePage):
             self.app.bus.put(("output_test", label, message))
         threading.Thread(target=go, daemon=True).start()
 
-    def _test_email(self):
+    def _test_email(self) -> None:
         from aegis_gui.integration import send_test_email
         self._run(self.email_label, send_test_email)
 
-    def _test_upload(self):
+    def _test_siem(self) -> None:
+        from aegis_gui.integration import send_test_siem
+        self._run(self.siem_label, send_test_siem)
+
+    def _test_upload(self) -> None:
         from aegis_gui.integration import send_test_upload
         self._run(self.cloud_label, send_test_upload)
 
-    def show_test_result(self, label, message):
-        ok = message.startswith(("Test e-mail sent", "Test upload stored"))
+    def show_test_result(self, label: Any, message: str) -> None:
+        ok = message.startswith(("Test e-mail sent", "Test upload stored", "Test alert sent"))
         label.configure(text=message, text_color=ACCENT_SOFT if ok else RED_SOFT)
 
     # -- status --------------------------------------------------------------------------
-    def on_show(self):
+    def on_show(self) -> None:
         self.refresh_status()
 
-    def refresh_status(self):
+    def refresh_status(self) -> None:
         from aegis_gui.integration import delivery_status, status_lines
         try:
             lines = status_lines(delivery_status(self.app.scanner.config))

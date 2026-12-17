@@ -179,3 +179,41 @@ def test_importing_a_hash_database_creates_its_folder(tmp_path):
     dest = tmp_path / "new" / "data" / "data_file.csv"
     summary = RS.import_hash_database(str(src), str(dest))
     assert summary["entries"] == 1 and dest.exists(), summary
+
+
+# ------------------------------------------------------------------ SIEM settings
+def test_siem_settings_are_validated_and_saved(tmp_path):
+    cfg = _config(tmp_path)
+    written, set_key = _env_writer()
+    errors, warnings = GI.apply_settings(
+        cfg, {"SIEM_URL": "udp://127.0.0.1:514", "SIEM_FORMAT": "cef",
+              "SIEM_MIN_VERDICT": "High", "SIEM_SYSLOG_FACILITY": "local3"},
+        None, tmp_path / ".env", set_key=set_key)
+    assert errors == []
+    assert cfg["siem_url"] == "udp://127.0.0.1:514" and cfg["siem_format"] == "cef"
+    assert written["SIEM_SYSLOG_FACILITY"] == "local3"
+    assert any("not confirmed" in w for w in warnings)
+    before = dict(cfg)
+    errors, _ = GI.apply_settings(cfg, {"SIEM_URL": "https://siem.example.org"}, None,
+                                  tmp_path / ".env", set_key=set_key)
+    assert any("SIEM_URL" in e for e in errors) and cfg == before
+
+
+def test_the_test_siem_alert(tmp_path):
+    import socket
+    cfg = _config(tmp_path)
+    assert GI.send_test_siem(cfg).startswith("SIEM export is not configured")
+    col = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    col.bind(("127.0.0.1", 0))
+    col.settimeout(5)
+    try:
+        cfg["siem_url"] = f"udp://127.0.0.1:{col.getsockname()[1]}"
+        assert GI.send_test_siem(cfg).startswith("Test alert sent")
+        assert b"test_message" in col.recvfrom(65535)[0]
+    finally:
+        col.close()
+
+    def broken(payload):
+        from core.siem import SiemError
+        raise SiemError("SIEM h:6514 unreachable (ConnectionRefusedError)")
+    assert "unreachable" in GI.send_test_siem(cfg, deliver=broken)
