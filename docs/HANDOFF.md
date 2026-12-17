@@ -152,6 +152,7 @@ main = `b09dd81`, no open pull requests.
   network route out) and not tried against a named SIEM product. #154 added
   `udp://` (RFC 5426; plain, and the outbox cannot know whether it arrived)
   and a SIEM section with a test send on the desktop app's Alerts & cloud page.
+  That page is now fully annotated: strict baseline `aegis_gui` 461 to 417.
 - The runtime protection drivers for Windows (ETW, VSS) and macOS (Endpoint
   Security) are tested on CI runners and with replayed traces, not on a
   machine under a real attack.
