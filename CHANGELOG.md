@@ -6,6 +6,17 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed (2026-12-18, Windows test run on GitHub runners)
+
+- The GUI smoke test and the CI page tour (`.github/desktop/gui_tour.py`) wrote
+  to the user's own GUI settings file (`~/RansomwareScanner/gui_settings.json`):
+  they replaced `gui.SETTINGS_FILE`, but the settings store in `aegis_gui.state`
+  reads its own copy of the name. The first tour saved its temporary scan
+  folder there, so the 125 % and 150 % tours scanned that deleted folder and
+  found no files (`desktop-platforms` failed on all three systems). Both now
+  point every GUI module's `SETTINGS_FILE` at their own temporary folder, and
+  the smoke test fails if the user's settings file is created or changed.
+
 ### Added (deeper PE analysis, Claude Duet test; owner decisions of 2026-12-12)
 
 - Authenticode check (`detectors/authenticode.py`). On every platform: the

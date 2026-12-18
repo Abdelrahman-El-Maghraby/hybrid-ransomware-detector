@@ -18,8 +18,8 @@ clipped.
 Screenshots are uploaded as CI evidence, so a screenshot is taken with the window
 held in front and kept only when it shows the app's own colours: an image of
 whatever else is on the screen is never saved (CR-23). The temporary folder is
-removed at the end, and the app's scan settings go to a .env in that folder, never
-to the one next to the code.
+removed at the end, and the app's preferences and scan settings go to files in that
+folder, never to the user's own settings file or the .env next to the code.
 """
 
 import json
@@ -149,14 +149,17 @@ def _tour(out, scale, tmp):
     RS.CONFIG.update(scan_directories=[str(downloads)], report_directory=str(tmp / "reports"),
                      quarantine_dir=str(tmp / "vault"), keystore_dir=str(tmp / "keys"),
                      canary_registry=str(tmp / "canaries.json"))
-    gui.SETTINGS_FILE = tmp / "gui_settings.json"
-    # The app saves its scan settings to ENV_FILE (M28); every GUI module that
-    # imported it writes to the tour's own .env until the tour ends.
-    env_owners = [m for n, m in list(sys.modules.items())
-                  if (n == "gui" or n.startswith("aegis_gui")) and hasattr(m, "ENV_FILE")]
-    saved_env = [(m, m.ENV_FILE) for m in env_owners]
-    for m in env_owners:
-        m.ENV_FILE = tmp / ".env"
+    # The app saves its preferences to SETTINGS_FILE and its scan settings to
+    # ENV_FILE (M28). Every GUI module that imported either (the settings store in
+    # aegis_gui.state reads its own copy) uses the tour's own files until the tour
+    # ends: a scan folder saved to the user's file would be a deleted temporary
+    # folder for the next tour, and for the user.
+    redirect = {"SETTINGS_FILE": tmp / "gui_settings.json", "ENV_FILE": tmp / ".env"}
+    saved_env = [(m, attr, getattr(m, attr)) for n, m in list(sys.modules.items())
+                 if n == "gui" or n.startswith("aegis_gui")
+                 for attr in redirect if hasattr(m, attr)]
+    for m, attr, _ in saved_env:
+        setattr(m, attr, redirect[attr])
     gui.messagebox.showinfo = lambda *a, **k: None
     gui.messagebox.showwarning = lambda *a, **k: None
 
@@ -214,8 +217,8 @@ def _tour(out, scale, tmp):
             detail.destroy()
     finally:
         app.destroy()
-        for m, env_file in saved_env:
-            m.ENV_FILE = env_file
+        for m, attr, original in saved_env:
+            setattr(m, attr, original)
 
     summary = {"platform": platform.platform(), "python": platform.python_version(),
                "scale": scale, "notes": notes, "verdicts": verdicts, "screenshots": shots,
