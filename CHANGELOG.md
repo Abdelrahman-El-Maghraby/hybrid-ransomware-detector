@@ -6,6 +6,21 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed (2026-12-19, CR-38: recovery missed a half-encrypted file)
+
+- File recovery (`core/recovery.py`) could lose a file the encryptor was
+  stopped in the middle of. When the best-effort event source could not name
+  the writer, the half-encrypted file (part random, part the old text, so it
+  does not look encrypted as a whole) was stored as its newest good copy, and
+  the stop could not drop it. Recovery then found nothing wrong with the file.
+  Seen once on Windows CI (`test_demo_guard`, 11 of 12 files restored). A new
+  copy is now refused, whoever wrote it, when a 1 KiB block at its start is
+  random where the newest copy's was not.
+- A partly encrypted file with the same size and modification time as its
+  copy was taken as unchanged and not listed. Now only a file with no random
+  block at its start skips the comparison: an encryptor can put the old time
+  back.
+
 ### Fixed (2026-12-18, Windows test run on GitHub runners)
 
 - The GUI smoke test and the CI page tour (`.github/desktop/gui_tour.py`) wrote

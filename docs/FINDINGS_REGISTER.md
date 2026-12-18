@@ -258,7 +258,7 @@ The current matrix, by platform and service, is [VERIFICATION_MATRIX](VERIFICATI
   section 1). Remaining: its runtime verification, below.
 - Whether to run `deploy/kubernetes/verify-cluster.sh` on a dedicated test cluster.
 
-## 7. Code review 2026-12-07 (CR-1 to CR-37)
+## 7. Code review 2026-12-07 (CR-1 to CR-37), and later findings (CR-38)
 
 Found in Stages 1 to 3 of the [code review plan](tasks/code-review-and-development-2026-12-07.md);
 each row there (section 12) has the location, the evidence and the proposed fix, and the
@@ -299,6 +299,7 @@ works wrongly; on 2026-12-08 the owner said to continue with the batches below (
 | CR-31 | weakness | `restore.sh` deletes before it validates; backup archive modes; write probe | 4.5, fixed in PR #81 (not merged) |
 | CR-23 | defect | `gui_tour.py` captures other windows on macOS | 4.5, fixed in PR #81 (not merged) |
 | CR-37 | defect | GUI Logs page opens scrolled sideways; the start of each line is hidden | 4.5, fixed in PR #81 (not merged) |
+| CR-38 | defect (lost recovery) | a half-encrypted file was kept as the good copy when the best-effort source could not name its writer; a restored timestamp hid a partly encrypted file (found 2026-12-18, Windows CI) | fixed on `fix/demo-recovery-missed-file` (2026-12-19) |
 | CR-25 | gap | documented install fails on macOS with Python 3.14 (yara-python build) | 4.5, fixed in PR #81 (not merged) |
 | CR-20 | improvement | test homes are never removed | 4.5, fixed in PR #81 (not merged) |
 | CR-2 | improvement | Starlette test client deprecation (`httpx`) | 4.5, fixed in PR #81 (not merged) |

@@ -91,8 +91,10 @@ def test_copies_written_by_a_stopped_process_are_dropped(tmp_path):
     s.save_bytes(p, TEXT)                                   # baseline
     half = os.urandom(2048) + TEXT[2048:]
     assert not R._looks_encrypted(half)
-    s.save_bytes(p, half, pid=4242)
-    assert s.read(s.latest(p)) == half
+    assert s.save_bytes(p, half, pid=4242) is None          # newly random: never kept
+    edited = TEXT + b"looks like an ordinary edit\n"
+    s.save_bytes(p, edited, pid=4242)
+    assert s.read(s.latest(p)) == edited
     assert s.forget_writer([4242]) == 1
     assert s.read(s.latest(p)) == TEXT
 
@@ -134,6 +136,51 @@ def test_baseline_newest_first_within_budget_and_skips(tmp_path):
     small.baseline([str(root)])
     kept = small.paths()
     assert str(root / "f4.txt") in kept and str(root / "f0.txt") not in kept
+
+
+def test_a_half_encrypted_copy_from_an_unknown_writer_is_not_kept(tmp_path):
+    """The best-effort event source cannot always name the writer (pid 0), so
+    forget_writer cannot drop the copy it made. A new copy whose start has just
+    turned random is refused at the door, whoever wrote it: the good copy stays
+    the one that is restored (Windows CI, test_demo_guard: 11 of 12 restored)."""
+    root = tmp_path / "docs"
+    root.mkdir()
+    f = root / "a.txt"
+    f.write_bytes(TEXT)
+    s = store(tmp_path)
+    s.baseline([str(root)])
+    half = os.urandom(2048) + TEXT[2048:]          # a writer stopped after one piece
+    assert not R._looks_encrypted(half)
+    f.write_bytes(half)
+    assert s.save_file(str(f), pid=0) is None      # what the recorder offers
+    assert s.skipped_encrypted == 1
+    assert s.read(s.latest(str(f))) == TEXT
+    items = s.damaged([str(root)])
+    assert [(Path(i.path).name, i.state) for i in items] == [("a.txt", "partial")]
+    res = s.restore(items, tmp_path / "out")
+    assert [Path(r).read_bytes() for r in res["restored"]] == [TEXT]
+    # an ordinary edit is still kept as the newest good copy
+    f.write_bytes(TEXT + b"a normal edit\n")
+    assert s.save_file(str(f), pid=0) is not None
+
+
+def test_a_restored_timestamp_does_not_hide_a_partly_encrypted_file(tmp_path):
+    """Same size and the old modification time (an encryptor that puts the
+    timestamp back, or one that was stopped before the time changed) must not
+    let a file whose start is now random pass as unchanged."""
+    root = tmp_path / "docs"
+    root.mkdir()
+    f = root / "a.txt"
+    f.write_bytes(TEXT)
+    old = f.stat()
+    s = store(tmp_path)
+    s.baseline([str(root)])
+    with open(f, "r+b") as fh:
+        fh.write(os.urandom(2048))
+    os.utime(f, ns=(old.st_atime_ns, old.st_mtime_ns))
+    assert f.stat().st_size == old.st_size
+    items = s.damaged([str(root)])
+    assert [(Path(i.path).name, i.state) for i in items] == [("a.txt", "partial")]
 
 
 def test_partly_encrypted_file_is_found(tmp_path):

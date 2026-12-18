@@ -563,8 +563,11 @@ so the files encrypted before the stop can be restored (`core/recovery.py`).
 - **Half-encrypted files.** A file the encryptor was still writing can pass the
   randomness test (part random, part the old text). When the guard stops a
   process, every copy that process wrote is dropped, so the copy that is
-  restored is the one from before it touched the file. The tests use a simulator
-  that writes each file in four pieces to check exactly this.
+  restored is the one from before it touched the file. The best-effort source
+  cannot always name the writer of a change, so a new copy is also refused,
+  whoever wrote it, when a 1 KiB block at its start is random where the newest
+  copy's was not. The tests use a simulator that writes each file in four pieces
+  to check exactly this.
 - **Storage.** Content-addressed (SHA-256), zlib-compressed copies in a private
   folder (0700; files 0600) with a SQLite index. Identical content is stored once.
   At most `RECOVERY_VERSIONS` copies per file; over the budget the oldest copies
@@ -575,7 +578,8 @@ so the files encrypted before the stop can be restored (`core/recovery.py`).
   good copy so that a 1 KiB block at their start is now random where the copy's
   was not (intermittent encryption, or an encryptor stopped mid-file). Only
   unknown-format files count, so a document saved as a ZIP-based format is not
-  listed; `--recover DEST` writes those copies into the
+  listed. The same size and modification time as the copy do not hide such a
+  file: an encryptor can put the old time back; `--recover DEST` writes those copies into the
   new, empty folder `DEST`, mirroring the original paths. Nothing is overwritten;
   you check the files and move them back. `--recover-under DIR` limits both to
   one folder.

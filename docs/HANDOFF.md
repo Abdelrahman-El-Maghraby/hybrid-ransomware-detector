@@ -181,6 +181,11 @@ simulators only). On main `63917ac`:
   backups in `~/Documents/AegisSentinel-backups/`; the GUI now loads
   the default scan folder (the user's Downloads), the default file types and 6
   hours.
+- `test_demo_guard[speed]` on Windows, Python 3.12 (PR #155 run, 2026-12-18):
+  12 files encrypted before the stop, 11 restored. Cause (CR-38): the
+  best-effort source stored a half-encrypted copy with no writer pid, so the
+  stop could not drop it, and recovery compared the file with that copy.
+  Reproduced and fixed on `fix/demo-recovery-missed-file` (2026-12-19).
 - Next part: a new check that installs the Windows setup and runs the runtime
   guard of the installed program against the inert encryption simulator.
 

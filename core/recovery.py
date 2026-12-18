@@ -146,6 +146,13 @@ def _newly_random(now: bytes, before: bytes) -> bool:
     return False
 
 
+def _has_random_block(data: bytes) -> bool:
+    """A cheap first look: some 1 KiB block at the start of `data` is random and
+    the file has no known format. Only then is a stored copy worth reading to
+    see whether that randomness is new (_newly_random)."""
+    return _newly_random(data, b"")
+
+
 @dataclass
 class StoredVersion:
     path: str
@@ -203,7 +210,7 @@ class RecoveryStore:
         if len(data) > self.max_file_bytes:
             self.skipped_large += 1
             return None
-        if _looks_encrypted(data):
+        if _looks_encrypted(data) or self._newly_random_since_last_copy(path, data):
             self.skipped_encrypted += 1
             return None
         sha = hashlib.sha256(data).hexdigest()
@@ -230,6 +237,22 @@ class RecoveryStore:
             self._evict()
             self._db.commit()
         return sha
+
+    def _newly_random_since_last_copy(self, path: str, data: bytes) -> bool:
+        """The start of `data` turned random since the newest stored copy: a file
+        encrypted in part, or a writer stopped after its first piece. Not kept,
+        whoever wrote it: when the event source could not name the writer (pid
+        0), forget_writer cannot drop the copy later."""
+        if not _has_random_block(data):
+            return False
+        version = self.latest(path)
+        if version is None:
+            return False
+        try:
+            before = self.read(version)
+        except (OSError, ValueError, zlib.error):
+            return False
+        return _newly_random(data, before)
 
     def save_file(self, path: str, pid: int = 0, evict: bool = True) -> Optional[str]:
         data = _read_regular(path, self.max_file_bytes)
@@ -386,7 +409,10 @@ class RecoveryStore:
                          and os.path.getmtime(path) == version.mtime)
         except OSError:
             return False
-        if unchanged or hashlib.sha256(head).hexdigest() == version.sha256:
+        # Same size and time is not proof: an encryptor can put the old time
+        # back. Only a start with no random block may skip the comparison.
+        if (unchanged and not _has_random_block(head)) \
+                or hashlib.sha256(head).hexdigest() == version.sha256:
             return False
         try:
             before = self.read(version)
