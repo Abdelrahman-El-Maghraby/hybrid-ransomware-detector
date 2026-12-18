@@ -179,7 +179,8 @@ simulators only). On main `63917ac`:
   checkout's `.env` (three scan lines from a GUI test, 2026-11-14; it held
   nothing else). With the owner's approval (2026-12-18) both were cleared, after
   backups in `~/Documents/AegisSentinel-backups/`; the GUI now loads
-  `~/Downloads`, the default file types and 6 hours.
+  the default scan folder (the user's Downloads), the default file types and 6
+  hours.
 - Next part: a new check that installs the Windows setup and runs the runtime
   guard of the installed program against the inert encryption simulator.
 
