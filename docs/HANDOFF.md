@@ -174,9 +174,12 @@ simulators only). On main `63917ac`:
   changelog); fixed on `fix/gui-tests-use-temp-settings`. Locally (macOS,
   throwaway HOME) the smoke test and three tours pass and the real file is
   unchanged.
-- The owner's own `~/RansomwareScanner/gui_settings.json` still names a deleted
-  tour folder from a local tour on 2026-12-07 (backup in
-  `~/Documents/AegisSentinel-backups/`). Not changed: the owner decides.
+- On this Mac the same fault had left deleted test folders as the scan folder:
+  `~/RansomwareScanner/gui_settings.json` (a local tour, 2026-12-07) and the
+  checkout's `.env` (three scan lines from a GUI test, 2026-11-14; it held
+  nothing else). With the owner's approval (2026-12-18) both were cleared, after
+  backups in `~/Documents/AegisSentinel-backups/`; the GUI now loads
+  `~/Downloads`, the default file types and 6 hours.
 - Next part: a new check that installs the Windows setup and runs the runtime
   guard of the installed program against the inert encryption simulator.
 
