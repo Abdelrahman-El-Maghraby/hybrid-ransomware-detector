@@ -157,6 +157,29 @@ main = `b09dd81`, no open pull requests.
   Security) are tested on CI runners and with replayed traces, not on a
   machine under a real attack.
 
+## Windows test on GitHub runners (2026-12-18)
+
+The owner approved running the Windows test on GitHub-hosted runners (inert
+simulators only). On main `63917ac`:
+
+- `tests` (push run 49981065562): both Windows jobs passed, with ETW runtime
+  protection, VSS, the tamper protection service, SMB remote encryption and
+  the guard benchmark.
+- `installers` (dispatch 50380636864): the Windows setup installed silently,
+  passed the smoke test and uninstalled cleanly; deb and server passed too.
+- `desktop-platforms` (dispatch 50380630860): `host-protection` (with
+  Controlled Folder Access) and `windows-binary` passed. `gui` failed on all
+  three systems: the 125 % and 150 % tours found no scan results. Cause: the
+  tour and the smoke test wrote the user's real GUI settings file (see the
+  changelog); fixed on `fix/gui-tests-use-temp-settings`. Locally (macOS,
+  throwaway HOME) the smoke test and three tours pass and the real file is
+  unchanged.
+- The owner's own `~/RansomwareScanner/gui_settings.json` still names a deleted
+  tour folder from a local tour on 2026-12-07 (backup in
+  `~/Documents/AegisSentinel-backups/`). Not changed: the owner decides.
+- Next part: a new check that installs the Windows setup and runs the runtime
+  guard of the installed program against the inert encryption simulator.
+
 ## Next steps
 
 - If a timing-sensitive test above fails again, read its failure log before rerunning.

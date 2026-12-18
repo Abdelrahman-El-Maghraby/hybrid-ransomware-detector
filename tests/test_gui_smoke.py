@@ -16,11 +16,14 @@ if os.environ.get("RUN_GUI_TESTS") != "1":
     pytest.skip("GUI tests are opt-in (RUN_GUI_TESTS=1 with a display)",
                 allow_module_level=True)
 
+import aegis_gui.common
 import gui
 import RansomwareScanner as RS
 from tests.helpers import make_docx
 from tests.test_file_integrity import _pe_bytes
 from tests.test_mail_analyzer import make_eml
+
+REAL_SETTINGS_FILE = aegis_gui.common.SETTINGS_FILE   # the user's own, never touched
 
 
 def _pump(app, seconds=0.3):
@@ -42,6 +45,21 @@ def _checkout_env_untouched():
     assert after == before, f"a GUI test changed {real}"
 
 
+@pytest.fixture(autouse=True)
+def _user_settings_untouched():
+    """The user's own GUI settings file in the app folder is never read or written
+    by a test: a scan folder saved there by one test run is a deleted temporary
+    folder for the next run, and for the user."""
+    real = REAL_SETTINGS_FILE
+    before = real.read_bytes() if real.is_file() else None
+    stat = real.stat().st_mtime_ns if real.is_file() else None
+    yield
+    after = real.read_bytes() if real.is_file() else None
+    assert after == before, f"a GUI test changed {real}"
+    assert (real.stat().st_mtime_ns if real.is_file() else None) == stat, \
+        f"a GUI test rewrote {real}"
+
+
 @pytest.fixture
 def app(tmp_path, monkeypatch):
     downloads = tmp_path / "Downloads"
@@ -56,11 +74,14 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setitem(RS.CONFIG, "quarantine_dir", str(tmp_path / "vault"))
     monkeypatch.setitem(RS.CONFIG, "keystore_dir", str(tmp_path / "keys"))
     monkeypatch.setitem(RS.CONFIG, "canary_registry", str(tmp_path / "canaries.json"))
-    monkeypatch.setattr(gui, "SETTINGS_FILE", tmp_path / "gui_settings.json")
-    # every GUI module that imported ENV_FILE writes to the test's own .env instead
+    # every GUI module that imported SETTINGS_FILE or ENV_FILE (the settings store
+    # in aegis_gui.state reads its own copy) uses the test's own files instead
     for name, module in list(sys.modules.items()):
-        if (name == "gui" or name.startswith("aegis_gui")) and hasattr(module, "ENV_FILE"):
-            monkeypatch.setattr(module, "ENV_FILE", tmp_path / ".env")
+        if name == "gui" or name.startswith("aegis_gui"):
+            if hasattr(module, "SETTINGS_FILE"):
+                monkeypatch.setattr(module, "SETTINGS_FILE", tmp_path / "gui_settings.json")
+            if hasattr(module, "ENV_FILE"):
+                monkeypatch.setattr(module, "ENV_FILE", tmp_path / ".env")
     monkeypatch.setattr(gui.messagebox, "showinfo", lambda *a, **k: None)
     monkeypatch.setattr(gui.messagebox, "showwarning", lambda *a, **k: None)
     a = gui.App()
