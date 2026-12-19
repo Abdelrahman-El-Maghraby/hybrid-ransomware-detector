@@ -6,6 +6,15 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (2026-12-19, the installed program's runtime guard is tested on Windows)
+
+- The Windows job of the installer workflow now checks the runtime guard of
+  the installed program, not only the source tree: the installed
+  `hrd-scanner --background` (runtime protection and the recovery store on)
+  must stop the harmless encryption simulator before it reaches every
+  throwaway file, and the installed `--recover` must bring every overwritten
+  file back with its original content (`tools/installed_guard_check.py`).
+
 ### Fixed (2026-12-19, CR-38: recovery missed a half-encrypted file)
 
 - File recovery (`core/recovery.py`) could lose a file the encryptor was

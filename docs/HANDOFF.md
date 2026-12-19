@@ -185,9 +185,30 @@ simulators only). On main `63917ac`:
   12 files encrypted before the stop, 11 restored. Cause (CR-38): the
   best-effort source stored a half-encrypted copy with no writer pid, so the
   stop could not drop it, and recovery compared the file with that copy.
-  Reproduced and fixed on `fix/demo-recovery-missed-file` (2026-12-19).
-- Next part: a new check that installs the Windows setup and runs the runtime
-  guard of the installed program against the inert encryption simulator.
+  Fixed and merged (PR #156, merge `df8136a`, 2026-12-19; all 23 checks
+  passed). `test_fileless.py::test_marker_in_memory_is_found` failed once on
+  Windows 3.12 in that PR (the memory scan found no marker) and passed on a
+  rerun; it did not fail in the 15 runs before.
+- Installed-program guard check (branch `ci/windows-installed-guard-test`,
+  2026-12-19): `tools/installed_guard_check.py` starts the installed
+  `hrd-scanner --background` with `RUNTIME_GUARD=1` and `RECOVERY_STORE=1` on a
+  throwaway folder, waits for the baseline copy, runs the inert encryption
+  simulator, expects a trip on the simulator's pid before it reaches every
+  file, ends the program abruptly, then restores with the installed
+  `--recover` and compares every overwritten file byte for byte. The Windows
+  job of `installers.yml` runs it between the smoke test and the uninstall.
+  Locally (macOS, source tree, fsevents, throwaway HOME): 16 of 60 files
+  overwritten, all 16 restored.
+  On the PR (#157, 2026-12-19) the Windows installer job passed: ETW source,
+  the guard stopped the simulator after 14 of 90 files, the installed
+  `--recover` restored all 14 byte for byte, then the clean uninstall.
+  `test_demo_guard` (both cases, watchdog source) failed once on
+  ubuntu-24.04 Python 3.9 in that run (the guard did not trip) and passed on a
+  rerun; main at `df8136a` had passed the same job. If it fails again, look
+  at the open-files lookup of the best-effort source on slow runners.
+- Order agreed with the owner (2026-12-19): finish this check, then M1
+  (detection rate on real samples, measured safely), then code signing, then
+  the pilot with 3 to 5 small companies.
 
 ## Next steps
 
