@@ -199,6 +199,16 @@ simulators only). On main `63917ac`:
   job of `installers.yml` runs it between the smoke test and the uninstall.
   Locally (macOS, source tree, fsevents, throwaway HOME): 16 of 60 files
   overwritten, all 16 restored.
+  On the PR (#157, 2026-12-19) the Windows installer job passed: ETW source,
+  the guard stopped the simulator after 14 of 90 files, the installed
+  `--recover` restored all 14 byte for byte, then the clean uninstall.
+  `test_demo_guard` (both cases, watchdog source) failed once on
+  ubuntu-24.04 Python 3.9 in that run (the guard did not trip) and passed on a
+  rerun; main at `df8136a` had passed the same job. If it fails again, look
+  at the open-files lookup of the best-effort source on slow runners.
+- Order agreed with the owner (2026-12-19): finish this check, then M1
+  (detection rate on real samples, measured safely), then code signing, then
+  the pilot with 3 to 5 small companies.
 
 ## Next steps
 
