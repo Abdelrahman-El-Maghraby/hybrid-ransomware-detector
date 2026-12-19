@@ -185,9 +185,20 @@ simulators only). On main `63917ac`:
   12 files encrypted before the stop, 11 restored. Cause (CR-38): the
   best-effort source stored a half-encrypted copy with no writer pid, so the
   stop could not drop it, and recovery compared the file with that copy.
-  Reproduced and fixed on `fix/demo-recovery-missed-file` (2026-12-19).
-- Next part: a new check that installs the Windows setup and runs the runtime
-  guard of the installed program against the inert encryption simulator.
+  Fixed and merged (PR #156, merge `df8136a`, 2026-12-19; all 23 checks
+  passed). `test_fileless.py::test_marker_in_memory_is_found` failed once on
+  Windows 3.12 in that PR (the memory scan found no marker) and passed on a
+  rerun; it did not fail in the 15 runs before.
+- Installed-program guard check (branch `ci/windows-installed-guard-test`,
+  2026-12-19): `tools/installed_guard_check.py` starts the installed
+  `hrd-scanner --background` with `RUNTIME_GUARD=1` and `RECOVERY_STORE=1` on a
+  throwaway folder, waits for the baseline copy, runs the inert encryption
+  simulator, expects a trip on the simulator's pid before it reaches every
+  file, ends the program abruptly, then restores with the installed
+  `--recover` and compares every overwritten file byte for byte. The Windows
+  job of `installers.yml` runs it between the smoke test and the uninstall.
+  Locally (macOS, source tree, fsevents, throwaway HOME): 16 of 60 files
+  overwritten, all 16 restored.
 
 ## Next steps
 

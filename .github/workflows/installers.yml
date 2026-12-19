@@ -8,6 +8,8 @@ name: installers
 #            apt remove, nothing left under /opt
 #   windows  python build.py --installer with Inno Setup 6 -> silent per-user
 #            install, the same smoke test on the installed hrd-scanner.exe, check the user PATH entry,
+#            the installed runtime guard against the harmless encryption simulator
+#            (tools/installed_guard_check.py: stopped, every file restored with --recover),
 #            silent uninstall, folder and PATH entry gone
 #   server   deploy/install.sh on a fresh checkout -> GET /ready and one scan
 #            through TLS, run again (keeps the secrets), --uninstall --purge
@@ -19,6 +21,8 @@ on:
       - build.py
       - scanner.spec
       - tools/make_installer.py
+      - tools/installed_guard_check.py
+      - tools/encryption_simulator.py
       - installers/**
       - deploy/install.sh
       - docker-compose.yml
@@ -95,7 +99,7 @@ jobs:
           python -m pip install --require-hashes -r requirements-build.lock
       - name: Build, smoke-test, archive and make the setup
         run: python build.py --clean --installer
-      - name: Install silently for this user, run, uninstall
+      - name: Install silently for this user, run, check the runtime guard, uninstall
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -109,6 +113,8 @@ jobs:
           if (-not ($userPath -split ";" -contains $app)) { throw "PATH entry missing" }
           python -c "import build, pathlib, sys; build.smoke_test(pathlib.Path(sys.argv[1]), build.engine_version())" $cli
           if ($LASTEXITCODE -ne 0) { throw "smoke test of the installed program failed" }
+          python tools/installed_guard_check.py $cli
+          if ($LASTEXITCODE -ne 0) { throw "runtime guard check of the installed program failed" }
           $p = Start-Process (Join-Path $app "unins000.exe") -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "uninstall exit $($p.ExitCode)" }
           Start-Sleep -Seconds 5
