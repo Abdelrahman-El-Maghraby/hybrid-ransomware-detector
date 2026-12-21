@@ -9,22 +9,27 @@ scan results go to OUT_DIR. SCALE (default 1) is customtkinter's widget and
 window scaling, as a display set to 125 % or 150 % gives. The window is fitted
 to the screen when the screen is smaller than its default size.
 
-On every page, each shown text label is compared with the width it asks for;
-a label narrower than its text is listed as clipped. Clipping counts as a
-problem only when the window is at least the app's own minimum size. Exit 0 only when the scan
-finished with the expected verdicts, every page could be shown and no label is
-clipped.
+On every page, closed and with everything unfolded, each shown text label is
+compared with the width it asks for; a label narrower than its text is listed as
+clipped. Clipping counts as a problem only when the window is at least the app's
+own minimum size. Exit 0 only when the scan finished with the expected verdicts,
+every page could be shown and no label is clipped.
 
-Screenshots are uploaded as CI evidence, so a screenshot is taken with the window
-held in front and kept only when it shows the app's own colours: an image of
-whatever else is on the screen is never saved (CR-23). The temporary folder is
-removed at the end, and the app's preferences and scan settings go to files in that
-folder, never to the user's own settings file or the .env next to the code.
+A screenshot shows the app and nothing else of the person who runs this (CR-23,
+CR-39). On macOS it is taken of the app's window by its number, whatever stands in
+front of it. Elsewhere it is taken of the screen where the window is, and only in CI
+(the variable CI is set), where nothing else is open; on a person's computer there
+are none. The temporary folder is removed at the end, and the app's preferences and
+scan settings go to files in that folder, never to the user's own settings file or
+the .env next to the code.
 """
 
+import ctypes
 import json
+import os
 import platform
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -34,14 +39,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from PIL import ImageGrab  # noqa: E402
-
-# The app's background, panel and border colours (aegis_gui/common.py). Most of
-# every page is painted in them; another application's window is not.
-APP_COLOURS = ((0x0F, 0x12, 0x16), (0x15, 0x1A, 0x20), (0x1B, 0x21, 0x29),
-               (0x23, 0x2A, 0x33), (0x2F, 0x38, 0x43), (0x18, 0x23, 0x3A))
-COLOUR_TOLERANCE = 14        # per channel: display colour management shifts them a little
-APP_SHARE = 0.5              # the share of the image that must be in those colours
+from PIL import Image, ImageGrab  # noqa: E402
 
 
 def pump(app, seconds):
@@ -51,27 +49,91 @@ def pump(app, seconds):
         time.sleep(0.02)
 
 
-def shows_the_app(image):
-    """True when most of the image is in the app's own colours."""
-    small = image.convert("RGB").resize((160, 100))
-    data = small.tobytes()
-    pixels = [data[i:i + 3] for i in range(0, len(data), 3)]
-    near = sum(1 for p in pixels if any(all(abs(a - b) <= COLOUR_TOLERANCE
-                                            for a, b in zip(p, c)) for c in APP_COLOURS))
-    return near >= APP_SHARE * len(pixels)
+def mac_window_number(title, width):
+    """The number of this process's window with that title, once it has its full width
+    (Stage Manager shows a window that is not in use as a small one); None when there is
+    none. The windows of other programs are in the list too: they are left out by their
+    process number, before anything else is read about them."""
+    frameworks = "/System/Library/Frameworks/{0}.framework/{0}"
+    cg = ctypes.CDLL(frameworks.format("CoreGraphics"))
+    cf = ctypes.CDLL(frameworks.format("CoreFoundation"))
+    ref, size = ctypes.c_void_p, ctypes.c_long
+    for library, name, result, *arguments in (
+            (cg, "CGWindowListCopyWindowInfo", ref, ctypes.c_uint32, ctypes.c_uint32),
+            (cg, "CGRectMakeWithDictionaryRepresentation", ctypes.c_bool, ref, ref),
+            (cf, "CFArrayGetCount", size, ref), (cf, "CFArrayGetValueAtIndex", ref, ref, size),
+            (cf, "CFDictionaryGetValue", ref, ref, ref), (cf, "CFRelease", None, ref),
+            (cf, "CFNumberGetValue", ctypes.c_bool, ref, ctypes.c_int, ref),
+            (cf, "CFStringGetCString", ctypes.c_bool, ref, ctypes.c_char_p, size, ctypes.c_uint32)):
+        function = getattr(library, name)
+        function.restype, function.argtypes = result, arguments
+
+    def value(window, name):
+        return cf.CFDictionaryGetValue(window, ref.in_dll(cg, name))
+
+    def number(window, name):
+        out, found = ctypes.c_int64(), value(window, name)
+        if found:
+            cf.CFNumberGetValue(found, 4, ctypes.byref(out))              # kCFNumberSInt64Type
+        return out.value
+
+    windows = cg.CGWindowListCopyWindowInfo(0, 0)                         # every window
+    try:
+        for i in range(cf.CFArrayGetCount(windows)):
+            window = cf.CFArrayGetValueAtIndex(windows, i)
+            if number(window, "kCGWindowOwnerPID") != os.getpid():
+                continue
+            text, box = ctypes.create_string_buffer(512), (ctypes.c_double * 4)()
+            name, bounds = value(window, "kCGWindowName"), value(window, "kCGWindowBounds")
+            if (name and cf.CFStringGetCString(name, text, 512, 0x08000100)              # UTF-8
+                    and text.value.decode() == title and bounds
+                    and cg.CGRectMakeWithDictionaryRepresentation(bounds, box)
+                    and abs(box[2] - width) < 4):                         # x, y, width, height
+                return number(window, "kCGWindowNumber")
+        return None
+    finally:
+        cf.CFRelease(windows)
+
+
+def grab_window(window):
+    """A picture of the window, and of nothing else that a person has open; None when
+    there is no way to be sure of that."""
+    if sys.platform == "darwin":
+        for _ in range(20):
+            number = mac_window_number(window.title(), window.winfo_width())
+            if number:
+                break
+            pump(window, 0.1)
+        else:
+            return None
+        handle, path = tempfile.mkstemp(suffix=".png")
+        os.close(handle)
+        try:
+            subprocess.run(["/usr/sbin/screencapture", "-x", "-o", "-l", str(number), path],
+                           check=True, timeout=30)
+            with Image.open(path) as image:
+                return image.convert("RGB")
+        finally:
+            os.unlink(path)
+    if not os.environ.get("CI"):
+        return None
+    x, y = window.winfo_rootx(), window.winfo_rooty()
+    return ImageGrab.grab(bbox=(x, y, x + window.winfo_width(), y + window.winfo_height()))
 
 
 def shot(window, path):
-    """Save a screenshot of the window, held in front while it is taken. Not saved
-    when the image does not show the app (another window was in front)."""
+    """Save a picture of the window. True when there is one."""
     try:
         window.attributes("-topmost", True)
         window.lift()
         window.focus_force()
         pump(window, 0.3)
-        x, y = window.winfo_rootx(), window.winfo_rooty()
-        w, h = window.winfo_width(), window.winfo_height()
-        image = ImageGrab.grab(bbox=(x, y, x + w, y + h))
+        image = grab_window(window)
+        if image is None:
+            print(f"screenshot {path.name}: not taken, it could show another window")
+            return False
+        image.save(path)
+        return True
     except Exception as e:                  # a screenshot is evidence, not a check
         print(f"screenshot {path.name}: {e}")
         return False
@@ -80,11 +142,6 @@ def shot(window, path):
             window.attributes("-topmost", False)
         except Exception:                   # nosec B110  # window gone
             pass
-    if not shows_the_app(image):
-        print(f"screenshot {path.name} not saved: the image does not show the app window")
-        return False
-    image.save(path)
-    return True
 
 
 def clipped_labels(root):
@@ -99,6 +156,33 @@ def clipped_labels(root):
         if text and w.winfo_width() + 2 < w.winfo_reqwidth():
             found.append(f"{text[:60]!r}: {w.winfo_width()} of {w.winfo_reqwidth()} px")
     return sorted(set(found))
+
+
+def folds(root):
+    """The parts of a page that are hidden until their button is pressed."""
+    from aegis_gui.widgets import Fold
+    for child in root.winfo_children():
+        if isinstance(child, Fold):
+            yield child
+        yield from folds(child)
+
+
+def look_at(window, part, out, name):
+    """Photograph `window` as it is, then with everything in `part` unfolded. Returns
+    the labels that were cut off and the names of the pictures."""
+    pump(window, 0.6)
+    cut, hidden = set(clipped_labels(window)), list(folds(part))
+    shots = [f"{name}.png"] if shot(window, out / f"{name}.png") else []
+    if hidden:
+        for fold in hidden:
+            fold.turn()
+        pump(window, 0.6)
+        cut.update(clipped_labels(window))
+        if shot(window, out / f"{name}-unfolded.png"):
+            shots.append(f"{name}-unfolded.png")
+        for fold in hidden:
+            fold.turn()
+    return sorted(cut), shots
 
 
 def fit_to_screen(app):
@@ -192,29 +276,18 @@ def _tour(out, scale, tmp):
         for i, (key, label) in enumerate(app.NAV, 1):
             try:
                 app.show_page(key)
-                pump(app, 0.6)
+                clipped[key], taken = look_at(app, app.pages[key], out, f"{i:02d}-{key}")
+                shots += taken
             except Exception as e:
                 problems.append(f"page {label}: {e!r}")
-                continue
-            cut = clipped_labels(app.pages[key])   # the page, not the one-line log bar
-            if cut:
-                clipped[key] = cut
-                if not below_minimum:
-                    problems.append(f"page {label}: {len(cut)} clipped label(s)")
-            name = f"{i:02d}-{key}.png"
-            if shot(app, out / name):
-                shots.append(name)
-        detail = gui.DetailWindow(app, rows["statement.eml"]) if "statement.eml" in rows else None
-        if detail is not None:
-            pump(app, 0.6)
-            detail.update()
-            cut = clipped_labels(detail)
-            if cut and not below_minimum:
-                clipped["detail"] = cut
-                problems.append(f"detail window: {len(cut)} clipped label(s)")
-            if shot(detail, out / "10-detail-statement.png"):
-                shots.append("10-detail-statement.png")
+        if "statement.eml" in rows:
+            detail = gui.DetailWindow(app, rows["statement.eml"])
+            clipped["detail"], taken = look_at(detail, detail, out, "10-detail-statement")
+            shots += taken
             detail.destroy()
+        clipped = {place: cut for place, cut in clipped.items() if cut}
+        if not below_minimum:
+            problems += [f"{place}: {len(cut)} clipped label(s)" for place, cut in clipped.items()]
     finally:
         app.destroy()
         for m, attr, original in saved_env:
