@@ -243,7 +243,7 @@ Verdict bands on the 0–100 risk score:
 
 The matrix emits a granular **risk score (0–100)** with verdict bands *and* the
 **legacy severity score (0–10)** computed as `round(risk/10, 1)`. The legacy
-figure is kept so existing reports, the GUI's severity bar, and the smoke test
+figure is kept so existing reports and the smoke test
 keep working. The compatibility invariants are exact and tested: a pure
 local-DB hit yields `risk 100 / severity 10.0 / Critical`, and a clean file
 yields `risk 0 / severity 0.0 / Clean`.

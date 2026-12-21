@@ -1,9 +1,9 @@
 {
   "mypy": "2.5.0",
-  "total": 848,
+  "total": 643,
   "packages": {
     "RansomwareScanner.py": 38,
-    "aegis_gui": 414,
+    "aegis_gui": 209,
     "api": 52,
     "core": 5,
     "detectors": 170,

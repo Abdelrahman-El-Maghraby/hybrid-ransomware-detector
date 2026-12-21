@@ -148,7 +148,7 @@ Parent to worker: the file path, then `None` to stop.
 
 | Intake | Enters the engine through | Destinations |
 |---|---|---|
-| GUI (`ScanController`) | `scan_one()`, `scan_directory()` or `scan_all_directories()` | dashboard, report files, JSON Lines, alerts, cloud; vault after folder scans |
+| GUI (`ScanController`) | `scan_one()`, `scan_directory()` or `scan_all_directories()` | Overview page, report files, JSON Lines, alerts, cloud; vault after folder scans |
 | CLI | `scan_one()` (`--scan-file`) or `run_scan()` (`--scan-now`) | console report, report files, JSON Lines, alerts, cloud; vault after folder scans |
 | Background service | `run_scan()` on a schedule (main loop; canary checks on one thread, alert retries and cloud uploads on another) | report files, JSON Lines, alerts, cloud, vault |
 | Folder monitoring (`FolderMonitor`) | `_scan_targets()` | report files, JSON Lines, alerts, cloud, vault |

@@ -11,7 +11,10 @@ Aegis Sentinel (repository `hybrid-ransomware-detector`) is a defensive scanner 
 
 It started as a B.Sc. graduation project. It is intended for **defensive and educational use**: analysing suspicious files, not creating malware.
 
-![Aegis Sentinel dashboard](docs/screenshot-v4-dashboard.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-v4-dashboard-dark.png">
+  <img alt="Aegis Sentinel: the Overview page after a scan of nine files" src="docs/screenshot-v4-dashboard.png">
+</picture>
 
 ## At a glance
 
@@ -802,33 +805,31 @@ A machine-readable `ransomware_scan_<timestamp>.json` with the complete per-laye
 
 ## 🪟 Graphical interface
 
-**Aegis Sentinel**, a desktop front-end built with CustomTkinter that uses the scanner as a library. The CLI keeps working on its own, and both share the same configuration, reports, hash database, canaries and vault.
+**Aegis Sentinel** is a desktop app built with CustomTkinter that uses the scanner as a library. The CLI keeps working on its own; both share the same configuration, reports, malware list, decoy files and quarantine. The app uses the computer's own font and follows its light or dark look (or the one chosen in Settings).
 
-**Dashboard** (screenshot at the top of this page). A status card per layer: hash database, fuzzy hashing (signature count), macro analysis, YARA (rule-file count), VirusTotal, the LLM (**LOCAL vs CLOUD**), and in v4 the heuristic layers, canary tripwires and quarantine vault. Scans run with live per-file progress; each row shows a compact per-layer summary (e.g. `DB– fuzzy– macro! yara✓3 exe! VT 14/72 AI 0.80`) next to a 0–100 risk bar and the verdict. Double-click a row for the full breakdown.
+**Overview** (picture at the top of this page). One sentence says what the last scan found: "No threats found", "5 dangerous files found", or "No threats found, but 1 file was not fully checked". It never says that the computer is protected, which no scan can promise. Below it: what is worth setting up, if anything is left, and the results with their verdict and main reasons, those that need a decision first. Double-click a file for everything about it.
 
-![Result detail](docs/screenshot-detail.png)
+![A result](docs/screenshot-detail.png)
 
-**Result detail.** The verdict and risk score, then what every layer concluded, followed by the **weighted score breakdown**. For archives, every member is listed with its own verdict. A **Quarantine file** button moves the file into the vault.
+**A result.** The verdict and the 0–100 risk score, what can be done (quarantine the file, show its folder), and every reason with its points. What was *not* fully checked, and why, stands in its own part. *Details* lists what each check found, the files inside an archive or a message, the rules and services the result was made with, and what was sent outside.
 
-| Archive member breakdown | Prompt-injection finding |
+| What each check found (here an archive) | Hidden instructions to an AI |
 |---|---|
-| ![Archive detail](docs/screenshot-v4-archive.png) | ![Injection detail](docs/screenshot-v4-injection.png) |
+| ![What each check found in an archive](docs/screenshot-v4-archive.png) | ![Hidden instructions found in a document](docs/screenshot-v4-injection.png) |
 
 ![Protection page](docs/screenshot-v4-protection.png)
 
-**Monitoring.** Configure watched roots, start/stop monitoring and inspect queue, pause and drop status. Results appear in the dashboard and reports.
-
-**Alerts & cloud.** Configure delivery, test e-mail/upload and inspect pending or expired items. Cloud upload is optional and desktop only.
-
-**Protection.** Export/import the encrypted quarantine key backup. Deploy, verify and remove canaries, set automatic quarantine, restore or delete vault items, and clear the result cache. While the window is open, canaries are re-checked every few minutes and a trigger raises an alert.
+**Protection.** Set up, check and remove the decoy files (canaries), choose automatic quarantine, back up and restore the quarantine key, restore or delete files in quarantine, and clear the saved VirusTotal and LLM answers. While the window is open the decoys are checked again every few minutes, and a changed one raises an alarm.
 
 ![Scan page](docs/screenshot-v4-scan.png)
 
-**Scan, Reports, Database, Logs, Settings.** Monitored directories and file types, past JSON/TXT reports and canary alerts, the malware-hash dataset, the live log stream, the scan schedule, start-at-login, the VirusTotal-upload switch, and API keys. Secrets are saved in the OS keyring; non-secret settings go in the git-ignored `.env` file.
+**Scan** holds the folders and the kinds of files to scan, and scans a single file. **Monitoring** watches folders and checks new files as they arrive. **Reports** shows the results of past scans and decoy alarms, **Logs** the live log. **Known malware** imports the optional malware-hash list. **Alerts & cloud** sets up e-mail, webhook, SIEM and the optional cloud copy of the reports, sends a test, and shows what is waiting to be sent.
 
 ![Settings](docs/screenshot-settings.png)
 
-Engineering notes: scanning and canary checks run in worker threads and talk to the UI through queues (Tkinter is not thread-safe); *Stop* cancels cleanly after the current file. All screenshots show v4.3 (synthetic samples, no LLM or VirusTotal key configured).
+**Settings.** Light or dark, the scan schedule, start at login, the keys of the optional online services, and the state of every check, with a report to copy for a support request. Secrets are saved in the OS keyring; other settings go in the git-ignored `.env` file.
+
+Engineering notes: scans and decoy checks run in worker threads and talk to the window through queues (Tkinter is not thread-safe); *Stop* ends the scan after the current file, and the page then says that the scan was stopped. The pictures show harmless files made for them, with no LLM or VirusTotal key configured.
 
 ### How autostart works per platform
 
@@ -912,7 +913,7 @@ The dataset is licensed for non-commercial use (CC BY-NC 4.0).
 hybrid-ransomware-detector/
 ├── RansomwareScanner.py         # CLI entry point (scan, --scan-imap, protection, --allow, --update-rules, --jsonl)
 ├── gui.py                       # desktop app entry point (Aegis Sentinel)
-├── aegis_gui/                   # the desktop app: common, formatting, state, integration, widgets, detail, pages/, app
+├── aegis_gui/                   # the desktop app: common, formatting, findings, state, integration, widgets, results, detail, pages/, app
 ├── engine/                      # the scanner itself
 │   ├── config.py                # version, per-user paths, .env, CONFIG; init_runtime() (no import side effects)
 │   ├── validation.py            # start-up configuration checks

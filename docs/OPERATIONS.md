@@ -213,14 +213,14 @@ Worker-start failure pauses scanning and retries after `WATCH_RETRY_MINUTES=5`.
 Own output folders, canaries and links are excluded. Linux inotify limits,
 macOS event coalescing, Windows notification-buffer overflow and unreliable
 network-drive events can cause missed notifications; schedule manual scans as
-a backstop. Results feed the dashboard,
+a backstop. Results feed the Overview page,
 reports and configured outputs. `AUTO_QUARANTINE` is opt-in; a changed file is
 refused by quarantine. This is inspection after an event, not guaranteed prevention.
 
 **Alerts:** the **Alerts & cloud** page saves SMTP/webhook settings and offers
-**Send test e-mail**. Desktop mail goes directly to SMTP over verified TLS.
-Passwords are saved to the OS keyring. Delivery status shows pending and expired
-alerts. Failed channels retry from `OUTBOX_DIR`; the default lifetime is
+**Send a test**. Desktop mail goes directly to SMTP over verified TLS.
+Passwords are saved to the OS keyring. **Waiting to be sent** shows pending and
+expired alerts. Failed channels retry from `OUTBOX_DIR`; the default lifetime is
 `OUTBOX_MAX_AGE_HOURS=24`. Delivery is **at least once**, never exactly once. A
 channel is recorded as delivered (`sent/<alert id>.<channel>`, and in memory)
 immediately after the receiver accepts it, so a failed rewrite of the queue
@@ -245,7 +245,7 @@ Intel's 429 is retried after 30 s, like the local hourly and daily caps. At most
 and is logged (metric `<channel>_not_queued`). An existing `OUTBOX_DIR` keeps its
 permissions; the `pending/` and `sent/` folders inside it are always owner-only.
 
-**Quarantine keys:** use the key export/import controls on **Protection**, or
+**Quarantine keys:** use **Back up…** and **Restore key…** on **Protection**, or
 the CLI commands in section 6. Keep the encrypted backup apart from the vault;
 verify recovery before removing the old installation.
 

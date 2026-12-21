@@ -145,7 +145,7 @@ isolation to restore service; production rejects that development-only setting.
 ## 7. Alerts not delivered
 
 **Notice.** `alert_retry`, `alert_expired`, `aegis_alerts_total`, or pending/expired
-items on **Alerts & cloud → Delivery status**.
+items on **Alerts & cloud → Waiting to be sent**.
 
 **Confirm.** Check the failing channel, SMTP host/port and TLS mode, certificate
 trust, credentials, recipient configuration and hourly/daily caps. In Docker,
