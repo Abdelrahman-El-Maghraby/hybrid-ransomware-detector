@@ -1,5 +1,58 @@
 # Current task handoff
 
+## Maintenance branch (2026-12-22)
+
+- **Goal** (owner's request of 2026-12-21): review organisation, duplicated
+  logic, naming and documentation, and make clear, low-risk improvements outside
+  detection and protection while the evaluation dataset is being prepared.
+- **Boundary:** no merge, tag or release; detection, scoring, rules, weights and
+  protection code unchanged; existing interfaces kept.
+- **Branch:** `chore/maintenance-cleanup`, from `main` at `11b0c6a`. Agent:
+  Claude Code; nobody else works on it. Its pull request waits for the owner.
+  After the merge there is no active task.
+- **Done:** listed in `CHANGELOG.md`, [Unreleased], "2026-12-22, maintenance".
+- **Checks** (local, macOS, Python 3.14; CI: see the pull request):
+  - ruff, mypy (134 files) and bandit (the CI command) clean; strict ratchet 848,
+    counted as CI does; Markdown links and hidden characters clean.
+  - Safe suite at `b61e8e6`: 3,871 passed, 48 skipped, none failed. For the commits
+    after it (GUI, tests, docs), the related tests were rerun at `9550577`: 184
+    passed, and the 11 GUI tests that open a window passed.
+  - Not run here: the fuzz tests, the runaway-memory test and the three intel
+    socket tests that use `/tmp` (project map, section 6).
+  - New regression tests fail on the old code. The evaluation tools print and write
+    the same as before on 1,243 synthetic rows; the desktop app's 2,748 widgets are
+    the same apart from the colour of a border that is 0 pixels wide.
+  - Unchanged `main` failed one test here,
+    `test_importing_creates_nothing_and_configures_no_logging`. Cause: that run had
+    no zbar library, the QR reader fell back to OpenCV, and OpenCV's loader writes
+    `LD_LIBRARY_PATH`. The test now allows it.
+
+Found and left alone, because each needs a decision or belongs to another step:
+
+- `tools/calibrate_weights.py` and `tools/evaluate.py` choose files by different
+  rules: calibration takes supported extensions only and skips symbolic links,
+  the evaluation also takes files recognised by content. Decide which rule holds
+  before the dataset is scanned, so both measure the same kind of files.
+- No tool writes the manifest that `docs/DATASET_PLAN.md` part 3 asks for before
+  the first scan, and none converts a MalwareBazaar export to the
+  `sha256,type,family` labels file.
+- `--allow` and `--fuzzy-hash` say "file not found" for a missing file but exit
+  0. Another exit code would change an interface scripts may use.
+- `detectors/authenticode.py` says in its docstring that no score changes. Since
+  2026-12-12 a signature that does not hold leaves two PE checks on (the
+  changelog describes it).
+- `docs/security-overview/` is an edition for 4.8.0: its sources were edited after
+  its PDF was built, and it still counts 31 YARA rules in five files (33 in six).
+- `build.py` and `tools/make_installer.py` each have `engine_version()` and write
+  `SHA256SUMS`. A mistake there shows only when a release is built.
+- `RansomwareScanner.py` holds the whole command line (1,595 lines), and
+  `aegis_gui` has 414 of the 848 strict typing errors, nearly all missing
+  annotations. Both are larger changes than this branch.
+
+**Next step:** the owner reviews and merges the pull request. The dataset step
+(M1/X1) starts only when the owner sends the dataset's details and authorises the
+run in the isolated machine (`docs/DATASET_PLAN.md`, part 3).
+
 ## State on 2026-12-15
 
 All Claude Duet pull requests, #93 to #137, are merged through one
@@ -207,8 +260,7 @@ simulators only). On main `63917ac`:
   rerun; main at `df8136a` had passed the same job. If it fails again, look
   at the open-files lookup of the best-effort source on slow runners.
 - Order agreed with the owner (2026-12-19): finish this check, then M1
-  (detection rate on real samples, measured safely), then code signing, then
-  the pilot with 3 to 5 small companies.
+  (detection rate on real samples, measured safely), then code signing.
 
 ## Next steps
 
