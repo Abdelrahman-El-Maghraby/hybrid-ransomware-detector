@@ -2,6 +2,9 @@
 
 import json
 import random
+from types import SimpleNamespace
+
+import pytest
 
 from tools.calibrate_weights import base_indicator, calibrate, fit_logistic, main, to_points
 
@@ -121,6 +124,29 @@ def test_a_file_that_fails_in_its_worker_gives_an_error_row(tmp_path, monkeypatc
     assert len(calls) == 2
     errors = [r for r in rows if "error" in r]
     assert len(errors) == 1 and "timed out" in errors[0]["error"]
+
+
+def test_a_stopped_calibration_keeps_the_rows_it_scanned(tmp_path, monkeypatch):
+    """features.jsonl was written after the last scan only. The partial file has another
+    name, so --features-in never takes it for a finished run's."""
+    from tools import calibrate_weights as CW
+
+    def scan_one(path):
+        if path.endswith("b.pdf"):
+            raise KeyboardInterrupt
+        return {"scan_status": "complete", "risk_score": 40, "sha256_hash": "s",
+                "score_breakdown": {"contributions": [{"indicator": "yara_match", "points": 40}]}}
+    monkeypatch.setattr(CW, "_scanner",
+                        lambda: SimpleNamespace(file_extensions=[".pdf"], scan_one=scan_one))
+    folder, out = tmp_path / "files", tmp_path / "out"
+    folder.mkdir()
+    for name in ("a.pdf", "b.pdf"):
+        (folder / name).write_bytes(b"%PDF-1.4")
+    with pytest.raises(KeyboardInterrupt):
+        CW.main(["--malicious", str(folder), "--benign", str(folder), "--out", str(out)])
+    kept = [json.loads(line) for line in (out / "features.partial.jsonl").read_text().splitlines()]
+    assert [r["indicators"] for r in kept] == [{"yara_match": 40.0}]
+    assert not (out / "features.jsonl").exists()
 
 
 def test_proposed_scores_use_the_engines_caps_and_clamp():

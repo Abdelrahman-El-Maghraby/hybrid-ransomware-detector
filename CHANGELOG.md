@@ -6,6 +6,32 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed (2026-12-22, maintenance)
+
+- `--import-database` with a file that has the right columns but no valid
+  `md5Hash` row printed "Successfully imported" and exited 0. It now says why
+  nothing was imported and exits 1; a partly valid file also shows how many rows
+  were refused. What is imported is unchanged.
+- Desktop app, Settings page: when the VirusTotal upload switch cannot be saved,
+  the page keeps the error and says that the choice lasts until the app closes.
+  The error used to be replaced at once by "uploads ON / OFF".
+- `tools/evaluate.py` and `tools/calibrate_weights.py` wrote their results only
+  after the last file, so a stopped run lost everything it had measured. Each row
+  is now written as its scan ends, to `results.partial.csv` or
+  `features.partial.jsonl`, and a finished run renames that file to `results.csv`
+  or `features.jsonl`. What is measured is unchanged.
+
+### Changed (2026-12-22, maintenance)
+
+- README, project map, findings register, ATT&CK mapping and `.env.example` say
+  what the code does again (rule counts, options, settings, modules, what is
+  merged). `tests/test_docs_sync.py` fails when the rule counts, the list of
+  pages, the modules, the command-line options or the settings fall behind.
+- Type checks: mypy now also checks functions that have no annotations, and the
+  strict ratchet's baseline is the count CI makes (848; it was 47 too high).
+- Desktop app code: `primary_button` and `outline_button` replace button styling
+  that nine files repeated. No visible change.
+
 ### Added (2026-12-19, the installed program's runtime guard is tested on Windows)
 
 - The Windows job of the installer workflow now checks the runtime guard of
@@ -113,8 +139,8 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   next packet) instead of only its tag and version. About 1 random buffer in
   2,600 used to pass for a PGP message, so a ransomware-encrypted file could
   read as a legitimate PGP file: the ML layer trusted it when it was named
-  `.gpg`/`.pgp`, and the runtime guard and file recovery (draft PRs #103,
-  #104) would not count it as encrypted whatever its name. Now none of 20
+  `.gpg`/`.pgp`, and the runtime guard and file recovery (#103, #104)
+  would not count it as encrypted whatever its name. Now none of 20
   million random samples passes. All real GnuPG 2.4 messages tried still pass.
   No weight, threshold, indicator, YARA rule or result field changed.
 - Measured: 188,676 files on the test machine: no real PGP message among them
@@ -460,7 +486,7 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 ### Added (MITRE ATT&CK mapping, Claude Duet test)
 
 - `docs/ATTACK_MAPPING.md`: every scoring indicator, YARA rule and runtime
-  check mapped to ATT&CK techniques (marking which draft PR adds each), plus an
+  check mapped to ATT&CK techniques (with the pull request that added each), plus an
   honest list of gaps. `tests/test_attack_mapping.py` fails when an indicator
   or rule is missing from the page. Docs and a test only; no detection change.
 ### Added (self-pentest, Claude Duet test)
@@ -662,7 +688,7 @@ section 39 (part 4.2); finding IDs: `docs/FINDINGS_REGISTER.md` section 7.
 ### Added
 
 - Six YARA rules for current delivery tricks and extortion (part 5.10, B1;
-  Claude Duet test run, draft PR, not merged): ClickFix pages that copy a
+  Claude Duet test run, #97): ClickFix pages that copy a
   fetch-or-decode command and tell the reader to press Win+R or Win+X; Internet
   shortcuts (`.url`) whose target is a remote share or a program download;
   `search-ms:` links to a WebDAV share; `.msc` consoles that load `apds.dll`,
@@ -702,7 +728,7 @@ section 39 (part 4.2); finding IDs: `docs/FINDINGS_REGISTER.md` section 7.
 
 - Linux: the worker and the helper programs it starts (7-Zip, unar, pdftoppm,
   Tesseract, box-js) now share one memory limit, as on Windows and macOS (PR-M1
-  option C; part 5.12, Claude Duet test run, draft PR, not merged). The parent
+  option C; part 5.12, Claude Duet test run, #99). The parent
   reads the resident memory of each busy worker's process group four times a
   second and stops the group when it is over `WORKER_MEMORY_MB` on two reads in a
   row; RLIMIT_AS still caps each process. A file whose helpers legitimately need

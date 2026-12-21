@@ -3,12 +3,9 @@
 import os
 
 from aegis_gui.common import (
-    ACCENT,
-    ACCENT_HOVER,
     ACCENT_SOFT,
     AMBER_SOFT,
     MUTED,
-    ON_ACCENT,
     RED_SOFT,
     RS,
     TEXT,
@@ -16,7 +13,7 @@ from aegis_gui.common import (
     filedialog,
 )
 from aegis_gui.pages.base import BasePage
-from aegis_gui.widgets import Section
+from aegis_gui.widgets import Section, primary_button
 
 
 class DatabasePage(BasePage):
@@ -45,10 +42,8 @@ class DatabasePage(BasePage):
                           "are available on Kaggle.",
                      font=app.font_small, text_color=MUTED, anchor="w", wraplength=720,
                      justify="left").pack(fill="x", padx=14, pady=(12, 6))
-        ctk.CTkButton(sec.body, text="Import dataset (.csv)…", height=34,
-                      fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=ON_ACCENT,
-                      font=app.font_bold, command=self._import).pack(anchor="w",
-                                                                     padx=14, pady=(0, 8))
+        primary_button(sec.body, text="Import dataset (.csv)…", height=34, font=app.font_bold,
+                       command=self._import).pack(anchor="w", padx=14, pady=(0, 8))
         self.import_label = ctk.CTkLabel(sec.body, text="", font=app.font_small,
                                          text_color=MUTED, anchor="w", wraplength=720,
                                          justify="left")

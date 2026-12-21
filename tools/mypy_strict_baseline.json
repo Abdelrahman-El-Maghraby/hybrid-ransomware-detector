@@ -1,13 +1,13 @@
 {
   "mypy": "2.5.0",
-  "total": 901,
+  "total": 848,
   "packages": {
-    "RansomwareScanner.py": 39,
-    "aegis_gui": 417,
-    "api": 78,
-    "core": 16,
-    "detectors": 178,
-    "engine": 93,
-    "tools": 80
+    "RansomwareScanner.py": 38,
+    "aegis_gui": 414,
+    "api": 52,
+    "core": 5,
+    "detectors": 170,
+    "engine": 91,
+    "tools": 78
   }
 }

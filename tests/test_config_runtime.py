@@ -25,14 +25,17 @@ def _run(code, home, **env):
 
 
 def test_importing_creates_nothing_and_configures_no_logging(tmp_path):
-    # (Intel OpenMP, loaded by an optional library, sets KMP_* itself.)
-    code = ("import logging, os\n"
+    # Optional libraries write some variables themselves: Intel OpenMP sets KMP_*, and
+    # OpenCV (the QR reader when the zbar library cannot be loaded) its library path.
+    code = ("import logging, os, sys\n"
             "env = lambda: {k: v for k, v in os.environ.items() if not k.startswith('KMP_')}\n"
             "before = env()\n"
             "import RansomwareScanner, engine.config as c\n"
-            "print(c.APP_DIR.exists(), len(logging.getLogger().handlers), env() == before)")
+            "changed = {k for k, _ in before.items() ^ env().items()}\n"            # names only
+            "changed -= {'LD_LIBRARY_PATH', 'PATH'} if 'cv2' in sys.modules else set()\n"
+            "print(c.APP_DIR.exists(), len(logging.getLogger().handlers), sorted(changed))")
     out = _run(code, tmp_path)
-    assert out.stdout.split() == ["False", "0", "True"], out.stderr[-2000:]
+    assert out.stdout.strip() == "False 0 []", out.stderr[-2000:]
 
 
 def test_init_runtime_creates_folders_and_logs_once(tmp_path):

@@ -127,6 +127,7 @@ def test_evaluate_end_to_end_reports_dedupe_split_and_completeness(tmp_path, fol
     rows = list(csv.DictReader((out / "results.csv").read_text(encoding="utf-8").splitlines()))
     assert len(rows) == 4 and {r["label"] for r in rows} == {"malicious", "benign"}
     assert all(r["split"] in ("calibration", "test") and r["scan_status"] for r in rows)
+    assert not list(out.glob("*.partial.*"))                       # renamed at the end
 
     only_test = tmp_path / "out-test"
     E.main(["--malicious", str(mal), "--benign", str(ben), "--out", str(only_test),
@@ -135,6 +136,30 @@ def test_evaluate_end_to_end_reports_dedupe_split_and_completeness(tmp_path, fol
         test_rows = list(csv.DictReader(
             (only_test / "results.csv").read_text(encoding="utf-8").splitlines()))
         assert all(r["split"] == "test" for r in test_rows)
+
+
+def test_a_stopped_evaluation_keeps_the_files_it_measured(tmp_path, folders, monkeypatch):
+    """results.csv was written after the last scan only, so a stopped run lost every
+    row. An earlier run's results.csv stays as it was."""
+    from tools import evaluate as E
+    mal, ben = folders
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "results.csv").write_text("an earlier run\n")
+
+    def stopped(files, jobs, timeout, with_vt, with_llm, on_row):
+        on_row(dict(files[0], verdict="High", risk=80, reasons="x", seconds=1,
+                    scan_status="complete"))
+        on_row(dict(files[1], error="timeout after 5s", seconds=5))
+        raise KeyboardInterrupt
+    monkeypatch.setattr(E, "_init_worker", lambda *_: None)
+    monkeypatch.setattr(E, "run", stopped)
+    with pytest.raises(KeyboardInterrupt):
+        E.main(["--malicious", str(mal), "--benign", str(ben), "--out", str(out)])
+    rows = list(csv.DictReader(
+        (out / "results.partial.csv").read_text(encoding="utf-8").splitlines()))
+    assert [(r["verdict"], r["error"]) for r in rows] == [("High", ""), ("Clean", "timeout after 5s")]
+    assert (out / "results.csv").read_text() == "an earlier run\n"
 
 
 def test_files_recognised_by_content_are_measured(tmp_path):
@@ -176,8 +201,7 @@ def test_errored_files_are_not_counted_as_clean(tmp_path):
 
     from tools import evaluate as E
     base = {"ext": ".pdf", "by_content": "", "family": "", "split": "test", "folder": "x",
-            "group": "x", "family_group": "unlabelled",
-            "supported": True}
+            "group": "x", "supported": True}
     rows = [dict(base, label="malicious", path="/m/a.pdf", verdict="High", risk=80,
                  reasons="", seconds=1, scan_status="complete"),
             dict(base, label="malicious", path="/m/b.pdf", error="timeout after 5s", seconds=5)]

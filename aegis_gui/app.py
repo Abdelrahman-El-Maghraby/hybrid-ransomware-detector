@@ -5,6 +5,7 @@ import logging
 import platform
 import queue
 import threading
+from typing import Any
 
 from aegis_gui.common import (
     ACCENT_DIM,
@@ -86,8 +87,8 @@ class App(ctk.CTk):
         self.scanner = RS.RansomwareScanner(self._build_config())
         if self.settings.unsaved_scan_settings:    # M28: chosen before they were shared
             self.save_scan_settings()
-        self.bus = queue.Queue()
-        self.log_queue = queue.Queue()
+        self.bus: queue.Queue[Any] = queue.Queue()
+        self.log_queue: queue.Queue[str] = queue.Queue()
         self.controller = ScanController(self.bus)
         self.next_scan_at = None
         self.last_scan_at = None
@@ -478,8 +479,6 @@ class App(ctk.CTk):
 
     def run_deliveries(self):
         """Retry queued alerts and upload the cloud spool, off the UI thread."""
-        import threading
-
         from core import cloud
         from core.outbox import flush_pending
         cfg = self.scanner.config

@@ -4,9 +4,9 @@ Which ATT&CK (Enterprise) technique each Aegis Sentinel detection covers, and
 what it does not cover. Technique IDs follow ATT&CK v17 (2025). Where a check
 covers a technique only in part, the "Notes" column says how far.
 
-How to read the PR column: **main** is merged; a number is a draft PR that is
-not merged yet (Claude Duet test runs, waiting for review). Everything listed
-with a PR number is also in the integration check, #123.
+How to read the PR column: a number is the pull request that added or extended the
+check. All of them are in main since #138 (2026-12-15); **main** alone means the check
+is older than those pull requests.
 
 `tests/test_attack_mapping.py` fails when a scoring indicator or a YARA rule in
 the repository is missing from this page, so the page cannot fall behind.

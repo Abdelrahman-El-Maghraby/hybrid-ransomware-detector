@@ -1,8 +1,23 @@
 """Small reusable widgets."""
 
 import tkinter
+from typing import Any
 
-from aegis_gui.common import AMBER_SOFT, BORDER, MUTED, OK, PANEL, RED, TEXT, ctk
+from aegis_gui.common import (
+    ACCENT,
+    ACCENT_HOVER,
+    AMBER_SOFT,
+    BORDER,
+    BORDER_2,
+    MUTED,
+    OK,
+    ON_ACCENT,
+    PANEL,
+    PANEL_2,
+    RED,
+    TEXT,
+    ctk,
+)
 
 # --- Wrapped text that fits -------------------------------------------------------
 
@@ -34,6 +49,21 @@ def _refit(label, width: int) -> None:
     wanted = max(120, min(label._wrap_cap, int(width / scaling) - 8))
     if wanted != label.cget("wraplength"):
         label.configure(wraplength=wanted)
+
+
+# --- Buttons ----------------------------------------------------------------------
+
+def primary_button(master: Any, **options: Any) -> Any:
+    """A page's main action: filled with the accent colour."""
+    return ctk.CTkButton(master, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                         text_color=ON_ACCENT, **options)
+
+
+def outline_button(master: Any, *, text_color: str = TEXT, border_color: str = BORDER_2,
+                   **options: Any) -> Any:
+    """Any other action: no fill, a thin border."""
+    return ctk.CTkButton(master, fg_color="transparent", hover_color=PANEL_2, border_width=1,
+                         border_color=border_color, text_color=text_color, **options)
 
 
 # --- Reusable widgets -----------------------------------------------------------

@@ -23,12 +23,12 @@ external opinions (VirusTotal, an LLM, a self-hosted CAPE sandbox).
 |---|---|---|
 | Scan engine | `engine/` | the pipeline (`staging.py`, `layers.py`), isolated worker processes with time and memory limits (`workers.py`), completeness and provenance, configuration and validation, reports, external lookups |
 | Detectors | `detectors/` | one module per layer (archives, mail, web, PE, ELF, scripts, macros, hidden content, YARA, QR, ML, ...), the scoring matrix and `indicators.yaml` (weights) |
-| Protection and delivery | `core/` | canaries, containment, quarantine, the alert outbox, mailer, cloud upload, IMAP, CAPE and intel clients, rule packs |
-| Services | `api/` | the REST API (`server.py`) and, for Docker, the intel service (`intel.py`), the only part that reaches VirusTotal, the LLM or CAPE |
+| Protection and delivery | `core/` | canaries, containment, the runtime guard (with fileless and remote-encryption checks), file recovery, tamper protection, quarantine, the alert outbox, mailer, SIEM export, cloud upload, IMAP, CAPE, intel and console clients, rule packs |
+| Services | `api/` | the REST API (`server.py`), the central console for many machines (`console.py`) and, for Docker, the intel service (`intel.py`), the only part that reaches VirusTotal, the LLM or CAPE |
 | Desktop | `aegis_gui/`, `gui.py` | the Tk GUI; `RansomwareScanner.py` is the CLI |
-| Content | `rules/` | five YARA rule files (31 rules: 29 public, 2 private helpers); installed from a wheel as `aegis_sentinel_rules` |
+| Content | `rules/` | six YARA rule files (36 rules: 33 public, 3 private helpers) and `rules/memory/` (rules for process memory, used by the runtime guard only); installed from a wheel as `aegis_sentinel_rules` |
 | Operations | `deploy/`, `Dockerfile`, `docker-compose.yml`, `tools/` | Docker edition, backup and restore, deployment check, the optional Kubernetes deployment (`deploy/kubernetes/`, [guide](KUBERNETES.md)), evaluation and build tools |
-| Tests | `tests/`, `test_smoke.py` | about 2,000 tests; see section 6 for what runs here |
+| Tests | `tests/`, `test_smoke.py` | about 3,900 tests without the fuzz tests (2026-12-21); see section 6 for what runs here |
 
 ## 2. What the hardening work changed
 
@@ -78,11 +78,13 @@ synthetic inputs and local stand-in services only**.
 ## 4. What remains
 
 All in the [register](FINDINGS_REGISTER.md):
-- **Confirmed and unresolved** (section 2): the restricted 27.5 / B4 out-of-memory
-  failures (candidate repairs in, cause unconfirmed; [VM guide](tasks/b4-vm-validation-guide.md))
-  and PR-M1 (helper programs and the worker memory limit; option C for Linux done in part 5.12, not merged). Documented ambiguities (S-Y1, the encryptor strings, the S-Y4
-  service tradeoff) and residuals of fixed items are listed there too.
-- **Unconfirmed suspicions** (section 3): S-01, S-03, S-04, H-03, OOM-H.
+- **Confirmed and unresolved** (section 2): PR-M1 (helper programs and the worker memory
+  limit; options A to C are in main, helpers that leave the process group remain).
+  Documented ambiguities (S-Y1, the encryptor strings, the S-Y4 service tradeoff) and
+  residuals of fixed items are listed there too. The 27.5 / B4 out-of-memory failures were
+  closed on 2026-12-02 (repairs validated, historical cause not confirmed; section 1).
+- **Unconfirmed suspicions** (section 3): S-01, S-03, S-04, H-03, OOM-H, SU-1 to SU-4,
+  RV-S5, RV-S6, RV-I1, B4-O2.
 - **External or platform validation** (section 5): CI, Windows, Linux, Docker, real
   CAPE, VirusTotal, LLM, Tesseract and other services, the GUI on a display, ARM64
   and Intel, corpora.

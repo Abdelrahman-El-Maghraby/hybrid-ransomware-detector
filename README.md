@@ -47,14 +47,15 @@ The report ends with the verdict (`Clean` for this file), the scan completeness 
 
 | Topic | Document |
 |---|---|
-| How it is built | [Architecture overview](docs/ARCHITECTURE.md) · [eleven diagrams, explained in text](docs/architecture/README.md) · [all diagrams on one page](docs/architecture/ARCHITECTURE_UML_DIAGRAMS.html) (HTML; download and open it in a browser) · [technical overview (PDF)](docs/security-overview/README.md) |
+| How it is built | [Architecture overview](docs/ARCHITECTURE.md) · [eleven diagrams, explained in text](docs/architecture/README.md) · [all diagrams on one page](docs/architecture/ARCHITECTURE_UML_DIAGRAMS.html) (HTML; download and open it in a browser) · [technical overview (PDF)](docs/security-overview/README.md) · [code-quality gates](docs/CODE_QUALITY.md) · [why no native code](docs/PERFORMANCE_NATIVE.md) |
 | Detection design | [Detection v4](docs/DETECTION_v4.md) · [v3](docs/DETECTION_v3.md) · [weights](detectors/indicators.yaml) |
 | Security model | [Threat model](docs/THREAT_MODEL.md) · [data policy](docs/DATA_POLICY.md) |
-| Deploying and running | [Deployment](docs/DEPLOYMENT.md) (Docker, API, TLS, systemd) · [Kubernetes (optional)](docs/KUBERNETES.md) · [central console for many machines](docs/CONSOLE.md) · [operations](docs/OPERATIONS.md) · [runbooks](docs/RUNBOOKS.md) · [`.env.example`](.env.example) |
+| Deploying and running | [Deployment](docs/DEPLOYMENT.md) (Docker, API, TLS, systemd) · [Kubernetes (optional)](docs/KUBERNETES.md) · [central console for many machines](docs/CONSOLE.md) · [SIEM export](docs/SIEM.md) · [operations](docs/OPERATIONS.md) · [runbooks](docs/RUNBOOKS.md) · [`.env.example`](.env.example) |
+| Host protection | [Runtime protection](docs/RUNTIME_PROTECTION.md) · [remote encryption over SMB](docs/REMOTE_ENCRYPTION.md) · [tamper protection](docs/TAMPER_PROTECTION.md) · [macOS Endpoint Security helper](docs/MACOS_ENDPOINT_SECURITY.md) · [three-minute demo](docs/DEMO.md) |
 | API contract | [Result JSON schema](api/scan_result.schema.json) · [API limits and health checks](docs/DEPLOYMENT.md#2-the-rest-api-behind-a-tls-reverse-proxy) |
-| Detection content | [Rule packs](docs/RULE_PACKS.md) · [YARA rules](rules/) · [MITRE ATT&CK mapping](docs/ATTACK_MAPPING.md) |
+| Detection content | [Rule packs](docs/RULE_PACKS.md) · [YARA rules](rules/) · [encryptor rules](docs/YARA_RULES_ENCRYPTORS.md) · [partial encryption](docs/PARTIAL_ENCRYPTION.md) · [MITRE ATT&CK mapping](docs/ATTACK_MAPPING.md) · [detector plugins](docs/PLUGINS.md) |
 | Support | [Reporting a false positive or a miss](docs/SUPPORT.md) |
-| Evidence and status | [Verification matrix](docs/VERIFICATION_MATRIX.md) (checks actually run) · [findings register](docs/FINDINGS_REGISTER.md) (status of every finding) · [project map](docs/PROJECT_MAP.md) |
+| Evidence and status | [Verification matrix](docs/VERIFICATION_MATRIX.md) (checks actually run) · [findings register](docs/FINDINGS_REGISTER.md) (status of every finding) · [detection report](docs/DETECTION_REPORT.md) (intermittent encryption, harmless files) · [self-pentest](docs/SELF_PENTEST.md) · [project map](docs/PROJECT_MAP.md) · [project review](docs/PROJECT_REVIEW.md) (history) |
 | Releases | [Changelog](CHANGELOG.md) · [releasing](docs/RELEASING.md) · [release readiness (4.7 history)](docs/RELEASE_READINESS.md) · [release scope](docs/RELEASE_SCOPE.md) |
 | Evaluation | [Dataset plan and evaluation procedure](docs/DATASET_PLAN.md) · [third-party notices](docs/THIRD_PARTY.md) |
 | Contributors and agents | [AGENTS.md](AGENTS.md) · [AI workflow](docs/AI_WORKFLOW.md) · [current task handoff](docs/HANDOFF.md) |
@@ -285,7 +286,7 @@ flowchart TD
         H["Hashes + local DB<br/>allowlist"]
         FZ["Fuzzy hashing<br/>TLSH / ssdeep"]
         MA["Macros<br/>VBA · XLM · stomping"]
-        Y["YARA<br/>29 public rules"]
+        Y["YARA<br/>33 public rules"]
         FI["File integrity<br/>disguise · encryption"]
         EL["Linux ELF"]
         PE["Windows PE<br/>imports · T1490 · overlay"]
@@ -331,7 +332,7 @@ Signals fall into five weight categories: **technical** (everything structural, 
 3. **Macro analysis (Office dropper mechanism).** `oletools` / `olevba` statically extract and triage VBA and XLM macros **without executing them**: auto-run triggers (`AutoOpen`, `Document_Open`, …), execution/download primitives (`Shell`, `CreateObject`, `URLDownloadToFile`, `powershell`, …), other suspicious calls, and IOCs. v4 adds:
    - **VBA stomping**: the visible source was replaced while the compiled P-code (what Office actually runs) still holds the payload. The mismatch is itself strong evidence of evasion.
    - **Excel 4.0 (XLM) macro sheets**, a favourite of Emotet/Qakbot loaders, in both `.xls` (BIFF) and OOXML workbooks.
-4. **YARA rules engine (structural IOCs).** Compiles every `.yar` / `.yara` file in `rules/` and scans each file. Rules carry a `severity` meta the scoring matrix reads. 29 public rules ship in five files: ransom-note language, extortion + urgency, Bitcoin addresses with payment context, PowerShell download cradles, Office dropper structures, PDF auto-launch actions, executables disguised as documents, **shadow-copy deletion and boot-recovery tampering** (MITRE T1490; the WMI/CIM shadow-copy class counts only with a deletion verb and `vssadmin resize shadowstorage` only with `/maxsize=`, so scripts that list restore points do not match; in `.html`, `.htm`, `.xhtml`, `.txt` and `.md` files, which quote the commands in articles and advisories, they count only next to an API that runs them, such as `WScript.Shell`), and since 4.4.0 shortcuts that start a script host, HTML Applications, Script Encoder output, OneNote notebooks with embedded scripts, LOLBin downloads, Defender tampering, bulk stopping of database/backup services, Safe Mode boot, event-log clearing, encryptor binaries (target-extension lists + crypto APIs) Tor ransom notes, since 4.5 Equation Editor 3.0 objects (CVE-2017-11882) in RTF and legacy Office files, and, unreleased (part 5.10, not yet measured on real samples), ClickFix paste-and-run pages, Internet shortcuts to remote programs or shares, `search-ms:` links to WebDAV shares, `.msc` consoles that run a script, ESXi VM shutdown before encryption and data-theft extortion notes. Rules see the file's extension, so a program named `.exe` is not called "disguised". The extortion-combination rule also needs something a note has and a report about one does not (a wallet address, an `.onion` host, a victim or personal ID, or an instruction such as "send the payment"), and `pay` counts only as a word. Three admin-command rules need corroboration: a Defender `-ExclusionPath` counts for a broad or user-writable folder (a drive root, Users, Temp, AppData, ProgramData, Startup) or next to a download (any exclusion is still noted by the script layer); a shortcut's `cmd.exe /c` counts when it also starts another script host or LOLBin; stopping database and backup services counts when processes are also killed or Office or security software is a target. A signed rule pack installed earlier keeps its own rules until a new pack is signed. Only matched string identifiers are recorded, never the raw bytes.
+4. **YARA rules engine (structural IOCs).** Compiles every `.yar` / `.yara` file in `rules/` and scans each file. Rules carry a `severity` meta the scoring matrix reads. 33 public rules ship in six files: ransom-note language, extortion + urgency, Bitcoin addresses with payment context, PowerShell download cradles, Office dropper structures, PDF auto-launch actions, executables disguised as documents, **shadow-copy deletion and boot-recovery tampering** (MITRE T1490; the WMI/CIM shadow-copy class counts only with a deletion verb and `vssadmin resize shadowstorage` only with `/maxsize=`, so scripts that list restore points do not match; in `.html`, `.htm`, `.xhtml`, `.txt` and `.md` files, which quote the commands in articles and advisories, they count only next to an API that runs them, such as `WScript.Shell`), and since 4.4.0 shortcuts that start a script host, HTML Applications, Script Encoder output, OneNote notebooks with embedded scripts, LOLBin downloads, Defender tampering, bulk stopping of database/backup services, Safe Mode boot, event-log clearing, encryptor binaries (target-extension lists + crypto APIs) Tor ransom notes, since 4.5 Equation Editor 3.0 objects (CVE-2017-11882) in RTF and legacy Office files, and, unreleased (part 5.10, not yet measured on real samples), ClickFix paste-and-run pages, Internet shortcuts to remote programs or shares, `search-ms:` links to WebDAV shares, `.msc` consoles that run a script, ESXi VM shutdown before encryption and data-theft extortion notes, and encryptors written in PowerShell, Python or Windows Script Host or that overwrite the boot record ([details](docs/YARA_RULES_ENCRYPTORS.md)). Rules see the file's extension, so a program named `.exe` is not called "disguised". The extortion-combination rule also needs something a note has and a report about one does not (a wallet address, an `.onion` host, a victim or personal ID, or an instruction such as "send the payment"), and `pay` counts only as a word. Three admin-command rules need corroboration: a Defender `-ExclusionPath` counts for a broad or user-writable folder (a drive root, Users, Temp, AppData, ProgramData, Startup) or next to a download (any exclusion is still noted by the script layer); a shortcut's `cmd.exe /c` counts when it also starts another script host or LOLBin; stopping database and backup services counts when processes are also killed or Office or security software is a target. A signed rule pack installed earlier keeps its own rules until a new pack is signed. Only matched string identifiers are recorded, never the raw bytes.
 5. **File integrity: disguise and encryption.** Reads the file's real format from its magic bytes and compares it with the extension.
    - **Disguised executables**: a PE (validated `MZ` → `PE\0\0` header), ELF, Mach-O, Windows shortcut (`.lnk`) or `#!` script behind a document extension.
    - **Encrypted content** (ransomware *impact*, T1486): the format signature is missing **and** the bytes are statistically random. Randomness is judged with Shannon entropy compared to what truly random data of the same length would reach, plus a chi-square uniformity test. Checking the first 4 KiB separately catches intermittent encryption. Because .docx/.xlsx and most PDFs are compressed (and therefore high-entropy), the randomness test only runs when the expected signature is already gone. That avoids the false positives a plain entropy threshold produces.
@@ -361,7 +362,7 @@ Signals fall into five weight categories: **technical** (everything structural, 
     - Scored in its own **statistical** category (max 20 points). If the file-integrity layer has already proved the content is encrypted, the ML opinion is not counted twice.
 
 13. **Linux ELF triage (4.4).** Header, packing (UPX or near-random content), a removed section table, and behaviour strings: ransom notes, cryptominer pools, reverse shells, download-and-run one-liners, log/firewall tampering and persistence.
-14. **Windows programs (4.6).** PE structure read without executing it: per-section entropy and packer section names, writable+executable sections, the import table by name (process-injection chain; encrypt + walk + write in unsigned programs; imports resolved only at run time), shadow-copy and backup deletion commands in ASCII and UTF-16 (T1490), programs appended after the sections, near-random overlays that are no known installer, malformed headers, and whether an Authenticode signature directory is present (reported, not verified): it counts only as a plausible certificate at the end of the file, its presence switches off the near-random-overlay and unsigned encrypt-walk-write checks, and a program hidden inside the certificate bytes is still flagged. A packed program is scored once: its writable code and hidden imports are the packer's doing, and the ML opinion on the same sections is not added.
+14. **Windows programs (4.6).** PE structure read without executing it: per-section entropy and packer section names, writable+executable sections, the import table by name (process-injection chain; encrypt + walk + write in unsigned programs; imports resolved only at run time), shadow-copy and backup deletion commands in ASCII and UTF-16 (T1490), programs appended after the sections, near-random overlays that are no known installer, malformed headers, and the Authenticode signature. A signature counts only as a plausible certificate at the end of the file, and is checked against the file and the signer's own key (against a trust store on Windows only, see [limitations](#️-limitations)). One that holds, or that could not be checked (too large, for example), switches off the near-random-overlay and unsigned encrypt-walk-write checks; a broken, self-signed or distrusted one leaves them on, and a program hidden inside the certificate bytes is still flagged. A packed program is scored once: its writable code and hidden imports are the packer's doing, and the ML opinion on the same sections is not added.
 15. **Scripts (4.4).** `.js`, `.jse`, `.vbs`, `.vbe`, `.wsf`, `.hta`, `.ps1`, `.bat`, `.cmd`: up to five nested encodings are unwound (Script Encoder, base64, `Chr()` / `fromCharCode` chains, reversed strings, PowerShell `-EncodedCommand`), then download, execute, recovery tampering (T1490), Defender/AMSI tampering and persistence are looked for. Download *plus* execute (a dropper) is High; either one alone stays Low.
 16. **QR codes (4.4).** Codes in images, PDF pages, Office documents and attachments are decoded and their links judged (bare IP, punycode, `user@host`, shorteners, script schemes). Up to 10 PDF pages and 20 images of at most 8 MiB and 25 megapixels are decoded; anything over a limit is named in `qr_codes.not_checked` and the scan is partial. Needs `pyzbar` + zbar or OpenCV.
 17. **Web pages (4.4).** HTML smuggling (a payload rebuilt in the browser from base64 with `Blob`), active SVG, password forms posting elsewhere and redirects. Hidden payloads are decoded and scanned like attachments.
@@ -572,7 +573,7 @@ The `.deb` puts the bundle in `/opt/aegis-sentinel`, `hrd-scanner` and `hrd-scan
 
 Settings are loaded from a local `.env` file and are **never** stored in the code. Secrets
 (`OPENAI_API_KEY`, `VIRUSTOTAL_API_KEY`, `SANDBOX_TOKEN`, `WEBHOOK_SECRET`, `IMAP_PASSWORD`,
-`SMTP_PASSWORD`, `CLOUD_SECRET_ACCESS_KEY`, `CLOUD_PSEUDONYM_KEY`) come
+`SMTP_PASSWORD`, `CLOUD_SECRET_ACCESS_KEY`, `CLOUD_PSEUDONYM_KEY`, `CONSOLE_TOKEN`) come
 from the environment first (or `NAME_FILE`, e.g. a Docker secret), then the OS keyring (the
 desktop app saves keys there), then `.env`. Since 4.7 a secret found in `.env` is moved to the OS
 keyring on the next start: written, read back, and only then removed from the file.
@@ -615,9 +616,11 @@ cp .env.example .env        # Windows: copy .env.example .env
 | `JSONL_PATH`, `WEBHOOK_URL`, `WEBHOOK_SECRET`, `WEBHOOK_MIN_VERDICT` | empty, empty, empty, `High` | SIEM outputs (HMAC-signed webhook). For chat services the webhook URL is itself a credential: keep `.env` private; delivery errors name only its host |
 | `SCAN_DIRECTORIES`, `FILE_EXTENSIONS`, `SCAN_INTERVAL_HOURS` | `~/Downloads`, every supported type except pictures, `6` | folders for folder scans (semicolon-separated), comma-separated file types, hours between scheduled scans. Shared by the CLI, the background service and the GUI, which saves its Scan page choices here |
 | `WATCH_DIRS`, `WATCH_SETTLE_SECONDS`, `WATCH_MAX_QUEUE`, `WATCH_RETRY_MINUTES` | empty, `2`, `1000`, `5` | desktop monitoring roots (semicolon-separated), settle delay, queue bound and retry delay |
-| `RUNTIME_GUARD`, `RUNTIME_GUARD_DIRS`, `RUNTIME_GUARD_SOURCE` | off, `WATCH_DIRS`, `auto` | runtime protection in background mode; folders it protects; `fanotify`, `etw`, `fsevents`, `watchdog` or `auto` ([details](docs/RUNTIME_PROTECTION.md#6-settings)) |
+| `RUNTIME_GUARD`, `RUNTIME_GUARD_DIRS`, `RUNTIME_GUARD_SOURCE` | off, `WATCH_DIRS`, `auto` | runtime protection in background mode; folders it protects; `fanotify`, `etw`, `endpointsecurity`, `fsevents`, `watchdog` or `auto` ([details](docs/RUNTIME_PROTECTION.md#6-settings)) |
 | `RUNTIME_GUARD_WINDOW_SECONDS`, `RUNTIME_GUARD_ENCRYPTED_FILES`, `RUNTIME_GUARD_NOTE_FILES` | `10`, `10`, `3` | window per process; encrypted-looking files that stop it; the same with a ransom note |
 | `RUNTIME_GUARD_MODE`, `RUNTIME_GUARD_EXCLUDE`, `RUNTIME_GUARD_RESPONSE` | `suspend`, empty, empty | `terminate` to kill; process names never stopped; canary actions to run after a stop |
+| `RUNTIME_FILELESS`, `RUNTIME_FILELESS_YARA`, `RUNTIME_FILELESS_INTERVAL` | on, on, `1` | fileless and in-memory checks while the guard runs ([details](docs/RUNTIME_PROTECTION.md#6-settings)) |
+| `REMOTE_GUARD`, `REMOTE_GUARD_BLOCK`, `REMOTE_GUARD_PORTS`, `REMOTE_GUARD_NEVER_BLOCK` | on, on, `445,139`, empty | with the guard: end and block the SMB client that encrypts shared files ([all settings](docs/REMOTE_ENCRYPTION.md)) |
 | `RECOVERY_STORE`, `RECOVERY_DIR`, `RECOVERY_MAX_MB`, `RECOVERY_MAX_FILE_MB`, `RECOVERY_VERSIONS` | off, app data folder, `1024`, `32`, `3` | keep the last good copy of protected files for `--recover` (needs `RUNTIME_GUARD`; [details](docs/RUNTIME_PROTECTION.md#7-file-recovery)) |
 | `SERVICE_STATE_DIR` | app data folder | run markers of the background service; `--install-service` sets a root-only folder ([tamper protection](docs/TAMPER_PROTECTION.md)) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER`, `SMTP_PASSWORD` | empty, `465`, `tls`, empty, empty | e-mail over verified TLS (`starttls` also supported); password from secret store; Docker settings belong to intel |
@@ -626,10 +629,13 @@ cp .env.example .env        # Windows: copy .env.example .env
 | `OUTBOX_DIR`, `OUTBOX_MAX_AGE_HOURS`, `OUTBOX_MAX_PENDING` | app outbox, `24`, `10000` | persistent pending alerts, expiry, and how many may wait |
 | `CONSOLE_URL`, `CONSOLE_TOKEN`, `CONSOLE_MIN_VERDICT`, `CONSOLE_HEARTBEAT_MINUTES` | empty, empty, `Medium`, `5` | send this machine's alerts and a heartbeat to a [central console](docs/CONSOLE.md) for many machines; the token comes from `aegis-console add-agent` |
 | `CONSOLE_CA_FILE`, `CONSOLE_CLIENT_CERT`, `CONSOLE_CLIENT_KEY` | empty | pin the console's CA; this machine's certificate when the console requires mutual TLS |
+| `CONSOLE_RULEPACK_UPDATES` | `false` | install signed rule packs the console publishes, each checked against `RULEPACK_PUBLIC_KEYS` on this machine |
+| `SIEM_URL`, `SIEM_FORMAT`, `SIEM_MIN_VERDICT`, `SIEM_SYSLOG_FACILITY` | empty (off), `ecs`, `Medium`, `local0` | each alert as one syslog message to a SIEM; the TLS settings are in [SIEM export](docs/SIEM.md) |
 | `CLOUD_UPLOAD`, `CLOUD_ENDPOINT`, `CLOUD_REGION`, `CLOUD_BUCKET`, `CLOUD_PREFIX` | `false`, empty, `us-east-1`, empty, `aegis` | optional desktop report/log uploads to HTTPS S3-compatible storage |
 | `CLOUD_ACCESS_KEY_ID`, `CLOUD_SECRET_ACCESS_KEY`, `CLOUD_CA_BUNDLE` | empty | restricted upload credentials and optional private CA |
 | `CLOUD_CONDITIONAL_WRITES`, `CLOUD_UPLOAD_FULL` | `true`, `false` | create-only writes; explicit full-result opt-in with privacy warning |
 | `CLOUD_SPOOL_DIR`, `CLOUD_SPOOL_DAYS`, `CLOUD_SPOOL_MAX_MB` | app cloud_spool, `30`, `1024` | local pending-upload retention, separate from bucket lifecycle |
+| `PLUGINS`, `PLUGIN_MAX_POINTS` | empty, `0` | installed [detector plugins](docs/PLUGINS.md) to load; the points a plugin finding may add (`0`: reported, not scored) |
 | `RULEPACK_PUBLIC_KEYS`, `WEIGHTS_OVERRIDE` | empty | trusted rule-pack signers; reviewed weight changes |
 
 > Every setting is checked at start-up; an invalid value stops the program with one line per problem.
@@ -694,6 +700,10 @@ python RansomwareScanner.py --deploy-canaries [DIR ...]
 python RansomwareScanner.py --verify-canaries
 python RansomwareScanner.py --resume-pid 4242,4243     # after a false alarm: resume suspended processes
 python RansomwareScanner.py --unlock-folders           # give back write access removed by lock_folders
+python RansomwareScanner.py --unblock-remote           # remove the firewall blocks put on SMB clients
+python RansomwareScanner.py --recover-list             # damaged files the recovery store has a copy of
+python RansomwareScanner.py --recover DEST [--recover-under DIR]   # write those copies into a new folder
+python RansomwareScanner.py --recover-shadows DEST --recover-under DIR   # Windows: from shadow copies
 python RansomwareScanner.py --quarantine FILE
 python RansomwareScanner.py --list-quarantine
 python RansomwareScanner.py --restore ID [--restore-to PATH]
@@ -704,14 +714,18 @@ python RansomwareScanner.py --allow vendor_setup.ps1 --note "checked by IT"   # 
 python RansomwareScanner.py --background
 python RansomwareScanner.py --setup-autostart      # at login (Windows / macOS / Linux)
 python RansomwareScanner.py --remove-autostart
+python RansomwareScanner.py --install-service [--service-env NAME=VALUE]   # tamper protection (admin / root)
+python RansomwareScanner.py --remove-service
 
 # Utilities
 python RansomwareScanner.py --import-database dataset.csv
 python RansomwareScanner.py --fuzzy-hash confirmed_sample.bin
 python RansomwareScanner.py --clear-cache
-python RansomwareScanner.py --train-ml clean_samples/ malware_samples/   # ML model
+python RansomwareScanner.py --train-ml clean_samples/ malware_samples/ [--ml-model-out PATH]   # ML model
 python RansomwareScanner.py --create-shortcut      # Windows & Linux
 python RansomwareScanner.py --update-rules pack.tar.gz   # signed YARA / fuzzy rule pack
+python RansomwareScanner.py --flush-alerts         # deliver queued alerts now
+python RansomwareScanner.py --capabilities [cli|gui|api]   # state of every layer, as JSON
 aegis-api                                         # optional REST API (pip install -e ".[api]")
 python RansomwareScanner.py --version
 ```
@@ -898,7 +912,7 @@ The dataset is licensed for non-commercial use (CC BY-NC 4.0).
 hybrid-ransomware-detector/
 ├── RansomwareScanner.py         # CLI entry point (scan, --scan-imap, protection, --allow, --update-rules, --jsonl)
 ├── gui.py                       # desktop app entry point (Aegis Sentinel)
-├── aegis_gui/                   # the desktop app: common, formatting, state, widgets, detail, pages/, app
+├── aegis_gui/                   # the desktop app: common, formatting, state, integration, widgets, detail, pages/, app
 ├── engine/                      # the scanner itself
 │   ├── config.py                # version, per-user paths, .env, CONFIG; init_runtime() (no import side effects)
 │   ├── validation.py            # start-up configuration checks
@@ -913,6 +927,8 @@ hybrid-ransomware-detector/
 │   ├── layers.py                # the ordered detection layers; ScanContext (file read once)
 │   ├── workers.py               # isolated, parallel folder scans (timeout, memory limit)
 │   ├── helper_processes.py      # macOS: finds and stops helper programs a worker started
+│   ├── own_temp.py              # temporary folders made by this process, skipped by the folder monitor
+│   ├── plugins.py               # detector plugins from installed packages (PLUGINS)
 │   ├── containers.py            # mail / archive / web / embedded content, re-scanned recursively
 │   ├── external.py              # LLM + VirusTotal lookups (cached)
 │   ├── text.py                  # text and string extraction
@@ -922,7 +938,9 @@ hybrid-ransomware-detector/
 │   ├── registry.py, scoring.py  # loads the registry; one scorer per layer (SCORERS)
 │   ├── signals.py               # typed signals: the contract between layers and scorers
 │   ├── pe_analysis.py           # Windows PE: sections, imports, T1490 commands, overlay
+│   ├── authenticode.py          # Authenticode: file digest, signer, trust store (Windows)
 │   ├── file_integrity.py        # magic bytes, disguised executables, encrypted content
+│   ├── partial_encryption.py    # intermittent encryption that keeps the file's header
 │   ├── macro_analysis.py        # olevba VBA/XLM triage + VBA stomping
 │   ├── yara_engine.py, fuzzy_hash.py, tlsh_py.py (TLSH port for Windows), entropy.py
 │   ├── prompt_guard.py          # hidden content + prompt-injection detection
@@ -948,22 +966,39 @@ hybrid-ransomware-detector/
 │   ├── tools.py                 # helper programs found outside the current directory
 │   ├── outputs.py               # JSON Lines + signed webhook
 │   ├── outbox.py, mailer.py     # persistent alert outbox; e-mail alerts over verified TLS
+│   ├── siem.py                  # alerts to a SIEM over syslog (ECS JSON or CEF)
+│   ├── console_client.py        # this machine's side of the central console
 │   ├── folder_watch.py          # folder monitoring (WATCH_DIRS)
-│   ├── runtime_guard.py, runtime_sources.py  # runtime protection (RUNTIME_GUARD): per-process write tracker, fanotify / file-event sources; runtime_etw.py: Windows ETW source; runtime_macos.py: macOS FSEvents + libproc source
+│   ├── runtime_guard.py, runtime_sources.py  # runtime protection (RUNTIME_GUARD): per-process write tracker, fanotify / file-event sources; runtime_etw.py: Windows ETW source; runtime_macos.py: macOS FSEvents + libproc source; runtime_es.py: macOS Endpoint Security source; runtime_replay.py: replays recorded traces
+│   ├── fileless.py              # script hosts, LOLBins and code in memory, for the runtime guard
+│   ├── remote_sessions.py       # encryption over SMB: end the client's session, block its address
+│   ├── vss_guard.py, shadow_copies.py  # Windows: shadow-copy deletion; recovery from shadow copies
+│   ├── tamper.py, service_install.py, winservice.py  # tamper protection: the system service
 │   ├── recovery.py              # file recovery store (RECOVERY_STORE, --recover)
 │   ├── cloud.py                 # optional report / log upload to S3-compatible storage
 │   ├── intel_client.py          # the Docker edition's client of the intel service
 │   ├── cache.py, http.py
-├── api/                         # result JSON schema + optional REST API (FastAPI) + abuse limits; intel.py: the intel service; console.py: the central console for many machines
-├── deploy/                      # Caddyfile, deployment check, isolation check, backup and restore
-│   └── kubernetes/              # optional Kustomize base, example overlay, manifest check, cluster verification
+├── api/                         # result JSON schema; server.py: optional REST API (FastAPI); limits.py: abuse limits; probe.py: container health check; intel.py: the intel service; console.py: the central console for many machines
+├── deploy/                      # Caddyfile, server and console install scripts, deployment check, isolation_check.py, backup and restore
+│   ├── kubernetes/              # optional Kustomize base, example overlay, manifest check, cluster verification
+│   └── macos-es/                # macOS Endpoint Security helper (Swift source)
 ├── Dockerfile, docker-compose.yml  # the Docker edition (analysis, intel, proxy, content tool)
-├── rules/                       # YARA rules (29 public rules and 2 private helpers in five files)
-├── tools/                       # evaluate, calibrate_weights (+ splits), profile_layers, build_fuzzy_db, rulepack, mbox_to_eml, refresh_locks
+├── rules/                       # YARA rules (33 public rules and 3 private helpers in six files)
+│   └── memory/                  # rules for process memory only (runtime guard), never used on files
+├── tools/                       # helper scripts, run from the repository
+│   ├── evaluate.py, calibrate_weights.py, splits.py  # measure on labelled samples; propose weights
+│   ├── detection_report.py, profile_layers.py  # intermittent-encryption report; time per layer
+│   ├── build_fuzzy_db.py, import_fuzzy_feed.py, mbox_to_eml.py  # signature and corpus preparation
+│   ├── rulepack.py, plugins.py  # build and sign rule packs; list and try detector plugins
+│   ├── encryption_simulator.py, fileless_simulator.py  # harmless simulators for the runtime guard
+│   ├── demo_guard.py, guard_benchmark.py, installed_guard_check.py  # guard demo, benchmark, CI check
+│   ├── fileless_fp_check.py, make_replay_traces.py, replay_events.py  # false-positive check; guard traces
+│   ├── make_installer.py, refresh_locks.py, sbom_scan.py  # .deb / setup.exe; lock files; SBOM scan
+│   └── mypy_strict_ratchet.py, drop_damaged_coverage.py  # CI helpers
 ├── tests/                       # pytest suite (synthetic samples only), incl. fuzz + regression corpus
-├── fuzz/                        # atheris harness for long coverage-guided fuzzing
-├── docs/                        # ARCHITECTURE, THREAT_MODEL, DEPLOYMENT, OPERATIONS, RUNBOOKS, RULE_PACKS, DATA_POLICY, RELEASE_*, SUPPORT, DETECTION_v3/v4, screenshots
-├── .github/workflows/           # tests (3 OS), quality gates (lint, types, bandit, coverage, audit, regression), docker, parser-fuzz, release
+├── fuzz/                        # atheris harnesses for long coverage-guided fuzzing, seed corpus builder
+├── docs/                        # the pages in the documentation map above, diagrams, task briefs, screenshots
+├── .github/workflows/           # tests (3 OS), quality gates (lint, types, bandit, coverage, audit, regression), docker, installers, desktop and Kubernetes checks, fuzzing, SBOM, release
 ├── pyproject.toml               # package metadata, extras, tool configuration
 ├── requirements.txt             # loose requirements; requirements.lock = pinned versions
 ├── build.py, scanner.spec       # PyInstaller build + smoke test + packaging

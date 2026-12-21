@@ -3,16 +3,12 @@
 import os
 
 from aegis_gui.common import (
-    ACCENT,
-    ACCENT_HOVER,
     ACCENT_SOFT,
     BLUE,
     BORDER,
     BORDER_2,
     MUTED,
-    ON_ACCENT,
     PANEL,
-    PANEL_2,
     RED,
     RED_SOFT,
     RS,
@@ -31,7 +27,7 @@ from aegis_gui.formatting import (
     verdict_text,
 )
 from aegis_gui.pages.base import BasePage
-from aegis_gui.widgets import StatCard
+from aegis_gui.widgets import StatCard, outline_button, primary_button
 from engine.logs import printable
 
 
@@ -50,15 +46,11 @@ class DashboardPage(BasePage):
                                        text_color=MUTED, anchor="w")
         self.meta_label.pack(fill="x")
 
-        self.stop_button = ctk.CTkButton(header, text="Stop", width=86, height=34,
-                                         fg_color="transparent", hover_color=PANEL_2,
-                                         border_width=1, border_color=RED,
-                                         text_color=RED_SOFT, font=app.font_bold,
-                                         command=app.stop_scan)
-        self.scan_button = ctk.CTkButton(header, text="Scan now", width=112, height=34,
-                                         fg_color=ACCENT, hover_color=ACCENT_HOVER,
-                                         text_color=ON_ACCENT, font=app.font_bold,
-                                         command=app.start_full_scan)
+        self.stop_button = outline_button(header, text="Stop", width=86, height=34,
+                                          border_color=RED, text_color=RED_SOFT,
+                                          font=app.font_bold, command=app.stop_scan)
+        self.scan_button = primary_button(header, text="Scan now", width=112, height=34,
+                                          font=app.font_bold, command=app.start_full_scan)
         self.scan_button.pack(side="right")
 
         cards = ctk.CTkFrame(self, fg_color=PANEL, corner_radius=8,
@@ -112,11 +104,9 @@ class DashboardPage(BasePage):
         self.results_title = ctk.CTkLabel(trow, text="Latest results", font=app.font_bold,
                                           text_color=TEXT, anchor="w")
         self.results_title.pack(side="left")
-        ctk.CTkButton(trow, text="Open reports folder", height=28, font=app.font_small,
-                      fg_color="transparent", hover_color=PANEL_2, border_width=1,
-                      border_color=BORDER_2, text_color=BLUE,
-                      command=lambda: open_path(app.scanner.report_dir)
-                      ).pack(side="right")
+        outline_button(trow, text="Open reports folder", height=28, font=app.font_small,
+                       text_color=BLUE,
+                       command=lambda: open_path(app.scanner.report_dir)).pack(side="right")
 
         tree_holder = ctk.CTkFrame(table_frame, fg_color="transparent")
         tree_holder.pack(fill="both", expand=True, padx=10, pady=(0, 10))

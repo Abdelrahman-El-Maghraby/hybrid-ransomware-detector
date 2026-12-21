@@ -14,6 +14,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 import RansomwareScanner as RS
 from tests.e2e_support import needs_no_env_file
 
@@ -85,6 +87,33 @@ def test_cr34_rows_without_a_hash_are_refused_and_counted(tmp_path):
     out = RS.import_hash_database(str(mixed), str(db))
     assert out["ok"] is True and out["entries"] == 1 and out["refused_rows"] == 1
     assert "1 row(s) refused" in out["message"]
+
+
+def _import_command(monkeypatch, db, source):
+    monkeypatch.setitem(RS.CONFIG, "kaggle_database_path", str(db))
+    return RS._setup_command(RS._build_parser().parse_args(["--import-database", str(source)]))
+
+
+def test_cr34_cli_does_not_claim_success_for_a_refused_import(tmp_path, monkeypatch, capsys):
+    """It printed "Successfully imported ... Found 0 entries" and exited 0."""
+    db = tmp_path / "data_file.csv"
+    db.write_text(GOOD)
+    junk = tmp_path / "junk.csv"
+    junk.write_text("FileName,md5Hash,Benign\na,not-a-hash,0\n")
+    with pytest.raises(SystemExit) as stop:
+        _import_command(monkeypatch, db, junk)
+    out = capsys.readouterr().out
+    assert stop.value.code == RS.EXIT_INPUT_ERROR and "Successfully" not in out, out
+    assert "no valid md5Hash row (1 row(s) refused)" in out and "was kept" in out
+    assert db.read_text() == GOOD
+
+
+def test_cr34_cli_reports_the_rows_it_refused(tmp_path, monkeypatch, capsys):
+    db, mixed = tmp_path / "data_file.csv", tmp_path / "mixed.csv"
+    mixed.write_text(GOOD + "c,zz,0\n")
+    assert _import_command(monkeypatch, db, mixed) is True
+    out = capsys.readouterr().out
+    assert "Successfully imported" in out and "Found 1 entries. 1 row(s) refused" in out
 
 
 @needs_no_env_file

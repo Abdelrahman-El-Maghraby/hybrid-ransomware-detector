@@ -10,7 +10,6 @@ from aegis_gui.common import (
     BORDER_2,
     MUTED,
     ON_ACCENT,
-    PANEL_2,
     RED,
     RED_SOFT,
     RS,
@@ -19,7 +18,7 @@ from aegis_gui.common import (
     filedialog,
 )
 from aegis_gui.pages.base import BasePage
-from aegis_gui.widgets import Section, fit_wrapped_labels
+from aegis_gui.widgets import Section, fit_wrapped_labels, outline_button, primary_button
 
 
 class ScanPage(BasePage):
@@ -34,10 +33,9 @@ class ScanPage(BasePage):
         sec.pack(fill="x", pady=(14, 0))
         self.dir_list = ctk.CTkFrame(sec.body, fg_color="transparent")
         self.dir_list.pack(fill="x", padx=10, pady=(10, 4))
-        ctk.CTkButton(sec.body, text="+  Add directory…", height=30, font=app.font_small,
-                      fg_color="transparent", hover_color=PANEL_2, border_width=1,
-                      border_color=BORDER_2, text_color=ACCENT_SOFT,
-                      command=self._add_directory).pack(anchor="w", padx=14, pady=(0, 12))
+        outline_button(sec.body, text="+  Add directory…", height=30, font=app.font_small,
+                       text_color=ACCENT_SOFT,
+                       command=self._add_directory).pack(anchor="w", padx=14, pady=(0, 12))
 
         sec = Section(self, "File types", app)
         sec.pack(fill="x", pady=(14, 0))
@@ -57,20 +55,15 @@ class ScanPage(BasePage):
         sec.pack(fill="x", pady=(14, 0))
         run_row = ctk.CTkFrame(sec.body, fg_color="transparent")
         run_row.pack(fill="x", padx=14, pady=(12, 6))
-        self.scan_button = ctk.CTkButton(run_row, text="Scan all directories", height=34,
-                                         fg_color=ACCENT, hover_color=ACCENT_HOVER,
-                                         text_color=ON_ACCENT, font=app.font_bold,
-                                         command=app.start_full_scan)
+        self.scan_button = primary_button(run_row, text="Scan all directories", height=34,
+                                          font=app.font_bold, command=app.start_full_scan)
         self.scan_button.pack(side="left")
-        ctk.CTkButton(run_row, text="Scan a single file…", height=34, font=app.font_ui,
-                      fg_color="transparent", hover_color=PANEL_2, border_width=1,
-                      border_color=BORDER_2, text_color=TEXT,
-                      command=self._scan_single_file).pack(side="left", padx=10)
-        self.stop_button = ctk.CTkButton(run_row, text="Stop", width=86, height=34,
-                                         fg_color="transparent", hover_color=PANEL_2,
-                                         border_width=1, border_color=RED,
-                                         text_color=RED_SOFT, font=app.font_bold,
-                                         state="disabled", command=app.stop_scan)
+        outline_button(run_row, text="Scan a single file…", height=34, font=app.font_ui,
+                       command=self._scan_single_file).pack(side="left", padx=10)
+        self.stop_button = outline_button(run_row, text="Stop", width=86, height=34,
+                                          border_color=RED, text_color=RED_SOFT,
+                                          font=app.font_bold, state="disabled",
+                                          command=app.stop_scan)
         self.stop_button.pack(side="left")
         ctk.CTkLabel(sec.body,
                      text="VirusTotal is queried by hash only (uploads are opt-in in Settings) and "
@@ -110,11 +103,10 @@ class ScanPage(BasePage):
             if not exists:
                 ctk.CTkLabel(row, text="missing", font=self.app.font_small,
                              text_color=AMBER_SOFT).pack(side="left", padx=(0, 8))
-            ctk.CTkButton(row, text="Remove", width=70, height=26, font=self.app.font_small,
-                          fg_color="transparent", hover_color=PANEL_2, border_width=1,
-                          border_color=BORDER_2, text_color=MUTED,
-                          command=lambda d=directory: self._remove_directory(d)
-                          ).pack(side="right")
+            outline_button(row, text="Remove", width=70, height=26, font=self.app.font_small,
+                           text_color=MUTED,
+                           command=lambda d=directory: self._remove_directory(d)
+                           ).pack(side="right")
         fit_wrapped_labels(self.dir_list)
 
     def _add_directory(self):

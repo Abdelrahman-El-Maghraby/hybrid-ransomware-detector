@@ -1,8 +1,9 @@
 """Logs page: the live log stream."""
 
-from aegis_gui.common import BLUE, BORDER, BORDER_2, PANEL, PANEL_2, RS, TEXT, Path, ctk
+from aegis_gui.common import BLUE, BORDER, PANEL, RS, TEXT, Path, ctk
 from aegis_gui.formatting import open_path
 from aegis_gui.pages.base import BasePage
+from aegis_gui.widgets import outline_button
 
 
 class LogsPage(BasePage):
@@ -12,14 +13,11 @@ class LogsPage(BasePage):
         header.pack(fill="x")
         ctk.CTkLabel(header, text="Logs", font=app.font_h1, text_color=TEXT,
                      anchor="w").pack(side="left")
-        ctk.CTkButton(header, text="Open log file", height=30, font=app.font_small,
-                      fg_color="transparent", hover_color=PANEL_2, border_width=1,
-                      border_color=BORDER_2, text_color=BLUE,
-                      command=lambda: open_path(RS.LOG_FILE)).pack(side="right")
-        ctk.CTkButton(header, text="Reload", height=30, font=app.font_small,
-                      fg_color="transparent", hover_color=PANEL_2, border_width=1,
-                      border_color=BORDER_2, text_color=TEXT,
-                      command=self.on_show).pack(side="right", padx=8)
+        outline_button(header, text="Open log file", height=30, font=app.font_small,
+                       text_color=BLUE,
+                       command=lambda: open_path(RS.LOG_FILE)).pack(side="right")
+        outline_button(header, text="Reload", height=30, font=app.font_small,
+                       command=self.on_show).pack(side="right", padx=8)
 
         box_frame = ctk.CTkFrame(self, fg_color=PANEL, corner_radius=10,
                                  border_width=1, border_color=BORDER)

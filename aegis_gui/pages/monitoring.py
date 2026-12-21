@@ -2,22 +2,17 @@
 pause when isolated workers cannot start (with a retry)."""
 
 from aegis_gui.common import (
-    ACCENT,
-    ACCENT_HOVER,
     ACCENT_SOFT,
     AMBER_SOFT,
     BG,
-    BORDER_2,
     MUTED,
-    ON_ACCENT,
-    PANEL_2,
     RED_SOFT,
     TEXT,
     ctk,
     filedialog,
 )
 from aegis_gui.pages.base import BasePage
-from aegis_gui.widgets import Section, fit_wrapped_labels
+from aegis_gui.widgets import Section, fit_wrapped_labels, outline_button, primary_button
 
 
 class MonitoringPage(BasePage):
@@ -44,20 +39,14 @@ class MonitoringPage(BasePage):
         self.folder_rows.pack(fill="x", padx=10, pady=(0, 6))
         row = ctk.CTkFrame(sec.body, fg_color="transparent")
         row.pack(fill="x", padx=14, pady=(0, 12))
-        ctk.CTkButton(row, text="Add folder…", width=120, height=30, font=app.font_small,
-                      fg_color="transparent", hover_color=PANEL_2, border_width=1,
-                      border_color=BORDER_2, text_color=TEXT,
-                      command=self._add).pack(side="left")
-        self.toggle_button = ctk.CTkButton(row, text="Start monitoring", width=150, height=30,
-                                           fg_color=ACCENT, hover_color=ACCENT_HOVER,
-                                           text_color=ON_ACCENT, font=app.font_bold,
-                                           command=self._toggle)
+        outline_button(row, text="Add folder…", width=120, height=30, font=app.font_small,
+                       command=self._add).pack(side="left")
+        self.toggle_button = primary_button(row, text="Start monitoring", width=150, height=30,
+                                            font=app.font_bold, command=self._toggle)
         self.toggle_button.pack(side="left", padx=10)
-        self.retry_button = ctk.CTkButton(row, text="Retry now", width=100, height=30,
-                                          font=app.font_small, fg_color="transparent",
-                                          hover_color=PANEL_2, border_width=1,
-                                          border_color=BORDER_2, text_color=AMBER_SOFT,
-                                          command=self._retry)
+        self.retry_button = outline_button(row, text="Retry now", width=100, height=30,
+                                           text_color=AMBER_SOFT, font=app.font_small,
+                                           command=self._retry)
 
         sec = Section(outer, "Status", app)
         sec.pack(fill="x", pady=(14, 24))
@@ -83,10 +72,9 @@ class MonitoringPage(BasePage):
             ctk.CTkLabel(row, text=folder, font=self.app.font_mono_small, text_color=TEXT,
                          anchor="w", justify="left", wraplength=640   # long paths wrap
                          ).pack(side="left", fill="x", expand=True, padx=10, pady=6)
-            ctk.CTkButton(row, text="Remove", width=80, height=26, font=self.app.font_small,
-                          fg_color="transparent", hover_color=PANEL_2, border_width=1,
-                          border_color=BORDER_2, text_color=MUTED,
-                          command=lambda f=folder: self._remove(f)).pack(side="right", padx=8)
+            outline_button(row, text="Remove", width=80, height=26, font=self.app.font_small,
+                           text_color=MUTED,
+                           command=lambda f=folder: self._remove(f)).pack(side="right", padx=8)
         fit_wrapped_labels(self.folder_rows)
 
     def refresh_status(self):

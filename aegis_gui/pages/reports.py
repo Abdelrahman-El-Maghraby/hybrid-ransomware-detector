@@ -5,7 +5,6 @@ import json
 from aegis_gui.common import (
     BLUE,
     BORDER,
-    BORDER_2,
     MUTED,
     PANEL,
     PANEL_2,
@@ -16,6 +15,7 @@ from aegis_gui.common import (
 )
 from aegis_gui.formatting import layers_summary, open_path
 from aegis_gui.pages.base import BasePage
+from aegis_gui.widgets import outline_button
 
 
 class ReportsPage(BasePage):
@@ -25,15 +25,11 @@ class ReportsPage(BasePage):
         header.pack(fill="x")
         ctk.CTkLabel(header, text="Reports", font=app.font_h1, text_color=TEXT,
                      anchor="w").pack(side="left")
-        ctk.CTkButton(header, text="Open reports folder", height=30, font=app.font_small,
-                      fg_color="transparent", hover_color=PANEL_2, border_width=1,
-                      border_color=BORDER_2, text_color=BLUE,
-                      command=lambda: open_path(app.scanner.report_dir)
-                      ).pack(side="right")
-        ctk.CTkButton(header, text="Refresh", height=30, font=app.font_small,
-                      fg_color="transparent", hover_color=PANEL_2, border_width=1,
-                      border_color=BORDER_2, text_color=TEXT,
-                      command=self.on_show).pack(side="right", padx=8)
+        outline_button(header, text="Open reports folder", height=30, font=app.font_small,
+                       text_color=BLUE,
+                       command=lambda: open_path(app.scanner.report_dir)).pack(side="right")
+        outline_button(header, text="Refresh", height=30, font=app.font_small,
+                       command=self.on_show).pack(side="right", padx=8)
 
         body = ctk.CTkFrame(self, fg_color="transparent")
         body.pack(fill="both", expand=True, pady=(12, 0))
