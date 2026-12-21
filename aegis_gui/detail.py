@@ -10,10 +10,8 @@ from aegis_gui.common import (
     BG,
     BLUE,
     BORDER,
-    BORDER_2,
     MUTED,
     PANEL,
-    PANEL_2,
     RED,
     RED_SOFT,
     RS,
@@ -34,7 +32,7 @@ from aegis_gui.formatting import (
     verdict_text,
     virustotal_link,
 )
-from aegis_gui.widgets import Section, fit_wrapped_labels
+from aegis_gui.widgets import Section, fit_wrapped_labels, outline_button
 
 # --- Result detail window --------------------------------------------------------
 
@@ -356,12 +354,10 @@ class DetailWindow(ctk.CTkToplevel):
             self._line(body, f"Error: {vt['error']}", AMBER_SOFT)
         link = virustotal_link(vt.get("permalink"))       # CR-30
         if link:
-            ctk.CTkButton(body, text="Open VirusTotal report", height=30,
-                          fg_color="transparent", hover_color=PANEL_2,
-                          border_width=1, border_color=BORDER_2, text_color=BLUE,
-                          font=self.app.font_small,
-                          command=lambda: webbrowser.open(link)
-                          ).pack(anchor="w", padx=14, pady=(2, 10))
+            outline_button(body, text="Open VirusTotal report", height=30, text_color=BLUE,
+                           font=self.app.font_small,
+                           command=lambda: webbrowser.open(link)
+                           ).pack(anchor="w", padx=14, pady=(2, 10))
         else:
             self._spacer(body)
 
@@ -444,28 +440,21 @@ class DetailWindow(ctk.CTkToplevel):
         actions.pack(fill="x", pady=(14, 0))
         folder = local_folder(result.get("file_path"))   # CR-30: none for imap://
         if folder is not None:
-            ctk.CTkButton(actions, text="Show in folder", height=32, font=app.font_small,
-                          fg_color="transparent", hover_color=PANEL_2, border_width=1,
-                          border_color=BORDER_2, text_color=TEXT,
-                          command=lambda: open_path(folder)
-                          ).pack(side="left")
-        ctk.CTkButton(actions, text="Copy SHA-256", height=32, font=app.font_small,
-                      fg_color="transparent", hover_color=PANEL_2, border_width=1,
-                      border_color=BORDER_2, text_color=TEXT,
-                      command=self._copy_sha).pack(side="left", padx=8)
+            outline_button(actions, text="Show in folder", height=32, font=app.font_small,
+                           command=lambda: open_path(folder)).pack(side="left")
+        outline_button(actions, text="Copy SHA-256", height=32, font=app.font_small,
+                       command=self._copy_sha).pack(side="left", padx=8)
         path = str(result.get("file_path", ""))
         self.undo_button = None
         if "!/" not in path and os.path.isfile(path):
-            self.quarantine_button = ctk.CTkButton(
+            self.quarantine_button = outline_button(
                 actions, text="Quarantine file", height=32, font=app.font_small,
-                fg_color="transparent", hover_color=PANEL_2, border_width=1,
                 border_color=RED, text_color=RED_SOFT, command=self._quarantine)
             self.quarantine_button.pack(side="right")
             # shown once the file is in the vault: puts it back where it was
-            self.undo_button = ctk.CTkButton(
+            self.undo_button = outline_button(
                 actions, text="Undo", width=70, height=32, font=app.font_small,
-                fg_color="transparent", hover_color=PANEL_2, border_width=1,
-                border_color=BORDER_2, text_color=TEXT, command=self._undo_quarantine)
+                command=self._undo_quarantine)
 
     def _copy_sha(self):
         self.clipboard_clear()

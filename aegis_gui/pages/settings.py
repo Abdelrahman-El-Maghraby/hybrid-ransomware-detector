@@ -6,7 +6,6 @@ import threading
 
 from aegis_gui.common import (
     ACCENT,
-    ACCENT_HOVER,
     ACCENT_SOFT,
     AMBER_SOFT,
     BG,
@@ -14,8 +13,6 @@ from aegis_gui.common import (
     BORDER_2,
     ENV_FILE,
     MUTED,
-    ON_ACCENT,
-    PANEL_2,
     RED,
     RED_SOFT,
     RS,
@@ -26,7 +23,7 @@ from aegis_gui.common import (
 )
 from aegis_gui.formatting import diagnostic_rows, diagnostics_text, mask_key, open_path
 from aegis_gui.pages.base import BasePage
-from aegis_gui.widgets import Section
+from aegis_gui.widgets import Section, outline_button, primary_button
 
 
 class SettingsPage(BasePage):
@@ -110,9 +107,8 @@ class SettingsPage(BasePage):
                                   font=app.font_mono_small, text_color=MUTED, anchor="w")
             status.pack(side="left")
             self.key_rows[env_name] = (entry, status, config_key)
-        ctk.CTkButton(sec.body, text="Save keys", height=32, fg_color=ACCENT,
-                      hover_color=ACCENT_HOVER, text_color=ON_ACCENT, font=app.font_bold,
-                      command=self._save_keys).pack(anchor="w", padx=14, pady=(6, 4))
+        primary_button(sec.body, text="Save keys", height=32, font=app.font_bold,
+                       command=self._save_keys).pack(anchor="w", padx=14, pady=(6, 4))
         self.vt_upload_var = ctk.BooleanVar(
             value=bool(app.scanner.config.get("virustotal_upload_unknown")))
         ctk.CTkSwitch(sec.body, text="Upload files VirusTotal has never seen (shares their "
@@ -138,10 +134,8 @@ class SettingsPage(BasePage):
         row.pack(fill="x", padx=14, pady=(0, 12))
         for text, command in (("Re-check", self.refresh_diagnostics),
                               ("Copy report", self._copy_diagnostics)):
-            ctk.CTkButton(row, text=text, width=110, height=28, font=app.font_small,
-                          fg_color="transparent", hover_color=PANEL_2, border_width=1,
-                          border_color=BORDER_2, text_color=BLUE,
-                          command=command).pack(side="left", padx=(0, 8))
+            outline_button(row, text=text, width=110, height=28, font=app.font_small,
+                           text_color=BLUE, command=command).pack(side="left", padx=(0, 8))
         self.refresh_diagnostics()
 
         # -- locations -------------------------------------------------------------------
@@ -157,10 +151,9 @@ class SettingsPage(BasePage):
             ctk.CTkLabel(row, text=str(target), font=app.font_mono_small,
                          text_color=MUTED, anchor="w", justify="left",
                          wraplength=640).pack(side="left", fill="x", expand=True)
-            ctk.CTkButton(row, text="Open", width=60, height=26, font=app.font_small,
-                          fg_color="transparent", hover_color=PANEL_2, border_width=1,
-                          border_color=BORDER_2, text_color=BLUE,
-                          command=lambda t=target: open_path(t)).pack(side="right")
+            outline_button(row, text="Open", width=60, height=26, font=app.font_small,
+                           text_color=BLUE,
+                           command=lambda t=target: open_path(t)).pack(side="right")
         ctk.CTkLabel(sec.body, text="", font=app.font_small).pack(pady=2)
 
     # -- callbacks ------------------------------------------------------------------

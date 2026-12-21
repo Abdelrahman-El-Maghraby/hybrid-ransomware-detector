@@ -14,15 +14,13 @@ from aegis_gui.common import (
     BORDER_2,
     ENV_FILE,
     MUTED,
-    ON_ACCENT,
-    PANEL_2,
     RED,
     RED_SOFT,
     TEXT,
     ctk,
 )
 from aegis_gui.pages.base import BasePage
-from aegis_gui.widgets import Section
+from aegis_gui.widgets import Section, outline_button, primary_button
 
 VERDICTS = ["Low", "Medium", "High", "Critical"]
 EMAIL_FIELDS = [("SMTP_HOST", "SMTP server"), ("SMTP_PORT", "Port"),
@@ -167,13 +165,10 @@ class OutputsPage(BasePage):
         row = ctk.CTkFrame(sec.body, fg_color="transparent")
         row.pack(fill="x", padx=14, pady=(8, 2))
         for i, (text, command) in enumerate(buttons):
-            ctk.CTkButton(row, text=text, width=140, height=30, command=command,
-                          font=self.app.font_bold if i == 0 else self.app.font_small,
-                          fg_color=ACCENT if i == 0 else "transparent",
-                          hover_color=ACCENT_HOVER if i == 0 else PANEL_2,
-                          text_color=ON_ACCENT if i == 0 else TEXT,
-                          border_width=0 if i == 0 else 1,
-                          border_color=BORDER_2).pack(side="left", padx=(0, 10))
+            button = primary_button if i == 0 else outline_button
+            button(row, text=text, width=140, height=30, command=command,
+                   font=self.app.font_bold if i == 0 else self.app.font_small
+                   ).pack(side="left", padx=(0, 10))
         label = ctk.CTkLabel(sec.body, text="", font=self.app.font_small, text_color=MUTED,
                              anchor="w", wraplength=720, justify="left")
         label.pack(fill="x", padx=14, pady=(0, 12))
