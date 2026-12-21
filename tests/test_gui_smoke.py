@@ -166,6 +166,24 @@ def test_full_gui_flow(app, tmp_path):
     assert page.canary_row.title.cget("text") == "A decoy file was changed"
 
 
+def test_a_damaged_report_does_not_stop_the_app_from_starting(app):
+    """The newest report fills the Overview page when the app starts. One that is cut
+    short, or is something else, is said to be so: never "No threats found"."""
+    folder = Path(app.scanner.report_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    page = app.pages["dashboard"]
+    for n, text in enumerate(['[{"file_name": "a.pdf"', '["a.pdf"]', '{"results": []}', "{}",
+                              '[{"file_name": "a.pdf", "risk_score": "high"}]']):
+        report = folder / f"ransomware_scan_20261222_00000{n}.json"
+        report.write_text(text, encoding="utf-8")
+        os.utime(report, (time.time() + n, time.time() + n))          # the newest one
+        app._bootstrap_last_report()
+        assert page.row_results == {} and page.headline.cget("text") == \
+            "The last report cannot be read", text
+        app.pages["reports"].on_show()
+        assert app.pages["reports"].title.cget("text") == "This report cannot be read", text
+
+
 def test_first_run_check_shows_diagnostics_once(app, monkeypatch):
     """A9-4: a required layer that cannot run is reported on first launch, once."""
     shown = []
@@ -301,6 +319,85 @@ def test_wrapped_text_fits_a_narrow_window(app):
         app.show_page(key)
         _pump(app, 0.4)
         assert _clipped(app.pages[key]) == [], key
+
+
+def test_a_scroll_bar_is_there_only_when_something_is_out_of_sight(app):
+    """A bar that was hidden in the middle of a layout came back beside a page that fits."""
+    from aegis_gui.widgets import ScrollArea
+
+    def areas(root):
+        for child in root.winfo_children():
+            if isinstance(child, ScrollArea):
+                yield child
+            yield from areas(child)
+
+    seen = set()
+    for size in ("1024x700", "1180x1000"):
+        app.geometry(size)
+        for key, _label in app.NAV:
+            app.show_page(key)
+            _pump(app, 0.4)
+            for area in areas(app.pages[key]):
+                fits = area._parent_canvas.yview() == (0.0, 1.0)
+                assert bool(area._scrollbar.winfo_ismapped()) != fits, (key, size)
+                seen.add(fits)
+    assert seen == {True, False}                             # both cases were looked at
+
+
+def test_the_results_table_shows_the_end_of_a_long_name(app):
+    """ttk cuts a long name without a sign: "….pdf.exe" would read as a document."""
+    table = app.pages["dashboard"].table
+    name = "quarterly report for the board of directors, final signed version " * 2 + ".pdf.exe"
+    table.load([{"file_name": name, "file_path": f"/files/{name}", "verdict": "Critical",
+                 "risk_score": 95, "is_malicious": True}], "")
+    _pump(app, 0.4)
+    (row,) = table.tree.get_children()
+    shown = table.tree.item(row, "text")
+    assert shown.endswith(".pdf.exe") and "…" in shown and len(shown) < len(name)
+    font = aegis_gui.common.tkfont.Font(
+        font=aegis_gui.common.ttk.Style(app).lookup("RD.Treeview", "font"))
+    assert font.measure(shown) <= table.tree.column("#0", "width")
+    assert table.row_results[row]["file_name"] == name       # the result itself is whole
+    assert sum(table.tree.column(c, "width") for c in ("#0", "verdict", "why")) \
+        <= table.tree.winfo_width()
+
+
+def test_light_and_dark_can_be_changed_while_the_app_runs(app):
+    """The table and its dots are not customtkinter's, so the app paints them itself."""
+    from aegis_gui.app import apply_appearance
+    from aegis_gui.common import PANEL, TEXT, ttk
+    table = app.pages["dashboard"].table
+    table.load([{"file_name": "a.pdf", "file_path": "/files/a.pdf", "verdict": "Critical",
+                 "risk_score": 95, "is_malicious": True}], "")
+    try:
+        dots = {}
+        for mode, look in enumerate(("light", "dark")):
+            apply_appearance(look)
+            _pump(app, 0.4)
+            style = ttk.Style(app)
+            assert style.lookup("RD.Treeview", "background") == PANEL[mode]
+            assert style.lookup("RD.Treeview", "foreground") == TEXT[mode]
+            dots[look] = table.dots["danger"].cget("data")
+        assert dots["light"] != dots["dark"]
+    finally:
+        apply_appearance(app.settings["appearance"])
+
+
+def test_a_result_window_for_a_file_that_could_not_be_checked(app, tmp_path):
+    from engine.workers import ISOLATION_UNAVAILABLE, failure_result
+    never = failure_result(app.scanner, str(tmp_path / "Downloads" / "notes.docx"),
+                           "no isolated worker could start", ISOLATION_UNAVAILABLE, "unavailable")
+    win = gui.DetailWindow(app, never)
+    _pump(app, 0.3)
+    texts, todo = [], [win]
+    while todo:
+        w = todo.pop()
+        todo.extend(w.winfo_children())
+        if isinstance(w, aegis_gui.common.ctk.CTkLabel):
+            texts.append(w.cget("text"))
+    win.destroy()
+    assert "This file was not checked" in texts and "no isolated worker could start" in texts
+    assert not any(t.startswith("Nothing suspicious") for t in texts)
 
 
 def test_the_logs_page_opens_at_the_start_of_each_line(app, tmp_path, monkeypatch):

@@ -1,11 +1,10 @@
 """Reports page: the results of past scans, and decoy file alarms."""
 
-import json
 from pathlib import Path
 from typing import Any, Dict, Optional
 
 from aegis_gui.common import MUTED, PANEL, PANEL_2, RED, SELECT, TEXT, ctk, datetime
-from aegis_gui.formatting import count, open_path, overview_headline, when_text
+from aegis_gui.formatting import count, open_path, overview_headline, read_report, when_text
 from aegis_gui.pages.base import BasePage
 from aegis_gui.results import ResultsTable
 from aegis_gui.widgets import ScrollArea, quiet_button, text_label
@@ -71,16 +70,15 @@ class ReportsPage(BasePage):
         self.table.pack_forget()
         self.alarm.pack_forget()
         try:
-            text = path.read_text(encoding="utf-8", errors="replace")
             if path.suffix != ".json":
                 self._say("A decoy file was changed", path.name)
                 self.alarm.configure(state="normal")
                 self.alarm.delete("1.0", "end")
-                self.alarm.insert("1.0", text)
+                self.alarm.insert("1.0", path.read_text(encoding="utf-8", errors="replace"))
                 self.alarm.configure(state="disabled")
                 self.alarm.pack(fill="both", expand=True, padx=10, pady=(0, 10))
                 return
-            results = json.loads(text)
+            results = read_report(path)
             # What the scan found then, whether or not the files are still there.
             self._say(overview_headline(results, in_place=lambda _path: True)[1],
                       f"{count(len(results), 'file')} checked  ·  {path.name}")

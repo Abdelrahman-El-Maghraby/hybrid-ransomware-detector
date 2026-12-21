@@ -1,5 +1,6 @@
 """Pure helpers that turn scan results into text and colours (no widgets)."""
 
+import json
 import os
 import platform
 import subprocess
@@ -16,6 +17,7 @@ from aegis_gui.common import (
     datetime,
     messagebox,
 )
+from engine.logs import printable
 
 
 def mono_family() -> str:
@@ -63,6 +65,15 @@ def mask_key(value: str) -> str:
     if len(value) <= 10:
         return "Set"
     return f"{value[:3]}…{value[-4:]}"
+
+
+def read_report(path: Path) -> List[dict]:
+    """The results in a report file. A file that holds anything else is refused whole:
+    half a report would read as a scan that found less."""
+    results = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    if not isinstance(results, list) or not all(isinstance(r, dict) for r in results):
+        raise ValueError("it does not hold scan results")
+    return results
 
 
 # The colour of each state a file, a check or the whole computer can be in.
@@ -246,10 +257,16 @@ def verdict_text(result: dict) -> str:
 
 def gap_text(result: dict) -> str:
     """The checks that could not look at everything ('' when the scan is complete); the
-    result window says why (gap_rows)."""
-    names = dict.fromkeys(CHECK_NAMES.get(layer, layer or "a part of the file")
-                          for layer, _reason, _where in gap_rows(result))
-    return f"not fully checked: {', '.join(names)}" if names else ""
+    result window says why (gap_rows). Of a file that was not checked at all, the reason."""
+    status = result.get("scan_status") or "complete"
+    if status == "complete":
+        return ""
+    gaps = result.get("incomplete_reasons") or []
+    if status == "failed" and gaps:
+        return f"not checked: {printable(gaps[0].get('reason') or 'the scan failed')}"
+    names = dict.fromkeys(CHECK_NAMES.get(g.get("layer"), g.get("layer") or "a part of the file")
+                          for g in gaps)
+    return "not fully checked" + (f": {', '.join(names)}" if names else "")
 
 
 def gap_rows(result: dict, limit: int = 20) -> list:

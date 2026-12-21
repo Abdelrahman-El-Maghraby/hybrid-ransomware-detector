@@ -1,6 +1,5 @@
 """The main window: sidebar, pages, timers."""
 
-import json
 import logging
 import platform
 import queue
@@ -27,7 +26,7 @@ from aegis_gui.common import (
     tkfont,
     ttk,
 )
-from aegis_gui.formatting import count, humanize_delta, mono_family, when_text
+from aegis_gui.formatting import count, humanize_delta, mono_family, read_report, when_text
 from aegis_gui.pages.dashboard import DashboardPage
 from aegis_gui.pages.database import DatabasePage
 from aegis_gui.pages.logs import LogsPage
@@ -223,17 +222,19 @@ class App(ctk.CTk):
 
     def _bootstrap_last_report(self):
         """Fill the Overview page from the most recent JSON report, if any."""
-        results = []
+        dashboard = self.pages["dashboard"]
+        dashboard.load_results([])
         try:
             reports = sorted(Path(self.scanner.report_dir).glob("ransomware_scan_*.json"),
                              key=lambda p: p.stat().st_mtime, reverse=True)
             if reports:
-                results = json.loads(reports[0].read_text(encoding="utf-8"))
                 self.last_scan_at = datetime.fromtimestamp(reports[0].stat().st_mtime)
-        except Exception:
+                dashboard.load_results(read_report(reports[0]))
+        except Exception:                      # the app starts whatever that file holds
             self.gui_log.exception("Could not load the latest report")
-        self.pages["dashboard"].load_results(results)
-        self.pages["dashboard"].refresh()
+            dashboard.load_results([])
+            dashboard.problem = "The last report cannot be read"
+        dashboard.refresh()
 
     # -- navigation ----------------------------------------------------------------------
 

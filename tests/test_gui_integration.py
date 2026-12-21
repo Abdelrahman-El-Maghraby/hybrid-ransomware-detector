@@ -72,6 +72,21 @@ def test_empty_secret_fields_keep_the_stored_value(tmp_path):
     assert errors == [] and ring.saved == {} and cfg["webhook_secret"] == "kept"
 
 
+def test_the_page_says_where_each_channel_sends_to_and_no_secret(tmp_path):
+    """The path of a chat webhook is its password: only the host name is shown."""
+    cfg = _config(tmp_path)
+    assert set(GI.channel_states(cfg).values()) == {""}                       # all off
+    cfg.update(webhook_url=f"https://user:{SECRET}@chat.example.org/hooks/{SECRET}?key={SECRET}",
+               smtp_host="smtp.example.org", alert_email_from="a@example.org",
+               alert_email_to="soc@example.org", siem_url="tls://siem.example.org:6514",
+               cloud_upload=True, cloud_bucket="reports")
+    states = GI.channel_states(cfg)
+    assert states == {"webhook": "On, to chat.example.org", "email": "On, to soc@example.org",
+                      "siem": "On, to siem.example.org", "cloud": "On, to reports"}
+    cfg["webhook_url"] = f"https://[{SECRET}"                                 # not an address
+    assert GI.channel_states(cfg)["webhook"] == "On, to the address you set"
+
+
 def test_the_test_e_mail(tmp_path):
     cfg = _config(tmp_path)
     assert GI.send_test_email(cfg).startswith("E-mail is not configured")

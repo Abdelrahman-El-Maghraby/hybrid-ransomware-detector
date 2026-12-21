@@ -290,11 +290,23 @@ def _finding(name: str, data: Data, read: Callable[[Data], Answer], why_not: str
     return Finding(check, CLEAN, safe_line(answer[1]), tuple(map(safe_line, answer[2])))
 
 
+def _found_before(kept: Data) -> List[Finding]:
+    """What the scan of an archive or a message had found inside it when it failed."""
+    if not kept.get("members"):
+        return []
+    n = int(kept.get("members_scanned") or 0)
+    return [Finding("Files inside", FOUND, f"{count(n, 'file')} inside {'was' if n == 1 else 'were'} "
+                    "checked before the scan failed.",
+                    tuple(map(safe_line, _members(kept["members"]))))]
+
+
 def findings(result: Mapping[str, Any]) -> List[Finding]:
     """One entry per check that applies to this kind of file: what was found first, then
     what found nothing, then what did not run."""
     answers = result.get("scan_results") or {}
     provenance = result.get("provenance") or {}
+    if result.get("scan_status") == "failed":            # no check has an answer
+        return _found_before(answers.get("partial_evidence") or {})
     why_not = _why_not_run(provenance)
     made = [_finding(name, answers.get(key) or {}, read, why_not.get(name, ""))
             for name, (key, read) in READERS.items() if answers.get(key) or name in why_not]

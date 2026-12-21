@@ -42,7 +42,8 @@ class DetailWindow(ctk.CTkToplevel):
         super().__init__(app, fg_color=BG)
         self.app = app
         self.result = result
-        self.partial = (result.get("scan_status") or "complete") != "complete"
+        status = result.get("scan_status") or "complete"
+        self.partial, self.failed = status != "complete", status == "failed"
         self.title(safe_line(result.get("file_name", "Scan result")))
         self.geometry("680x640")
         self.minsize(560, 480)
@@ -113,7 +114,8 @@ class DetailWindow(ctk.CTkToplevel):
             "The points add up to the risk. Each kind of evidence has a limit, and the total "
             "stops at 100.") if any(r.points for r in why) else "")
         if not why:
-            group.rows.add("Nothing suspicious was found"
+            group.rows.add("This file was not checked" if self.failed else
+                           "Nothing suspicious was found"
                            + (" in what was checked" if self.partial else ""))
         self._reason_rows(group.rows, why[:self.REASONS])
         rest = why[self.REASONS:]
@@ -130,11 +132,13 @@ class DetailWindow(ctk.CTkToplevel):
     def _gaps(self) -> None:
         """What was not inspected, and why (engine/completeness.py)."""
         gaps = gap_rows(self.result)
+        names = {**CHECK_NAMES, "worker": "The scan failed", "isolation": "The scan did not start"}
         if gaps:
-            rows = Group(self.scroll_area, self.app, "Not fully checked",
+            rows = Group(self.scroll_area, self.app,
+                         "Not checked" if self.failed else "Not fully checked",
                          "The verdict covers only what was checked.").rows
             for layer, reason, where in gaps:
-                rows.add(CHECK_NAMES.get(layer, layer) or "More",
+                rows.add(names.get(layer, layer) or "More",
                          safe_line(reason) + (f"\n{safe_line(where)}" if where else ""))
 
     # -- the file, and how it was checked --------------------------------------------------
@@ -151,8 +155,10 @@ class DetailWindow(ctk.CTkToplevel):
     def _details(self) -> None:
         rows = Group(self.scroll_area, self.app, "Details").rows
         found = findings(self.result)
-        rows.fold(rows.add("What each check found", findings_summary(found)), "Show",
-                  lambda fold: self._finding_rows(fold, found))
+        row = rows.add("What each check found", findings_summary(found) if not self.failed else
+                       "The scan failed." + (" What it had found is kept." if found else ""))
+        if found:
+            rows.fold(row, "Show", lambda fold: self._finding_rows(fold, found))
         made_by = provenance_rows(self.result)
         if made_by:
             rows.fold(rows.add("Rules and services", "What this result was made with, and what was "
@@ -179,7 +185,7 @@ class DetailWindow(ctk.CTkToplevel):
         path = str(self.result.get("file_path", ""))
         if confirm and not messagebox.askyesno(
                 "Quarantine file",
-                f"Move this file to the quarantine?\n\n{path}\n\n"
+                f"Move this file to the quarantine?\n\n{safe_line(path, 1000)}\n\n"
                 "It is encrypted with AES-256-GCM and removed from its folder. "
                 "You can restore it from the Protection page.", parent=self):
             return
@@ -212,7 +218,7 @@ class DetailWindow(ctk.CTkToplevel):
         path = str(self.result.get("file_path", ""))
         if confirm and not messagebox.askyesno(
                 "Undo quarantine",
-                f"Put this file back where it was?\n\n{path}\n\nIts result was "
+                f"Put this file back where it was?\n\n{safe_line(path, 1000)}\n\nIts result was "
                 f"{result_verdict(self.result)}, risk {result_risk(self.result)} of 100. Only "
                 "restore it if you are sure it is safe.", parent=self):
             return None

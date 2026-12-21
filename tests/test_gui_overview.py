@@ -1,7 +1,8 @@
-"""What the Overview page says, without a display: the headline over the last scan,
-the date of that scan, what still has to be set up, the file-type groups of the
-Scan page, and colours that can be read in light and dark mode."""
+"""What the pages say, without a display: the headline over the last scan, the date of
+that scan, what still has to be set up, the state of every check, the file-type groups of
+the Scan page, and colours that can be read in light and dark mode."""
 
+import json
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -42,6 +43,91 @@ def test_dangerous_and_suspicious_files_are_not_mixed():
 def test_a_partial_scan_never_reads_as_plain_clean():
     level, text = _headline(_result("Clean"), _result("Clean", scan_status="partial"))
     assert (level, text) == ("warning", "No threats found, but 1 file was not fully checked")
+
+
+def test_a_scan_that_did_not_finish_never_says_no_threats_found():
+    """Stopped, failed, or without its workers: the files that were checked say nothing
+    about the others. What was found is still said first."""
+    stopped = "The scan was stopped before it finished"
+    assert _headline(_result("Clean"), problem=stopped) == ("warning", stopped)
+    assert _headline(problem=stopped) == ("warning", stopped)
+    assert _headline(_result("Critical"), problem=stopped) == ("danger", "1 dangerous file found")
+
+
+@pytest.mark.parametrize("result, state, words", [
+    (_result("Clean"), "ok", "Clean"),
+    (_result("Clean", scan_status="partial"), "warning", "Clean (partial scan)"),
+    (_result("Low"), "warning", "Low"), (_result("Medium"), "warning", "Medium"),
+    (_result("High"), "danger", "High"), (_result("Critical"), "danger", "Critical"),
+    ({"is_malicious": False}, "ok", "Clean"),                    # a report of version 2
+    ({"is_malicious": True, "severity_score": 9.1}, "danger", "Critical")])
+def test_the_sign_of_a_result_agrees_with_its_words(result, state, words):
+    assert (F.result_state(result), F.verdict_text(result)) == (state, words)
+
+
+def test_what_was_not_checked_is_named_in_words():
+    gaps = [{"layer": layer, "reason": "not installed"} for layer in ("qr", "macro", "qr", "")]
+    partial = _result("Clean", scan_status="partial", incomplete_reasons=gaps)
+    assert F.gap_text(partial) == "not fully checked: QR codes, Office macros, a part of the file"
+    assert F.gap_text(_result("Clean", scan_status="locked")) == "not fully checked"
+    assert F.gap_text(_result("Clean", incomplete_reasons=gaps)) == ""        # complete
+
+
+def test_a_file_that_was_not_checked_at_all_says_why():
+    """Its worker stopped, or none could start: that is no "layer" of the file."""
+    failed = _result("Clean", scan_status="failed", incomplete_reasons=[
+        {"layer": "isolation", "reason": "no isolated worker could start", "status": "failed"}])
+    assert F.gap_text(failed) == "not checked: no isolated worker could start"
+    assert F.result_state(failed) == "warning"
+
+
+@pytest.mark.parametrize("text", ['[{"file_name": "a.pdf"', '["a.pdf"]', '{"results": []}', "{}",
+                                  "null", ""])
+def test_a_report_that_holds_something_else_is_refused_whole(tmp_path, text):
+    path = tmp_path / "ransomware_scan_1.json"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError):
+        F.read_report(path)
+
+
+def test_a_report_is_read_back(tmp_path):
+    path = tmp_path / "ransomware_scan_1.json"
+    path.write_text(json.dumps([_result("Clean")]), encoding="utf-8")
+    assert F.read_report(path) == [_result("Clean")]
+
+
+@pytest.mark.parametrize("size, text", [
+    (0, "0 bytes"), (1, "1 byte"), (812, "812 bytes"), (36659, "35.8 KB"), (1258291, "1.2 MB"),
+    (None, "0 bytes")])
+def test_sizes_in_words(size, text):
+    assert F.size_text(size) == text
+
+
+def test_a_long_name_keeps_its_end():
+    """"report.pdf.exe" cut to "report.pdf" would look like a document."""
+    name = "quarterly report for the board, final version.pdf.exe"
+    cut = F.shorten(name, 30, measure=len, tail=12)
+    assert cut.endswith("on.pdf.exe") and "…" in cut and len(cut) <= 30
+    assert F.shorten("short.pdf", 30, measure=len, tail=12) == "short.pdf"
+    assert F.shorten("a reason that is too long", 10, measure=len) == "a reason…"
+    path = "/Users/me/" + "folder/" * 30 + "invoice.pdf"
+    assert F.short_path(path).endswith("/invoice.pdf") and len(F.short_path(path)) == 78
+    assert F.short_path("/Users/me/a.pdf") == "/Users/me/a.pdf"
+
+
+def test_the_state_of_every_check_in_a_word():
+    states = {"yara": {"state": "up", "detail": "33 rules"},
+              "qr": {"state": "down", "detail": "needs zbar"},
+              "sandbox": {"state": "disabled", "detail": "no SANDBOX_URL"},
+              "local-db": {"state": "up", "detail": "0 known-bad hashes"},
+              "llm": {"state": "up", "detail": "ready"}}
+    cloud = SimpleNamespace(available=True, name="openai", model="gpt", is_local=False)
+    rows = {name: (word, detail) for name, detail, word in F.check_rows(states, cloud)}
+    assert rows["YARA rules"] == ("Ready", "33 rules")
+    assert rows["QR codes"] == ("Cannot run", "needs zbar")
+    assert rows["Sandbox"][0] == "Off"
+    assert rows["Known malware list"][0] == "Empty"              # it runs, and can find nothing
+    assert "leaves this computer" in rows["Language model"][1]
 
 
 def test_quarantined_files_are_no_longer_a_danger():
