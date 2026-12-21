@@ -201,8 +201,7 @@ def test_errored_files_are_not_counted_as_clean(tmp_path):
 
     from tools import evaluate as E
     base = {"ext": ".pdf", "by_content": "", "family": "", "split": "test", "folder": "x",
-            "group": "x", "family_group": "unlabelled",
-            "supported": True}
+            "group": "x", "supported": True}
     rows = [dict(base, label="malicious", path="/m/a.pdf", verdict="High", risk=80,
                  reasons="", seconds=1, scan_status="complete"),
             dict(base, label="malicious", path="/m/b.pdf", error="timeout after 5s", seconds=5)]
