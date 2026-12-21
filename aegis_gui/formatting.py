@@ -4,20 +4,16 @@ import os
 import platform
 import subprocess
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from aegis_gui.common import (
-    ACCENT_SOFT,
     AMBER_SOFT,
     MUTED,
     OK,
-    ORANGE,
     RED,
-    RED_SOFT,
     REGISTRY,
-    SEV_HIGH,
-    SEV_MED,
     List,
+    datetime,
     messagebox,
 )
 
@@ -63,37 +59,164 @@ def open_path(path) -> None:
 def mask_key(value: str) -> str:
     value = (value or "").strip()
     if not value:
-        return "not configured"
+        return "Not set"
     if len(value) <= 10:
-        return "configured"
+        return "Set"
     return f"{value[:3]}…{value[-4:]}"
 
 
-def severity_color(score: float, malicious: bool) -> str:
-    if malicious or score >= SEV_HIGH:
-        return RED_SOFT
-    if score >= SEV_MED:
-        return AMBER_SOFT
-    return OK
+# The colour of each state a file, a check or the whole computer can be in.
+STATE_COLOURS = {"danger": RED, "warning": AMBER_SOFT, "ok": OK, "none": MUTED}
 
 
-def severity_bar(score: float) -> str:
-    filled = max(0, min(10, int(score + 0.5)))
-    return "█" * filled + "─" * (10 - filled) + f"  {score:.1f}"
+def result_state(result: dict) -> str:
+    """'danger', 'warning' or 'ok': the sign and the dot of a result. A clean file that
+    was not checked completely is a warning."""
+    verdict = result_verdict(result)
+    if verdict in ("High", "Critical"):
+        return "danger"
+    complete = (result.get("scan_status") or "complete") == "complete"
+    return "ok" if verdict == "Clean" and complete else "warning"
 
 
-# Verdict bands mirror detectors/scoring.py. Colours map band -> palette.
-VERDICT_COLORS = {
-    "Critical": RED,
-    "High": ORANGE,
-    "Medium": AMBER_SOFT,
-    "Low": ACCENT_SOFT,
-    "Clean": MUTED,
-}
+# --- The Overview page --------------------------------------------------------------
+
+def count(n: int, thing: str) -> str:
+    """'1 file', '3 files'."""
+    return f"{n:,} {thing}" + ("" if n == 1 else "s")
 
 
-def verdict_color(verdict: str) -> str:
-    return VERDICT_COLORS.get(verdict, ACCENT_SOFT)
+def _still_there(result: dict, in_place: Callable[[str], bool]) -> bool:
+    """False when the file was moved to quarantine or has left its folder since."""
+    if (result.get("quarantine") or {}).get("original_removed"):
+        return False
+    path = result.get("file_path")
+    return local_folder(path) is None or in_place(str(path))     # a mailbox has no folder
+
+
+def overview_headline(results: Sequence[dict], in_place: Callable[[str], bool] = os.path.exists,
+                      canary_report: Any = None, scanned: bool = False,
+                      problem: str = "") -> Tuple[str, str]:
+    """(state, sentence) at the top of the Overview page. The state is 'danger',
+    'warning', 'ok' or 'none'. It reports what the last scan found; it never says that
+    the computer is protected, which no scan can promise. `problem` is what kept that
+    scan from checking every file: then it never reads as "No threats found"."""
+    if canary_report is not None and canary_report.triggered:
+        return "danger", "Ransomware may be running on this computer"
+    if not results and not problem:
+        return "none", ("The last scan found no files to check" if scanned
+                        else "No scan has been run yet")
+    dangerous = [r for r in results if result_verdict(r) in ("High", "Critical")]
+    suspicious = [r for r in results if result_verdict(r) in ("Low", "Medium")]
+    for state, kind, found in (("danger", "dangerous", dangerous),
+                               ("warning", "suspicious", suspicious)):
+        left = sum(1 for r in found if _still_there(r, in_place))
+        if left:
+            return state, f"{count(left, f'{kind} file')} found"
+    if problem:
+        return "warning", problem
+    found = dangerous + suspicious
+    partial = sum(1 for r in results if (r.get("scan_status") or "complete") != "complete")
+    if partial:
+        return "warning", (f"No threats {'left' if found else 'found'}, but {count(partial, 'file')} "
+                           f"{'was' if partial == 1 else 'were'} not fully checked")
+    held = sum(1 for r in found if (r.get("quarantine") or {}).get("original_removed"))
+    if held:
+        kind = "dangerous" if dangerous else "suspicious"
+        return "ok", (f"{count(held, f'{kind} file')} "
+                      + ("was found and is" if held == 1 else "were found and are") + " in quarantine")
+    return "ok", "No threats left from the last scan" if found else "No threats found"
+
+
+def size_text(size: Any) -> str:
+    """'812 bytes', '35.8 KB', '1.2 MB'."""
+    size = float(size or 0)
+    if size < 1024:
+        return count(int(size), "byte")
+    return f"{size / 1024:,.1f} KB" if size < 1024 * 1024 else f"{size / 1024 / 1024:,.1f} MB"
+
+
+def short_path(path: str, limit: int = 78) -> str:
+    """A long path with its middle left out: the drive and the file name stay."""
+    if len(path) <= limit:
+        return path
+    tail = limit * 2 // 3
+    return f"{path[:limit - tail - 1]}…{path[-tail:]}"
+
+
+def shorten(text: str, room: int, measure: Callable[[str], int], tail: int = 0) -> str:
+    """`text` with "…" for the part that is wider than `room` (`measure` gives a width).
+    The last `tail` characters stay: they show what a file "report.pdf.exe" really is."""
+    if measure(text) <= room:
+        return text
+    cut = max(0, len(text) - tail)
+    head, end = text[:cut], text[cut:]
+    while head and measure(f"{head}…{end}") > room:
+        head = head[:-1]
+    return f"{head.rstrip()}…{end}"
+
+
+def when_text(then: datetime, now: Optional[datetime] = None) -> str:
+    """'today at 09:05', 'yesterday at 18:02', '14 December at 09:05'."""
+    now = now or datetime.now()
+    days = (now.date() - then.date()).days
+    day = {0: "today", 1: "yesterday"}.get(days) or (
+        f"{then.day} {then:%B}" + ("" if then.year == now.year else f" {then.year}"))
+    return f"{day} at {then:%H:%M}"
+
+
+class Step(NamedTuple):
+    """Something the user still has to do, and the page where it is done."""
+    title: str
+    text: str
+    button: str
+    page: str
+
+
+def setup_steps(folders: int, decoys: int, problems: int) -> List[Step]:
+    """What is worth doing now, the most important first. Services that are optional
+    (VirusTotal, the language model, the malware list) are not nagged about here."""
+    steps = []
+    if not folders:
+        steps.append(Step("No folders chosen", "Choose the folders to scan.", "Choose", "scan"))
+    if problems:
+        steps.append(Step(f"{count(problems, 'check')} cannot run on this computer",
+                          "Scans are marked partial until this is fixed.", "Show", "settings"))
+    if not decoys:
+        steps.append(Step("Decoy files are not set up",
+                          "They raise the alarm when ransomware starts changing your files.",
+                          "Set up", "protection"))
+    return steps
+
+
+# --- The Scan page ------------------------------------------------------------------
+
+class TypeGroup(NamedTuple):
+    title: str
+    text: str
+    extensions: Tuple[str, ...]
+
+
+_TYPE_GROUPS = (
+    ("Documents", "PDF, Word, Excel, PowerPoint, OneNote",
+     ".pdf .docx .doc .docm .dotm .dot .rtf .xlsx .xlsm .xls .xlsb .xltm .xlam .xlm .pptx .pptm "
+     ".ppt .potm .ppam .ppsm .one"),
+    ("E-mail and web pages", "Saved messages, HTML and SVG", ".eml .msg .html .htm .svg"),
+    ("Programs and scripts", "Windows programs, installers, PowerShell, JavaScript",
+     ".exe .dll .scr .cpl .sys .msi .xll .chm .js .jse .vbs .vbe .wsf .hta .ps1 .bat .cmd"),
+    ("Archives and disk images", "The files inside are checked too",
+     ".zip .7z .rar .tar .tgz .gz .iso .img .dmg .pkg .mpkg"),
+    ("Pictures", "Checked for QR codes and hidden data", ".jpg .jpeg .png .gif .bmp .webp"))
+
+
+def file_type_groups(extensions: Sequence[str]) -> List[TypeGroup]:
+    """The supported file types in groups a person can choose from. A type that is in
+    no group yet is offered under "Other files"."""
+    groups = [TypeGroup(title, text, tuple(e for e in names.split() if e in extensions))
+              for title, text, names in _TYPE_GROUPS]
+    known = {e for g in groups for e in g.extensions}
+    other = tuple(e for e in extensions if e not in known)
+    return groups + ([TypeGroup("Other files", "", other)] if other else [])
 
 
 def result_verdict(result: dict) -> str:
@@ -121,12 +244,12 @@ def verdict_text(result: dict) -> str:
     return verdict if status == "complete" else f"{verdict} ({status} scan)"
 
 
-def first_gap(result: dict) -> str:
-    """The first reason a scan is not complete ('' when it is)."""
-    reasons = result.get("incomplete_reasons") or []
-    if (result.get("scan_status") or "complete") == "complete" or not reasons:
-        return ""
-    return f"not fully inspected: {reasons[0].get('reason', '')}"
+def gap_text(result: dict) -> str:
+    """The checks that could not look at everything ('' when the scan is complete); the
+    result window says why (gap_rows)."""
+    names = dict.fromkeys(CHECK_NAMES.get(layer, layer or "a part of the file")
+                          for layer, _reason, _where in gap_rows(result))
+    return f"not fully checked: {', '.join(names)}" if names else ""
 
 
 def gap_rows(result: dict, limit: int = 20) -> list:
@@ -193,6 +316,46 @@ def diagnostic_rows(states: dict, warnings=()) -> list:
     return sorted(rows, key=lambda r: order[r[0]])
 
 
+# Every detection layer (engine/layers.py) as people know it, for the Settings page.
+CHECK_NAMES = {
+    "hashes": "File fingerprints", "allowlist": "Files you trust",
+    "local-db": "Known malware list", "fuzzy": "Files like known malware",
+    "macro": "Office macros", "yara": "YARA rules", "integrity": "Disguised or encrypted files",
+    "elf": "Linux programs", "pe": "Windows programs", "script": "Scripts",
+    "mail": "E-mail senders, links and attachments",
+    "prompt-guard": "Hidden text and orders to an AI", "relationships": "Links in Office files",
+    "qr": "QR codes", "archive": "Files inside archives", "web": "Web pages",
+    "embedded": "Files inside documents", "emulation": "Running scripts in an emulator",
+    "ml": "Statistical check", "llm": "Language model", "virustotal": "VirusTotal",
+    "sandbox": "Sandbox"}
+
+
+def llm_text(backend: Any) -> str:
+    """Which language model reads the documents, and whether their text leaves this
+    computer (L-C6: asked of the backend, not guessed from its class); '' when none does."""
+    if backend is None or not backend.available:
+        return ""
+    model = getattr(backend, "model", "") or backend.name
+    return f"{model}, on this computer" if backend.is_local else \
+        f"{model}, in the cloud: the text of your documents leaves this computer"
+
+
+def check_rows(states: Mapping[str, Mapping[str, Any]], llm_backend: Any = None
+               ) -> List[Tuple[str, str, str]]:
+    """(name, detail, state in a word) of every check, in the order they run."""
+    from engine.capabilities import DISABLED, DOWN
+    rows = []
+    for name, st in states.items():
+        detail = str(st.get("detail") or "")
+        word = {DOWN: "Cannot run", DISABLED: "Off"}.get(str(st.get("state")), "Ready")
+        if name == "llm" and word == "Ready":
+            detail = llm_text(llm_backend) or detail
+        if name == "local-db" and detail.startswith("0 "):    # it runs, and can find nothing
+            word, detail = "Empty", "Import a list on the Known malware page."
+        rows.append((CHECK_NAMES.get(name, name), detail, word))
+    return rows
+
+
 def diagnostics_text(rows: list, version: str, system: str) -> str:
     """The copyable report (no paths, keys or file names)."""
     lines = [f"Aegis Sentinel {version} on {system}"]
@@ -205,15 +368,6 @@ def result_risk(result: dict) -> int:
     if "risk_score" in result and result.get("risk_score") is not None:
         return int(result.get("risk_score") or 0)
     return int(round(float(result.get("severity_score", 0) or 0) * 10))
-
-
-def risk_bar(risk: int) -> str:
-    filled = max(0, min(10, int(round(risk / 10.0))))
-    return "█" * filled + "─" * (10 - filled) + f"  {risk}/100"
-
-
-# Plain-language names for the scoring indicators (detectors/scoring.py).
-# Short labels for indicators come from the registry (detectors/indicators.yaml).
 
 
 def top_reasons(result: dict, limit: int = 2) -> str:

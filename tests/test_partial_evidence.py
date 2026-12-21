@@ -24,7 +24,7 @@ from types import SimpleNamespace
 import pytest
 
 import RansomwareScanner as RS
-from aegis_gui.formatting import first_gap, gap_rows, verdict_text
+from aegis_gui.formatting import gap_rows, gap_text, verdict_text
 from core.outputs import alert_payload
 from detectors import prompt_guard as PG
 from detectors.prompt_guard import DEFUSEDXML_AVAILABLE, PromptGuard
@@ -256,7 +256,8 @@ def test_partial_in_the_cli_output(tmp_path, partial_result, capsys):
 def test_partial_in_the_gui_labels(partial_result):
     _, r = partial_result
     assert verdict_text(r) == f"{r['verdict']} (partial scan)"
-    assert first_gap(r).startswith("not fully inspected: 1 relationship part(s) over 2 MiB")
+    assert gap_text(r) == "not fully checked: Links in Office files"
+    assert r["incomplete_reasons"][0]["reason"].startswith("1 relationship part(s) over 2 MiB")
     assert ("relationships", r["incomplete_reasons"][0]["reason"], "") in gap_rows(r)
 
 
@@ -388,9 +389,9 @@ def test_oversized_part_in_the_cli_output(oversized_clean, capsys):
 def test_oversized_part_in_the_gui_labels(oversized_clean):
     _, r = oversized_clean
     assert verdict_text(r) == f"{r['verdict']} (partial scan)"
-    assert first_gap(r) == ("not fully inspected: 1 XML part(s) over 20 MiB not checked for "
-                            "hidden content: word/footer1.xml")
-    assert gap_rows(r) == [("prompt-guard", r["incomplete_reasons"][0]["reason"], "")]
+    assert gap_text(r) == "not fully checked: Hidden text and orders to an AI"
+    assert gap_rows(r) == [("prompt-guard", "1 XML part(s) over 20 MiB not checked for hidden "
+                                            "content: word/footer1.xml", "")]
 
 
 def test_oversized_part_result_matches_the_schema(oversized_clean):

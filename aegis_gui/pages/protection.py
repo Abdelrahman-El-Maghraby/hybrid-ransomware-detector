@@ -1,212 +1,184 @@
-"""Protection page: canaries, automatic quarantine, vault."""
+"""Protection page: decoy files, the quarantine and its key, saved answers."""
 
 import os
+from typing import Any
 
 from aegis_gui.common import (
-    ACCENT,
-    ACCENT_HOVER,
-    ACCENT_SOFT,
     AMBER_SOFT,
-    BG,
-    BLUE,
-    BORDER_2,
     ENV_FILE,
     MUTED,
-    ON_ACCENT,
-    PANEL_2,
+    OK,
+    PANEL,
     RED,
     RS,
-    TEXT,
     ctk,
+    datetime,
     filedialog,
     messagebox,
     set_key,
 )
+from aegis_gui.formatting import count, when_text
 from aegis_gui.pages.base import BasePage
-from aegis_gui.widgets import SecretDialog, Section
+from aegis_gui.widgets import (
+    Group,
+    SecretDialog,
+    choice,
+    fit_wrapped_labels,
+    primary_button,
+    quiet_button,
+)
 
 AUTO_QUARANTINE_CHOICES = {"Off": "", "High and above": "high", "Critical only": "critical"}
 
 
 class ProtectionPage(BasePage):
-    """Canary tripwires, the encrypted quarantine vault, and the result cache."""
+    """Decoy files (canaries), the encrypted quarantine, and the result cache."""
 
-    def __init__(self, app):
-        super().__init__(app)
-        outer = ctk.CTkScrollableFrame(self, fg_color="transparent")
-        outer.pack(fill="both", expand=True)
-        ctk.CTkLabel(outer, text="Protection", font=app.font_h1, text_color=TEXT,
-                     anchor="w").pack(fill="x")
-        ctk.CTkLabel(outer, text="Rapid containment & damage-mitigation tripwires, and an "
-                                 "encrypted vault for anything you quarantine.",
-                     font=app.font_small, text_color=MUTED, anchor="w").pack(fill="x")
+    def __init__(self, app: Any) -> None:
+        super().__init__(app, "Protection", scroll=True)
+        self._build_decoys()
+        self._build_quarantine()
+        self._build_cache()
 
-        # -- canaries -------------------------------------------------------------
-        sec = Section(outer, "Canary tripwires - rapid containment & damage mitigation", app)
-        sec.pack(fill="x", pady=(14, 0))
+    def _build_decoys(self) -> None:
+        app = self.app
         minutes = int(app.scanner.config.get("canary_check_minutes", 5))
-        ctk.CTkLabel(sec.body,
-                     text="Decoy documents (named !000_…) planted in your monitored folders. "
-                          "Nobody should ever open or change them: if one is deleted, "
-                          "rewritten, renamed or encrypted, ransomware is most likely running "
-                          "right now. "
-                          + ("They are watched in real time, and also checked every "
-                             f"{minutes} minute(s), " if RS.WATCHDOG_AVAILABLE else
-                             f"They are checked every {minutes} minute(s) (install "
-                             "'watchdog' for real-time watching) ")
-                          + "while this window is open, and by the background scanner "
-                            "(--background). A tripwire fires after encryption has started: "
-                            "it limits the damage (CANARY_RESPONSE can suspend the writing "
-                            "process, lock folders and cut the network) but it is not "
-                            "kernel-level EDR prevention.",
-                     font=app.font_small, text_color=MUTED, anchor="w", wraplength=720,
-                     justify="left").pack(fill="x", padx=14, pady=(12, 4))
-        self.canary_status = ctk.CTkLabel(sec.body, text="", font=app.font_bold, anchor="w",
-                                          wraplength=720, justify="left")
-        self.canary_status.pack(fill="x", padx=14, pady=(2, 6))
-        row = ctk.CTkFrame(sec.body, fg_color="transparent")
-        row.pack(fill="x", padx=14, pady=(0, 6))
-        ctk.CTkButton(row, text="Deploy to monitored folders", height=32, fg_color=ACCENT,
-                      hover_color=ACCENT_HOVER, text_color=ON_ACCENT, font=app.font_bold,
-                      command=self._deploy).pack(side="left")
-        ctk.CTkButton(row, text="Verify now", height=32, font=app.font_ui,
-                      fg_color="transparent", hover_color=PANEL_2, border_width=1,
-                      border_color=BORDER_2, text_color=TEXT,
-                      command=app.check_canaries_now).pack(side="left", padx=10)
-        ctk.CTkButton(row, text="Remove canaries", height=32, font=app.font_ui,
-                      fg_color="transparent", hover_color=PANEL_2, border_width=1,
-                      border_color=BORDER_2, text_color=MUTED,
-                      command=self._remove).pack(side="left")
-        self.canary_list = ctk.CTkTextbox(sec.body, height=96, fg_color=BG, text_color=MUTED,
-                                          font=app.font_mono_small, wrap="none",
-                                          border_width=0)
-        self.canary_list.pack(fill="x", padx=14, pady=(4, 12))
+        watched = (f"They are watched all the time, and checked every {count(minutes, 'minute')},"
+                   if RS.WATCHDOG_AVAILABLE else
+                   f"They are checked every {count(minutes, 'minute')} (install 'watchdog' to "
+                   "watch them all the time)")
+        # The limits stay on the page: an alarm is not prevention.
+        group = Group(self.body, app, "Decoy files",
+                      "Documents named !000_… in the folders you scan. Nobody should open or "
+                      "change them: when one changes, ransomware is probably running right now. "
+                      f"{watched} while this window is open and by the background scanner. The "
+                      "alarm comes after encryption has started, so it limits the damage; it does "
+                      "not stop an attack from starting. The CANARY_RESPONSE setting can also "
+                      "suspend the program, lock folders or cut the network.")
+        self.canary_row = group.rows.add("Decoy files")
+        self.deploy_button = primary_button(self.canary_row.right, text="Set up",
+                                            command=self._deploy)
+        self.check_button = quiet_button(self.canary_row.right, text="Check now",
+                                         command=app.check_canaries_now)
+        self.canary_fold = group.rows.fold(self.canary_row, "Manage")
+        self.canary_list = self.canary_fold.add_widget(
+            lambda master: ctk.CTkTextbox(master, height=110, fg_color=PANEL, text_color=MUTED,
+                                          font=app.font_mono_small, wrap="none", border_width=0))
+        row = self.canary_fold.add("All decoy files", "Add them to folders you chose later, or "
+                                                      "delete every one.")
+        quiet_button(row.right, text="Add missing", command=self._deploy).pack(side="left")
+        quiet_button(row.right, text="Remove all", text_color=RED,
+                     command=self._remove).pack(side="left", padx=(8, 0))
 
-        # -- quarantine -------------------------------------------------------------
-        sec = Section(outer, "Quarantine vault", app)
-        sec.pack(fill="x", pady=(14, 0))
-        ctk.CTkLabel(sec.body,
-                     text="Quarantined files are encrypted with AES-256-GCM (per-file keys, "
-                          "authenticated chunks) and removed from their folder only after the "
-                          "encrypted copy has been verified. Restore puts the original back.",
-                     font=app.font_small, text_color=MUTED, anchor="w", wraplength=720,
-                     justify="left").pack(fill="x", padx=14, pady=(12, 6))
-        auto_row = ctk.CTkFrame(sec.body, fg_color="transparent")
-        auto_row.pack(fill="x", padx=14, pady=(0, 8))
-        ctk.CTkLabel(auto_row, text="Quarantine automatically after a scan:",
-                     font=app.font_ui, text_color=TEXT).pack(side="left")
+    def _build_quarantine(self) -> None:
+        app = self.app
+        rows = Group(self.body, app, "Quarantine",
+                     "A file in quarantine is encrypted (AES-256-GCM) and cannot run. It leaves its "
+                     "folder only after the encrypted copy has been checked.").rows
+        row = rows.add("Quarantine files after a scan", "Which files are moved without asking you.")
         current = str(app.scanner.config.get("auto_quarantine") or "")
         label = next((k for k, v in AUTO_QUARANTINE_CHOICES.items() if v == current), "Off")
         self.auto_var = ctk.StringVar(value=label)
-        ctk.CTkSegmentedButton(auto_row, values=list(AUTO_QUARANTINE_CHOICES),
-                               variable=self.auto_var, command=self._auto_changed,
-                               selected_color=ACCENT, selected_hover_color=ACCENT_HOVER,
-                               font=app.font_small).pack(side="left", padx=10)
-        key_row = ctk.CTkFrame(sec.body, fg_color="transparent")
-        key_row.pack(fill="x", padx=14, pady=(0, 6))
-        ctk.CTkLabel(key_row, text="Vault key:", font=app.font_ui,
-                     text_color=TEXT).pack(side="left")
-        for text, command in (("Export key backup…", self._export_key),
-                              ("Import key backup…", self._import_key)):
-            ctk.CTkButton(key_row, text=text, width=150, height=28, font=app.font_small,
-                          fg_color="transparent", hover_color=PANEL_2, border_width=1,
-                          border_color=BORDER_2, text_color=TEXT,
-                          command=command).pack(side="left", padx=(10, 0))
-        self.key_label = ctk.CTkLabel(sec.body, text="Without the key, quarantined files "
-                                      "cannot be restored on another machine or after a "
-                                      "reinstall: keep a backup.", font=app.font_small,
-                                      text_color=MUTED, anchor="w", wraplength=720,
-                                      justify="left")
-        self.key_label.pack(fill="x", padx=14, pady=(0, 6))
-        self.vault_rows = ctk.CTkFrame(sec.body, fg_color="transparent")
-        self.vault_rows.pack(fill="x", padx=10, pady=(2, 12))
+        choice(row.right, app, list(AUTO_QUARANTINE_CHOICES), self.auto_var,
+               self._auto_changed).pack()
+        self.key_row = rows.add("Quarantine key", "Without it, files in quarantine cannot be "
+                                                    "restored on another computer or after a "
+                                                    "reinstall. Keep a backup.")
+        quiet_button(self.key_row.right, text="Back up…",
+                     command=self._export_key).pack(side="left")
+        quiet_button(self.key_row.right, text="Restore key…",
+                     command=self._import_key).pack(side="left", padx=(8, 0))
+        self.vault = Group(self.body, app, "Files in quarantine")
 
-        # -- cache ------------------------------------------------------------------
-        sec = Section(outer, "Result cache", app)
-        sec.pack(fill="x", pady=(14, 24))
-        crow = ctk.CTkFrame(sec.body, fg_color="transparent")
-        crow.pack(fill="x", padx=14, pady=12)
-        self.cache_label = ctk.CTkLabel(crow, text="", font=app.font_small, text_color=MUTED,
-                                        anchor="w", justify="left", wraplength=560)
-        self.cache_label.pack(side="left", fill="x", expand=True)
-        ctk.CTkButton(crow, text="Clear cache", width=110, height=30, font=app.font_small,
-                      fg_color="transparent", hover_color=PANEL_2, border_width=1,
-                      border_color=BORDER_2, text_color=TEXT,
-                      command=self._clear_cache).pack(side="right")
+    def _build_cache(self) -> None:
+        self.cache_row = Group(self.body, self.app, "Saved answers").rows.add("")
+        self.clear_button = quiet_button(self.cache_row.right, text="Clear",
+                                         command=self._clear_cache)
+        self.clear_button.pack()
 
     # -- refresh -------------------------------------------------------------------
-    def on_show(self):
+    def on_show(self) -> None:
         self._refresh_canaries()
         self._refresh_vault()
         self._refresh_cache()
 
-    def _refresh_canaries(self):
+    def _refresh_canaries(self) -> None:
         entries = self.app.scanner.canaries.entries()
         report = self.app.last_canary_report
-        if not entries:
-            text, color = "No canaries deployed yet.", AMBER_SOFT
-        elif report is not None and report.triggered:
-            text, color = report.summary(), RED
+        alarm = bool(entries and report is not None and report.triggered)
+        title = f"{count(len(entries), 'decoy file')} in place" if entries else "Not set up"
+        if alarm:
+            title, text, colour = "A decoy file was changed", report.summary(), RED
+        elif not entries:
+            text, colour = "They raise the alarm when ransomware starts changing your files.", MUTED
         elif report is not None:
-            text = f"{len(entries)} canaries armed — last check {report.checked_at}: all intact."
-            color = ACCENT_SOFT
+            text, colour = f"None was changed. Last check: {self._checked_at(report)}", OK
         else:
-            text, color = f"{len(entries)} canaries armed — first check pending.", ACCENT_SOFT
-        self.canary_status.configure(text=text, text_color=color)
+            text, colour = "The first check has not run yet.", MUTED
+        self.canary_row.title.configure(text=title)
+        self.canary_row.say(text, colour)
+        for button in (self.deploy_button, self.check_button, self.canary_fold.button):
+            button.pack_forget()
+        if entries:
+            self.check_button.pack(side="left")
+            self.canary_fold.button.pack(side="left", padx=(8, 0))
+        else:
+            self.canary_fold.close()
+            self.deploy_button.pack(side="left")
+
         lines = [e["path"] for e in entries] or ["—"]
-        if report is not None and report.triggered:
-            lines += [""] + [f"[{f.status}] {f.path}" for f in report.findings]
-        self.canary_list.configure(state="normal")
+        if alarm:
+            lines = [f"[{f.status}] {f.path}" for f in report.findings] + [""] + lines
+        self.canary_list.configure(state="normal", height=min(180, 22 + 15 * len(lines)))
         self.canary_list.delete("1.0", "end")
         self.canary_list.insert("1.0", "\n".join(lines))
         self.canary_list.configure(state="disabled")
 
-    def _refresh_vault(self):
-        for child in self.vault_rows.winfo_children():
-            child.destroy()
+    @staticmethod
+    def _checked_at(report: Any) -> str:
+        try:
+            return when_text(datetime.strptime(report.checked_at, "%Y-%m-%d %H:%M:%S"))
+        except ValueError:
+            return str(report.checked_at)
+
+    def _refresh_vault(self) -> None:
+        rows = self.vault.rows
+        rows.clear()
         try:
             items = self.app.scanner.quarantine_vault.list()
         except Exception as e:
-            ctk.CTkLabel(self.vault_rows, text=f"Unavailable: {e}", font=self.app.font_small,
-                         text_color=AMBER_SOFT, anchor="w").pack(fill="x", padx=4)
+            rows.add("The quarantine cannot be opened").say(str(e), AMBER_SOFT)
             return
         if not items:
-            ctk.CTkLabel(self.vault_rows, text="The vault is empty.", font=self.app.font_small,
-                         text_color=MUTED, anchor="w").pack(fill="x", padx=4, pady=2)
-            return
+            rows.add("Nothing in quarantine")
         for item in items[:100]:
-            row = ctk.CTkFrame(self.vault_rows, fg_color=BG, corner_radius=8)
-            row.pack(fill="x", pady=3)
-            info = ctk.CTkFrame(row, fg_color="transparent")
-            info.pack(side="left", fill="x", expand=True, padx=10, pady=6)
-            extra = item.get("extra") or {}
-            verdict = f"  ·  {extra['verdict']}" if extra.get("verdict") else ""
-            ctk.CTkLabel(info, text=f"{item.get('id')}  ·  {item.get('quarantined_at', '?')}"
-                                    f"{verdict}",
-                         font=self.app.font_mono_small, text_color=TEXT,
-                         anchor="w").pack(fill="x")
-            ctk.CTkLabel(info, text=f"{item.get('original_path', '?')}\n{item.get('reason', '')}",
-                         font=self.app.font_small, text_color=MUTED, anchor="w",
-                         justify="left", wraplength=540).pack(fill="x")
-            ctk.CTkButton(row, text="Delete", width=70, height=28, font=self.app.font_small,
-                          fg_color="transparent", hover_color=PANEL_2, border_width=1,
-                          border_color=BORDER_2, text_color=MUTED,
-                          command=lambda i=item["id"]: self._delete(i)).pack(side="right",
-                                                                            padx=(4, 10))
-            ctk.CTkButton(row, text="Restore", width=80, height=28, font=self.app.font_small,
-                          fg_color="transparent", hover_color=PANEL_2, border_width=1,
-                          border_color=BORDER_2, text_color=BLUE,
-                          command=lambda i=item["id"]: self._restore(i)).pack(side="right")
+            path = str(item.get("original_path") or "?")
+            verdict = (item.get("extra") or {}).get("verdict")
+            row = rows.add(os.path.basename(path) or path, "\n".join(filter(None, [
+                f"{verdict or 'Quarantined'}  ·  {item.get('quarantined_at', '?')}  ·  "
+                f"{item.get('id')}", path, item.get("reason")])))
+            quiet_button(row.right, text="Restore",
+                         command=lambda i=item["id"]: self._restore(i)).pack(side="left")
+            quiet_button(row.right, text="Delete", text_color=RED,
+                         command=lambda i=item["id"]: self._delete(i)).pack(side="left", padx=(8, 0))
+        if len(items) > 100:
+            rows.add(f"{len(items) - 100} more", "The command line lists all of them: "
+                                                 "--list-quarantine")
+        fit_wrapped_labels(rows)
 
-    def _refresh_cache(self):
+    def _refresh_cache(self) -> None:
         cache = self.app.scanner.cache
         if cache is None or not cache.enabled:
-            self.cache_label.configure(text="Cache disabled.")
+            self.cache_row.title.configure(text="Answers are not saved")
+            self.clear_button.pack_forget()
             return
         st = cache.stats()
-        self.cache_label.configure(
-            text=f"{st['entries']} cached VirusTotal/LLM answer(s) "
-                 f"({st['expired']} expired) · {st['hits']} hit(s) this session\n{st['path']}")
+        self.clear_button.configure(state="normal" if st["entries"] else "disabled")
+        self.cache_row.title.configure(
+            text=f"{count(st['entries'], 'answer') if st['entries'] else 'No answers'} from "
+                 "VirusTotal and the language model")
+        self.cache_row.say("An unchanged file is not asked about again."
+                           + (f" {st['expired']} out of date." if st["expired"] else ""))
 
     # -- actions ---------------------------------------------------------------------
     # (the dialogs are attributes so the GUI smoke test can answer them)
@@ -216,10 +188,10 @@ class ProtectionPage(BasePage):
     ask_open_path = staticmethod(lambda: filedialog.askopenfilename(
         title="Choose a quarantine key backup"))
 
-    def ask_secret(self, title: str, prompt: str):
+    def ask_secret(self, title: str, prompt: str) -> Any:
         return SecretDialog.ask(self.app, title, prompt)
 
-    def _export_key(self):
+    def _export_key(self) -> None:
         from aegis_gui.integration import export_key_backup
         path = self.ask_save_path()
         if not path:
@@ -231,10 +203,9 @@ class ProtectionPage(BasePage):
         if again is None:
             return
         message = export_key_backup(self.app.scanner.quarantine_vault, path, first, again)
-        self.key_label.configure(text=message, text_color=ACCENT_SOFT
-                                 if message.startswith("Key backup written") else AMBER_SOFT)
+        self.key_row.say(message, OK if message.startswith("Key backup written") else AMBER_SOFT)
 
-    def _import_key(self):
+    def _import_key(self) -> None:
         from aegis_gui.integration import import_key_backup
         path = self.ask_open_path()
         if not path:
@@ -245,39 +216,38 @@ class ProtectionPage(BasePage):
         vault = self.app.scanner.quarantine_vault
         message = import_key_backup(vault, path, passphrase)
         if "different quarantine key is already installed" in message and messagebox.askyesno(
-                "Replace the vault key?",
+                "Replace the quarantine key?",
                 "A different key is installed. Items it encrypted can only be restored "
                 "with it. Replace it (the current key is kept as a .bak file)?"):
             message = import_key_backup(vault, path, passphrase, replace=True)
-        self.key_label.configure(text=message, text_color=AMBER_SOFT
-                                 if message.startswith("Not imported") else ACCENT_SOFT)
+        self.key_row.say(message, AMBER_SOFT if message.startswith("Not imported") else OK)
         self._refresh_vault()
 
-    def _deploy(self):
+    def _deploy(self) -> None:
         dirs = [d for d in self.app.settings["scan_directories"] if os.path.isdir(d)]
         if not dirs:
-            messagebox.showinfo("No folders", "Add a monitored directory on the Scan page first.")
+            messagebox.showinfo("No folders", "Choose a folder on the Scan page first.")
             return
         created = self.app.scanner.deploy_canaries(dirs)
         self.app.gui_log.info(f"Deployed {len(created)} canary file(s) from GUI.")
-        messagebox.showinfo("Canaries deployed",
-                            f"{len(created)} new canary file(s) planted in {len(dirs)} folder(s).")
+        messagebox.showinfo("Decoy files are set up",
+                            f"{count(len(created), 'new decoy file')} in {count(len(dirs), 'folder')}.")
         self.app.check_canaries_now()
 
-    def _remove(self):
-        if not messagebox.askyesno("Remove canaries", "Delete every canary file this tool planted?"):
+    def _remove(self) -> None:
+        if not messagebox.askyesno("Remove decoy files", "Delete every decoy file this app created?"):
             return
         removal = self.app.scanner.canaries.remove_report()
         self.app.last_canary_report = None
         self.app.gui_log.info(f"Removed {removal.removed} canary file(s) from GUI.")
         if removal.kept or removal.renamed:      # CR-15: never only in the log
-            messagebox.showwarning("Canaries kept", removal.summary())
+            messagebox.showwarning("Decoy files kept", removal.summary())
         self.app.refresh_protection_views()
         self.on_show()
 
-    def _restore(self, item_id: str, confirm: bool = True):
+    def _restore(self, item_id: str, confirm: bool = True) -> None:
         if confirm and not messagebox.askyesno(
-                "Restore file", "Decrypt this item and put it back where it was?\n\n"
+                "Restore file", "Decrypt this file and put it back where it was?\n\n"
                                 "Only do this if you are sure it is a false positive."):
             return
         try:
@@ -291,9 +261,9 @@ class ProtectionPage(BasePage):
         self.app.refresh_protection_views()
         self.on_show()
 
-    def _delete(self, item_id: str, confirm: bool = True):
+    def _delete(self, item_id: str, confirm: bool = True) -> None:
         if confirm and not messagebox.askyesno("Delete permanently",
-                                               "Permanently delete this quarantined item?"):
+                                               "Permanently delete this file from quarantine?"):
             return
         try:
             self.app.scanner.quarantine_vault.delete(item_id)
@@ -303,7 +273,7 @@ class ProtectionPage(BasePage):
         self.app.refresh_protection_views()
         self.on_show()
 
-    def _auto_changed(self, label: str):
+    def _auto_changed(self, label: str) -> None:
         value = AUTO_QUARANTINE_CHOICES.get(label, "")
         try:
             ENV_FILE.touch(exist_ok=True)
@@ -314,7 +284,7 @@ class ProtectionPage(BasePage):
         self.app.scanner.config["auto_quarantine"] = value
         self.app.gui_log.info(f"Automatic quarantine set to: {label}")
 
-    def _clear_cache(self):
+    def _clear_cache(self) -> None:
         if self.app.scanner.cache is not None:
             removed = self.app.scanner.cache.clear()
             self.app.gui_log.info(f"Cleared {removed} cached result(s).")

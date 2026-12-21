@@ -19,6 +19,7 @@ class SettingsStore:
         "file_extensions": None,
         "scan_interval_hours": None,
         "schedule_enabled": True,
+        "appearance": "system",        # or "light" / "dark"
         "diagnostics_seen": False,     # the first-run check has been shown
         "watch_dirs": None,            # folder monitoring (seeded from WATCH_DIRS)
         "monitor_enabled": False,      # monitoring was on when the app closed

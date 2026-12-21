@@ -162,7 +162,8 @@ def test_full_gui_flow(app, tmp_path):
     while not app.last_canary_report.triggered and time.time() < deadline:
         _pump(app, 0.1)
     assert app.last_canary_report.triggered
-    assert dash.card_canary.status_label.cget("text") == "TRIGGERED"
+    assert dash.headline.cget("text") == "Ransomware may be running on this computer"
+    assert page.canary_row.title.cget("text") == "A decoy file was changed"
 
 
 def test_first_run_check_shows_diagnostics_once(app, monkeypatch):
@@ -264,7 +265,7 @@ def test_monitoring_alerts_cloud_and_key_backup(app, tmp_path, monkeypatch):
     finally:
         col.close()
     out.refresh_status()
-    assert out.status_label.cget("text").startswith("Alerts waiting: 0")
+    assert out.status_label.cget("text") == "Nothing"           # nothing waits to be sent
 
     # -- quarantine key backup --------------------------------------------------------
     app.show_page("protection")
@@ -274,9 +275,9 @@ def test_monitoring_alerts_cloud_and_key_backup(app, tmp_path, monkeypatch):
     monkeypatch.setattr(prot, "ask_open_path", lambda: str(backup))
     monkeypatch.setattr(prot, "ask_secret", lambda title, prompt: "a long passphrase")
     prot._export_key()
-    assert backup.exists() and prot.key_label.cget("text").startswith("Key backup written")
+    assert backup.exists() and prot.key_row.text.cget("text").startswith("Key backup written")
     prot._import_key()
-    assert prot.key_label.cget("text").startswith("This key is already installed")
+    assert prot.key_row.text.cget("text").startswith("This key is already installed")
 
 
 def _clipped(root):

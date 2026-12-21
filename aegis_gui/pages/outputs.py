@@ -5,174 +5,139 @@ waiting to be delivered."""
 import threading
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from aegis_gui.common import (
-    ACCENT,
-    ACCENT_HOVER,
-    ACCENT_SOFT,
-    AMBER_SOFT,
-    BG,
-    BORDER_2,
-    ENV_FILE,
-    MUTED,
-    RED,
-    RED_SOFT,
-    TEXT,
-    ctk,
-)
+from aegis_gui.common import AMBER_SOFT, ENV_FILE, MUTED, OK, RED_SOFT, ctk
 from aegis_gui.pages.base import BasePage
-from aegis_gui.widgets import Section, outline_button, primary_button
+from aegis_gui.widgets import (
+    Fold,
+    Group,
+    choice,
+    entry,
+    primary_button,
+    quiet_button,
+    switch,
+    text_label,
+)
 
 VERDICTS = ["Low", "Medium", "High", "Critical"]
-EMAIL_FIELDS = [("SMTP_HOST", "SMTP server"), ("SMTP_PORT", "Port"),
+EMAIL_FIELDS = [("SMTP_HOST", "Mail server"), ("SMTP_PORT", "Port"),
                 ("SMTP_USER", "User name"), ("ALERT_EMAIL_FROM", "From"),
                 ("ALERT_EMAIL_TO", "To (comma-separated)")]
-SIEM_FIELDS = [("SIEM_URL", "URL (tls://, tcp://, udp://)"),
+SIEM_FIELDS = [("SIEM_URL", "Address (tls://, tcp://, udp://)"),
                ("SIEM_SYSLOG_FACILITY", "Syslog facility"),
                ("SIEM_CA_FILE", "CA file (optional)"),
                ("SIEM_CLIENT_CERT", "Client certificate (optional)"),
                ("SIEM_CLIENT_KEY", "Client key file (optional)")]
-CLOUD_FIELDS = [("CLOUD_ENDPOINT", "Endpoint (https://)"), ("CLOUD_REGION", "Region"),
+CLOUD_FIELDS = [("CLOUD_ENDPOINT", "Address (https://)"), ("CLOUD_REGION", "Region"),
                 ("CLOUD_BUCKET", "Bucket"), ("CLOUD_PREFIX", "Prefix"),
-                ("CLOUD_ACCESS_KEY_ID", "Access key id"),
+                ("CLOUD_ACCESS_KEY_ID", "Access key ID"),
                 ("CLOUD_CA_BUNDLE", "CA bundle (optional)")]
 
 
 class OutputsPage(BasePage):
     def __init__(self, app: Any) -> None:
-        super().__init__(app)
+        super().__init__(app, "Alerts & cloud", scroll=True)
         from aegis_gui.integration import FIELDS
         self._fields = FIELDS
         self.entries: Dict[str, Any] = {}
         self.secret_entries: Dict[str, Any] = {}
         cfg = app.scanner.config
-        outer = ctk.CTkScrollableFrame(self, fg_color="transparent")
-        outer.pack(fill="both", expand=True)
-        ctk.CTkLabel(outer, text="Alerts & cloud", font=app.font_h1, text_color=TEXT,
-                     anchor="w").pack(fill="x")
 
-        # -- e-mail -------------------------------------------------------------------
-        sec = Section(outer, "E-mail alerts", app)
-        sec.pack(fill="x", pady=(14, 0))
-        self._note(sec, "Metadata only - verdict, hash, file name and reason codes, never file "
-                        "content - over TLS with certificate verification. The password is "
-                        "kept in the OS keyring.")
+        self.alerts = Group(self.body, app, "Tell me when a dangerous file is found",
+                            "An alert holds the result, the file name and its fingerprint, never "
+                            "what is in the file. Passwords are kept in the computer's keyring.").rows
+        self._build_email(cfg)
+        self._build_webhook(cfg)
+        self._build_siem(cfg)
+        self.storage = Group(self.body, app, "Keep reports in the cloud",
+                             "Off unless you switch it on. File paths, file names, user names and "
+                             "computer names are removed first. How long they are kept is set at the "
+                             "bucket (90 days is a good value), and an upload does not prove that a "
+                             "report was never changed. See docs/DATA_POLICY.md.").rows
+        self._build_cloud(cfg)
+
+        rows = Group(self.body, app, "Waiting to be sent").rows
+        self.status_label = rows.add_widget(lambda master: text_label(master, app))
+
+    # -- the four channels -------------------------------------------------------------
+    def _build_email(self, cfg: Mapping[str, Any]) -> None:
+        self.email_row = self.alerts.add("E-mail")
+        form = self.alerts.fold(self.email_row, "Set up")
         for name, label in EMAIL_FIELDS:
-            self._entry(sec, name, label, cfg)
-        self._choice(sec, "SMTP_SECURITY", "Encryption", ["tls", "starttls"],
+            self._entry(form, name, label, cfg)
+        self._secret(form, "SMTP_PASSWORD", "Password", cfg.get("smtp_password"))
+        self._choice(form, "SMTP_SECURITY", "Encryption", ["tls", "starttls"],
                      str(cfg.get("smtp_security") or "tls"))
-        self._choice(sec, "ALERT_EMAIL_MIN_VERDICT", "Alert from", VERDICTS,
+        self._choice(form, "ALERT_EMAIL_MIN_VERDICT", "Send from this result up", VERDICTS,
                      str(cfg.get("alert_email_min_verdict") or "High"))
-        self._secret(sec, "SMTP_PASSWORD", "Password", cfg.get("smtp_password"))
-        self.email_label = self._buttons(sec, [("Save", self._save_email),
-                                               ("Send test e-mail", self._test_email)])
+        self.email_label = self._buttons(form, self._save_email, "Send a test", self._test_email)
 
-        # -- webhook ------------------------------------------------------------------
-        sec = Section(outer, "Webhook alerts", app)
-        sec.pack(fill="x", pady=(14, 0))
-        self._entry(sec, "WEBHOOK_URL", "URL", cfg)
-        self._choice(sec, "WEBHOOK_MIN_VERDICT", "Alert from", VERDICTS,
+    def _build_webhook(self, cfg: Mapping[str, Any]) -> None:
+        self.webhook_row = self.alerts.add("Webhook")
+        form = self.alerts.fold(self.webhook_row, "Set up")
+        self._entry(form, "WEBHOOK_URL", "Address", cfg)
+        self._secret(form, "WEBHOOK_SECRET", "Signing secret", cfg.get("webhook_secret"))
+        self._choice(form, "WEBHOOK_MIN_VERDICT", "Send from this result up", VERDICTS,
                      str(cfg.get("webhook_min_verdict") or "High"))
-        self._secret(sec, "WEBHOOK_SECRET", "Signing secret", cfg.get("webhook_secret"))
-        self.webhook_label = self._buttons(sec, [("Save", self._save_webhook)])
+        self.webhook_label = self._buttons(form, self._save_webhook)
 
-        # -- SIEM ---------------------------------------------------------------------
-        sec = Section(outer, "SIEM export (syslog)", app)
-        sec.pack(fill="x", pady=(14, 0))
-        self._note(sec, "Each alert as one syslog message, ECS JSON or CEF - metadata only. "
-                        "Prefer tls://; udp:// is unencrypted and nothing confirms an alert "
-                        "arrived. See docs/SIEM.md.")
+    def _build_siem(self, cfg: Mapping[str, Any]) -> None:
+        self.siem_row = self.alerts.add("SIEM (syslog)")
+        form = self.alerts.fold(self.siem_row, "Set up")
+        form.add("Prefer tls://", "udp:// is not encrypted, and nothing confirms that an alert "
+                                  "arrived. See docs/SIEM.md.")
         for name, label in SIEM_FIELDS:
-            self._entry(sec, name, label, cfg)
-        self._choice(sec, "SIEM_FORMAT", "Format", ["ecs", "cef"],
+            self._entry(form, name, label, cfg)
+        self._choice(form, "SIEM_FORMAT", "Format", ["ecs", "cef"],
                      str(cfg.get("siem_format") or "ecs"))
-        self._choice(sec, "SIEM_MIN_VERDICT", "Alert from", VERDICTS,
+        self._choice(form, "SIEM_MIN_VERDICT", "Send from this result up", VERDICTS,
                      str(cfg.get("siem_min_verdict") or "Medium"))
-        self.siem_label = self._buttons(sec, [("Save", self._save_siem),
-                                              ("Send test alert", self._test_siem)])
+        self.siem_label = self._buttons(form, self._save_siem, "Send a test", self._test_siem)
 
-        # -- cloud --------------------------------------------------------------------
-        sec = Section(outer, "Cloud storage of reports and logs (optional)", app)
-        sec.pack(fill="x", pady=(14, 0))
-        self._note(sec, "Off by default. Uploads a redacted view - no paths, file names, user "
-                        "or host names, no free text - to one S3-compatible bucket over HTTPS. "
-                        "Retention is the bucket's lifecycle rule (90 days recommended); uploads "
-                        "are not tamper-evident. See docs/DATA_POLICY.md.")
+    def _build_cloud(self, cfg: Mapping[str, Any]) -> None:
+        self.cloud_row = self.storage.add("Cloud storage")
+        form = self.storage.fold(self.cloud_row, "Set up")
         self.cloud_var = ctk.BooleanVar(value=bool(cfg.get("cloud_upload")))
-        ctk.CTkSwitch(sec.body, text="Upload reports and logs", variable=self.cloud_var,
-                      font=app.font_ui, text_color=TEXT, progress_color=ACCENT,
-                      button_color=TEXT, fg_color=BORDER_2).pack(anchor="w", padx=14, pady=4)
+        switch(form.add("Upload reports and logs", "To one S3-compatible bucket, over HTTPS").right,
+               self.cloud_var).pack()
         for name, label in CLOUD_FIELDS:
-            self._entry(sec, name, label, cfg)
-        self._secret(sec, "CLOUD_SECRET_ACCESS_KEY", "Secret access key",
+            self._entry(form, name, label, cfg)
+        self._secret(form, "CLOUD_SECRET_ACCESS_KEY", "Secret access key",
                      cfg.get("cloud_secret_access_key"))
         self.full_var = ctk.BooleanVar(value=bool(cfg.get("cloud_upload_full")))
-        ctk.CTkSwitch(sec.body, text="Full detail: also upload paths and file names "
-                                     "(recorded in every upload)",
-                      variable=self.full_var, font=app.font_ui, text_color=TEXT,
-                      progress_color=RED, button_color=TEXT,
-                      fg_color=BORDER_2).pack(anchor="w", padx=14, pady=4)
-        self.cloud_label = self._buttons(sec, [("Save", self._save_cloud),
-                                               ("Test upload", self._test_upload)])
-
-        # -- status -------------------------------------------------------------------
-        sec = Section(outer, "Delivery status", app)
-        sec.pack(fill="x", pady=(14, 24))
-        self.status_label = ctk.CTkLabel(sec.body, text="", font=app.font_mono_small,
-                                         text_color=MUTED, anchor="w", justify="left")
-        self.status_label.pack(fill="x", padx=14, pady=12)
+        switch(form.add("Also upload file paths and names", "Less private. Every upload records "
+                                                            "that this was on.").right,
+               self.full_var).pack()
+        self.cloud_label = self._buttons(form, self._save_cloud, "Test upload", self._test_upload)
 
     # -- building blocks ---------------------------------------------------------------
-    def _note(self, sec: Section, text: str) -> None:
-        ctk.CTkLabel(sec.body, text=text, font=self.app.font_small, text_color=MUTED,
-                     anchor="w", wraplength=720, justify="left").pack(fill="x", padx=14,
-                                                                     pady=(12, 6))
-
-    def _row(self, sec: Section, label: str) -> Any:
-        row = ctk.CTkFrame(sec.body, fg_color="transparent")
-        row.pack(fill="x", padx=14, pady=3)
-        ctk.CTkLabel(row, text=label, width=190, anchor="w", font=self.app.font_ui,
-                     text_color=TEXT).pack(side="left")
-        return row
-
-    def _entry(self, sec: Section, name: str, label: str, cfg: Mapping[str, Any]) -> None:
-        entry = ctk.CTkEntry(self._row(sec, label), width=360, fg_color=BG,
-                             border_color=BORDER_2, text_color=TEXT)
+    def _entry(self, form: Fold, name: str, label: str, cfg: Mapping[str, Any]) -> None:
+        field = entry(form.add(label).right, self.app)
         value = cfg.get(self._fields[name][0])
         if value not in (None, ""):
-            entry.insert(0, str(value))
-        entry.pack(side="left")
-        self.entries[name] = entry
+            field.insert(0, str(value))
+        field.pack()
+        self.entries[name] = field
 
-    def _choice(self, sec: Section, name: str, label: str, values: List[str],
+    def _choice(self, form: Fold, name: str, label: str, values: List[str],
                 current: str) -> None:
         var = ctk.StringVar(value=current if current in values else values[0])
-        ctk.CTkSegmentedButton(self._row(sec, label), values=values, variable=var,
-                               selected_color=ACCENT, selected_hover_color=ACCENT_HOVER,
-                               font=self.app.font_small).pack(side="left")
+        choice(form.add(label).right, self.app, values, var).pack()
         self.entries[name] = var
 
-    def _secret(self, sec: Section, name: str, label: str, current: Any) -> None:
-        row = self._row(sec, label)
-        entry = ctk.CTkEntry(row, show="•", width=360, fg_color=BG, border_color=BORDER_2,
-                             text_color=TEXT, placeholder_text="unchanged" if current else "")
-        entry.pack(side="left")
-        ctk.CTkLabel(row, text="stored" if current else "not set", font=self.app.font_small,
-                     text_color=MUTED).pack(side="left", padx=8)
-        self.secret_entries[name] = entry
+    def _secret(self, form: Fold, name: str, label: str, current: Any) -> None:
+        field = entry(form.add(label, "Saved. Leave it empty to keep it." if current else "").right,
+                      self.app, show="•")
+        field.pack()
+        self.secret_entries[name] = field
 
-    def _buttons(self, sec: Section,
-                 buttons: Sequence[Tuple[str, Callable[[], None]]]) -> Any:
-        row = ctk.CTkFrame(sec.body, fg_color="transparent")
-        row.pack(fill="x", padx=14, pady=(8, 2))
-        for i, (text, command) in enumerate(buttons):
-            button = primary_button if i == 0 else outline_button
-            button(row, text=text, width=140, height=30, command=command,
-                   font=self.app.font_bold if i == 0 else self.app.font_small
-                   ).pack(side="left", padx=(0, 10))
-        label = ctk.CTkLabel(sec.body, text="", font=self.app.font_small, text_color=MUTED,
-                             anchor="w", wraplength=720, justify="left")
-        label.pack(fill="x", padx=14, pady=(0, 12))
-        return label
+    def _buttons(self, form: Fold, save: Callable[[], None], test: str = "",
+                 send: Optional[Callable[[], None]] = None) -> Any:
+        """The buttons of a form; the label that tells what happened."""
+        row = form.add("")
+        primary_button(row.right, text="Save", width=84, command=save).pack(side="right")
+        if send is not None:
+            quiet_button(row.right, text=test, command=send).pack(side="right", padx=8)
+        return row.title
 
     # -- saving --------------------------------------------------------------------------
     def _values(self, names: Sequence[str]) -> Dict[str, str]:
@@ -197,8 +162,9 @@ class OutputsPage(BasePage):
         for n in secret_names:
             self.secret_entries[n].delete(0, "end")
         label.configure(text="Saved." + (" " + "; ".join(warnings) if warnings else ""),
-                        text_color=AMBER_SOFT if warnings else ACCENT_SOFT)
+                        text_color=AMBER_SOFT if warnings else OK)
         self.app.config_changed()
+        self._show_channels()
         return True
 
     def _save_email(self) -> None:
@@ -244,16 +210,29 @@ class OutputsPage(BasePage):
 
     def show_test_result(self, label: Any, message: str) -> None:
         ok = message.startswith(("Test e-mail sent", "Test upload stored", "Test alert sent"))
-        label.configure(text=message, text_color=ACCENT_SOFT if ok else RED_SOFT)
+        label.configure(text=message, text_color=OK if ok else RED_SOFT)
 
     # -- status --------------------------------------------------------------------------
     def on_show(self) -> None:
+        self._show_channels()
         self.refresh_status()
+
+    def _show_channels(self) -> None:
+        """One line per channel: on, and where to; or off."""
+        from aegis_gui.integration import channel_states
+        states = channel_states(self.app.scanner.config)
+        rows: List[Tuple[str, Any]] = [("email", self.email_row), ("webhook", self.webhook_row),
+                                       ("siem", self.siem_row), ("cloud", self.cloud_row)]
+        for name, row in rows:
+            row.say(states[name] or "Off", OK if states[name] else MUTED)
 
     def refresh_status(self) -> None:
         from aegis_gui.integration import delivery_status, status_lines
         try:
-            lines = status_lines(delivery_status(self.app.scanner.config))
+            status = delivery_status(self.app.scanner.config)
+            quiet = not (status["alerts"]["pending"] or status["cloud"]["pending"]
+                         or status["cloud"]["expired_without_upload"])
+            lines = ["Nothing"] if quiet else status_lines(status)
         except Exception as e:
             lines = [f"Status unavailable: {type(e).__name__}"]
         self.status_label.configure(text="\n".join(lines))
