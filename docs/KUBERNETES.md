@@ -249,7 +249,8 @@ Two kinds of evidence, kept apart:
   connection: `isolation_gate.py` probes only when `AEGIS_GATE_LIVE=1` and an
   explicit `AEGIS_GATE_TARGETS` list are set (the manifests set both for the init
   container and the analysis container); anywhere else its network modes refuse
-  with exit 2 before opening a socket. `isolation_gate.py posture` checks a
+  with exit 2 before opening a socket. `AEGIS_GATE_TIMEOUT` (default 2) is the
+  seconds each probe waits for an answer. `isolation_gate.py posture` checks a
   container's hardening without any network, and the test suite fails any test
   that reaches beyond this machine.
 - **Runtime** (an approved, dedicated test cluster): `verify-cluster.sh`.

@@ -91,7 +91,8 @@ jobs:
         if: always()
         # pytest-cov merges the .coverage.* files at the end of the run; a worker
         # data file written after that (a daemon worker stopped at exit) is merged
-        # here, so the report and the 85 % gate count every process.
+        # here, so the report and the coverage gate (fail_under in pyproject.toml)
+        # count every process.
         env:
           COVERAGE_FILE: ${{ github.workspace }}/.coverage
         run: |

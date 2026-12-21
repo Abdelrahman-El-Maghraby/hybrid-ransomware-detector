@@ -153,7 +153,7 @@ supported). D10 and D14 (release-state text) are left as they are on purpose.
 
 | ID | Description | Why it stays open | Next action |
 |---|---|---|---|
-| PR-M1 | The worker memory limit is per process. On macOS the watchdog reads only the worker's own pid, so helper programs it starts (7-Zip, unar, pdftoppm/Tesseract, box-js) are not counted; on Linux and Windows each helper inherits its own copy of the limit. Confirmed by code (`engine/workers.py` `_over_memory`, `_limit_memory`). Options A and B chosen (2026-11-30): Windows adds `JOB_OBJECT_LIMIT_JOB_MEMORY` (worker and helpers share one total limit); the macOS watchdog adds tracked helpers (`Descendants.live_pids`). Option C chosen 2026-12-11 (decision 7, part 5.12, Claude Duet test run, draft PR not merged): on Linux the parent reads each busy worker's process group from `/proc` and stops it over the limit on two reads in a row. Remaining: helpers that leave the group or are reparented before discovery (L-E5), growth between two samples | Real checks on the Windows and macOS CI runners (`test_job_object_caps_the_worker_and_its_helpers_together`, `test_macos_watchdog_counts_a_helper_that_allocates`) and on Linux (`test_linux_worker_and_helper_share_one_memory_limit`) | Owner review of the PR-M1 pull requests; VM measurement optional |
+| PR-M1 | The worker memory limit is per process. On macOS the watchdog reads only the worker's own pid, so helper programs it starts (7-Zip, unar, pdftoppm/Tesseract, box-js) are not counted; on Linux and Windows each helper inherits its own copy of the limit. Confirmed by code (`engine/workers.py` `_over_memory`, `_limit_memory`). Options A and B chosen (2026-11-30): Windows adds `JOB_OBJECT_LIMIT_JOB_MEMORY` (worker and helpers share one total limit); the macOS watchdog adds tracked helpers (`Descendants.live_pids`). Option C chosen 2026-12-11 (decision 7, part 5.12, merged with PR #138): on Linux the parent reads each busy worker's process group from `/proc` and stops it over the limit on two reads in a row. Remaining: helpers that leave the group or are reparented before discovery (L-E5), growth between two samples | Real checks on the Windows and macOS CI runners (`test_job_object_caps_the_worker_and_its_helpers_together`, `test_macos_watchdog_counts_a_helper_that_allocates`) and on Linux (`test_linux_worker_and_helper_share_one_memory_limit`) | Owner review of the PR-M1 pull requests; VM measurement optional |
 
 ### Documented ambiguities (left unchanged on purpose)
 
@@ -199,15 +199,15 @@ none is implemented.
 ## 4. Deferred improvements (not started on purpose)
 
 The other twelve I-1 file types; I-2 ordering for mail attachments; automatic lock updates
-(Dependabot, or a workflow that opens a PR; done as the `lock-refresh` workflow in part 5.5, PR #87, not merged); replacing `httpx` for the Starlette
+(Dependabot, or a workflow that opens a PR; done as the `lock-refresh` workflow in part 5.5, PR #87, merged); replacing `httpx` for the Starlette
 test-client warning (a dependency change); shipping the placeholder fuzzy-signature
 sample in a wheel (it matches nothing). From the repository audit (RA-5, RA-6 in its
 [brief](tasks/repository-audit-2026-11-18.md); RA-9 and RA-10 are done as RV-12 and RV-3):
 three screenshots no document references, two unused GUI helpers kept for `gui`'s import
-surface. From the repair pass: TX-1 was approved and fixed (section 1); the printable-strings limits it left out are reported since TX-2 (section 1). From the second pass (outbox items done in part 5.3, PR #85, not merged): outbox caps and permanent-error classification (intel
+surface. From the repair pass: TX-1 was approved and fixed (section 1); the printable-strings limits it left out are reported since TX-2 (section 1). From the second pass (outbox items done in part 5.3, PR #85, merged): outbox caps and permanent-error classification (intel
 403/422, webhook 4xx are retried for 24 h; intel's 429 gets exponential backoff), wall-clock
 expiry, leftover `.alert.*.tmp` files, `chmod 0700` on a user-chosen outbox folder; refusing a
-non-ASCII API token at start-up; deriving the proxy cap from `AEGIS_API_MAX_UPLOAD_MB` (the last two done in part 5.4, PR #86, not merged).
+non-ASCII API token at start-up; deriving the proxy cap from `AEGIS_API_MAX_UPLOAD_MB` (the last two done in part 5.4, PR #86, merged).
 
 ## 5. Verification that needs another platform or service
 
@@ -262,47 +262,48 @@ The current matrix, by platform and service, is [VERIFICATION_MATRIX](VERIFICATI
 
 Found in Stages 1 to 3 of the [code review plan](tasks/code-review-and-development-2026-12-07.md);
 each row there (section 12) has the location, the evidence and the proposed fix, and the
-[verification matrix](VERIFICATION_MATRIX.md) section 39 has the runs. All are open. On
+[verification matrix](VERIFICATION_MATRIX.md) section 39 has the runs. All are fixed and in main
+(PRs #77 to #88, merged 2026-12-09 and 2026-12-10; CR-38 with PR #156, 2026-12-19). On
 2026-12-08 the owner approved fixing, in principle, anything that misses malicious input or
 works wrongly; on 2026-12-08 the owner said to continue with the batches below (decision 5).
 
 | ID | Category | Short description | Batch |
 |---|---|---|---|
-| CR-6 | defect (false positive) | one TLSH match alone gives `High` 72, also on text documents | 4.1, fixed in PR #77 (not merged) |
-| CR-7 | defect | random-byte content is flagged but reads `partial` | 4.1, fixed in PR #77 (not merged) |
-| CR-8 | defect (missed malicious) | the full injection import chain scores only 20 | 4.1, fixed in PR #77 (not merged) |
-| CR-9 | defect (missed malicious) | prompt injection hidden in HTML is not seen as hidden | 4.1, fixed in PR #77 (not merged); the reader is linear on every Python (the stdlib `HTMLParser` hung CI on 3.9.13 and 3.12.10) |
-| CR-10 | defect (missed malicious) | an executable in an ISO scores like one in a ZIP | 4.1, fixed in PR #77 (not merged) |
-| CR-12 | defect (missed malicious) | scanned PDFs get OCR only when an LLM is on | 4.1, fixed in PR #77 (not merged) |
-| CR-32 | weakness (missed malicious) | the folder monitor skips look-alike scanner folders in the temp folder | 4.1, fixed in PR #77 (not merged); the record is `engine/own_temp.py` so workers do not load every detector |
-| CR-35 | weakness (missed malicious, partial) | very deep MIME nesting stops the mail analyzer | 4.1, fixed in PR #77 (not merged) |
-| CR-26 | defect | weight overrides are not checked for value (NaN, negative, text) | 4.2, fixed in PR #78 (not merged) |
-| CR-27 | defect | a CAPE severity that is not an integer raises | 4.2, fixed in PR #78 (not merged) |
-| CR-28 | defect | LLM replies: `"false"` read as suspicious, NaN confidence, unbounded explanation | 4.2, fixed in PR #78 (not merged) |
-| CR-29 | defect | ML `entropy_tail` reads the wrong part of large files | 4.2, fixed in PR #78 (not merged) |
-| CR-33 | weakness | worker reply number checks: huge integers, score range | 4.2, fixed in PR #78 (not merged) |
-| CR-34 | weakness | header-only hash import empties the hash layer; CLI and start-up entry gaps | 4.2, fixed in PR #78 (not merged) |
-| CR-24 | defect | measurement tools accept missing folders and bad labels | 4.2, fixed in PR #78 (not merged) |
-| CR-1 | defect | an unreadable scan folder still reads as a full scan | 4.3, fixed in PR #79 (not merged) |
-| CR-13 | defect | two incomplete reasons name the wrong cause | 4.3, fixed in PR #79 (not merged) |
-| CR-15 | weakness | `--remove-canaries` summary hides kept canaries | 4.3, fixed in PR #79 (not merged) |
-| CR-16 | weakness | only a CHM gap sends an incomplete-scan notice | 4.3, fixed in PR #79 (not merged) |
-| CR-17 | defect | output failures do not change the exit code | 4.3, fixed in PR #79 (not merged) |
-| CR-18 | defect | mailbox attachment names hold a temporary folder | 4.3, fixed in PR #79 (not merged) |
-| CR-11 | defect | `virustotal_api_url` is not used | 4.4, fixed in PR #80 (not merged) |
-| CR-14 | weakness | `keystore` and `quarantine` folders are 0755 | 4.4, fixed in PR #80 (not merged) |
-| CR-19 | defect | `--background` has no SIGTERM handler | 4.4, fixed in PR #80 (not merged) |
-| CR-21 | defect | `aegis-api` leaves worker folders on SIGTERM | 4.4, fixed in PR #80 (not merged) |
-| CR-22 | defect | intel capabilities are kept for the life of the process | 4.4, fixed in PR #80 (not merged) |
-| CR-30 | weakness | GUI: unchecked VirusTotal link, `OverflowError` in settings, `imap:` "Open folder" | 4.4, fixed in PR #80 (not merged) |
-| CR-36 | weakness | containment can stop a reused pid (start time not compared) | 4.4, fixed in PR #80 (not merged) |
-| CR-31 | weakness | `restore.sh` deletes before it validates; backup archive modes; write probe | 4.5, fixed in PR #81 (not merged) |
-| CR-23 | defect | `gui_tour.py` captures other windows on macOS | 4.5, fixed in PR #81 (not merged) |
-| CR-37 | defect | GUI Logs page opens scrolled sideways; the start of each line is hidden | 4.5, fixed in PR #81 (not merged) |
+| CR-6 | defect (false positive) | one TLSH match alone gives `High` 72, also on text documents | 4.1, fixed in PR #77 (merged) |
+| CR-7 | defect | random-byte content is flagged but reads `partial` | 4.1, fixed in PR #77 (merged) |
+| CR-8 | defect (missed malicious) | the full injection import chain scores only 20 | 4.1, fixed in PR #77 (merged) |
+| CR-9 | defect (missed malicious) | prompt injection hidden in HTML is not seen as hidden | 4.1, fixed in PR #77 (merged); the reader is linear on every Python (the stdlib `HTMLParser` hung CI on 3.9.13 and 3.12.10) |
+| CR-10 | defect (missed malicious) | an executable in an ISO scores like one in a ZIP | 4.1, fixed in PR #77 (merged) |
+| CR-12 | defect (missed malicious) | scanned PDFs get OCR only when an LLM is on | 4.1, fixed in PR #77 (merged) |
+| CR-32 | weakness (missed malicious) | the folder monitor skips look-alike scanner folders in the temp folder | 4.1, fixed in PR #77 (merged); the record is `engine/own_temp.py` so workers do not load every detector |
+| CR-35 | weakness (missed malicious, partial) | very deep MIME nesting stops the mail analyzer | 4.1, fixed in PR #77 (merged) |
+| CR-26 | defect | weight overrides are not checked for value (NaN, negative, text) | 4.2, fixed in PR #78 (merged) |
+| CR-27 | defect | a CAPE severity that is not an integer raises | 4.2, fixed in PR #78 (merged) |
+| CR-28 | defect | LLM replies: `"false"` read as suspicious, NaN confidence, unbounded explanation | 4.2, fixed in PR #78 (merged) |
+| CR-29 | defect | ML `entropy_tail` reads the wrong part of large files | 4.2, fixed in PR #78 (merged) |
+| CR-33 | weakness | worker reply number checks: huge integers, score range | 4.2, fixed in PR #78 (merged) |
+| CR-34 | weakness | header-only hash import empties the hash layer; CLI and start-up entry gaps | 4.2, fixed in PR #78 (merged) |
+| CR-24 | defect | measurement tools accept missing folders and bad labels | 4.2, fixed in PR #78 (merged) |
+| CR-1 | defect | an unreadable scan folder still reads as a full scan | 4.3, fixed in PR #79 (merged) |
+| CR-13 | defect | two incomplete reasons name the wrong cause | 4.3, fixed in PR #79 (merged) |
+| CR-15 | weakness | `--remove-canaries` summary hides kept canaries | 4.3, fixed in PR #79 (merged) |
+| CR-16 | weakness | only a CHM gap sends an incomplete-scan notice | 4.3, fixed in PR #79 (merged) |
+| CR-17 | defect | output failures do not change the exit code | 4.3, fixed in PR #79 (merged) |
+| CR-18 | defect | mailbox attachment names hold a temporary folder | 4.3, fixed in PR #79 (merged) |
+| CR-11 | defect | `virustotal_api_url` is not used | 4.4, fixed in PR #80 (merged) |
+| CR-14 | weakness | `keystore` and `quarantine` folders are 0755 | 4.4, fixed in PR #80 (merged) |
+| CR-19 | defect | `--background` has no SIGTERM handler | 4.4, fixed in PR #80 (merged) |
+| CR-21 | defect | `aegis-api` leaves worker folders on SIGTERM | 4.4, fixed in PR #80 (merged) |
+| CR-22 | defect | intel capabilities are kept for the life of the process | 4.4, fixed in PR #80 (merged) |
+| CR-30 | weakness | GUI: unchecked VirusTotal link, `OverflowError` in settings, `imap:` "Open folder" | 4.4, fixed in PR #80 (merged) |
+| CR-36 | weakness | containment can stop a reused pid (start time not compared) | 4.4, fixed in PR #80 (merged) |
+| CR-31 | weakness | `restore.sh` deletes before it validates; backup archive modes; write probe | 4.5, fixed in PR #81 (merged) |
+| CR-23 | defect | `gui_tour.py` captures other windows on macOS | 4.5, fixed in PR #81 (merged) |
+| CR-37 | defect | GUI Logs page opens scrolled sideways; the start of each line is hidden | 4.5, fixed in PR #81 (merged) |
 | CR-38 | defect (lost recovery) | a half-encrypted file was kept as the good copy when the best-effort source could not name its writer; a restored timestamp hid a partly encrypted file (found 2026-12-18, Windows CI) | fixed on `fix/demo-recovery-missed-file` (2026-12-19) |
-| CR-25 | gap | documented install fails on macOS with Python 3.14 (yara-python build) | 4.5, fixed in PR #81 (not merged) |
-| CR-20 | improvement | test homes are never removed | 4.5, fixed in PR #81 (not merged) |
-| CR-2 | improvement | Starlette test client deprecation (`httpx`) | 4.5, fixed in PR #81 (not merged) |
-| CR-3 | improvement | tests for the least-covered modules | 4.5, fixed in PR #81 (not merged) |
-| CR-4 | improvement | `.tar` and `.gz` are not unpacked | 5.1, done in PR #83 (not merged) |
-| CR-5 | improvement | `profile_layers.py` rounds to 0.01 s | 5.2, done in PR #84 (not merged) |
+| CR-25 | gap | documented install fails on macOS with Python 3.14 (yara-python build) | 4.5, fixed in PR #81 (merged) |
+| CR-20 | improvement | test homes are never removed | 4.5, fixed in PR #81 (merged) |
+| CR-2 | improvement | Starlette test client deprecation (`httpx`) | 4.5, fixed in PR #81 (merged) |
+| CR-3 | improvement | tests for the least-covered modules | 4.5, fixed in PR #81 (merged) |
+| CR-4 | improvement | `.tar` and `.gz` are not unpacked | 5.1, done in PR #83 (merged) |
+| CR-5 | improvement | `profile_layers.py` rounds to 0.01 s | 5.2, done in PR #84 (merged) |
