@@ -31,7 +31,8 @@ never fits on - so proposed weights are measured on families they never saw.
 
 Outputs (in --out):
   results.csv   one row per file: label, type, family, split, verdict, risk,
-                scan_status, reasons
+                scan_status, reasons (results.partial.csv until the run ends; a
+                stopped run leaves it with the files measured so far)
   summary.md    rates at three alert thresholds (and a worst case that counts
                 errors and timeouts as misses), the same rates on complete scans
                 only, family-label coverage and dominant families, per file type,
@@ -176,12 +177,9 @@ def prepare(files, families, split):
     return files, {"duplicates": duplicates, "conflicts": conflicts, "split": split}
 
 
-def load_labels(path):
-    return load_families(path)
-
-
-def run(files, jobs, timeout, with_vt, with_llm):
-    """Scan with a pool; a file that exceeds the time limit is recorded and the pool rebuilt."""
+def run(files, jobs, timeout, with_vt, with_llm, on_row=None):
+    """Scan with a pool; a file that exceeds the time limit is recorded and the pool rebuilt.
+    `on_row` gets each file's row as soon as its scan ends."""
     ctx = mp.get_context("spawn")
     results, i, n = [], 0, len(files)
     while i < n:
@@ -203,6 +201,8 @@ def run(files, jobs, timeout, with_vt, with_llm):
                 res = {"error": f"worker crashed: {exc}", "seconds": 0}
                 broken = True
             results.append({**files[k], **res})
+            if on_row:
+                on_row(results[-1])
             done = len(results)
             if done % 25 == 0 or done == n:
                 print(f"  {done}/{n} scanned", flush=True)
@@ -225,6 +225,17 @@ def rate(rows, label, thr):
         return 0.0, 0, 0
     hit = sum(1 for r in sel if RANK.get(r["verdict"], 0) >= RANK[thr])
     return 100.0 * hit / len(sel), hit, len(sel)
+
+
+def rate_table(rows) -> List[str]:
+    """Both rates at every threshold, as the lines of a Markdown table."""
+    lines = ["| Alert when verdict ≥ | Detection rate (malicious) | False-positive rate (benign) |",
+             "|---|---|---|"]
+    for thr in THRESHOLDS:
+        d, dh, dn = rate(rows, "malicious", thr)
+        f, fh, fn = rate(rows, "benign", thr)
+        lines.append(f"| {thr} | {d:.1f}% ({dh}/{dn}) | {f:.2f}% ({fh}/{fn}) |")
+    return lines
 
 
 def summarise(rows, unsupported, out: Path, args) -> str:
@@ -251,12 +262,7 @@ def summarise(rows, unsupported, out: Path, args) -> str:
              f"LLM {'ON' if args.with_llm else 'off'} (engine-only unless ON)\n")
 
     L.append("## Rates by alert threshold\n")
-    L.append("| Alert when verdict ≥ | Detection rate (malicious) | False-positive rate (benign) |")
-    L.append("|---|---|---|")
-    for thr in THRESHOLDS:
-        d, dh, dn = rate(rows, "malicious", thr)
-        f, fh, fn = rate(rows, "benign", thr)
-        L.append(f"| {thr} | {d:.1f}% ({dh}/{dn}) | {f:.2f}% ({fh}/{fn}) |")
+    L += rate_table(rows)
     mal_err = sum(1 for r in mal if "error" in r)
     if mal_err:
         d, dh, dn = rate(rows, "malicious", args.alert)
@@ -268,12 +274,7 @@ def summarise(rows, unsupported, out: Path, args) -> str:
     # the rates without them too, so a reader sees how much they move the result.
     whole = [r for r in rows if r.get("scan_status", "complete") == "complete"]
     L.append("\n## Rates on complete scans only\n")
-    L.append("| Alert when verdict ≥ | Detection rate (malicious) | False-positive rate (benign) |")
-    L.append("|---|---|---|")
-    for thr in THRESHOLDS:
-        d, dh, dn = rate(whole, "malicious", thr)
-        f, fh, fn = rate(whole, "benign", thr)
-        L.append(f"| {thr} | {d:.1f}% ({dh}/{dn}) | {f:.2f}% ({fh}/{fn}) |")
+    L += rate_table(whole)
     cut = Counter(r["label"] for r in rows
                   if "error" not in r and r.get("scan_status", "complete") != "complete")
     L.append(f"\nIncomplete scans left out here: {cut['malicious']} malicious, "
@@ -363,7 +364,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Detection rate / false-positive rate on labelled folders.")
     ap.add_argument("--malicious", nargs="+", default=[], help="folder(s) of malicious samples")
     ap.add_argument("--benign", nargs="+", default=[], help="folder(s) of benign files")
-    ap.add_argument("--labels", help="CSV with sha256,type,family,... (MalwareBazaar labels)")
+    ap.add_argument("--labels", help="CSV with sha256,type,family rows (docs/DATASET_PLAN.md)")
     ap.add_argument("--out", default="eval_out", help="output folder (default: eval_out)")
     ap.add_argument("--alert", choices=THRESHOLDS, default="Medium",
                     help="threshold used for the miss / false-alarm lists (default Medium)")
@@ -392,7 +393,7 @@ def main(argv=None) -> int:
     files = collect(args.malicious, "malicious", supported) + collect(args.benign, "benign", supported)
     unsupported = [f for f in files if not f["supported"]]
     files = [f for f in files if f["supported"]]
-    families = load_labels(args.labels)
+    families = load_families(args.labels)
     files, args.prep = prepare(files, families, args.split)
     if args.limit:
         keep: List[Dict[str, Any]] = []
@@ -420,26 +421,27 @@ def main(argv=None) -> int:
     print(f"Scanning {len(files)} files with {args.jobs} worker(s) "
           f"({len(unsupported)} unsupported skipped)...")
     t0 = time.time()
-    rows = run(files, args.jobs, args.timeout, args.with_vt, args.with_llm)
-
-    for r in rows:
-        r["family"] = families.get((r.get("sha256") or "").lower(), "") if r["label"] == "malicious" else ""
-        r.setdefault("verdict", "Clean")
-        r.setdefault("risk", 0)
-        r.setdefault("reasons", "")
-        r["family_group"] = r["family"] or "unlabelled"
-    for r in rows:
-        r["family"] = r["family_group"]
-
-    with open(out / "results.csv", "w", newline="", encoding="utf-8") as f:
+    # Written as the scans end and renamed when all are done, so a stopped run keeps
+    # its rows and never looks like a finished one.
+    partial = out / "results.partial.csv"
+    with open(partial, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["label", "folder", "ext", "family", "split", "verdict", "risk",
                     "scan_status", "seconds", "sha256", "reasons", "error", "path"])
-        for r in rows:
+
+        def save(r):
+            family = families.get((r.get("sha256") or "").lower()) if r["label"] == "malicious" else ""
+            r["family"] = family or "unlabelled"
+            r.setdefault("verdict", "Clean")
+            r.setdefault("risk", 0)
+            r.setdefault("reasons", "")
             w.writerow([r["label"], r["group"], r["ext"], r["family"], r.get("split", ""),
                         r["verdict"], r["risk"], r.get("scan_status", ""),
                         f"{r.get('seconds', 0):.2f}", r.get("sha256", ""), r["reasons"],
                         r.get("error", ""), r["path"]])
+            f.flush()
+        rows = run(files, args.jobs, args.timeout, args.with_vt, args.with_llm, save)
+    os.replace(partial, out / "results.csv")
     text = summarise(rows, unsupported, out, args)
     print("\n" + text.split("## Verdict distribution")[0])
     print(f"Done in {time.time() - t0:.0f}s. Full report: {out / 'summary.md'}  Rows: {out / 'results.csv'}")

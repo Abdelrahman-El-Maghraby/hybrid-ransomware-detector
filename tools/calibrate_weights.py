@@ -13,7 +13,8 @@ engine's 0-100 scale, where 50 (the High threshold) means 50 % probability.
 
 Outputs (in --out):
   features.jsonl  one line per file: label + the indicators that fired (re-usable
-                  with --features-in, so the folders need to be scanned only once)
+                  with --features-in, so the folders need to be scanned only once);
+                  features.partial.jsonl until every file is scanned
   weights.json    current vs proposed points per indicator, with support counts
   weights.override.yaml  proposed points for indicators that have one plain weight in
                   detectors/indicators.yaml and enough files behind them. After
@@ -30,7 +31,7 @@ the result with tools/evaluate.py --split test, on families it never saw.
 Nothing is applied automatically. Indicators seen fewer than --min-support
 times are reported but keep their current weight: a handful of files cannot
 justify a change. Run it inside the analysis VM; the outputs hold indicator
-names, labels and SHA-256 hashes only.
+names, labels and SHA-256 hashes, and the path of a file that could not be scanned.
 """
 
 from __future__ import annotations
@@ -38,9 +39,10 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -55,7 +57,6 @@ def base_indicator(name: str) -> str:
 
 # ------------------------------------------------------------------ scanning
 def _scanner():
-    import os
     os.environ["LLM_PROVIDER"] = "none"
     from engine.config import CONFIG
     from engine.scanner import RansomwareScanner
@@ -65,7 +66,29 @@ def _scanner():
     return RansomwareScanner(cfg)
 
 
-def scan_folders(malicious: Sequence[Path], benign: Sequence[Path]) -> List[Dict]:
+def _row_of(scanner: Any, label: str, path: Path) -> Dict[str, Any]:
+    """One file's indicators and points, or the error that left it without them."""
+    try:
+        # L-C9: in the product's isolated worker, with its time and memory
+        # limits: one hanging or exploding file no longer stops the run.
+        r = scanner.scan_one(str(path))
+    except Exception as exc:                          # recorded, never fatal
+        return {"label": label, "error": type(exc).__name__, "path": str(path)}
+    if r.get("scan_status") == "failed":
+        reason = ((r.get("scan_results") or {}).get("scan_failed") or {}).get(
+            "reason", "scan failed")
+        return {"label": label, "error": str(reason), "path": str(path)}
+    ind: Dict[str, float] = {}
+    for c in (r.get("score_breakdown") or {}).get("contributions") or []:
+        name = base_indicator(str(c.get("indicator", "")))
+        ind[name] = max(ind.get(name, 0.0), float(c.get("points", 0) or 0))
+    return {"label": label, "sha256": r.get("sha256_hash", ""),
+            "risk": int(r.get("risk_score", 0)), "indicators": ind}
+
+
+def scan_folders(malicious: Sequence[Path], benign: Sequence[Path],
+                 on_row: Optional[Callable[[Dict[str, Any]], None]] = None) -> List[Dict]:
+    """Scan every supported file; `on_row` gets each row as soon as its scan ends."""
     scanner = _scanner()
     supported = tuple(e.lower() for e in scanner.file_extensions) + (
         ".exe", ".dll", ".scr", ".elf", ".bin")
@@ -77,25 +100,9 @@ def scan_folders(malicious: Sequence[Path], benign: Sequence[Path]) -> List[Dict
                     continue
                 if p.suffix.lower() not in supported and p.suffix:
                     continue
-                try:
-                    # L-C9: in the product's isolated worker, with its time and memory
-                    # limits: one hanging or exploding file no longer stops the run.
-                    r = scanner.scan_one(str(p))
-                except Exception as exc:              # recorded, never fatal
-                    rows.append({"label": label, "error": type(exc).__name__, "path": str(p)})
-                    continue
-                if r.get("scan_status") == "failed":
-                    reason = ((r.get("scan_results") or {}).get("scan_failed") or {}).get(
-                        "reason", "scan failed")
-                    rows.append({"label": label, "error": str(reason), "path": str(p)})
-                    continue
-                contribs = (r.get("score_breakdown") or {}).get("contributions") or []
-                ind: Dict[str, float] = {}
-                for c in contribs:
-                    name = base_indicator(str(c.get("indicator", "")))
-                    ind[name] = max(ind.get(name, 0.0), float(c.get("points", 0) or 0))
-                rows.append({"label": label, "sha256": r.get("sha256_hash", ""),
-                             "risk": int(r.get("risk_score", 0)), "indicators": ind})
+                rows.append(_row_of(scanner, label, p))
+                if on_row:
+                    on_row(rows[-1])
     return rows
 
 
@@ -190,9 +197,8 @@ def calibrate(rows: Iterable[Dict], min_support: int = 10, folds: int = 5,
                 for k in names}
 
     proposed = fit(rows)
-    as_is = {k: v for k, v in current.items()}
     cur_scores = [min(100, r["risk"]) if "risk" in r else s
-                  for r, s in zip(rows, score_rows(rows, as_is))]
+                  for r, s in zip(rows, score_rows(rows, current))]
 
     # one family never in both the training and the scored part of a fold
     groups = [group_of(str(r.get("sha256") or i), families.get(str(r.get("sha256") or "").lower(), "")
@@ -292,10 +298,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         ap.error(f"labels file not found: {a.labels}")
     a.out.mkdir(parents=True, exist_ok=True)
     if not a.features_in:
-        rows = scan_folders(a.malicious, a.benign)
-        with open(a.out / "features.jsonl", "w") as fh:
-            for r in rows:
-                fh.write(json.dumps(r) + "\n")
+        # Written as the scans end and renamed when all are done: a stopped run keeps its
+        # rows, and --features-in never takes them for a finished run's.
+        partial = a.out / "features.partial.jsonl"
+        with open(partial, "w") as fh:
+            def save(row: Dict[str, Any]) -> None:
+                fh.write(json.dumps(row) + "\n")
+                fh.flush()
+            rows = scan_folders(a.malicious, a.benign, save)
+        os.replace(partial, a.out / "features.jsonl")
     from tools.splits import load_families, select
     families = load_families(a.labels)
     rows = select(rows, a.split, families)
