@@ -853,9 +853,12 @@ def _setup_command(args) -> bool:
             print(f"❌ Not imported: missing required columns: "
                   f"{', '.join(outcome['missing_columns'])}. The current database was kept.")
             sys.exit(EXIT_INPUT_ERROR)
+        if not outcome["ok"]:                              # CR-34: no row with a valid hash
+            print(f"❌ Not imported: {outcome['message']}")
+            sys.exit(EXIT_INPUT_ERROR)
         print(f"✅ Successfully imported database from {args.import_database}")
         print(f"   Database saved to {outcome['destination']}")
-        print(f"✅ Database format validated. Found {outcome['entries']} entries.")
+        print(f"✅ {outcome['message']}")
         return True
     return False
 

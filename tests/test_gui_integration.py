@@ -2,6 +2,8 @@
 settings (validated first; secrets only in the keyring), the test e-mail and
 test upload, the delivery status, and the quarantine key backup (F3)."""
 
+from types import SimpleNamespace
+
 import pytest
 
 pytest.importorskip("customtkinter")
@@ -179,6 +181,28 @@ def test_importing_a_hash_database_creates_its_folder(tmp_path):
     dest = tmp_path / "new" / "data" / "data_file.csv"
     summary = RS.import_hash_database(str(src), str(dest))
     assert summary["entries"] == 1 and dest.exists(), summary
+
+
+@pytest.mark.parametrize("enabled, state", [(True, "uploads ON"), (False, "uploads OFF")])
+def test_a_failed_save_of_the_upload_switch_is_shown(monkeypatch, tmp_path, enabled, state):
+    """The error text was replaced at once by "uploads ON / OFF", so a setting that
+    would be lost at the next start looked saved."""
+    from aegis_gui.pages import settings as page
+
+    def refuse(*_args):
+        raise PermissionError("read-only folder")
+    shown = {}
+    config = {}
+    monkeypatch.setattr(page, "ENV_FILE", tmp_path / ".env")
+    monkeypatch.setattr(page, "set_key", refuse)
+    monkeypatch.setitem(page.RS.CONFIG, "virustotal_upload_unknown", not enabled)
+    page.SettingsPage._vt_upload_toggled(SimpleNamespace(
+        vt_upload_var=SimpleNamespace(get=lambda: enabled),
+        app=SimpleNamespace(scanner=SimpleNamespace(config=config)),
+        keys_label=SimpleNamespace(configure=lambda **kw: shown.update(kw))))
+    assert state in shown["text"] and "read-only folder" in shown["text"]
+    assert shown["text_color"] == page.RED_SOFT
+    assert config["virustotal_upload_unknown"] is enabled      # still applies to this session
 
 
 # ------------------------------------------------------------------ SIEM settings

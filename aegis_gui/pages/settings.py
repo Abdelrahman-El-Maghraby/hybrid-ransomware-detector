@@ -231,17 +231,18 @@ class SettingsPage(BasePage):
 
     def _vt_upload_toggled(self):
         enabled = bool(self.vt_upload_var.get())
+        text = ("VirusTotal uploads ON — unknown files will be shared with VirusTotal."
+                if enabled else "VirusTotal uploads OFF — hash lookups only (private).")
+        color = AMBER_SOFT if enabled else ACCENT_SOFT
         try:
             ENV_FILE.touch(exist_ok=True)
             set_key(str(ENV_FILE), "VT_UPLOAD_UNKNOWN", "true" if enabled else "false")
         except Exception as e:
-            self.keys_label.configure(text=f"Could not save setting: {e}", text_color=RED_SOFT)
+            text = f"{text} Only until the app closes: could not save the setting: {e}"
+            color = RED_SOFT
         RS.CONFIG["virustotal_upload_unknown"] = enabled
         self.app.scanner.config["virustotal_upload_unknown"] = enabled
-        self.keys_label.configure(
-            text=("VirusTotal uploads ON — unknown files will be shared with VirusTotal."
-                  if enabled else "VirusTotal uploads OFF — hash lookups only (private)."),
-            text_color=AMBER_SOFT if enabled else ACCENT_SOFT)
+        self.keys_label.configure(text=text, text_color=color)
 
     def _save_keys(self):
         from engine.secret_store import SecretStoreError, store
