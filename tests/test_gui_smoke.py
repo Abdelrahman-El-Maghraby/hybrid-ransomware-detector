@@ -362,6 +362,25 @@ def test_the_results_table_shows_the_end_of_a_long_name(app):
         <= table.tree.winfo_width()
 
 
+def test_a_quarantined_file_cannot_hide_what_it_is(app, tmp_path):
+    """L-E9: behind a right-to-left mark "invoice?fdp.exe" reads as "invoiceexe.pdf",
+    and a line break adds a line of the file's own beside the Restore button."""
+    lure = tmp_path / f"invoice{chr(0x202E)}fdp.exe"
+    lure.write_bytes(b"inert")
+    vault = app.scanner.quarantine_vault
+    vault.quarantine(str(lure), reason="test", extra={"verdict": "Critical"})
+    app.show_page("protection")
+    _pump(app, 0.3)
+
+    def texts(widget):
+        own = [widget.cget("text")] if isinstance(widget, gui.ctk.CTkLabel) else []
+        return own + [text for child in widget.winfo_children() for text in texts(child)]
+
+    shown = texts(app.pages["protection"].vault)
+    assert any("fdp.exe" in text for text in shown), shown
+    assert not any(chr(0x202E) in text for text in shown), shown
+
+
 def test_light_and_dark_can_be_changed_while_the_app_runs(app):
     """The table and its dots are not customtkinter's, so the app paints them itself."""
     from aegis_gui.app import apply_appearance

@@ -1,33 +1,30 @@
 # Current task handoff
 
-## Maintenance branch (2026-12-22)
+## Desktop app redesign (2026-12-22)
 
-- **Goal** (owner's request of 2026-12-21): review organisation, duplicated
-  logic, naming and documentation, and make clear, low-risk improvements outside
-  detection and protection while the evaluation dataset is being prepared.
-- **Boundary:** no merge, tag or release; detection, scoring, rules, weights and
-  protection code unchanged; existing interfaces kept.
-- **Branch:** `chore/maintenance-cleanup`, from `main` at `11b0c6a`. Agent:
-  Claude Code; nobody else works on it. Its pull request waits for the owner.
-  After the merge there is no active task.
-- **Done:** listed in `CHANGELOG.md`, [Unreleased], "2026-12-22, maintenance".
-- **Checks** (local, macOS, Python 3.14; CI: see the pull request):
-  - ruff, mypy (134 files) and bandit (the CI command) clean; strict ratchet 848,
-    counted as CI does; Markdown links and hidden characters clean.
-  - Safe suite at `b61e8e6`: 3,871 passed, 48 skipped, none failed. For the commits
-    after it (GUI, tests, docs), the related tests were rerun at `9550577`: 184
-    passed, and the 11 GUI tests that open a window passed.
-  - Not run here: the fuzz tests, the runaway-memory test and the three intel
-    socket tests that use `/tmp` (project map, section 6).
-  - New regression tests fail on the old code. The evaluation tools print and write
-    the same as before on 1,243 synthetic rows; the desktop app's 2,748 widgets are
-    the same apart from the colour of a border that is 0 pixels wide.
-  - Unchanged `main` failed one test here,
-    `test_importing_creates_nothing_and_configures_no_logging`. Cause: that run had
-    no zbar library, the QR reader fell back to OpenCV, and OpenCV's loader writes
-    `LD_LIBRARY_PATH`. The test now allows it.
+- **Goal** (owner's request of 2026-12-22): improve the program in four parts, one at
+  a time, with a report and the owner's word between them:
+  1. the desktop app's look and wording (this branch);
+  2. detection accuracy, through code and YARA rules;
+  3. the security of the program itself;
+  4. code structure.
+- **Boundary of part 1:** the window only. Detection, scoring, rules, weights, reports,
+  protection code and the command line are unchanged.
+- **Branch:** `feat/gui-redesign`, from `main` at `bbcd6f9`, pull request #159. Agent:
+  Claude Code; nobody else works on it. The owner merges. After the merge there is no
+  active task until the owner starts part 2.
+- **Done:** listed in `CHANGELOG.md`, [Unreleased], "2026-12-22, desktop app" and
+  "CR-39".
+- **Checks:** [verification matrix](VERIFICATION_MATRIX.md), section 40.
 
-Found and left alone, because each needs a decision or belongs to another step:
+For part 2, seen while making the pictures: inside an archive, a member named
+`delivery note.pdf.exe` reads `Low` 10 on its own line. The archive itself is `Critical`,
+so nothing is missed there; check what the same file scores alone in a folder.
+
+## Open points from the maintenance branch
+
+`chore/maintenance-cleanup` was merged on 2026-12-22 as `bbcd6f9` (#158). Found then and
+left alone, because each needs a decision or belongs to another step:
 
 - `tools/calibrate_weights.py` and `tools/evaluate.py` choose files by different
   rules: calibration takes supported extensions only and skips symbolic links,
@@ -45,13 +42,11 @@ Found and left alone, because each needs a decision or belongs to another step:
   its PDF was built, and it still counts 31 YARA rules in five files (33 in six).
 - `build.py` and `tools/make_installer.py` each have `engine_version()` and write
   `SHA256SUMS`. A mistake there shows only when a release is built.
-- `RansomwareScanner.py` holds the whole command line (1,595 lines), and
-  `aegis_gui` has 414 of the 848 strict typing errors, nearly all missing
-  annotations. Both are larger changes than this branch.
+- `RansomwareScanner.py` holds the whole command line (1,595 lines). A larger change
+  than a clean-up.
 
-**Next step:** the owner reviews and merges the pull request. The dataset step
-(M1/X1) starts only when the owner sends the dataset's details and authorises the
-run in the isolated machine (`docs/DATASET_PLAN.md`, part 3).
+The dataset step (M1/X1) starts only when the owner sends the dataset's details and
+authorises the run in the isolated machine (`docs/DATASET_PLAN.md`, part 3).
 
 ## State on 2026-12-15
 

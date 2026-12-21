@@ -17,6 +17,7 @@ from aegis_gui.common import (
     messagebox,
     set_key,
 )
+from aegis_gui.findings import safe_line
 from aegis_gui.formatting import count, when_text
 from aegis_gui.pages.base import BasePage
 from aegis_gui.widgets import (
@@ -126,9 +127,9 @@ class ProtectionPage(BasePage):
             self.canary_fold.close()
             self.deploy_button.pack(side="left")
 
-        lines = [e["path"] for e in entries] or ["—"]
+        lines = [safe_line(e["path"], 1000) for e in entries] or ["—"]
         if alarm:
-            lines = [f"[{f.status}] {f.path}" for f in report.findings] + [""] + lines
+            lines = [safe_line(f"[{f.status}] {f.path}", 1000) for f in report.findings] + [""] + lines
         self.canary_list.configure(state="normal", height=min(180, 22 + 15 * len(lines)))
         self.canary_list.delete("1.0", "end")
         self.canary_list.insert("1.0", "\n".join(lines))
@@ -152,11 +153,11 @@ class ProtectionPage(BasePage):
         if not items:
             rows.add("Nothing in quarantine")
         for item in items[:100]:
-            path = str(item.get("original_path") or "?")
+            path = safe_line(item.get("original_path") or "?", 1000)      # L-E9
             verdict = (item.get("extra") or {}).get("verdict")
             row = rows.add(os.path.basename(path) or path, "\n".join(filter(None, [
                 f"{verdict or 'Quarantined'}  ·  {item.get('quarantined_at', '?')}  ·  "
-                f"{item.get('id')}", path, item.get("reason")])))
+                f"{item.get('id')}", path, safe_line(item.get("reason") or "")])))
             quiet_button(row.right, text="Restore",
                          command=lambda i=item["id"]: self._restore(i)).pack(side="left")
             quiet_button(row.right, text="Delete", text_color=RED,
