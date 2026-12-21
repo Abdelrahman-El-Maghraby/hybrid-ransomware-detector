@@ -1,6 +1,6 @@
-"""README.md and docs/PROJECT_MAP.md keep up with the code: rule counts, the
-documentation map, the module list and the command-line options. All four had
-fallen behind without anything failing (found 2026-12-21)."""
+"""README.md, docs/PROJECT_MAP.md and .env.example keep up with the code: rule
+counts, the documentation map, the module list, the command-line options and the
+settings. All five had fallen behind without anything failing (found 2026-12-21)."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 import RansomwareScanner as RS
+from tests.e2e_support import SETTING_NAMES
 
 ROOT = Path(__file__).resolve().parent.parent
 README = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -65,3 +66,13 @@ def test_every_visible_option_is_in_the_readme():
     missing = sorted(opt for opt in options - {"--help", "--allow-downgrade"}
                      if not re.search(rf"{opt}(?![\w-])", README))
     assert not missing, f"describe these options in README.md: {missing}"
+
+
+def test_every_setting_is_in_the_example_file():
+    """The end-to-end tests also clear the settings listed there, so one that is
+    missing reaches them from the developer's shell."""
+    source = (ROOT / "engine" / "config.py").read_text(encoding="utf-8")
+    read = set(re.findall(r"""_(?:getenv|env_\w+)\(\s*["']([A-Z][A-Z0-9_]+)["']""", source))
+    assert len(read) > 100, "engine/config.py reads its settings in another way now"
+    missing = sorted(read - set(SETTING_NAMES))
+    assert not missing, f"add these settings to .env.example: {missing}"
