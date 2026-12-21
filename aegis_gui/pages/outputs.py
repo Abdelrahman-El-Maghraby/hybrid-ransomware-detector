@@ -25,18 +25,18 @@ from aegis_gui.pages.base import BasePage
 from aegis_gui.widgets import Section
 
 VERDICTS = ["Low", "Medium", "High", "Critical"]
-EMAIL_FIELDS = [("SMTP_HOST", "SMTP server", ""), ("SMTP_PORT", "Port", ""),
-                ("SMTP_USER", "User name", ""), ("ALERT_EMAIL_FROM", "From", ""),
-                ("ALERT_EMAIL_TO", "To (comma-separated)", "")]
-SIEM_FIELDS = [("SIEM_URL", "URL (tls://, tcp://, udp://)", ""),
-               ("SIEM_SYSLOG_FACILITY", "Syslog facility", ""),
-               ("SIEM_CA_FILE", "CA file (optional)", ""),
-               ("SIEM_CLIENT_CERT", "Client certificate (optional)", ""),
-               ("SIEM_CLIENT_KEY", "Client key file (optional)", "")]
-CLOUD_FIELDS = [("CLOUD_ENDPOINT", "Endpoint (https://)", ""), ("CLOUD_REGION", "Region", ""),
-                ("CLOUD_BUCKET", "Bucket", ""), ("CLOUD_PREFIX", "Prefix", ""),
-                ("CLOUD_ACCESS_KEY_ID", "Access key id", ""),
-                ("CLOUD_CA_BUNDLE", "CA bundle (optional)", "")]
+EMAIL_FIELDS = [("SMTP_HOST", "SMTP server"), ("SMTP_PORT", "Port"),
+                ("SMTP_USER", "User name"), ("ALERT_EMAIL_FROM", "From"),
+                ("ALERT_EMAIL_TO", "To (comma-separated)")]
+SIEM_FIELDS = [("SIEM_URL", "URL (tls://, tcp://, udp://)"),
+               ("SIEM_SYSLOG_FACILITY", "Syslog facility"),
+               ("SIEM_CA_FILE", "CA file (optional)"),
+               ("SIEM_CLIENT_CERT", "Client certificate (optional)"),
+               ("SIEM_CLIENT_KEY", "Client key file (optional)")]
+CLOUD_FIELDS = [("CLOUD_ENDPOINT", "Endpoint (https://)"), ("CLOUD_REGION", "Region"),
+                ("CLOUD_BUCKET", "Bucket"), ("CLOUD_PREFIX", "Prefix"),
+                ("CLOUD_ACCESS_KEY_ID", "Access key id"),
+                ("CLOUD_CA_BUNDLE", "CA bundle (optional)")]
 
 
 class OutputsPage(BasePage):
@@ -58,7 +58,7 @@ class OutputsPage(BasePage):
         self._note(sec, "Metadata only - verdict, hash, file name and reason codes, never file "
                         "content - over TLS with certificate verification. The password is "
                         "kept in the OS keyring.")
-        for name, label, _ in EMAIL_FIELDS:
+        for name, label in EMAIL_FIELDS:
             self._entry(sec, name, label, cfg)
         self._choice(sec, "SMTP_SECURITY", "Encryption", ["tls", "starttls"],
                      str(cfg.get("smtp_security") or "tls"))
@@ -83,7 +83,7 @@ class OutputsPage(BasePage):
         self._note(sec, "Each alert as one syslog message, ECS JSON or CEF - metadata only. "
                         "Prefer tls://; udp:// is unencrypted and nothing confirms an alert "
                         "arrived. See docs/SIEM.md.")
-        for name, label, _ in SIEM_FIELDS:
+        for name, label in SIEM_FIELDS:
             self._entry(sec, name, label, cfg)
         self._choice(sec, "SIEM_FORMAT", "Format", ["ecs", "cef"],
                      str(cfg.get("siem_format") or "ecs"))
@@ -103,7 +103,7 @@ class OutputsPage(BasePage):
         ctk.CTkSwitch(sec.body, text="Upload reports and logs", variable=self.cloud_var,
                       font=app.font_ui, text_color=TEXT, progress_color=ACCENT,
                       button_color=TEXT, fg_color=BORDER_2).pack(anchor="w", padx=14, pady=4)
-        for name, label, _ in CLOUD_FIELDS:
+        for name, label in CLOUD_FIELDS:
             self._entry(sec, name, label, cfg)
         self._secret(sec, "CLOUD_SECRET_ACCESS_KEY", "Secret access key",
                      cfg.get("cloud_secret_access_key"))
@@ -207,20 +207,20 @@ class OutputsPage(BasePage):
         return True
 
     def _save_email(self) -> None:
-        names = [n for n, _, _ in EMAIL_FIELDS] + ["SMTP_SECURITY", "ALERT_EMAIL_MIN_VERDICT"]
+        names = [n for n, _ in EMAIL_FIELDS] + ["SMTP_SECURITY", "ALERT_EMAIL_MIN_VERDICT"]
         self._apply(self.email_label, names, ["SMTP_PASSWORD"])
 
     def _save_webhook(self) -> None:
         self._apply(self.webhook_label, ["WEBHOOK_URL", "WEBHOOK_MIN_VERDICT"], ["WEBHOOK_SECRET"])
 
     def _save_siem(self) -> None:
-        self._apply(self.siem_label, [n for n, _, _ in SIEM_FIELDS]
+        self._apply(self.siem_label, [n for n, _ in SIEM_FIELDS]
                     + ["SIEM_FORMAT", "SIEM_MIN_VERDICT"], [])
 
     def _save_cloud(self) -> None:
         extra = {"CLOUD_UPLOAD": "true" if self.cloud_var.get() else "false",
                  "CLOUD_UPLOAD_FULL": "true" if self.full_var.get() else "false"}
-        self._apply(self.cloud_label, [n for n, _, _ in CLOUD_FIELDS], ["CLOUD_SECRET_ACCESS_KEY"],
+        self._apply(self.cloud_label, [n for n, _ in CLOUD_FIELDS], ["CLOUD_SECRET_ACCESS_KEY"],
                     extra)
 
     # -- tests (off the UI thread; the answer arrives on the bus) --------------------------

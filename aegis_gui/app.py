@@ -478,8 +478,6 @@ class App(ctk.CTk):
 
     def run_deliveries(self):
         """Retry queued alerts and upload the cloud spool, off the UI thread."""
-        import threading
-
         from core import cloud
         from core.outbox import flush_pending
         cfg = self.scanner.config

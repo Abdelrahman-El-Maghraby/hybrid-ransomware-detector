@@ -32,8 +32,7 @@ LINE = re.compile(r"^(?P<path>[^:\s][^:]*\.py):\d+(?::\d+)?: error: .*\[(?P<code
 
 def package_of(path: str) -> str:
     """The top-level folder (engine, core, ...) or the file for a top-level module."""
-    parts = Path(path.replace("\\", "/")).parts
-    return parts[0] if len(parts) > 1 else parts[0]
+    return Path(path.replace("\\", "/")).parts[0]
 
 
 def count(lines: Iterable[str]) -> Tuple[Dict[str, int], Dict[str, int]]:

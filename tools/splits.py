@@ -41,8 +41,9 @@ _SHA256 = re.compile(r"[0-9a-f]{64}")
 def load_families(path: Optional[str]) -> Dict[str, str]:
     """sha256 -> family from a labels CSV; {} without a file. Both layouts are read
     (CR-24): a header naming `sha256` and `family` columns (build_fuzzy_db.py's
-    `sha256,family`), or no header with sha256 first and the family third (the
-    MalwareBazaar export) or second (a two-column file). A file that gives no
+    `sha256,family`), or no header with sha256 first and the family third
+    (`sha256,type,family`) or second (a two-column file). MalwareBazaar's own export
+    has other columns: convert it first (docs/DATASET_PLAN.md). A file that gives no
     label at all is reported on stderr, so a grouped split is never lost silently."""
     fam: Dict[str, str] = {}
     if not path or not Path(path).expanduser().exists():
