@@ -92,7 +92,7 @@ class ScanController:
     def __init__(self, bus: queue.Queue):
         self.bus = bus
         self.thread: Optional[threading.Thread] = None
-        self.cancel_event: Optional[threading.Event] = None
+        self.cancel_event = threading.Event()        # start() makes a new one for each scan
         self.running = False
 
     def start(self, scanner: "RS.RansomwareScanner", mode: str, target: Optional[str] = None) -> bool:
@@ -106,8 +106,7 @@ class ScanController:
         return True
 
     def stop(self) -> None:
-        if self.cancel_event is not None:
-            self.cancel_event.set()
+        self.cancel_event.set()
 
     def _work(self, scanner, mode, target):
         bus = self.bus

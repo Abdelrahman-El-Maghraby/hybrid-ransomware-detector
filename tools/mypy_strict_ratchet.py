@@ -10,8 +10,11 @@ one counts what `--strict` adds (missing annotations, bare generics, Any
 returns) per top-level package, compares it with tools/mypy_strict_baseline.json
 and fails when any package has more than its baseline. A package that improves
 is reported, so the baseline can be lowered with --update in the same pull
-request. The counts depend on the mypy version, so CI installs the version
-recorded in the baseline.
+request.
+
+The counts depend on the mypy version, on the system and on the installed packages:
+mypy sees a missing package as Any and counts other errors. The baseline is what the
+CI job counts: the mypy version it names, Linux, the packages of requirements.lock.
 """
 
 from __future__ import annotations
@@ -62,8 +65,10 @@ def compare(current: Dict[str, int], baseline: Dict[str, int]) -> Tuple[List[str
 def run_mypy() -> Tuple[List[str], str]:
     version = subprocess.run([sys.executable, "-m", "mypy", "--version"], capture_output=True,
                              text=True, check=True).stdout.split()[1]
-    out = subprocess.run([sys.executable, "-m", "mypy", "--strict", "--no-error-summary",
-                          "--hide-error-context", "--no-pretty", "--show-error-codes"],
+    # --platform linux: the CI job's system, so a Mac or a Windows PC counts the same
+    out = subprocess.run([sys.executable, "-m", "mypy", "--strict", "--platform", "linux",
+                          "--no-error-summary", "--hide-error-context", "--no-pretty",
+                          "--show-error-codes"],
                          cwd=ROOT, capture_output=True, text=True)   # nosec B603
     if out.returncode not in (0, 1) or (out.returncode == 1 and not out.stdout.strip()):
         raise RuntimeError(f"mypy failed to run:\n{out.stdout}\n{out.stderr}")
@@ -96,7 +101,8 @@ def main(argv: List[str] | None = None) -> int:
         print(f"WORSE   {line}")
     if worse:
         print("New code should pass mypy --strict: annotate it, or run with --update only if "
-              "the owner agrees to raise the baseline.")
+              "the owner agrees to raise the baseline.\nWithout the packages of "
+              "requirements.lock the counts are higher than the baseline: install them first.")
         return 1
     return 0
 

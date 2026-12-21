@@ -1557,7 +1557,7 @@ def main():
     # which cannot encode characters such as "→": replace them rather than crash.
     for stream in (sys.stdout, sys.stderr):
         try:
-            stream.reconfigure(errors="replace")
+            stream.reconfigure(errors="replace")  # type: ignore[union-attr]
         except (AttributeError, ValueError):
             pass
     args = _build_parser().parse_args()

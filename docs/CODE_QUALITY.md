@@ -1,6 +1,6 @@
 # Code-quality gates (2026-12-14, Claude Duet test)
 
-Four additions next to the existing gates in `quality.yml` (ruff, mypy,
+Additions next to the existing gates in `quality.yml` (ruff, mypy,
 bandit, coverage) and `dependency-audit.yml` (pip-audit on every lock).
 
 | Gate | Where | What fails it | Status |
@@ -9,6 +9,7 @@ bandit, coverage) and `dependency-audit.yml` (pip-audit on every lock).
 | Coverage floor set to **90 %** after all Claude Duet PRs were merged (#138) | `pyproject.toml` (`fail_under`), `quality.yml` coverage job | total coverage under 90 % | 93 % was measured on main + #129; the merged tree measured 90.84 % in CI (22,738 statements, 2,082 missed). Raising it back is follow-up work |
 | Coverage floor raised back to **93 %** (#139 to #142, then this gate PR) | `pyproject.toml` (`fail_under`), `quality.yml` coverage job | total coverage under 93 % | tests with fakes for the Windows, macOS and runtime modules; measured locally on main plus the four PRs: 95.02 % (22,744 statements, 1,133 missed). CI figure: see the gate PR |
 | `mypy --strict` ratchet | `tools/mypy_strict_ratchet.py`, `tools/mypy_strict_baseline.json`, `quality.yml` lint-and-types | any package with more `--strict` errors than its baseline | built and tested |
+| Bodies of functions without annotations are type-checked | `pyproject.toml` (`check_untyped_defs`), `quality.yml` lint-and-types | a type error inside a function that has no annotations (mypy skipped these before) | on since 2026-12-22: 4 findings in 134 files, none in the engine, detectors, core or API; fixed |
 | SBOM + CVE scan | `tools/sbom_scan.py`, `sbom.yml` | a known vulnerability with a fixed version in the server image (Debian and Python packages) or the desktop lock | built and unit-tested; the real look-up runs only in CI |
 | PE / RAR / OLE fuzzing on pull requests | `fuzz/fuzz_pe_rar_ole.py`, `fuzz-smoke.yml` | an exception escaping a parser, a 30 s hang or 2 GB of memory for one input | built; a local 4-minute run found nothing |
 
@@ -34,7 +35,13 @@ other. Almost all are missing annotations, not wrong types. The ratchet fails
 a pull request that adds errors to a package; when a package improves, run
 `python tools/mypy_strict_ratchet.py --update` to lower its baseline. CI
 installs the mypy version written in the baseline, because the counts change
-between mypy versions.
+between mypy versions. They also depend on the system, so the tool counts for
+Linux everywhere, and on the installed packages: install `requirements.lock`
+first, as the CI job does.
+
+Until 2026-12-22 the baseline (901) had been counted without those packages,
+while CI counted 854 with them, so 47 new errors could have passed unseen, 26 of
+them in `api`. The baseline is now CI's own count: 848 with mypy 2.5.0.
 
 ## SBOM and CVE scan
 
