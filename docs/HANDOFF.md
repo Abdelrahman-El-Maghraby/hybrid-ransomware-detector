@@ -15,8 +15,11 @@
   15,932 ordinary files are scanned again: no new alarm may appear without a reason.
 - **Done:** CR-40 to CR-48. Draft pull request: #160. The owner gets a report after CR-48
   and says when the next item starts.
-- **Not run yet since CR-42:** the window tests and the desktop workflow. Run them before this
-  branch is called ready.
+- **Checks of `18dc8fd` (CR-48):** the suite passes on this Mac, on Windows (Python 3.9, 3.12),
+  Ubuntu (3.9 to 3.14) and macOS (3.12); the window tests pass on this Mac. In the desktop
+  workflow one Windows window test failed, because Tk could not read a file of its own before
+  the app started; the test tries again now. Three macOS jobs got no machine. Run the desktop
+  workflow again on the last commit before this branch is called ready.
 - **Next, in this order:** shortcuts; false alarms (Microsoft's own Excel add-ins are
   `Critical`, `.js.gz` web files and some Apple PDF pictures are `Medium` or `High`); settings
   and location files; web pages; ransom notes in other languages; encryption with ordinary
@@ -25,6 +28,8 @@
 - **Known red check:** `dependency-audit` reports CVE-2026-137940 in Pillow 13.0.0, the newest
   release. The affected module (ImageMath) is not used here; `main` has the same result. An
   exception needs the owner's word.
+- **Thin spot:** only 153 of the ordinary scripts used for comparison are for Windows. A larger
+  set has to be downloaded for the item on false alarms, which needs the owner's word.
 - **Not claimed:** a detection rate. That needs real samples in the isolated machine.
 
 ## Open points from the maintenance branch

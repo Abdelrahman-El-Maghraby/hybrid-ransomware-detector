@@ -2987,6 +2987,9 @@ is no real program.
 | 126 texts of 5 MB made to be slow or large, each in a process of its own, four at a time | the slowest 30 s, and the limit of a scan is 300 s; at most 1.1 GB of memory, and a worker may use 2 GB |
 | a script with 110,000 different addresses | 47 s before, under 2 s now |
 | the test suite on this Mac | 4,795 passed, 48 skipped (other systems, or tools that are not installed). Left out, as always on this Mac: `tests/test_fuzz_parsers.py`, the test that uses up the memory, and three that need `/tmp`; CI runs them |
+| the 222 scripts of the tables above, scanned again with the commit itself (`18dc8fd`) | the same results; every scan `complete` |
+| GitHub's machines, `18dc8fd` | the suite passed on Windows (Python 3.9, 3.12), Ubuntu (3.9, 3.12, 3.13, 3.14) and macOS (3.12), as did coverage, types, the corpus, the containers and the short fuzzing run. macOS with Python 3.9 got no machine. Red: the audit, because of Pillow |
+| windows of the app | 30 tests passed on this Mac. In the desktop workflow all passed on Linux and macOS, and 11 of 12 on Windows: for one, Tk could not read a file of its own before the app started, as in an earlier run. The test tries again in that case now, and in no other |
 
 **Found on the way and corrected.** The reader of CR-47 unpacked every packed text of a script
 at once. A 5 MB script full of texts that unpack to a thousand times their size needed 3.6 GB:
@@ -3004,6 +3007,10 @@ firewall, Task Manager or the macro warnings of Office, or that uninstalls virus
 `Medium` 40; a kiosk with its own `Shell` in the Winlogon key, `Medium` 25; a copy of the `SAM`
 hive or of a browser's password file, `Medium` 45. A backup script that deletes the shadow copy
 it made itself is still `Critical` through the YARA rules.
+
+**A thin spot.** Only 153 of the installed scripts are for Windows, because they come from a
+Mac. How often the scripts of Windows administrators are reported is therefore not well
+known: it needs a larger set of ordinary ones, which belongs to the item on false alarms.
 
 Not counted, because ordinary scripts do the same: event logs cleared (the YARA rule gives
 `Medium`), `cipher /w`, `sc create`, new `crontab` or `launchctl` entries, an archive that is
