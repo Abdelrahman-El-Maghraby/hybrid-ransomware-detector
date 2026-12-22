@@ -15,11 +15,23 @@
   active task until the owner starts part 2.
 - **Done:** listed in `CHANGELOG.md`, [Unreleased], "2026-12-22, desktop app" and
   "CR-39".
-- **Checks:** [verification matrix](VERIFICATION_MATRIX.md), section 40.
+- **Checks:** [verification matrix](VERIFICATION_MATRIX.md), section 40. Not done: a
+  person using the new window on Windows or Linux.
+- **State:** everything is committed and pushed; the pull request waits for the owner.
 
-For part 2, seen while making the pictures: inside an archive, a member named
-`delivery note.pdf.exe` reads `Low` 10 on its own line. The archive itself is `Critical`,
-so nothing is missed there; check what the same file scores alone in a folder.
+**First item for part 2** (measured on 2026-12-22 with harmless generated files): a double
+extension counts only inside an archive or a message. The same file alone in a folder gets
+nothing for its name:
+
+| File in a scanned folder | Verdict | Points |
+|---|---|---|
+| `invoice.pdf.exe`, `invoice.pdf.scr` | `Low` 10 | only the test file's malformed header |
+| `statement.docx.js`, `photo.jpg.vbs` | `Clean` 0 | none |
+| `invoice<right-to-left mark>fdp.exe` | `High` 70 | 60 for the spoofed name |
+
+A ransomware lure that was unpacked by hand is therefore not flagged by its name. The fix
+changes scoring, so it needs a failing test first, a false-positive check on ordinary names
+(`setup-1.2.exe`, `jquery.min.js`, `backup.tar.gz`) and a before/after table.
 
 ## Open points from the maintenance branch
 

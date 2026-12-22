@@ -20,9 +20,8 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   script emulator and the sandbox, which were left out before.
 - A long file name keeps its end in the results, so `report.pdf.exe` is seen. A scan
   that was stopped or failed never reads as "No threats found".
-- Text is fitted to the window once, after a layout, and no longer at each of its steps:
-  the window of a result opens in a quarter of a second (2.4 s in the first version of
-  the new window).
+- The window of a result opens in about a quarter of a second; it took a second. Its
+  texts are fitted to the window once, after a layout, and no longer at each of its steps.
 - Nothing changes in detection, scores, reports or the command line.
 
 ### Fixed (2026-12-22, CR-39: the screenshot tool could photograph another window)

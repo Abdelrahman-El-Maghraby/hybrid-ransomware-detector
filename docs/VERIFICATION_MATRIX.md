@@ -2763,3 +2763,62 @@ the image's `find` on its own: the analysis start command is
 `find /tmp ... -delete; exec python -m api.server`, so a Ready Pod shows `sh` ran but
 not that `find` exists.
 
+
+## 40. Desktop app redesign (2026-12-22, this Mac and GitHub-hosted runners)
+
+Branch `feat/gui-redesign` from `main` at `bbcd6f9`, pull request #159. The window and
+its tests change; detection, scoring, rules, reports and the command line do not. Local
+runs: macOS 27.3 arm64, Python 3.14.2, dark mode.
+
+| Check | Revision | Result |
+|---|---|---|
+| Safe suite (project map, section 6; no window) | `4bab957` | **3,934 passed, 48 skipped, 0 failed** (854 s); 4 deselected and the fuzz file left out, as the project map says |
+| Window tests, `RUN_GUI_TESTS=1`: `tests/test_gui_smoke.py` (12), `test_gui_tour.py`, `test_gui_delivery.py`; with `test_windows_cfa_check.py` | content of `4bab957` | 29 passed |
+| ruff, mypy (136 files), bandit as CI runs it | `4bab957` | clean |
+| `mypy --strict`, counted as CI does | `4bab957` | 642 (`aegis_gui` 208); it was 848 (414). The baseline is 643 |
+| `desktop-platforms` workflow, [run 50937748074](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/actions/runs/50937748074): window tests, then the tour of every page, closed and unfolded, at 100, 125 and 150 %; host protection; the Windows program | `4bab957` | 7 of 7 jobs passed. Linux, Windows and macOS: 12 window tests and 45 pictures each, every verdict as expected, no label cut off in a window of at least the app's minimum size |
+| Every call the old window made to the scanner, the quarantine, the decoy files, the delivery queue, the schedule and the settings | `0696bef` against `bbcd6f9` | all still made; what is gone is layout, and the "Reload" buttons of Logs and Reports (both pages load when they are opened) |
+| Does the layout settle? 1,254 combinations of page or result, folded and unfolded, window size, 100, 125 and 150 %, and a wide font | `4bab957` | all of them, in 6 rounds or fewer |
+| Time to open a result, this Mac | `bbcd6f9` / `4bab957` | 1.04 to 1.13 s / 0.22 to 0.35 s |
+| CI on the pull request | `4bab957` | 15 of 15 checks passed: the test suite on Ubuntu, Windows and macOS, quality, docker. The macOS jobs were queued again, because GitHub had no free runner |
+
+New regression tests, each seen failing without the change it covers:
+
+- a name with a right-to-left mark in the quarantine list (L-E9; `main` has the fault too);
+- a long file name keeps its end in the results table;
+- a scroll bar is there only when something is out of sight;
+- light and dark while the app runs;
+- a damaged newest report does not keep the app from starting (`main` was not affected:
+  an early version of the new window was);
+- a text is fitted once for each size it gets;
+- the Controlled Folder Access check when the protection starts during its clean-up.
+
+**Three faults the desktop check found, all in this branch or in the check itself:**
+
+1. macOS: at `0696bef` the first window test never ended, and the job was cancelled at its
+   30-minute limit ([run 50926407929](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/actions/runs/50926407929)). The same window code hung again at
+   `4f1e9e7`, which prints the place ([run 50932186771](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/actions/runs/50932186771), fourth attempt):
+   Tk's `update()` did not return while the window of a result opened. There each wrapped
+   text was fitted in the middle of every layout, and each fit laid the window out again (44
+   changes for one label, 19,000 calls for one result). Since `e4dbffe` all texts are fitted
+   together once the layout is done, and the same tests pass on the same runner image
+   ([run 50933928945](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/actions/runs/50933928945), and the run in the table). It never hung on the
+   development Mac, where such a window only took 2.4 s to open.
+2. Windows, found at `e4dbffe` by the new test: a page that was not shown yet was as wide
+   as its texts, and the texts were fitted to it, so each fit made the next one smaller
+   (28 times in half a second). Fixed in `5c92a0c`; it happened on this Mac too, 7 times.
+3. Windows, once: Controlled Folder Access started between the test program's write and
+   the script's removal of that file, Windows refused the removal, and the check died on a
+   protection that works. Fixed in the script (`4bab957`).
+
+A window that hangs now ends the window tests after 4 minutes and the tour after 7, with
+the stack of every thread.
+
+CR-39: before the fix the tour, run on this Mac, saved another application's dark window
+in place of the app. Those pictures were deleted at once and none left the machine. After
+it, 15 pictures, all of the app's own window.
+
+Not checked: a person using the window on Windows or Linux, screen readers, and more than
+one display. The runners' screens for Windows and macOS (1024 x 768) are smaller than the
+window's minimum at 125 and 150 %. There, at 150 % on macOS only, 16 field names were cut
+off (14 on "Alerts & cloud", 2 on Settings); customtkinter never scales on macOS by itself.
