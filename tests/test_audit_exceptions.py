@@ -13,8 +13,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_an_exception_ends_by_itself():
-    assert options(date(2027, 1, 31)) == ["--ignore-vuln", "CVE-2026-137940"]
-    assert options(date(2027, 2, 1)) == []
+    assert options(date(2027, 1, 10)) == ["--ignore-vuln", "CVE-2026-137940"]
+    assert options(date(2027, 1, 11)) == []
 
 
 def test_every_audit_asks_the_same_list(monkeypatch, tmp_path):

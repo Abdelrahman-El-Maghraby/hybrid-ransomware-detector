@@ -160,13 +160,25 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 - Cost: 5 % more files in a folder of 150,300 program files, less elsewhere. With
   VirusTotal on, each of them is one more look-up.
 
+### Security (2026-12-22, the library that reads PDF files)
+
+- pypdf 7.4.2 takes the place of 6.21.4 in `requirements.lock` and
+  `requirements-server.lock` (CVE-2026-150312, published on this day). A PDF of a few
+  kilobytes with a very long character table made the old version use about 25 bytes of memory
+  for each byte of the table, which is up to 1.9 GB with the library's own limit for one
+  stream. The program reads every file in a process of its own that may use 2 GB. A scan that
+  went over this limit was tried: it is stopped and reported as failed, and the next file is
+  scanned as usual.
+- pypdf 7 needs Python 3.10. On Python 3.9 pip still installs 6.21.4; there the limit of the
+  process is the protection.
+
 ### Changed (2026-12-22, dependency audit)
 
-- The audit passes over CVE-2026-137940 until 2027-01-31, with the owner's agreement. It is a
-  crash in Pillow's `ImageMath` module, which nothing here uses, and Pillow has no corrected
-  release yet. The exception ends by itself: after that day the audit fails again
-  (`tools/audit_exceptions.py`). While the audit was red it stopped at the first lock file
-  and did not look at the other four.
+- The audit passes over CVE-2026-137940 until 2027-01-10, with the owner's agreement. It is a
+  crash in Pillow's `ImageMath` module, which nothing here uses. The correction comes with
+  Pillow 13.1.0, planned for 2 January. The exception ends by itself: after that day the
+  audit fails again (`tools/audit_exceptions.py`). While the audit was red it stopped at the
+  first lock file and did not look at the other four.
 
 ### Changed (2026-12-22, desktop app)
 

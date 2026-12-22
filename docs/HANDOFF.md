@@ -31,10 +31,15 @@
   and location files; web pages; ransom notes in other languages; encryption with ordinary
   tools (BitLocker, RAR; `detectors/script_commands.py` has the table for it); archive types
   that are not opened; links in PDF and Office files.
-- **Dependency audit:** CVE-2026-137940 in Pillow 13.0.0 (ImageMath, which nothing here uses) has
-  no fixed release yet. With the owner's word there is an exception until 2027-01-31
-  (`tools/audit_exceptions.py`), after which the audit fails again by itself. It is merged into
-  this branch; for `main` it is #162, which waits for the owner. It closes issue #161.
+- **Dependency audit:** two findings, both dealt with in #162 (for `main`; issue #161) and merged
+  into this branch. CVE-2026-137940 in Pillow 13.0.0 (ImageMath, which nothing here uses) has no
+  fixed release yet: with the owner's word there is an exception until 2027-01-10
+  (`tools/audit_exceptions.py`), after which the audit fails again by itself. When Pillow 13.1.0
+  is out (planned for 2 January), start `lock-refresh` by hand and remove the entry.
+  CVE-2026-150312 in pypdf 6.21.4 was published on 2026-12-22 and does reach the program (a small
+  PDF that uses much memory, held by the limit of the scan process): the lock files are at
+  pypdf 7.4.2. The owner agreed to the merge of #162 before the second one was added, so the
+  merge needs a new word.
 - **For the part on the security of the program:** the decoy files' answer `stop_writers` stops
   every program that has a file open in the folder (on Windows also one that only reads); a burst
   of encrypted-looking files whose writer is not known raises no alert; a helper that runs `exec`
