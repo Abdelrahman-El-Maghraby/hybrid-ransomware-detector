@@ -11,6 +11,7 @@ bandit, coverage) and `dependency-audit.yml` (pip-audit on every lock).
 | `mypy --strict` ratchet | `tools/mypy_strict_ratchet.py`, `tools/mypy_strict_baseline.json`, `quality.yml` lint-and-types | any package with more `--strict` errors than its baseline | built and tested |
 | Bodies of functions without annotations are type-checked | `pyproject.toml` (`check_untyped_defs`), `quality.yml` lint-and-types | a type error inside a function that has no annotations (mypy skipped these before) | on since 2026-12-22: 4 findings in 134 files, none in the engine, detectors, core or API; fixed |
 | SBOM + CVE scan | `tools/sbom_scan.py`, `sbom.yml` | a known vulnerability with a fixed version in the server image (Debian and Python packages) or the desktop lock | built and unit-tested; the real look-up runs only in CI |
+| Exceptions to the dependency audit | `tools/audit_exceptions.py`, used by `quality.yml`, `dependency-audit.yml` and `tools/refresh_locks.py` | an advisory passed over after its last day | each needs the owner's word and a reason. Now one: CVE-2026-137940 in Pillow 13.0.0 (`ImageMath`, not used here), until 2027-01-31 |
 | PE / RAR / OLE fuzzing on pull requests | `fuzz/fuzz_pe_rar_ole.py`, `fuzz-smoke.yml` | an exception escaping a parser, a 30 s hang or 2 GB of memory for one input | built; a local 4-minute run found nothing |
 
 ## mypy --strict
