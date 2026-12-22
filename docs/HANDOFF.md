@@ -13,8 +13,8 @@
   [register](FINDINGS_REGISTER.md), section 8; the runs are in the
   [verification matrix](VERIFICATION_MATRIX.md), section 41. After each item the same
   15,932 ordinary files are scanned again: no new alarm may appear without a reason.
-- **Done:** CR-40 to CR-52. Draft pull request: #160. The owner gets a report after CR-52 and
-  says when the next item starts.
+- **Done:** CR-40 to CR-53. Draft pull request: #160. The owner got a report after CR-52 and
+  said to go on with shortcuts (CR-54, in work).
 - **CR-49 to CR-51 were not planned.** They came from two tests that failed on Windows for
   `240c6c1`, both times. The live protection without administrator rights disturbed other
   programs, blamed an editor instead of the encryptor, and never copied ordinary saves for
@@ -24,6 +24,8 @@
   4 deselected; on GitHub `quality` (coverage 95.13 %, the dependency audit is green again) and
   `tests` on Windows and Linux with Python 3.9 to 3.14 passed. GitHub had no macOS machine for
   the two macOS jobs then; the state of the last commit is on the pull request.
+- **CR-53 was not planned.** It came up while the pypdf advisory below was measured: a small PDF
+  made a library write 47 MB of its content into the log of a server.
 - **CR-52** used 2,884 ordinary Windows scripts of six public collections, downloaded with the
   owner's word on 2026-12-22 and scanned as text. They are not in the repository.
 - **Next, in this order:** shortcuts; false alarms (Microsoft's own Excel add-ins are

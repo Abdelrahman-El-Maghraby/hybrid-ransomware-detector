@@ -62,6 +62,7 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 from engine import own_temp
 from engine.completeness import PRECEDENCE
 from engine.helper_processes import track_descendants
+from engine.logs import TextFormatter, bounded
 from engine.metrics import METRICS, VERDICTS
 
 logger = logging.getLogger("RansomwareScanner")
@@ -619,10 +620,9 @@ class _WorkerLogBuffer(logging.Handler):
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
-            data = dict(record.__dict__)
-            data["msg"], data["args"] = record.getMessage(), None
+            data = dict(bounded(record).__dict__)        # CR-53: one huge message lost them all
             if record.exc_info and not record.exc_text:
-                data["exc_text"] = logging.Formatter().formatException(record.exc_info)
+                data["exc_text"] = TextFormatter().formatException(record.exc_info)
             data["exc_info"] = None
             plain = {k: v if _plain(v) else repr(v) for k, v in data.items()}
         except Exception:
@@ -647,6 +647,29 @@ class _WorkerLogBuffer(logging.Handler):
                        f"(limit {self.limit} per file)."}).__dict__)
             self.dropped = 0
         return out + tail
+
+
+class _LibraryWarnings(logging.Handler):
+    """Counts the warnings of the libraries while one file is scanned, and shows none of them
+    (CR-53). They repeat what the file holds, which no log may have (docs/DATA_POLICY.md), and
+    without a limit: for a PDF of 4 KB pypdf wrote a million lines, for one of 40 KB a line of
+    40 MB. That pushed everything else out of a container's log."""
+
+    PLACES = 20
+
+    def __init__(self) -> None:
+        super().__init__(logging.WARNING)
+        self.places: Dict[str, int] = {}
+
+    def emit(self, record: logging.LogRecord) -> None:
+        place = f"{record.name}:{record.lineno}"
+        if place in self.places or len(self.places) < self.PLACES:
+            self.places[place] = self.places.get(place, 0) + 1
+
+    def take(self) -> str:
+        """Where the libraries warned since the last call, and how often."""
+        said, self.places = ", ".join(f"{p} ({n:,})" for p, n in self.places.items()), {}
+        return said
 
 
 def replay_worker_logs(records: Any) -> None:
@@ -693,9 +716,10 @@ def _worker_main(config: Dict[str, Any], memory_mb: int, conn, temp_dir: str = "
     else:
         from engine.scanner import RansomwareScanner
         _SCANNER = RansomwareScanner(cfg)
-    buffer = _WorkerLogBuffer()
+    buffer, library = _WorkerLogBuffer(), _LibraryWarnings()
     scan_logger = logging.getLogger("RansomwareScanner")
     propagate = scan_logger.propagate
+    logging.getLogger().addHandler(library)
     scan_logger.addHandler(buffer)
     scan_logger.propagate = False
     scan_logger.setLevel(log_level)
@@ -747,13 +771,14 @@ def _worker_main(config: Dict[str, Any], memory_mb: int, conn, temp_dir: str = "
     _SCANNER.sandbox_listener = report_sandbox
     try:
         send_reply(conn, "ready", None)
-        _serve(_SCANNER, conn, buffer)
+        _serve(_SCANNER, conn, buffer, library)
     finally:                                 # matters only when run in-process (tests)
+        logging.getLogger().removeHandler(library)
         scan_logger.removeHandler(buffer)
         scan_logger.propagate = propagate
 
 
-def _serve(scanner: Any, conn, buffer: _WorkerLogBuffer) -> None:
+def _serve(scanner: Any, conn, buffer: _WorkerLogBuffer, library: _LibraryWarnings) -> None:
     while True:
         try:
             path = conn.recv()
@@ -773,6 +798,9 @@ def _serve(scanner: Any, conn, buffer: _WorkerLogBuffer) -> None:
             reply = ("error", "RecursionError: a parser recursed too deeply")
         except Exception as e:              # the engine should not raise; record it if it does
             reply = ("error", f"{type(e).__name__}: {e}")
+        warned = library.take()
+        if warned:
+            logger.debug("Warnings of libraries while %s was scanned: %s", path, warned)
         records = buffer.take()
         if records:
             try:

@@ -3150,3 +3150,18 @@ out on purpose: a script can name a trusted address and fetch from another one.
 gets the 25 points. Outside scripts the YARA rule wants the start within 300 characters of the
 download and looks at the first 30 places. `irm https://name | iex` is no match for the rule, as
 before: the script layer gives it `High` 65.
+
+### CVE-2026-150312 in pypdf, and CR-53: what libraries write
+
+Four crafted PDFs, harmless except for the length of the character table of their font. This Mac,
+Python 3.14, pypdf 6.21.4, one scan process at a time:
+
+| PDF | Table | What it does | Before | After CR-53 |
+|---|---|---|---|---|
+| 8.6 KB | 8 MB in one line | memory of the text extraction | 204 MB, 25 bytes for each byte | the same; pypdf 7.4.2 checks the size first |
+| 39.7 KB | 40 MB in one line | a scan process with a limit of 700 MB | stopped at 1,117 MB, reported as failed, `Medium` 25; the next file is scanned | the same |
+| 39.7 KB | 40 MB in one line | written to the error channel, limit 2,048 MB | 40 MB | nothing |
+| 3.7 KB | 3 MB in a million lines | written to the error channel | 47 MB, a million lines; scan 12.4 s | nothing; scan 7.3 s |
+
+pypdf 7.4.2 still writes such lines (read in its source), so the version alone does not solve
+CR-53. Not checked here: 7.4.2 itself, which only GitHub's machines install so far.

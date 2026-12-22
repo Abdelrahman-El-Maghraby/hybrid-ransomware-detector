@@ -90,7 +90,7 @@ uploaded report is only as trustworthy as the host that produced it
 |---|---|---|
 | Files uploaded to `POST /scan` | a private temporary folder (tmpfs in Docker) | deleted when the scan ends; a worker killed mid-scan has its folder removed by the parent |
 | Scan results of `/scan` | returned to the client; not stored by the service | - (only counters in `/metrics`) |
-| Logs | the log file (`analysis-state` volume) and Docker's container logs | rotated: `LOG_MAX_MB` x (1 + `LOG_BACKUPS`), default 120 MB; Docker logs 5 x 10 MB per service. Log lines include file names, SHA-256 hashes, verdicts and client IP addresses (for lockouts) - never file content, keys or tokens |
+| Logs | the log file (`analysis-state` volume) and Docker's container logs | rotated: `LOG_MAX_MB` x (1 + `LOG_BACKUPS`), default 120 MB; Docker logs 5 x 10 MB per service. Log lines include file names, SHA-256 hashes, verdicts and client IP addresses (for lockouts) - never file content, keys or tokens. The warnings of the libraries that read a file often repeat its content: they are counted (`LOG_LEVEL=DEBUG`), not written |
 | Cache of external answers | `intel-state` volume (Docker) or the data folder (desktop) | `CACHE_TTL_HOURS` (24 h; 6 h for "unknown to VirusTotal"); expired answers are never used and are deleted when the cache opens. Verdicts are never cached |
 | Reports | `scan_reports/` (CLI and desktop folder scans only) | until you delete them |
 | Quarantined files (desktop) | the encrypted vault (AES-256-GCM) | until restored or deleted by the user |

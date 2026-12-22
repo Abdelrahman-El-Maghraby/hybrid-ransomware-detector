@@ -404,13 +404,18 @@ def make_scripted(cfg):
     return ScriptedScanner(cfg)
 
 
-def test_worker_loop_reports_each_outcome():
+@pytest.fixture
+def program_logger():
+    """_worker_main sets the level of the program's logger, as in a process of its own."""
+    logger = W.logging.getLogger("RansomwareScanner")
+    level = logger.level
+    yield logger
+    logger.setLevel(level)
+
+
+def test_worker_loop_reports_each_outcome(program_logger):
     conn = FakeConn(["a.pdf", "mem", "deep", "bad", None])
-    level = W.logging.getLogger("RansomwareScanner").level
-    try:
-        W._worker_main({"_scanner_factory": "tests.test_worker_limits:make_scripted"}, 0, conn)
-    finally:
-        W.logging.getLogger("RansomwareScanner").setLevel(level)
+    W._worker_main({"_scanner_factory": "tests.test_worker_limits:make_scripted"}, 0, conn)
     kinds = [m[0] for m in conn.sent]
     assert kinds == ["ready", "ok", "error", "error", "error"]
     assert conn.sent[1][1] == {"file_path": "a.pdf"}
@@ -419,7 +424,7 @@ def test_worker_loop_reports_each_outcome():
     assert W._SCANNER.cfg["isolate_scans"] is False and W._SCANNER.cfg["scan_workers"] == 1
 
 
-def test_worker_loop_ends_when_the_parent_goes_away():
+def test_worker_loop_ends_when_the_parent_goes_away(program_logger):
     conn = FakeConn(["a.pdf"])                           # then EOFError
     W._worker_main({"_scanner_factory": "tests.test_worker_limits:make_scripted"}, 0, conn)
     assert [m[0] for m in conn.sent] == ["ready", "ok"]

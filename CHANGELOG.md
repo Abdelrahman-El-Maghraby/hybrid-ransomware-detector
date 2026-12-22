@@ -6,6 +6,17 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed (2026-12-22, CR-53: a small PDF could push everything else out of a server's log)
+
+- What a library says about a file went to the error channel, in full and without a limit. pypdf
+  repeats the broken line in its warning: a PDF of 3.7 KB wrote a million lines (47 MB) in 12
+  seconds, one of 40 KB a single line of 40 MB. On a server the error channel is the container's
+  log, and `docker-compose.yml` keeps 50 MB of it. It also put file content into a log, which the
+  data policy rules out. Such warnings are no longer written. With `LOG_LEVEL=DEBUG` the log says
+  which place in which library warned, and how often.
+- No message in the program's own log is longer than about 10,000 characters. One message over
+  16 MB had also cost the file all its other log lines.
+
 ### Fixed (2026-12-22, live protection without administrator rights, CR-49 to CR-51)
 
 - **It named the wrong program.** An open file alone made a program the writer, and Word has every
