@@ -8,6 +8,7 @@ import base64
 import gzip
 import random
 import time
+import warnings
 import zlib
 
 import pytest
@@ -16,7 +17,7 @@ from detectors import constant_values as V
 from detectors.cmd_reader import read_batch, read_command
 from detectors.constant_folding import fold
 from detectors.scoring import ScoringMatrix
-from detectors.script_analysis import ScriptAnalyzer, ScriptResult
+from detectors.script_analysis import MAX_DECODED, MAX_TOTAL_DECODED, ScriptAnalyzer, ScriptResult, _t_base64
 from detectors.script_data import carried
 from detectors.script_markers import HIDDEN
 from detectors.script_spelling import READ_AS, drives_windows, spelled
@@ -110,6 +111,17 @@ def test_a_command_line_for_cmd_is_read_too(line):
 ])
 def test_powershell_texts_are_put_together(text, says):
     assert says.lower() in fold(text, "powershell").text.lower()
+
+
+@pytest.mark.parametrize("pattern, kept", [
+    ("[[t]", "vsa&|~-"), ("[a&&]", "vst[|~-"), ("[a||]", "vst[&~-"), ("[a~~]", "vst[&|-"), ("[+--]", "vsta[&|~"), ("[z-a]", None),
+])
+def test_a_set_of_characters_is_read_without_a_warning(pattern, kept):
+    """Python warns that it may read `[[a]` as a set of sets one day; it went to the user's screen."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        text = fold(f"'vsta[&|~-' -replace '{pattern}',''", "powershell").text
+    assert text == (f"'{kept}'" if kept else f"'vsta[&|~-' -replace '{pattern}', ''")
 
 
 @pytest.mark.parametrize("text, says", [
@@ -279,7 +291,7 @@ SHELLCODE_BYTES = bytes.fromhex("fc4883e4f0e8c0000000") + bytes(range(1, 90))
 @pytest.mark.parametrize("language, text, categories, expected", [
     ("PowerShell", f"$b = [Convert]::FromBase64String('{_b64(PROGRAM)}')", {"carries_program"}, 45),
     ("PowerShell", f"[IO.File]::WriteAllBytes($p, [Convert]::FromBase64String('{_b64(PROGRAM)}')); Start-Process $p",
-     {"carries_program", "execute"}, 65),
+     {"carries_program", "unpack", "execute"}, 65),
     ("PowerShell", "[Byte[]] $b = " + ",".join(f"0x{byte:02x}" for byte in SHELLCODE_BYTES), {"shellcode"}, 65),
     ("PowerShell", "[Byte[]] $b = " + ",".join(str(byte ^ 35) for byte in SHELLCODE_BYTES), {"shellcode"}, 65),
 ])
@@ -396,3 +408,44 @@ def test_random_texts_never_stop_a_reader():
         read_batch(text)
         read_command(text)
         analyse(text + "".join(rng.choice(common) for _ in range(20)), rng.choice(list(READ_AS)))
+
+
+def _bomb(number, times):
+    return base64.b64encode(gzip.compress(f"-join('a{number}','b'); ".encode() * times, 9)).decode()
+
+
+def _packed(command):
+    return f"Start-Packed '{base64.b64encode(gzip.compress(command)).decode()}'"
+
+
+PACKED = _packed(b"vssadmin delete shadows /all /quiet")
+IN_PIECES = _packed(b"& ('{1}{0}' -f 'min delete shadows /all', 'vssad')")
+
+
+def test_packed_texts_are_not_all_unpacked_at_once():
+    """40 of them took 40 MB, and a script of 5 MB more than 3 GB: the worker was stopped for it."""
+    texts = _t_base64("".join(f"Use-Data '{_bomb(number, 55_000)}'\n" for number in range(40)))
+    assert MAX_TOTAL_DECODED < sum(map(len, texts)) < MAX_TOTAL_DECODED + MAX_DECODED
+
+
+def test_a_decoded_text_is_read_in_the_language_around_it():
+    """Nothing in it says that it is PowerShell."""
+    assert "recovery" in analyse(IN_PIECES, "PowerShell").categories
+
+
+@pytest.mark.parametrize("small", [PACKED, IN_PIECES], ids=["plain", "in pieces"])
+@pytest.mark.parametrize("before", [9, 40])
+def test_large_texts_do_not_hide_a_small_one(monkeypatch, before, small):
+    monkeypatch.setattr("detectors.script_analysis.MAX_TOTAL_DECODED", 800_000)
+    monkeypatch.setattr("detectors.script_data.MAX_ROOM", 1_600_000)
+    bombs = "".join(f"Use-Data '{_bomb(number, 7000)}'\n" for number in range(before))
+    result = analyse(bombs + small, "PowerShell")
+    assert "recovery" in result.categories and result.cut
+
+
+@pytest.mark.parametrize("pack", [gzip.compress, bytes])
+@pytest.mark.parametrize("line", ["# a comment\n", "# \u20ac\n"])        # and one that is cut within a character
+def test_a_text_that_is_longer_than_what_is_read_is_called_cut(pack, line):
+    data = base64.b64encode(pack((line * 200_000 + "vssadmin delete shadows /all").encode())).decode()
+    assert analyse(f"iex '{data}'", "PowerShell").cut
+    assert not analyse(PACKED, "PowerShell").cut

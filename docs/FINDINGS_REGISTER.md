@@ -314,7 +314,7 @@ works wrongly; on 2026-12-08 the owner said to continue with the batches below (
 
 Part 2 of the owner's request of 2026-12-22: "improve the detection accuracy through code or
 YARA rules", then "if they are not there, add them, and correct any mistake". Found by
-scanning about 200 harmless generated files that imitate known techniques, and 15,932
+scanning about 400 harmless generated files that imitate known techniques, and 15,932
 ordinary files that were already on the development Mac (programs, packages and system
 files). Runs, tables and limits: [verification matrix](VERIFICATION_MATRIX.md), section 41.
 
@@ -328,3 +328,4 @@ files). Runs, tables and limits: [verification matrix](VERIFICATION_MATRIX.md), 
 | CR-45 | gap (missed malicious) | a PDF that starts a command or opens its attachment was `Medium` like any PDF with an automatic script; one that reaches for a Windows share was `Clean` | fixed on `feat/detection-accuracy` |
 | CR-46 | gap (missed malicious) | a DDE field or link that starts a command, a slide that runs one, a ribbon that loads a document from an address, and an RTF file packed in a Word file were not looked at: `Clean` | fixed on `feat/detection-accuracy` |
 | CR-47 | gap (missed malicious) | a command written in pieces was missed: carets, quotes and `set` variables in batch files, formats, XOR, aliases and compressed data in PowerShell, junk and letter codes in JScript and VBScript, and a program in the data of a script. 36 of 45 spellings of two commands were below `High`, 23 of them `Clean` | fixed on `feat/detection-accuracy` |
+| CR-48 | gap (missed malicious; false positive) | the script layer knew few commands and not what they are told. Of 90 harmful commands from public technique lists 57 were `Clean`: Defender switched off through the registry or its service, most downloads by tools of Windows, passwords, every shell script. Of 61 ordinary scripts eight were `Medium` or more, six of them `Critical`: for example a backup rotation, and one that switches Defender on. Found with it in the reader of CR-47: packed texts were unpacked without a bound (3.6 GB for a prepared script, more than a worker may use) | fixed on `feat/detection-accuracy` |

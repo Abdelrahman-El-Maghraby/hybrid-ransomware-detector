@@ -37,7 +37,7 @@ from detectors.embedded_content import sniff as embedded_sniff
 from detectors.file_integrity import IMAGE_EXTENSIONS
 from detectors.pe_analysis import is_pe
 from detectors.relationship_scanner import defang
-from detectors.script_analysis import is_script
+from detectors.script_analysis import SHELL, is_script
 from detectors.signals import (
     ElfSignal,
     EmulationSignal,
@@ -59,6 +59,7 @@ from detectors.signals import (
 from detectors.yara_engine import SEVERITY_ORDER
 
 from .containers import ArchiveHandler, EmbeddedHandler, MailHandler, WebHandler, scan_container
+from .file_types import content_extension
 from .text import extract_suspicious_strings
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -322,14 +323,17 @@ class PeLayer(Layer):
 
 
 class ScriptLayer(Layer):
-    """Windows script files (JS / VBS / HTA / WSF / PS1 / BAT): download, execute,
-    recovery tampering, defence evasion, persistence and obfuscation markers."""
+    """Script files (JS / VBS / HTA / WSF / PS1 / BAT, and shell scripts under any name):
+    download, execute, recovery tampering, defence evasion, persistence and obfuscation markers."""
     name = "script"
 
     def run(self, scanner: RansomwareScanner, ctx: ScanContext) -> None:
-        if ctx.is_archive or ctx.is_mail or not is_script(ctx.path):
+        if ctx.is_archive or ctx.is_mail:
             return
-        res = scanner.script_analyzer.analyze_file(ctx.path, data=ctx.data())
+        named = is_script(ctx.path)
+        if not named and content_extension(ctx.path) != ".sh":
+            return
+        res = scanner.script_analyzer.analyze_file(ctx.path, data=ctx.data(), language="" if named else SHELL)
         ctx.scan_results["script_analysis"] = res.as_dict()
         ctx.signals.script = ScriptSignal(language=res.language, categories=res.categories,
                                           encoded=res.encoded, obfuscation=res.obfuscation)

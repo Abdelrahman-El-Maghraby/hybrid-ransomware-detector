@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import codecs
 import re
 import zlib
 from itertools import chain
@@ -87,8 +88,8 @@ def program_in(raw: bytes) -> str:
 def text_in(raw: bytes, wide: bool = False) -> str:
     """The text the bytes are, or "". `wide`: two bytes a character is tried first."""
     for encoding in (("utf-16-le", "utf-8") if wide else ("utf-8", "utf-16-le")):
-        try:
-            text = raw.decode(encoding)
+        try:                                                # its end may be cut off within a character
+            text = codecs.getincrementaldecoder(encoding)().decode(raw)
         except UnicodeDecodeError:
             continue
         sample = text[:4096]
@@ -240,13 +241,16 @@ def carried(text: str, literals: Sequence[str] = ()) -> Carried:
     texts: List[str] = []
     packed: List[str] = []
     programs: List[str] = []
-    room = MAX_ROOM
+    room, cut = MAX_ROOM, False
     for raw, plain in _pieces(text):
-        if room < 0:
-            break
         opened = unpacked(raw)
-        room -= len(raw) + len(opened) + 64
+        size = len(raw) + len(opened) + 64
+        if size > room:                                     # a shorter one may still fit
+            cut = True
+            continue
+        room -= size
         found, kind, locked = content(raw, opened)
+        cut |= len(opened) >= MAX_DECODED or len(raw) >= MAX_DECODED and bool(text_in(raw))
         if found:
             texts.append(found)
             if plain and not locked:
@@ -262,4 +266,4 @@ def carried(text: str, literals: Sequence[str] = ()) -> Carried:
         fits += 1
     thin = _thinned(long[:fits]) if long else ""
     return Carried(texts + _backwards(text) + ([thin] if thin else []), packed, programs,
-                   room < 0 or fits < len(long))
+                   cut or fits < len(long))

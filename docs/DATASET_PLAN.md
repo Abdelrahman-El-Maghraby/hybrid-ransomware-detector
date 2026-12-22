@@ -89,10 +89,10 @@ free-form on MalwareBazaar; families are its `signature` field
 
 1. **Files recognised by content.** `tools/evaluate.py` measures a file when its
    extension is supported **or** its content is a format the engine analyses
-   whatever the name: PE, ELF, Windows shortcut (LNK), OneNote, CHM, MSI. So
-   `<sha256>.elf`, `.lnk` and extension-less samples are measured; the summary lists
-   them ("Recognised by content"). `.sh`, `.jar` and `.xlsb` still count as
-   unsupported (the engine has no layer for them by content).
+   whatever the name: PE, ELF, Windows shortcut (LNK), OneNote, CHM, MSI, shell
+   script. So `<sha256>.elf`, `.lnk` and extension-less samples are measured; the
+   summary lists them ("Recognised by content"). `.jar` still counts as unsupported
+   (the engine has no layer for it).
 2. **Unwrap MalwareBazaar downloads.** Each sample arrives in a ZIP with the
    password `infected`. Extract it in the VM; do not put the wrapper ZIPs in the
    malicious folder, or every "zip" result is the same password-protected wrapper.

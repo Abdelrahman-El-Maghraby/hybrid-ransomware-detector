@@ -134,6 +134,8 @@ rule PowerShell_Defender_Tampering
         $d2  = "DisableBehaviorMonitoring" nocase ascii wide
         $d3  = "DisableIOAVProtection"     nocase ascii wide
         $d4  = "DisableScriptScanning"     nocase ascii wide
+        // CR-48: "-DisableRealtimeMonitoring $false" switches the protection on
+        $on  = /Disable(RealtimeMonitoring|BehaviorMonitoring|IOAVProtection|ScriptScanning)[ \t:=]{1,4}(\$false|0)\b/ nocase ascii wide
         $x1  = "ExclusionPath"             nocase ascii wide
         $x2  = "ExclusionProcess"          nocase ascii wide
         $x3  = "ExclusionExtension"        nocase ascii wide
@@ -154,7 +156,7 @@ rule PowerShell_Defender_Tampering
         $dl3 = "DownloadString"        nocase ascii wide
         $dl4 = "Start-BitsTransfer"    nocase ascii wide
     condition:
-        ($mp1 and any of ($d*)) or ($mp2 and ($x2 or $x3)) or $reg
+        ($mp1 and #d1 + #d2 + #d3 + #d4 > #on) or ($mp2 and ($x2 or $x3)) or $reg
         or ($mp2 and $x1 and ($root or any of ($b*) or any of ($dl*)))
 }
 

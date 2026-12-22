@@ -1,6 +1,7 @@
 """The words by which a script shows what it does, and how it hides (script_analysis.py).
 
-Each marker is one or more patterns; one marker is enough for its category. Nothing is
+Each marker is one or more patterns; one marker is enough for its category. These are the names
+of objects and functions; the programs that a script calls are in script_commands.py. Nothing is
 executed. Every pattern has to run in linear time on hostile text: tests/test_regex_guard.py
 tries each of them.
 """
@@ -18,11 +19,11 @@ _TABLE = [
     ("download", [
         ("XMLHTTP / WinHttp request object", r"msxml2\.(?:server)?xmlhttp|microsoft\.xmlhttp|winhttp\.winhttprequest"),
         ("ADODB.Stream saved to disk", r"adodb\.stream[\s\S]{0,400}savetofile|savetofile[\s\S]{0,400}adodb\.stream"),
-        ("WebClient download", r"net\.webclient[\s\S]{0,200}download(?:file|string|data)|\$\w+\.download(?:file|string|data)\s*\("),
-        ("Invoke-WebRequest / Invoke-RestMethod", r"\binvoke-(?:webrequest|restmethod)\b|\biwr\s+(?:-uri\s+)?['\"]?https?://"),
-        ("BITS transfer", r"bitsadmin\s+/transfer|start-bitstransfer"),
-        ("certutil download", r"certutil(?:\.exe)?\s+[^\n]{0,40}-urlcache"),
-        ("curl / wget to a URL", r"\b(?:curl|wget)(?:\.exe)?\s+[^\n]{0,60}https?://"),
+        ("WebClient download", r"net\.webclient[\s\S]{0,200}(?:download(?:file|string|data)|\.openread\s*\()"
+                               r"|\$\w+\.download(?:file|string|data)\s*\("),
+        ("HttpClient / WebRequest download", r"net\.http\.httpclient[\s\S]{0,400}\.get(?:bytearray|string|stream)?async\s*\("
+                                             r"|net\.(?:http|ftp)?webrequest\]?::create(?:http)?\s*\("
+                                             r"|xml\.xmldocument[\s\S]{0,200}\.load\s*\(\s*['\"]https?://"),
     ]),
     ("execute", [
         ("WScript.Shell Run/Exec", r"wscript\.shell[\s\S]{0,300}\.(?:run|exec)\b|\.(?:run|exec)\b[\s\S]{0,300}wscript\.shell"),
@@ -32,26 +33,24 @@ _TABLE = [
         ("PowerShell with an encoded command",
          r"(?:powershell|pwsh)[^\n]{0,200}[\s\"',][-/\u2013-\u2015](?:enc[odecman]{0,11}[\s\"',]{1,9}[a-z0-9+/=]{8}"
          r"|(?:e|ec|en)[\s\"',]{1,9}[a-z0-9+/=]{20})"),
-        ("LOLBin launcher (mshta / rundll32 / regsvr32)", r"\b(?:mshta|rundll32|regsvr32)(?:\.exe)?\s+[^\n]{0,80}(?:https?://|\.dll|javascript:|/i:|scrobj)"),
-        ("WMI process creation", r"win32_process[\s\S]{0,200}\.?create\b|wmic\s+process\s+call\s+create"),
+        ("WMI process creation", r"win32_process[\s\S]{0,200}\.?create\b"),
+        ("program loaded into memory", r"\b(?:assembly\]::|currentdomain\.)load\s*\(\s*[$(\[]"),
+        ("runs what it fetches", r"\bscriptblock\]::create\s*\([\s($]{0,9}(?:irm|iwr|invoke-(?:webrequest|restmethod)|new-object)\b"),
     ]),
     ("recovery", [
-        ("shadow copies deleted", r"vssadmin(?:\.exe)?\s+delete\s+shadows|shadowcopy\s+delete|win32_shadowcopy[\s\S]{0,200}delete"),
-        ("boot recovery disabled", r"bcdedit[^\n]{0,60}recoveryenabled\s+no|bcdedit[^\n]{0,60}bootstatuspolicy\s+ignoreallfailures"),
-        ("backup catalogue deleted", r"wbadmin\s+delete\s+(?:catalog|systemstatebackup)"),
+        ("shadow copies deleted", r"shadowcopy\s+delete"),            # typed into wmic, or in a file for it
     ]),
     ("ransom_note", [
         ("ransom-note wording", r"your (?:important )?(?:files|data|documents)[^\n]{0,60}(?:been )?(?:encrypted|locked)"
                                 r"|(?:pay|send)[^\n]{0,40}(?:bitcoin|btc|monero|xmr)[^\n]{0,40}(?:decrypt|key|files)"),
     ]),
     ("defence_evasion", [
-        ("Defender real-time protection disabled", r"set-mppreference[^\n]{0,80}-disable(?:realtimemonitoring|ioavprotection|behaviormonitoring)"),
-        ("Defender exclusion added", r"add-mppreference[^\n]{0,40}-exclusion(?:path|process|extension)"),
         ("AMSI bypass", r"amsiutils|amsiinitfailed|amsiscanbuffer"),
+        ("script logging bypass", r"cachedgrouppolicysettings|etweventwrite|psetwlogprovider"),
     ]),
     ("persistence", [
-        ("Run key", r"currentversion\\run(?:once)?\b"),
-        ("scheduled task", r"schtasks(?:\.exe)?\s+/create|register-scheduledtask|new-scheduledtask"),
+        ("Run key", r"currentversion\\run(?:once(?:ex)?)?\b"),
+        ("scheduled task", r"\b(?:register|new)-scheduledtask|\bregistertaskdefinition\b"),
         ("Startup folder", r"\\start menu\\programs\\startup|specialfolders\s*\(\s*['\"]startup"),
     ]),
 ]
@@ -62,6 +61,8 @@ MARKERS = [(cat, [(label, re.compile(rx, _I)) for label, rx in pats]) for cat, p
 HIDDEN = "commands hidden in the text"
 # Found in the data of a script, not by a word (script_data.py).
 CARRIES, SHELLCODE = "carries_program", "shellcode"
+UNPACKS = "unpack"                       # a file or a command that it writes from its own data
+BRINGS = ("download", CARRIES, UNPACKS)  # with "execute", any of these makes a dropper
 
 OBFUSCATION = [
     ("eval / Execute of built strings", re.compile(r"\beval\s*\(|\bexecute(?:global)?\s*[\(\s]", _I)),
@@ -178,18 +179,17 @@ def words_of(rx: re.Pattern[str]) -> Tuple[str, ...]:
 _PART = re.compile(r"[a-z0-9]+")
 
 
-def put_together(rx: re.Pattern[str], low: str) -> bool:
-    """Are the names that the marker needs missing from the lower-case text as it was written?
+def put_together(words: Tuple[str, ...], low: str) -> bool:
+    """Are the names that a marker needs missing from the lower-case text as it was written?
     "CurrentVersion\\" & "Run" is how ordinary scripts write a key: only a name that is cut
     between two letters counts."""
-    words = words_of(rx)
     return bool(words) and not any(all(part in low for part in _PART.findall(word)) for word in words)
 
 
 def drops(categories: Iterable[str]) -> bool:
     """Does a script of these categories bring a program along and start something?"""
     has = set(categories)
-    return "execute" in has and bool(has & {"download", CARRIES})
+    return "execute" in has and not has.isdisjoint(BRINGS)
 
 
 def found(rx: re.Pattern[str], text: str, low: str) -> bool:

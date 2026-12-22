@@ -65,7 +65,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple, Union
 
 from .registry import REGISTRY
-from .script_markers import CARRIES, HIDDEN, drops
+from .script_markers import BRINGS, HIDDEN, drops
 from .signals import PeSignal, PluginSignal, Signals, WorstMember, as_signals
 
 # ---- Category weight ceilings ---------------------------------------------
@@ -634,7 +634,7 @@ def _script(m: ScoringMatrix, s: Signals) -> List[Contribution]:
     out: List[Contribution] = []
     cats = dict(sc.categories or {})
     if drops(cats):                                   # the combination is the dropper
-        cats["dropper"] = [label for part in ("download", CARRIES, "execute") for label in cats.pop(part, [])]
+        cats["dropper"] = [label for part in (*BRINGS, "execute") for label in cats.pop(part, [])]
     names = sorted((c for c in cats if c in m.W_SCRIPT_BEHAVIOUR),
                    key=lambda c: -m.W_SCRIPT_BEHAVIOUR[c])
     if names:

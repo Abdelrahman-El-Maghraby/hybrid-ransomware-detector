@@ -168,8 +168,11 @@ def _range(left: Any, right: Any) -> Any:
 
 
 # --------------------------------------------------------------------- patterns
-_ONE = r"(?:\\[^\n]|[^\\()\[\]{}*+?^$|\n]|\[\^?(?:\\[^\n]|[^\]\\\n]){1,300}\])"
+_CHOICE = r"(?:\\[^\n]|[^\]\\\n]){1,60}\]"             # what follows the [ of a set
+_ONE = r"(?:\\[^\n]|[^\\()\[\]{}*+?^$|\n]|\[\^?" + _CHOICE + ")"
 _SIMPLE = re.compile(r"\A(?:" + _ONE + r"\+?|(?:" + _ONE + r"|\|)*)\Z")
+_SET = re.compile(r"(\[\^?)(" + _CHOICE + ")")
+_IN_SET = re.compile(r"(\\.)|([\[&~|]|(?<=.-)-)")
 
 
 def _finder(pattern: Any, fold: bool = False) -> Optional[re.Pattern[str]]:
@@ -177,6 +180,8 @@ def _finder(pattern: Any, fold: bool = False) -> Optional[re.Pattern[str]]:
     source = pattern.source if isinstance(pattern, Pattern) else text_of(pattern)
     if not source or len(source) > 2000 or not _SIMPLE.match(source):
         return None
+    # Python keeps [[ && || ~~ -- for sets of sets, and warns; here they are characters.
+    source = _SET.sub(lambda found: found[1] + _IN_SET.sub(lambda char: char[1] or "\\" + char[2], found[2]), source)
     return re.compile(source, re.I if fold else 0)
 
 
@@ -438,16 +443,21 @@ def _matches(value: Any, pattern: Any, option: Any = "") -> Any:
     return Items(chars[::-1] if text_of(option).lower() == "righttoleft" else chars)
 
 
+_CONVERT: Dict[str, Handler] = {
+    **{name: _whole for name in ("toint16", "toint32", "toint64", "tobyte", "touint16", "touint32")},
+    "tochar": lambda code: character(number(code)), "tostring": text_of,
+}
+_REGEX: Dict[str, Handler] = {
+    "replace": lambda value, old, new="": _swap(value, old, new, False),
+    "unescape": _of_text(lambda text: re.sub(r"\\(.)", r"\1", text)),
+    "split": _split_at, "matches": _matches,
+}
 STATICS: Dict[str, Dict[str, Handler]] = {
     "string": {"join": _join_all, "concat": lambda *values: _join_all("", *values),
                "format": lambda pattern, *values: formatted(
                    pattern, values[0] if len(values) == 1 and isinstance(values[0], list) else list(values))},
     "char": {"convertfromutf32": lambda code: character(number(code)), "tostring": text_of},
-    "convert": {**{name: _whole for name in ("toint16", "toint32", "toint64", "tobyte", "touint16", "touint32")},
-                "tochar": lambda code: character(number(code)), "tostring": text_of},
-    "regex": {"replace": lambda value, old, new="": _swap(value, old, new, False),
-              "unescape": _of_text(lambda text: re.sub(r"\\(.)", r"\1", text)),
-              "split": _split_at, "matches": _matches},
+    "convert": _CONVERT, "regex": _REGEX,
     "uri": {"unescapedatastring": _of_text(unquote)},
     "net.webutility": {"urldecode": _of_text(unquote_plus), "htmldecode": _of_text(html_unescape)},
     "web.httputility": {"urldecode": _of_text(unquote_plus), "htmldecode": _of_text(html_unescape)},

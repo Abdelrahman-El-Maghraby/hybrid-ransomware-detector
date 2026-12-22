@@ -6,6 +6,42 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (2026-12-22, detection: what the commands of a script are told, CR-48)
+
+- `vssadmin`, `reg`, `sc`, `curl` and over 70 others serve an attack and ordinary work. A
+  script is now judged by what it tells them (`detectors/script_commands.py`). The words may
+  be quoted, stand in a list, or go over several lines.
+- Found now, missed before: backups and shadow copies deleted through CIM, `diskshadow`,
+  `wbadmin delete backup` or `del *.vhd *.bac`, and almost no room left for them; snapshots of
+  Time Machine; Defender, the firewall, User Account Control, logs, AMSI and Gatekeeper
+  switched off; downloads by tools of Windows and from web folders (WebDAV); an answer of a
+  server that goes straight into `iex`, `cmd`, `sh` or `osascript`; programs started by a
+  detour; machine code in memory; Windows events and the logon as a way to start again.
+- New behaviours: protection switched off (60; `High` 68 with the 8 for the second behaviour
+  it belongs to), a command line for a server (65), passwords copied or asked for (45), a
+  file unpacked (20) and data sent to a server that shows no name (20).
+- A file that a script downloads or unpacks is followed to the command that starts it
+  (`detectors/saved_files.py`): both together are a dropper (65). A page, a picture or an
+  archive that is opened is no program.
+- Shell scripts of macOS and Linux are read too, under any name (`.sh`, `.command`, or a `#!`
+  line), by rules of their own. `curl https://name/install.sh | sh` is no finding there; the
+  same from plain `http` or a bare number is `High`.
+- A limit that stops the search makes the scan `partial`.
+
+### Fixed (2026-12-22, ordinary administrator scripts and a slow case, CR-48)
+
+- These were `High` or `Critical` and are `Clean` now, for the script layer and the YARA
+  rules: a rotation that keeps some backups (`wbadmin ... -keepVersions:3`), dropping the
+  oldest shadow copy (`/oldest`), giving the copies more room, switching Defender's
+  protection on (`-DisableRealtimeMonitoring $false`), and start-up repair switched off and
+  on again. A harmful command in the same script still counts.
+- `Unregister-ScheduledTask` no longer counts as a scheduled task.
+- A script with 110,000 different addresses took 47 s to read, now under 2 s.
+- Packed texts in a script are unpacked within a bound (the reader of CR-47 needed 3.6 GB for
+  a script full of them), the short ones are read before the long ones, and one that is cut
+  off at 1 MB makes the scan `partial`. A decoded text that does not show its language is
+  read in that of the script around it.
+
 ### Added (2026-12-22, detection: scripts that hide their commands, CR-47)
 
 - A script is read as Windows would read it, without running it, and its commands are looked

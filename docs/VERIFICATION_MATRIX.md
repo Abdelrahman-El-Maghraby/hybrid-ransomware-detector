@@ -2830,7 +2830,7 @@ Branch `feat/detection-accuracy`, from `feat/gui-redesign` at `11533e0`. macOS 2
 Python 3.14.2; VirusTotal, the language model and the sandbox off. No malware was used,
 opened or downloaded. Two sets, scanned with the code before (`11533e0`) and after:
 
-- **Imitations:** about 200 generated, inert files that show one known technique each
+- **Imitations:** about 400 generated, inert files that show one known technique each
   (hosts end in `.invalid` or are 203.0.113.0/24; the "programs" hold no code), with
   harmless look-alikes beside them.
 - **Ordinary files:** 15,932 files that were already on this Mac: programs, packages and
@@ -2943,9 +2943,70 @@ layers of encoding.
 |---|---|
 | 140,000 random texts through every reader and the analyser | no exception, the slowest 0.16 s |
 | 46 texts of 5 MB made to be slow | the slowest 18.5 s; the limit of a scan is 300 s |
-| memory for such texts | at most 1.2 GB (0.45 GB before); a worker may use 2 GB. An early version needed 2.6 GB and was changed |
+| memory for such texts | at most 1.2 GB (0.45 GB before) for those that were measured one by one; a worker may use 2 GB. An early version needed 2.6 GB and was changed. **Corrected with CR-48:** one of the 46, full of packed texts that unpack to a thousand times their size, had not been measured by itself and needed 3.6 GB |
 | the 875 ordinary scripts, script layer alone | 22.6 s (17 s before); the slowest file, 1.7 MB, 4.8 s (2.9 s before) |
 
 Not read: values that depend on the running system (`%RANDOM%`, the date), data encrypted with
 AES or fetched later, and texts that pass through a function of the script itself (the string
 tables of JavaScript obfuscators). The optional emulation covers a part of the last kind.
+
+### CR-48: what the commands of a script are told
+
+Each file is scanned by the whole scanner, with `c9c0d4f` (CR-47) and with this change. The
+harmful ones are 71 scripts of the imitation set and 90 commands as public lists of
+techniques (MITRE ATT&CK, LOLBAS) write them; none was run.
+
+| Harmful commands | Before | After |
+|---|---|---|
+| backups, restore points, start-up repair: 38 | 13 `Clean`, 1 `Medium`, 2 `High`, 22 `Critical` | 1 `Clean`, 2 `Medium`, 11 `High`, 24 `Critical` |
+| Defender, firewall, User Account Control, logs: 36 | 26 `Clean`, 2 `Low`, 2 `Medium`, 2 `High`, 4 `Critical` | 16 `Medium`, 16 `High`, 4 `Critical` |
+| download and start, a command line for a server: 63 | 23 `Clean`, 15 `Low`, 1 `Medium`, 8 `High`, 16 `Critical` | 7 `Low`, 2 `Medium`, 37 `High`, 17 `Critical` |
+| passwords: 7 | 6 `Clean`, 1 `Low` | 4 `Medium`, 3 `High` |
+| starting again at logon or on an event: 10 | 7 `Clean`, 3 `Medium` | 10 `Medium` |
+| encryption with ordinary tools: 7 | 5 `Clean`, 1 `High`, 1 `Critical` | 3 `Clean`, 3 `High`, 1 `Critical` |
+| **all 161** | 80 `Clean`, 18 `Low`, 7 `Medium`, 13 `High`, 43 `Critical` | 4 `Clean`, 7 `Low`, 34 `Medium`, 70 `High`, 46 `Critical` |
+
+| Ordinary scripts, 61 | Before | After |
+|---|---|---|
+| a backup rotation; dropping the oldest shadow copy; a server backup with `-keepVersions`; a script that switches Defender on | `Critical` 100 | `Clean` 0 |
+| more room for shadow copies (2) | `Critical` 90 | `Clean` 0 |
+| start-up repair off, a partition resized, start-up repair on | `High` 65 | `Clean` 0 |
+| removing a scheduled task at uninstallation | `Medium` 25 | `Clean` 0 |
+| the other 53 | 41 `Clean`, 12 `Low` | 42 `Clean`, 11 `Low` |
+
+Still `Clean`: BitLocker (2) and RAR with a password, which wait for the item on encryption
+with ordinary tools, and `tmutil disable` alone, which is an ordinary setting. Still `Low`: a
+download by a tool of Windows with nothing that starts the file (6), and a loader whose data
+is no real program.
+
+| Check | Result |
+|---|---|
+| the 15,932 ordinary files | no file changed its points, verdict, status or findings |
+| 26,229 scripts of the software installed on this Mac (25,034 JavaScript, 1,042 shell, 153 Windows), script layer alone | none reaches 25 points that did not before; five do, before and after (Playwright's scripts that download a browser and start its installer). One JavaScript file, which does call `curl`, went from 0 to 20 points. The layer takes a third longer: 0.07 s a script, the slowest 13 s |
+| 130,000 random texts of command words and packed data | no exception, the slowest 0.44 s; a search that is skipped because a word is missing never hid a finding |
+| 126 texts of 5 MB made to be slow or large, each in a process of its own, four at a time | the slowest 30 s, and the limit of a scan is 300 s; at most 1.1 GB of memory, and a worker may use 2 GB |
+| a script with 110,000 different addresses | 47 s before, under 2 s now |
+| the test suite on this Mac | 4,795 passed, 48 skipped (other systems, or tools that are not installed). Left out, as always on this Mac: `tests/test_fuzz_parsers.py`, the test that uses up the memory, and three that need `/tmp`; CI runs them |
+
+**Found on the way and corrected.** The reader of CR-47 unpacked every packed text of a script
+at once. A 5 MB script full of texts that unpack to a thousand times their size needed 3.6 GB:
+the worker would have been stopped, and the file reported as `scan_failed` (`Medium`) instead
+of what it does. It needs 0.3 GB now. In the same place: some large texts in front no longer
+keep a small one from being read; a packed text that is cut off at 1 MB makes the scan
+`partial`, where before nothing said so; and a decoded text that does not show its language is
+read in that of the script around it, not only as a batch file.
+
+**The price.** These ordinary scripts are reported, because the same command serves an attack:
+an installer in one line, `irm https://name | iex`, `High` 65 (Chocolatey documents such a line);
+in a shell script the same from plain `http` or a bare number, `High` 65; a script that switches
+Defender off, `High` 68; one that switches off User Account Control, System Restore, the
+firewall, Task Manager or the macro warnings of Office, or that uninstalls virus protection,
+`Medium` 40; a kiosk with its own `Shell` in the Winlogon key, `Medium` 25; a copy of the `SAM`
+hive or of a browser's password file, `Medium` 45. A backup script that deletes the shadow copy
+it made itself is still `Critical` through the YARA rules.
+
+Not counted, because ordinary scripts do the same: event logs cleared (the YARA rule gives
+`Medium`), `cipher /w`, `sc create`, new `crontab` or `launchctl` entries, an archive that is
+downloaded and unpacked before something in it is started, and in a shell script a download
+from a named `https` address. Lists of services that ransomware stops need the owner's
+choice (S-Y4).

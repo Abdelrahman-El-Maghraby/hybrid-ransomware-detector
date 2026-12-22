@@ -145,7 +145,9 @@ _SPOKEN = (((POWERSHELL,), ("iex", "invoke-", "new-object", "[char", "-join", "s
            ((POWERSHELL,), ("$",)))
 
 
-def language_of(text: str) -> Languages:
-    """The language of a text that came out of an encoded one, by the words it uses."""
+def language_of(text: str, around: Languages = ()) -> Languages:
+    """The language of a text that came out of an encoded one, by the words it uses. If they do
+    not tell, it is a command line, or in a language of the script `around` it."""
     low = text[:20_000].lower()
-    return next((spoken for spoken, words in _SPOKEN if any(word in low for word in words)), (BATCH,))
+    unclear = (BATCH, *(language for language in around if language != BATCH))
+    return next((spoken for spoken, words in _SPOKEN if any(word in low for word in words)), unclear)

@@ -13,14 +13,18 @@
   [register](FINDINGS_REGISTER.md), section 8; the runs are in the
   [verification matrix](VERIFICATION_MATRIX.md), section 41. After each item the same
   15,932 ordinary files are scanned again: no new alarm may appear without a reason.
-- **Done:** CR-40 to CR-47. Draft pull request: #160.
-- **Not run yet since CR-42:** the full safe suite, the strict-mypy count, the window tests and
-  the desktop workflow (ruff, mypy, bandit and the neighbouring tests pass). Run them before this branch is called ready.
-- **Next, in this order:** script commands that no marker knows, and the false alarms of the
-  present ones (CR-48); shortcuts; false alarms (Microsoft's own Excel add-ins are `Critical`,
-  `.js.gz` web files and some Apple PDF pictures are `Medium` or `High`, admin scripts that
-  keep backups are `Critical`); settings and location files; web pages; ransom notes in
-  other languages; encryption with ordinary tools; archive types that are not opened.
+- **Done:** CR-40 to CR-48. Draft pull request: #160. The owner gets a report after CR-48
+  and says when the next item starts.
+- **Not run yet since CR-42:** the window tests and the desktop workflow. Run them before this
+  branch is called ready.
+- **Next, in this order:** shortcuts; false alarms (Microsoft's own Excel add-ins are
+  `Critical`, `.js.gz` web files and some Apple PDF pictures are `Medium` or `High`); settings
+  and location files; web pages; ransom notes in other languages; encryption with ordinary
+  tools (BitLocker, RAR; `detectors/script_commands.py` has the table for it); archive types
+  that are not opened; links in PDF and Office files.
+- **Known red check:** `dependency-audit` reports CVE-2026-137940 in Pillow 13.0.0, the newest
+  release. The affected module (ImageMath) is not used here; `main` has the same result. An
+  exception needs the owner's word.
 - **Not claimed:** a detection rate. That needs real samples in the isolated machine.
 
 ## Open points from the maintenance branch

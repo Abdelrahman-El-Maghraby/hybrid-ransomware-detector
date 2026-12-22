@@ -217,7 +217,8 @@ The on-prem production edition (`docs/RELEASE_SCOPE.md`).
 - **QR codes.** Phishing links hidden in QR codes ("quishing") in images, PDF pages, Office documents and e-mail attachments are decoded and judged: bare IP addresses, punycode, `user@host` tricks, URL shorteners and script schemes are suspicious on their own; plain HTTP, throw-away TLDs and lure words count only in pairs. Links are defanged in reports. Decoding needs `pip install pyzbar` plus the zbar library (`brew install zbar`, `sudo apt-get install libzbar0`; the Windows wheel includes it) or `opencv-python-headless`; without either, the report says QR codes were not checked.
 - **Linux ELF files.** Header, packing (UPX or near-random content), a stripped section table, and behaviour strings: ransom notes, cryptominer pools, reverse shells, download-and-run one-liners, log/firewall tampering and persistence. Nothing is executed.
 - **Faster scans.** The slow layers (ML, LLM, VirusTotal) run last and in parallel, and are skipped when the local layers already reach 100 (the verdict cannot change; the report lists them under `[Skipped]`). Set `SKIP_HEAVY_WHEN_SATURATED=false` or `PARALLEL_HEAVY_LAYERS=false` to turn either off.
-- **Script attachments.** `.js`, `.vbs`, `.hta`, `.wsf`, `.ps1`, `.bat` and their encoded variants: download and execute primitives, shadow-copy deletion and other recovery tampering, Defender/AMSI tampering, persistence and obfuscation. PowerShell `-EncodedCommand` payloads are decoded. Download *plus* execute (a dropper) is High; either one alone, as in many admin scripts, stays Low.
+- **Script attachments.** `.js`, `.vbs`, `.hta`, `.wsf`, `.ps1`, `.bat` and their encoded variants, and shell scripts of macOS and Linux (`.sh`, `.command`, or a `#!` line under any name): download and execute primitives, shadow-copy deletion and other recovery tampering, Defender/AMSI tampering, persistence, stolen passwords, remote shells and obfuscation. PowerShell `-EncodedCommand` payloads are decoded. Download *plus* execute (a dropper) is High; either one alone, as in many admin scripts, stays Low.
+- **Commands judged by what they are told.** `vssadmin`, `wbadmin`, `reg`, `sc`, `certutil`, `curl` and over 70 others serve an attack and ordinary work, so the words after them decide. `vssadmin delete shadows /all` is High; `/oldest`, or a rotation that keeps five backups, is no finding. Switching Defender off is High; switching it on is not. A file that a script downloads or unpacks is followed to the command that starts it. `curl https://name/install.sh | sh` is how ordinary software is installed on macOS and Linux, so in a shell script a download counts when the address is plain `http` or a bare number. Such a line in PowerShell (`irm https://name | iex`) is High from any address.
 - **Password in the e-mail.** "Password: 4471" in the subject or body (eleven languages) is tried on the mail's encrypted ZIP / 7z / RAR attachments before the built-in list, so the contents are scanned; using it adds a 30-point technical signal.
 - **Encoded scripts.** `.vbe` / `.jse` (Windows Script Encoder) are decoded and the real source is analysed.
 - **Fuzzy database builder.** `python tools/build_fuzzy_db.py SAMPLES_DIR --out fuzzy_signatures.json --benign BENIGN_DIR`, run inside the analysis VM, turns confirmed samples into TLSH/ssdeep signatures, drops near-duplicates and any signature that matches a benign file. Only digests leave the VM.
@@ -396,7 +397,7 @@ The original hardcoded equation (`10·db + 5·llm + 5·vt`) gave a *semantic* gu
 | Fuzzy family match | technical | 72 × confidence |
 | Encrypted content (ransomware impact) · HTML smuggling · payload appended to an image | technical | 70 |
 | External link: remote template / external OLE / UNC (+8 per extra kind) · document that starts a command · document that loads something from a server | technical | 70 |
-| Script: recovery tampering / dropper or shellcode / ransom note / carries a program / defence evasion / persistence / download or execute alone (+8 per extra) | technical | 70 / 65 / 60 / 45 / 40 / 25 / 20 |
+| Script: recovery tampering / dropper, shellcode or remote shell / protection switched off or ransom note / carries a program or takes passwords / other defence evasion / persistence / download, execute, unpack or upload alone (+8 per extra) | technical | 70 / 65 / 60 / 45 / 40 / 25 / 20 |
 | ELF: ransom note / miner or reverse shell / download-and-run / evasion / persistence (+8 per extra) | technical | 60 / 45 / 35 / 25 / 20 |
 | Windows program deletes shadow copies / backups (T1490) | technical | 60 |
 | Double extension or RTLO name (a loose file, in an archive or a mail) · zip bomb · CHM command object · file embedded in a web page · program packed in a document | technical | 60 |
@@ -952,8 +953,10 @@ hybrid-ransomware-detector/
 │   ├── container_extractor.py   # ZIP / AES ZIP / 7z / RAR / ISO, bomb / slip / lures
 │   ├── mail_analyzer.py         # MailGuard: auth, spoofing, links, attachments, archive passwords
 │   ├── web_content.py           # HTML smuggling, SVG, phishing forms
-│   ├── script_analysis.py       # JS / VBS / HTA / PS1 / BAT, layered deobfuscation
+│   ├── script_analysis.py       # JS / VBS / HTA / PS1 / BAT / shell, layered deobfuscation
 │   ├── script_markers.py        # the words that show what a script does and how it hides
+│   ├── script_commands.py       # what the programs that a script calls are told to do
+│   ├── saved_files.py           # a file that a script fetches or unpacks, followed to the command that starts it
 │   ├── script_spelling.py       # a script as Windows reads it, with its words put together
 │   ├── cmd_reader.py            # batch files and cmd lines: variables, carets, loops
 │   ├── constant_folding.py, constant_values.py  # PowerShell, JScript and VBScript texts built from pieces

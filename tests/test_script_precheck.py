@@ -31,13 +31,11 @@ PIECES = (WORDS + [w.upper() for w in WORDS] + [w.title() for w in WORDS] + [
 
 # One whole match for each marker that the pieces above rarely build.
 POSITIVES = [
-    "Invoke-WebRequest -Uri x", "iwr 'http://198.51.100.9/a'", "certutil.exe -f -urlcache -split",
-    "curl -o a http://198.51.100.9/a", "WScript.Shell\").Run(", "Shell.Application\").ShellExecute",
-    "powershell -nop -enc " + "QUJD" * 6, "rundll32.exe x.dll,Main", "mshta javascript:a",
-    "Win32_Process\").Create(", "wmic process call create calc",
-    "bcdedit /set {default} recoveryenabled no", "bcdedit /set bootstatuspolicy ignoreallfailures",
-    "wbadmin delete catalog -quiet", "Set-MpPreference -DisableRealtimeMonitoring $true",
-    "Add-MpPreference -ExclusionPath C:\\", "[Ref].Assembly.GetType('AmsiUtils')", "amsiInitFailed",
+    "[Net.Http.HttpClient]::new().GetByteArrayAsync($u)", "[Net.WebRequest]::Create($u)",
+    "WScript.Shell\").Run(", "Shell.Application\").ShellExecute", "powershell -nop -enc " + "QUJD" * 6,
+    "Win32_Process\").Create(", "[Reflection.Assembly]::Load($b)", "[ScriptBlock]::Create((irm $u))",
+    "echo shadowcopy delete | wmic", "[Ref].Assembly.GetType('AmsiUtils')", "amsiInitFailed",
+    "cachedGroupPolicySettings", " Register-ScheduledTask -TaskName upd",
     "chr(65) & " * 21, "String.fromCharCode(" + "72, " * 21, "w`r`i`t`e`-`h`o`s`t",
     "[char[]](72, 105)", "[char]72+[char]105",
     "'" + "QUJD" * 110 + "'"]

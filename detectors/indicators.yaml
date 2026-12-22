@@ -6,7 +6,7 @@
 # Change a weight here, run the test suite and the regression corpus, and bump
 # `version` - reports record which registry version scored a file.
 
-version: "2026.12.22-3"
+version: "2026.12.22-4"
 
 caps:            # each category's total is capped, then the total is clamped to max_raw
   technical: 100.0
@@ -104,16 +104,21 @@ weights:         # points when an indicator fires fully
   W_PE_UNPACKING_CORROBORATED: 5.0   # unpacking signs + independent evidence, no signature that vouches
   W_QR_SUSPICIOUS_URL: 35.0   # QR code leads to an IP / shortener / punycode / lure URL
   W_QR_URL: 8.0   # semantic: a QR code carries a web link (quishing pattern)
-  W_SCRIPT_BEHAVIOUR:   # script attachments (JS / VBS / HTA / PS1 / BAT), by category
+  W_SCRIPT_BEHAVIOUR:   # script attachments (JS / VBS / HTA / PS1 / BAT / shell), by category
     recovery: 70.0
-    dropper: 65.0        # downloads something, or carries a program, and starts one
+    dropper: 65.0        # downloads or unpacks something, or carries a program, and starts one
     shellcode: 65.0      # machine code in the data of the script
+    remote_shell: 65.0   # a command line for whoever answers on the other side
+    protection_off: 60.0   # the virus protection switched off, or its question for permission bypassed
     ransom_note: 60.0
     carries_program: 45.0   # a Windows program in the data of the script
+    credential_theft: 45.0   # asks for the user's password, or copies those that Windows keeps
     defence_evasion: 40.0
     persistence: 25.0
     download: 20.0
     execute: 20.0
+    unpack: 20.0         # writes a file or a command from its own data
+    upload: 20.0         # sends data to a server that shows no name
   W_SCRIPT_BEHAVIOUR_EXTRA: 8.0   # each additional category
   W_SCRIPT_ENCODED: 30.0   # Script Encoder output (.vbe / .jse): hides the source
   W_SCRIPT_OBFUSCATION: 20.0   # two or more obfuscation markers, or a command hidden in pieces
