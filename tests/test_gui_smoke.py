@@ -322,10 +322,9 @@ def test_wrapped_text_fits_a_narrow_window(app):
         assert _clipped(app.pages[key]) == [], key
 
 
-def test_the_text_of_a_result_is_fitted_once_not_at_every_step(app, tmp_path, monkeypatch):
-    """Every label followed each step of a layout, and each change laid the window out
-    again: about 50 changes for one label, 19,000 calls for one window."""
-    result = app.scanner.scan_one(str(tmp_path / "Downloads" / "statement.eml"))
+@pytest.fixture
+def fits(monkeypatch):
+    """How often each label got another width to wrap at, from the start of the app."""
     configure, changes = gui.ctk.CTkLabel.configure, Counter()
 
     def counted(label, *args, **options):
@@ -333,11 +332,22 @@ def test_the_text_of_a_result_is_fitted_once_not_at_every_step(app, tmp_path, mo
         return configure(label, *args, **options)
 
     monkeypatch.setattr(gui.ctk.CTkLabel, "configure", counted)
-    window = gui.DetailWindow(app, result)
+    return changes
+
+
+def test_a_text_is_fitted_once_for_each_size_it_gets(fits, app, tmp_path):
+    """Every label followed each step of a layout, and each change laid the window out
+    again: 44 changes for one label of a result. On a page that was not shown yet each
+    fit made the next one smaller, 28 times in half a second on Windows."""
+    _pump(app, 0.5)                                   # the Overview is open, no other page
+    for key, _ in app.NAV:
+        app.show_page(key)
+        _pump(app, 0.1)
+    window = gui.DetailWindow(app, app.scanner.scan_one(str(tmp_path / "Downloads" / "statement.eml")))
     _pump(app, 0.5)
     assert _clipped(window) == []
     window.destroy()
-    assert changes and max(changes.values()) <= 6, changes.most_common(3)
+    assert fits and max(fits.values()) <= 4, fits.most_common(3)
 
 
 def test_a_scroll_bar_is_there_only_when_something_is_out_of_sight(app):

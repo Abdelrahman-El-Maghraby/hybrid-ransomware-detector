@@ -322,6 +322,10 @@ class ScrollArea(ctk.CTkScrollableFrame):
                                     "scrollbar_button_color": BORDER_2,
                                     "scrollbar_button_hover_color": MUTED, **options})
         self._parent_frame.grid_columnconfigure(1, minsize=self._apply_widget_scaling(self.BAR))
+        # A width until the page is shown, wide enough for every text. Without one the content
+        # is as wide as its texts, which are fitted to it: each fit made the next one smaller.
+        self._parent_canvas.itemconfigure(self._create_window_id,
+                                          width=self._apply_widget_scaling(960))
         self._parent_canvas.configure(
             yscrollcommand=follow_view(self._scrollbar, self._parent_canvas.yview))
 
