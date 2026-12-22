@@ -456,6 +456,24 @@ def test_it_asks_more_often_while_files_wait_for_their_writer(tmp_path):
     assert source.pause(13) == 0.2
 
 
+def test_a_writer_stopped_at_the_same_moment_is_still_named(tmp_path, monkeypatch):
+    """The watcher of program memory (core/fileless.py) stops a process from a thread of its own,
+    perhaps just while that process is being named here."""
+    docs, stage = make(tmp_path, 3), Stage(tmp_path)
+    encrypt(docs)
+    stage.open = [(666, "evil", p) for p in docs]
+    assert stage.step(docs, 10) == []
+    stage.open, proofs = [], S._Process.proofs
+
+    def stopped_meanwhile(process):
+        stage.source.forget([666])
+        return proofs(process)
+    monkeypatch.setattr(S._Process, "proofs", stopped_meanwhile)
+    events = stage.step([], 10.2)
+    assert [(e.pid, e.process) for e in events] == [(666, "evil")] * 3
+    assert stage.source.waiting() == 0
+
+
 # ------------------------------------------------------------------ the recovery store
 SAVE = """import sys
 for name in sys.argv[1:]:

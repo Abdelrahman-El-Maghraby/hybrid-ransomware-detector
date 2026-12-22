@@ -204,7 +204,9 @@ def test_candidate_files_are_bounded(tmp_path, monkeypatch):
     (tmp_path / "sub").mkdir()
     given, following, others = C._candidate_files([str(tmp_path), str(tmp_path / "missing")],
                                                   [str(tmp_path / "f5")])
-    assert given == [str(tmp_path / "f5")] and 2 <= len(following + others) <= 3
+    # three entries are read, in the order of the system: "f5" and "sub" may be two of them
+    assert given == [str(tmp_path / "f5")] and 1 <= len(following + others) <= 3
+    assert str(tmp_path / "sub") not in following + others
 
 
 def test_a_look_goes_on_after_the_last_changed_file(tmp_path, monkeypatch):

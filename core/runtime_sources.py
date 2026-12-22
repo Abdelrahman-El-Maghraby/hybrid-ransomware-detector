@@ -396,7 +396,8 @@ class WatchdogSource(EventSource):
         return len(self._waiting)
 
     def forget(self, pids: Sequence[int]) -> None:
-        """These were stopped: what still changes is the work of somebody else."""
+        """These were stopped: what still changes is the work of somebody else. The watcher of
+        program memory calls this from a thread of its own."""
         for pid in pids:
             self._processes.pop(pid, None)
 
@@ -453,7 +454,7 @@ class WatchdogSource(EventSource):
 
     def _look(self, now: float) -> None:
         """Note who has which file open, and judge what was let go since the last look."""
-        asked = {key for p in self._processes.values()                    # the newest of each
+        asked = {key for p in list(self._processes.values())              # the newest of each
                  for key in [k for k in reversed(p.held) if k in self._waiting][:MAX_HELD_FILES]}
         still = set()
         for h in self._ask([self._waiting[key].path for key in asked]):
@@ -490,15 +491,15 @@ class WatchdogSource(EventSource):
 
     def _explain(self) -> List[FileEvent]:
         """The events of what waits, once a process is shown to be the writer."""
-        shown = []
-        for pid, p in list(self._processes.items()):
+        shown, processes = [], dict(self._processes)
+        for pid, p in processes.items():
             proofs = p.proofs()
             if len(proofs) >= MIN_PROOFS:
                 shown.append((len(proofs), p.grown(), max(proofs.values()), pid))
         if not shown:
             return []
         pid = max(shown)[-1]
-        writer = self._processes[pid]
+        writer = processes[pid]
         mine = dict(self._waiting)
         if writer.written and 2 * writer.grown() < least_written(c.state for c in mine.values()):
             proofs = writer.proofs()
@@ -506,11 +507,8 @@ class WatchdogSource(EventSource):
         for key in mine:
             del self._waiting[key]
         self.unattributed -= len(mine)
-        return [self._event(pid, c) for c in mine.values()]
-
-    def _event(self, pid: int, change: _Change) -> FileEvent:
-        return FileEvent(pid, change.path, change.when, "write", change.encrypted,
-                         self._processes[pid].name)
+        return [FileEvent(pid, c.path, c.when, "write", c.encrypted, writer.name)
+                for c in mine.values()]
 
     def _expire(self, now: float) -> None:
         old = now - WAIT_SECONDS
