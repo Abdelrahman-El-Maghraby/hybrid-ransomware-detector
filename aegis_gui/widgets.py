@@ -48,14 +48,27 @@ def fit_wrapped_labels(root) -> None:
             # The frame's own <Configure>, added beside customtkinter's handler.
             # customtkinter widgets are tkinter Frames; the stubs do not say so.
             tkinter.Frame.bind(widget, "<Configure>",  # type: ignore[call-overload]
-                               lambda e, label=widget: _refit(label, e.width), "+")
+                               lambda _event, label=widget: _fit_later(label), "+")
 
 
-def _refit(label, width: int) -> None:
-    scaling = label._get_widget_scaling()
-    wanted = max(120, min(label._wrap_cap, int(width / scaling) - 8))
-    if wanted != label.cget("wraplength"):
-        label.configure(wraplength=wanted)
+def _fit_later(label: Any) -> None:
+    """Fit every label that got another width together, once the layout is done. Fitted in
+    the middle of it, each one laid the whole window out again, thousands of times."""
+    app = label._root()
+    waiting = app.__dict__.setdefault("_labels_to_fit", {})
+    if not waiting:
+        app.after(1, lambda: _fit_waiting(app))
+    waiting[label] = True
+
+
+def _fit_waiting(app: Any) -> None:
+    labels, app._labels_to_fit = list(app._labels_to_fit), {}
+    for label in labels:
+        if label.winfo_exists():
+            width = int(label.winfo_width() / label._get_widget_scaling()) - 8
+            wanted = max(120, min(label._wrap_cap, width))
+            if wanted != label.cget("wraplength"):
+                label.configure(wraplength=wanted)
 
 
 # --- Text and buttons -------------------------------------------------------------

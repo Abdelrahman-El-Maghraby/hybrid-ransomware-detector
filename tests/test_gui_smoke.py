@@ -8,6 +8,7 @@ quarantine + canary flows. Run with an X display (e.g. under xvfb-run):
 import os
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -319,6 +320,24 @@ def test_wrapped_text_fits_a_narrow_window(app):
         app.show_page(key)
         _pump(app, 0.4)
         assert _clipped(app.pages[key]) == [], key
+
+
+def test_the_text_of_a_result_is_fitted_once_not_at_every_step(app, tmp_path, monkeypatch):
+    """Every label followed each step of a layout, and each change laid the window out
+    again: about 50 changes for one label, 19,000 calls for one window."""
+    result = app.scanner.scan_one(str(tmp_path / "Downloads" / "statement.eml"))
+    configure, changes = gui.ctk.CTkLabel.configure, Counter()
+
+    def counted(label, *args, **options):
+        changes[str(label)] += "wraplength" in options
+        return configure(label, *args, **options)
+
+    monkeypatch.setattr(gui.ctk.CTkLabel, "configure", counted)
+    window = gui.DetailWindow(app, result)
+    _pump(app, 0.5)
+    assert _clipped(window) == []
+    window.destroy()
+    assert changes and max(changes.values()) <= 6, changes.most_common(3)
 
 
 def test_a_scroll_bar_is_there_only_when_something_is_out_of_sight(app):
