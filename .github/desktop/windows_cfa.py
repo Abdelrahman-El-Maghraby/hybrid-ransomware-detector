@@ -103,8 +103,8 @@ def check_block(folder, say):
                 break
             try:
                 (folder / "written-by-an-unknown-program.txt").unlink(missing_ok=True)
-            except PermissionError:                # applied since the write: Python is refused too
-                continue
+            except PermissionError:                # applied since the write, or the file is held
+                pass
             time.sleep(2)
         say(f"{'PASS' if blocked else 'FAIL'}  Controlled Folder Access refuses its write "
             f"into the protected folder: {out_prot}")
