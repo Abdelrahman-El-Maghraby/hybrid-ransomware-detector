@@ -13,9 +13,12 @@
   [register](FINDINGS_REGISTER.md), section 8; the runs are in the
   [verification matrix](VERIFICATION_MATRIX.md), section 41. After each item the same
   15,932 ordinary files are scanned again: no new alarm may appear without a reason.
-- **Done:** CR-40 to CR-45.
-- **Next, in this order:** DDE commands and remote ribbons in Office files; script spellings and
-  missing commands; shortcuts; false alarms (Microsoft's own Excel add-ins are `Critical`,
+- **Done:** CR-40 to CR-46. Draft pull request: #160.
+- **Not run yet since CR-42:** the full safe suite, the strict-mypy count, the window tests and
+  the desktop workflow (ruff, mypy, bandit and the neighbouring tests pass). Run them before this branch is called ready.
+- **Next, in this order:** script spellings and missing commands (plan: one linear pass that
+  resolves carets, `set` variables, quotes, joined strings and format strings, kept apart from
+  the count of decoded layers; objects followed by their variable, not by distance); shortcuts; false alarms (Microsoft's own Excel add-ins are `Critical`,
   `.js.gz` web files and some Apple PDF pictures are `Medium` or `High`, admin scripts that
   keep backups are `Critical`); settings and location files; web pages; ransom notes in
   other languages; encryption with ordinary tools; archive types that are not opened.

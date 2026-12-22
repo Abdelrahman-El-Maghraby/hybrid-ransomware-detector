@@ -64,7 +64,8 @@ def _office(tmp_path, parts, name="base.docx"):
     out = io.BytesIO()
     with zipfile.ZipFile(base) as z, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as new:
         for info in z.infolist():
-            new.writestr(info.filename, z.read(info))
+            if info.filename not in parts:
+                new.writestr(info.filename, z.read(info))
         for part, data in parts.items():
             new.writestr(part, data)
     return out.getvalue()

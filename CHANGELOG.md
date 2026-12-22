@@ -6,6 +6,18 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (2026-12-22, detection: commands in Office documents without a macro, CR-46)
+
+- A DDE field or link that starts a command is `High` (70, `document_command`) in Word
+  (`.docx`, `.doc`, RTF) and Excel (`.xlsx`, `.xlsb`, `.xls`) files. Before, it was `Clean`.
+  It is found when it is cut into runs, built from character codes or bookmarks, or placed
+  in a header, a note, another field or a document inside the document.
+- A slide that runs a system command when it is clicked or touched counts the same.
+- A ribbon that loads a document from an address, and a picture or text included from a bare
+  address, count as an object loaded from a server (70, `document_remote_object`).
+- An RTF file packed as a part of a Word file is taken out and scanned.
+- DDE to Excel, Word, a control system or a price feed, and ordinary fields, stay `Clean`.
+
 ### Added (2026-12-22, detection: what documents carry and do, CR-42 to CR-45)
 
 - A file packed in a Word, Excel, PowerPoint or RTF document, or attached to a PDF, is

@@ -1,4 +1,4 @@
-r"""The objects of an RTF document: the hexadecimal text after \objdata (CR-42, CR-45).
+r"""The objects of an RTF document: the hexadecimal text after \objdata (CR-42, CR-44).
 
 Word is generous when it reads that text, and attackers use it: spaces, braces, unknown
 control words and \'hh between the digits hide a class name from a search in the file. The
@@ -18,7 +18,7 @@ OLE_MAGIC = bytes.fromhex("D0CF11E0A1B11AE1")
 MAX_DIGITS = 60 * 1024 * 1024            # of one object: 30 MB
 
 _OBJDATA = re.compile(rb"\\objdata(?![A-Za-z])(?:-?\d+)? ?")
-_TOKEN = re.compile(rb"([{}])|\\([A-Za-z]{1,250})(-?\d{1,250})? ?|\\'.{0,2}|\\.?|[^{}\\]+", re.S)
+TOKEN = re.compile(rb"([{}])|\\([A-Za-z]{1,250})(-?\d{1,250})? ?|\\'.{0,2}|\\.?|[^{}\\]+", re.S)
 _NOT_HEX = bytes(set(range(256)) - set(b"0123456789abcdefABCDEF"))
 
 
@@ -62,7 +62,7 @@ def _read(data: bytes, at: int, known: FrozenSet[bytes]) -> Tuple[_Digits, _Digi
     depth = 0                 # groups opened inside the object
     ignored: Optional[int] = None         # the depth whose text belongs to something else
     while at < len(data):
-        m = _TOKEN.match(data, at)
+        m = TOKEN.match(data, at)
         if m is None:         # not possible: every byte starts a token
             break
         at = m.end()

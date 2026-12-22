@@ -326,3 +326,4 @@ files). Runs, tables and limits: [verification matrix](VERIFICATION_MATRIX.md), 
 | CR-43 | gap (missed malicious) | a file attached to a PDF was not looked at: `Clean` | fixed on `feat/detection-accuracy` |
 | CR-44 | gap (missed malicious) | exploit and link objects were known only in the plain text of an RTF file: hidden by spaces, or inside a `.docx`, `.xlsx`, `.doc` or `.xls`, they were `Clean` | fixed on `feat/detection-accuracy` |
 | CR-45 | gap (missed malicious) | a PDF that starts a command or opens its attachment was `Medium` like any PDF with an automatic script; one that reaches for a Windows share was `Clean` | fixed on `feat/detection-accuracy` |
+| CR-46 | gap (missed malicious) | a DDE field or link that starts a command, a slide that runs one, a ribbon that loads a document from an address, and an RTF file packed in a Word file were not looked at: `Clean` | fixed on `feat/detection-accuracy` |

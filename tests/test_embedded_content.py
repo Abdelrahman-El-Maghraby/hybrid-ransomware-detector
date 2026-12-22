@@ -64,7 +64,11 @@ def test_kinds_are_recognised_by_content(tmp_path):
     plain_pe = tmp_path / "tool.exe"
     plain_pe.write_bytes(_pe_bytes(4096))
     assert sniff(plain_pe) == ""
-    assert sniff(make_docx(tmp_path / "n.docx", paragraphs=["hi"])) == ""
+    # every Word file is opened for its fields (CR-46); one that starts nothing and carries
+    # nothing leaves no trace in the result (test_document_commands.py: test_ordinary_fields)
+    assert sniff(make_docx(tmp_path / "n.docx", paragraphs=["hi"])) == "office-document"
+    (tmp_path / "notes.txt").write_text("hi")
+    assert sniff(tmp_path / "notes.txt") == ""
 
 
 # ------------------------------------------------------------------ OneNote

@@ -199,9 +199,12 @@ class EmbeddedResult:
                 "detail": self.detail}
 
 
+_ADDRESS = re.compile(r"\bhttps?://[^\s\"'|)]+", re.I)
+
+
 def _short(command: str) -> str:
     """A command as a report shows it: one line, and no address that can be clicked."""
-    return defang(re.sub(r"(?i)\bhttp(s?://)", r"hxxp\1", " ".join(command.split())))[:300]
+    return _ADDRESS.sub(lambda m: defang(m.group()), " ".join(command.split()))[:300]
 
 
 def _guess_text_extension(data: bytes) -> str:

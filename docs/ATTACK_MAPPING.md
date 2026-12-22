@@ -43,7 +43,7 @@ indicator alone proves the technique.
 | `document_program`, `document_script` | T1204.002, T1566.001, T1027.009 Embedded Payloads | A program or a script packed in an Office, RTF or PDF document | main |
 | `document_exploit_object` | T1203 Exploitation for Client Execution | An Equation Editor object that holds code, a link that starts a script, JavaScript that fills the memory | main |
 | `document_remote_object` | T1187 Forced Authentication, T1105, T1203 | An object, or a PDF action, that loads something from a server without a click | main |
-| `document_command` | T1204.002, T1059 | A PDF Launch action that starts a program or a command | main |
+| `document_command` | T1204.002, T1059, T1559.002 Dynamic Data Exchange | A PDF Launch action, a DDE field or link, or a slide that starts a program or a command | main |
 | `document_opens_file` | T1059.007 JavaScript, T1204.002 | A script in a PDF that saves its attachment and opens it | main |
 | `chm_shortcut_command` | T1218.001 Compiled HTML File | Help file runs a command | main |
 | `msi_script_custom_action` | T1218.007 Msiexec | Installer script custom action | main |

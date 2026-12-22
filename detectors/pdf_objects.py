@@ -12,10 +12,9 @@ at themselves. Not read: scripts inside XFA forms.
 from __future__ import annotations
 
 import re
-from pathlib import PurePosixPath
 from typing import Any, Iterator, List, Set, Tuple
 
-from .container_extractor import EXECUTABLE_EXTENSIONS, windows_name
+from .launch_targets import reaches_out, runs
 
 MAX_NODES = 2000              # of a name tree or a chain of actions
 MAX_PAGES = 200               # whose notes and actions are looked at
@@ -33,11 +32,6 @@ _WORTH_READING = re.compile(b"|".join([
     *map(_name, ("EF", "ObjStm", "Launch", "GoToR", "GoToE", "SubmitForm", "ImportData", "JS")),
     _name("URI") + rb"\s*\((?:file:)?[\\/]{2}"]))                      # a link to a share
 
-COMMANDS = frozenset({
-    "cmd", "powershell", "pwsh", "mshta", "wscript", "cscript", "rundll32", "regsvr32", "certutil",
-    "bitsadmin", "msiexec", "forfiles", "wmic", "bash", "sh", "osascript", "curl", "explorer"})
-_SERVER = re.compile(r"(?:file:)?[\\/]{2}[^\\/?.]", re.I)               # \\host, file://host; not file:///C:
-_BARE_HOST = re.compile(r"(?:file:)?[\\/]{2}(?:\d{1,3}(?:\.\d{1,3}){3}(?![\w.])|[^\\/]*@)", re.I)
 # exportDataObject({cName: "x", nLaunch: 2}) saves an attachment and opens it.
 _OPENS_ATTACHMENT = re.compile(
     r"exportDataObject\s*\([^)]{0,500}?(?:nLaunch[\"']?\s*:\s*[12]|,\s*[12]\s*\))")
@@ -79,11 +73,11 @@ def what_it_does(reader: Any) -> Iterator[Tuple[str, str]]:
             system = as_dict(action.get("/Win") or action.get("/Unix") or action.get("/Mac"))
             target = _target(system.get("/F") or action.get("/F"))
             words = _text(system.get("/P"))
-            if words or _runs(target) or _reaches_out(target, by_itself):
+            if words or runs(target) or reaches_out(target, by_itself):
                 yield "command", f"{target} {words}".strip()
         elif kind in ("/GoToR", "/GoToE", "/SubmitForm", "/ImportData", "/URI"):
             target = _target(action.get("/URI") or action.get("/F"))
-            if _reaches_out(target, by_itself):
+            if reaches_out(target, by_itself):
                 yield "server", target
         elif kind == "/JavaScript":
             yield from _script(_text(action.get("/JS")), by_itself)
@@ -97,18 +91,6 @@ def _script(text: str, by_itself: bool) -> Iterator[Tuple[str, str]]:
     server = _SCRIPT_SERVER.search(text) if by_itself else None
     if server:
         yield "server", server.group(1).replace("\\\\", "\\")
-
-
-def _runs(target: str) -> bool:
-    """A program, a script or a command of the system."""
-    name = PurePosixPath(windows_name(target.replace("\\", "/")))
-    return name.suffix.lower() in EXECUTABLE_EXTENSIONS or name.name.lower() in COMMANDS
-
-
-def _reaches_out(target: str, by_itself: bool) -> bool:
-    """A Windows share. A link to the company's file server is ordinary until the document
-    follows it by itself; one to a bare address or a web server is not."""
-    return bool(_SERVER.match(target)) and (by_itself or bool(_BARE_HOST.match(target)))
 
 
 def _actions(reader: Any) -> Iterator[Tuple[Any, bool]]:

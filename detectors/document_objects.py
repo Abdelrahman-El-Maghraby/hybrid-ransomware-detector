@@ -1,4 +1,4 @@
-"""What is packed inside a document: Office (OOXML and legacy), RTF and PDF (CR-42 to 45).
+"""What is packed inside a document: Office (OOXML and legacy), RTF and PDF (CR-42 to 46).
 
 WHY THIS EXISTS
 ---------------
@@ -7,7 +7,8 @@ an icon, an RTF file as hexadecimal text, a PDF as an attachment. The reader see
 "invoice.pdf" under the icon, double-clicks, and a program runs: no macro, no link, nothing
 in the text. The same objects carry exploits: an Equation Editor object that holds code
 instead of an equation (CVE-2017-11882, still common), or a link that Office loads from a
-server when the document opens (CVE-2017-0199).
+server when the document opens (CVE-2017-0199). And a document can start a command without
+any object: see office_commands.py and pdf_objects.py.
 
 WHAT IS DONE (nothing is executed, no link is followed)
 -------------------------------------------------------
@@ -28,10 +29,11 @@ import zipfile
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Any, Iterator, List, Tuple
+from typing import Any, Iterable, Iterator, List, Tuple
 
 from .container_extractor import EXECUTABLE_EXTENSIONS, visible_name, windows_name
 from .file_integrity import detect_format
+from .office_commands import Event, in_part, in_rtf, in_word_stream, in_workbook_stream, is_worth_reading
 from .ole_objects import compobj_progid, object_payload, parse_ole10native, stream_names, what_runs
 from .pdf_objects import attached_files, open_pdf, what_it_does, worth_reading
 from .rtf_objects import OLE_MAGIC, ole1_object, rtf_objects
@@ -46,6 +48,7 @@ MAX_FILE = 30 * 1024 * 1024
 MAX_TOTAL = 200 * 1024 * 1024     # packed files kept for the scan, together
 MAX_OBJECTS = 200                 # objects or attached files looked at in one document
 MAX_PARTS = 5000                  # parts of an OOXML package whose first bytes are read
+MAX_LISTED = 20                   # commands or addresses named in the report
 
 # Installation manuals do carry scripts for an administrator, so those weigh less.
 SCRIPTS = frozenset({".bat", ".cmd", ".ps1", ".psm1", ".sh", ".command", ".reg"})
@@ -56,7 +59,7 @@ PROGRAMS = (EXECUTABLE_EXTENSIONS - SCRIPTS - {".url"}) | frozenset({
 _PROGRAM_FORMATS = frozenset({"pe", "elf", "macho", "lnk"})
 
 _OFFICE_TYPE = re.compile(rb"openxmlformats-officedocument|vnd\.ms-(?:word|excel|powerpoint|visio|office)")
-_NESTED_ACTIVE = re.compile(r"vbaproject\.bin$|/macrosheets/|/embeddings/")
+_NESTED_ACTIVE = re.compile(r"vbaproject\.bin$|/macrosheets/|/embeddings/|/externallinks/|^customui/")
 _NESTED_REMOTE = re.compile(rb"/(?:attachedTemplate|oleObject|frame|subDocument)\b")
 
 _EQUATION = "0002CE02-0000-0000-C000-000000000046"
@@ -119,6 +122,15 @@ class DocumentObjects:
     opens_file: bool = False                            # a script opens the attached file
     skipped: List[str] = field(default_factory=list)
     kept: int = 0
+    text_read: int = 0
+
+    def note(self, events: Iterable[Event]) -> None:
+        """What a document starts ('command') or reaches for ('server')."""
+        for kind, text in events:
+            known = self.commands if kind == "command" else self.remote
+            text = visible_name(text)
+            if text not in known and len(known) < MAX_LISTED:
+                known.append(text)
 
     def room_for(self, name: str, size: int) -> bool:
         """False, and a note, for a file over the limits."""
@@ -147,10 +159,12 @@ def document_kind(path: Path, head: bytes) -> str:
         return "office-document" if next(_office_parts(path), None) else ""
     if head.startswith(OLE_MAGIC) and olefile is not None:
         with olefile.OleFileIO(str(path)) as ole:
-            objects = _storages(ole) or ole.exists("\x01Ole10Native") or ole.exists("PowerPoint Document")
+            objects = _storages(ole) or any(map(ole.exists, (
+                "\x01Ole10Native", "PowerPoint Document", "WordDocument", "Workbook", "Book")))
             return "office-document" if objects else ""
-    if head.lstrip()[:4].lower() == b"{\\rt":
-        return "rtf-document" if b"\\objdata" in _read(path) else ""
+    if _is_rtf(head):
+        data = _read(path)
+        return "rtf-document" if b"\\objdata" in data or b"\\fldinst" in data else ""
     if b"%PDF-" in head[:1024]:
         return "pdf-document" if path.stat().st_size > MAX_READ or worth_reading(_read(path)) else ""
     return ""
@@ -173,6 +187,10 @@ def document_objects(path: Path, kind: str) -> DocumentObjects:
     return out
 
 
+def _is_rtf(head: bytes) -> bool:
+    return head.lstrip()[:4].lower() == b"{\\rt"
+
+
 def _read(path: Path) -> bytes:
     with open(path, "rb") as fh:
         return fh.read(MAX_READ)
@@ -180,7 +198,8 @@ def _read(path: Path) -> bytes:
 
 # ----------------------------------------------------------------------- Office, OOXML
 def _office_parts(path: Path) -> Iterator[Tuple[zipfile.ZipInfo, bytes]]:
-    """(part, first bytes) of the parts that hold a file, whatever their name."""
+    """(part, first bytes) of the parts that hold a file or can hold a command, whatever
+    their name."""
     with zipfile.ZipFile(path) as z:
         try:
             types = z.read("[Content_Types].xml") if (
@@ -195,14 +214,22 @@ def _office_parts(path: Path) -> Iterator[Tuple[zipfile.ZipInfo, bytes]]:
                     head = fh.read(4096)
             except Exception:             # damaged or encrypted part: the other layers say so
                 continue
-            if head.startswith((OLE_MAGIC, b"PK\x03\x04")) or detect_format(head) in _PROGRAM_FORMATS:
+            if _holds_a_file(head) or is_worth_reading(head):
                 yield info, head
+
+
+def _holds_a_file(head: bytes) -> bool:
+    return (head.startswith((OLE_MAGIC, b"PK\x03\x04")) or _is_rtf(head)
+            or detect_format(head) in _PROGRAM_FORMATS)
 
 
 def _ooxml(path: Path, out: DocumentObjects) -> None:
     with zipfile.ZipFile(path) as z:
         for info, head in _office_parts(path):
             base = PurePosixPath(info.filename).name
+            if not _holds_a_file(head):
+                _text_part(z, info, out)
+                continue
             if not out.room_for(base, info.file_size):
                 continue
             data = z.read(info)
@@ -212,17 +239,49 @@ def _ooxml(path: Path, out: DocumentObjects) -> None:
                 out.add(base, data)
 
 
+def _text_part(z: zipfile.ZipFile, info: zipfile.ZipInfo, out: DocumentObjects) -> None:
+    """The commands in the text, the notes, a slide, a link or the ribbon of a document."""
+    part = PurePosixPath(info.filename)
+    room = min(MAX_READ, MAX_TOTAL - out.text_read)
+    if room <= 0 or info.file_size > MAX_READ:
+        out.skipped.append(f"{part.name}: too large, commands in it not read completely")
+    if room <= 0:
+        return
+    with z.open(info) as fh:
+        data = fh.read(room)
+    out.text_read += len(data)
+    relations = b""
+    if b"ppaction://program" in data:
+        try:
+            with z.open(str(part.parent / "_rels" / f"{part.name}.rels")) as fh:
+                relations = fh.read(4 * 1024 * 1024)
+        except KeyError:
+            pass
+    out.note(in_part(data, relations))
+
+
 def _can_act(data: bytes) -> bool:
-    """A nested Office document with macros, objects or a part from a server. The plain
-    workbook behind a chart has none of them."""
+    """A nested Office document with macros, objects, commands or a part from a server. The
+    plain workbook behind a chart has none of them."""
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             names = [n.lower() for n in z.namelist()]
             if "[content_types].xml" not in names or any(map(_NESTED_ACTIVE.search, names)):
                 return True               # an ordinary ZIP archive is unpacked like any other
-            return any(_NESTED_REMOTE.search(rels) and b"External" in rels for rels in (
-                z.read(i).replace(b"\0", b"") for i in z.infolist()
-                if i.filename.lower().endswith(".rels") and i.file_size <= 1024 * 1024))
+            left = MAX_READ
+            for info in z.infolist()[:MAX_PARTS]:
+                with z.open(info) as fh:
+                    head = fh.read(4096)
+                    if info.filename.lower().endswith(".rels"):
+                        rels = (head + fh.read(1024 * 1024)).replace(b"\0", b"")
+                        if _NESTED_REMOTE.search(rels) and b"External" in rels:
+                            return True
+                    elif is_worth_reading(head):
+                        text = head + fh.read(left)
+                        left -= len(text)
+                        if left <= 0 or next(in_part(text), None):
+                            return True
+            return False
     except Exception:
         return True                       # not readable here: let the full scan judge it
 
@@ -274,6 +333,8 @@ def _ole_object(ole: Any, storage: List[str], where: str, out: DocumentObjects,
         _equation(stream("Equation Native"), native, where, out)
         return
     _link(stream("\x01Ole"), out)
+    out.note(in_word_stream(stream("WordDocument")))
+    out.note(in_workbook_stream(stream("Workbook") or stream("Book")))
     if native:
         decoded = parse_ole10native(native)
         if decoded is not None:
@@ -351,6 +412,7 @@ def _ppt(ole: Any, out: DocumentObjects) -> None:
 
 # ----------------------------------------------------------------------- RTF
 def _rtf(data: bytes, out: DocumentObjects) -> None:
+    out.note(in_rtf(data))
     plain = data.lower()
     hidden = not any(mark in plain for mark in _EQUATION_MARKS)
     for n, raw in enumerate(rtf_objects(data, MAX_OBJECTS), 1):
@@ -407,9 +469,10 @@ def _pdf(path: Path, out: DocumentObjects) -> None:
 
 
 def _pdf_actions(reader: Any, out: DocumentObjects) -> None:
-    lists = {"command": out.commands, "server": out.remote, "exploit": out.exploits}
     for kind, text in what_it_does(reader):
         if kind == "opens-file":
             out.opens_file = True
-        elif text not in lists[kind] and len(lists[kind]) < 20:
-            lists[kind].append(visible_name(text))
+        elif kind != "exploit":
+            out.note([(kind, text)])
+        elif text not in out.exploits:
+            out.exploits.append(text)

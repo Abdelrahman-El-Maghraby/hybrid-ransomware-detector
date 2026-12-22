@@ -2892,3 +2892,21 @@ reference reader's grows faster).
 
 Not read: file links in legacy objects (a workbook linked from a file server is ordinary),
 scripts in XFA forms, and objects in the single-file XML and MHTML forms of Word.
+
+### CR-46: commands in Office documents without a macro
+
+| Imitation | Before | After |
+|---|---|---|
+| Word file with a DDE field that starts `cmd.exe`, in 18 spellings | `Clean` 0 | `High` 70 |
+| the same field in a header, footer or note, in a `.doc` file, in an RTF file (9 spellings), in a document inside the document | not looked at | `High` 70 |
+| `.xlsx`, `.xlsb` and `.xls` with a DDE link to `cmd`, `mshta`, or a path that climbs to `cmd.exe` | `Clean` 0 (`.xlsx`) | `High` 70 |
+| ribbon that loads a document from an address | `Clean` 0 | `High` 70 |
+| DDE to Excel, RSLinx or a price feed; text about DDE; page numbers, contents, mail merge; a logo from the file server | `Clean` 0, `complete` | the same |
+
+"Before" was measured with `dde.docx`, `ddelink.xlsx` and `customui.docx` of the imitation
+set; for the other rows the code had no reader. The 15,932 ordinary files: no file changed
+its points, verdict or status. Every Word file is now opened for its fields; one that starts
+nothing leaves no entry in the result.
+
+Not read: DDE in Word 2003 XML and MHTML files, and a program name that only a document
+property gives is reported as "put together by other fields", not by its name.
