@@ -19,7 +19,7 @@ from detectors.cfb_writer import write_cfb
 from detectors.embedded_content import sniff
 from detectors.ole_objects import parse_ole10native
 from detectors.rtf_objects import ole1_object, rtf_objects
-from tests.helpers import make_docx
+from tests.helpers import make_docx, make_pdf
 from tests.msg_builder import compobj, ole10native
 from tests.test_scanner_integration import _config
 
@@ -92,8 +92,9 @@ def _rtf(class_name, data, spoil=lambda text: text):
 
 def _pdf(files, annotation=False):
     from pypdf.generic import ArrayObject, DictionaryObject, NameObject, TextStringObject
-    w = pypdf.PdfWriter()
-    page = w.add_blank_page(300, 300)
+    # a page with text: an empty one is sent to OCR, which not every machine has
+    w = pypdf.PdfWriter(clone_from=io.BytesIO(make_pdf("Please see the attached file.")))
+    page = w.pages[0]
     for name, data in files.items():
         if not annotation:
             w.add_attachment(name, data)

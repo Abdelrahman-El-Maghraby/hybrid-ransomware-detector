@@ -156,7 +156,8 @@ def test_the_monitor_takes_programs_under_other_names(tmp_path, scanner):
     for path in folder.iterdir():
         monitor.note(str(path))
     clock.now = 10
-    assert {os.path.basename(p) for p in monitor.due()} == set(UNDER_ANOTHER_NAME)
+    # the monitor keeps paths in the system's own form: lower case on Windows
+    assert {os.path.basename(p) for p in monitor.due()} == {os.path.normcase(n) for n in UNDER_ANOTHER_NAME}
     assert monitor.status()["pending"] == 0
 
 

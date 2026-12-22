@@ -31,7 +31,9 @@ HIDDEN = "\x1a"               # what a field inside another one gives, when that
 Event = Tuple[str, str]       # ('command' or 'server', its text)
 
 # ----------------------------------------------------------------------- XML parts
-_ROOT = re.compile(rb"(?:<\?.*?\?>|\s)*<(?:[\w.\-]+:)?([\w.\-]+)", re.S)
+# One way to read each byte: a `<?...?>` ends at its first "?>" (a lazy `.*?` tried every later
+# one as well, which doubled the time with each further `<?...?>`).
+_ROOT = re.compile(rb"\A(?:<\?(?:[^?]|\?(?!>))*\?>|\s)*<(?:[\w.\-]+:)?([\w.\-]+)")
 _READ = frozenset({b"document", b"hdr", b"ftr", b"footnotes", b"endnotes", b"comments",
                    b"glossaryDocument", b"externalLink", b"customUI", b"sld", b"sldLayout",
                    b"sldMaster"})
@@ -43,7 +45,7 @@ _DDE_LINK = re.compile(r"<(?:[\w.\-]+:)?ddeLink\b([^<>]{0,16384})")
 _DDE_SAYS = re.compile(r"\bdde(Service|Topic)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')")
 _RIBBON = re.compile(r"\b(?:on|get|load)[A-Z]\w{1,40}\s*=\s*[\"']((?:https?:|file:)?[\\/]{2}[^\"'\s]{3,2000})")
 _SLIDE_RUNS = re.compile(r"<(?:[\w.\-]+:)?hlink(?:Click|MouseOver|Hover)\b([^<>]{0,4096})")
-_LINK_ID = re.compile(r"[\w.\-]+:id\s*=\s*[\"']([^\"']{1,200})")
+_LINK_ID = re.compile(r"(?<=[\w.\-]):id\s*=\s*[\"']([^\"']{1,200})")
 _RELATION = re.compile(r"<(?:[\w.\-]+:)?Relationship\b([^<>]{0,16384})")
 _RELATION_SAYS = re.compile(r"\b(Id|Target)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')")
 # The first record of a binary external link (.xlsb): BrtBeginSupBook, kind 1 = DDE.
@@ -241,13 +243,13 @@ def _characters(text: bytes, word: Optional[bytes], number: Optional[bytes],
 
 
 # ----------------------------------------------------------------------- fields
-_DDE = re.compile(r"\s*\"?DDE(?:AUTO)?(?!\w)\s*(.*)", re.I | re.S)
-_FIRST = re.compile(r"\s*(?:\"([^\"]*)\"?|(\S+))")
-_INCLUDE = re.compile(r"\s*(?:INCLUDEPICTURE|INCLUDETEXT|IMPORT)\s+\"?([^\"\s]+)", re.I)
-_QUOTE = re.compile(r"\s*QUOTE\s+(.*)", re.I | re.S)
+_DDE = re.compile(r"\A\s*\"?DDE(?:AUTO)?(?!\w)\s*(.*)", re.I | re.S)
+_FIRST = re.compile(r"\A\s*(?:\"([^\"]*)\"?|(\S+))")
+_INCLUDE = re.compile(r"\A\s*(?:INCLUDEPICTURE|INCLUDETEXT|IMPORT)\s+\"?([^\"\s]+)", re.I)
+_QUOTE = re.compile(r"\A\s*QUOTE\s+(.*)", re.I | re.S)
 _CODE = re.compile(r"0[xX][0-9a-fA-F]{1,6}|[0-9]{1,7}")
-_SET = re.compile(r"\s*SET\s+(\w{1,64})\s+(.*)", re.I | re.S)
-_NAME = re.compile(r"\s*(?:REF\s+)?\"?(\w{1,64})\"?\s*(?:\\.*)?\Z", re.I | re.S)
+_SET = re.compile(r"\A\s*SET\s+(\w{1,64})\s+(.*)", re.I | re.S)
+_NAME = re.compile(r"\A\s*(?:REF\s+)?\"?(\w{1,64})\"?\s*(?:\\.*)?\Z", re.I | re.S)
 _UPWARDS = re.compile(r"\.\.[\\/]")
 _CURLY = {0x201C: '"', 0x201D: '"'}
 

@@ -2910,3 +2910,12 @@ nothing leaves no entry in the result.
 
 Not read: DDE in Word 2003 XML and MHTML files, and a program name that only a document
 property gives is reported as "put together by other fields", not by its name.
+
+**Found by CI on `2318521` and corrected.** Three patterns of the new readers were slow on hostile
+text, and one of them had no upper bound: the pattern that finds the first element of an XML
+part took twice as long with each further `<?...?>` before it (22 of them 0.3 s, 40 would have
+taken a day), so a prepared Word file could have held a scan until its time limit. All of
+them are linear now (1 MB of `<?a?>` 0.03 s). `tests/test_regex_guard.py` did not try that
+shape; it now repeats every repeated group of every detector pattern. Two of the new tests
+expected things of this Mac (poppler for OCR, names that keep their case), and one unused
+comment raised the strict-typing count by 1.

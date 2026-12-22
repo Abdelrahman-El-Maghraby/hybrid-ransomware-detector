@@ -39,7 +39,7 @@ from .pdf_objects import attached_files, open_pdf, what_it_does, worth_reading
 from .rtf_objects import OLE_MAGIC, ole1_object, rtf_objects
 
 try:
-    import olefile  # type: ignore
+    import olefile
 except ImportError:  # pragma: no cover
     olefile = None
 

@@ -22,7 +22,9 @@ _BARE_HOST = re.compile(r"(?:file:)?[\\/]{2}(?:\d{1,3}(?:\.\d{1,3}){3}(?![\w.])|
 _COMMAND_IN = re.compile(
     r"(?:^|[\\/\s\"'|=(])(?:" + "|".join(sorted(COMMANDS)) + r")(?:\.exe)?(?![\w.\-])"
     r"|\.(?:com|bat|cmd|scr|hta|jse?|vb[es]|wsf|ps1|lnk)(?!\w)", re.I)
-_PROGRAM_IN = re.compile(r"([\w\-]+)\.exe(?!\w)", re.I)
+# A name starts where a run of these characters starts, or right after another ".exe": without
+# that, each character of a long run without ".exe" was tried as a start (quadratic time).
+_PROGRAM_IN = re.compile(r"(?:(?<![\w\-])|(?<=\.exe))([\w\-]+)\.exe(?!\w)", re.I)
 _OFFICE = frozenset({"excel", "winword", "msaccess", "powerpnt", "mspub", "outlook", "visio", "onenote",
                      "soffice", "acrobat", "acrord32"})
 
