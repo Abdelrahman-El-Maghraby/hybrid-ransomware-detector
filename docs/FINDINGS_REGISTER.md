@@ -37,7 +37,7 @@ a regression test that failed before it and passes after it, on this Mac only.
 | M17 | A failed JSON Lines or report write dropped the alerts | `e334704` |
 | M18 | Workers replied with pickle: a compromised worker could run code in the parent | `34c5e76` |
 | M19 | A second `href` hid a deceptive link | `c074243` |
-| M20, L-E9, I-T3 | Windows device names in the extraction folder; control and bidirectional characters in logs, reports, GUI | `f623adb` |
+| M20, L-E9, I-T3 | Windows device names in the extraction folder; control and bidirectional characters in logs, reports, GUI | `f623adb`; the desktop app's quarantine list was missed then and is fixed in PR #159 |
 | M21, L-B7 | `pypdf` with seven advisories; a test that depended on the QR decoder | `17a499d` |
 | M23 | A fake certificate entry hid a program appended to a program | `eccdde4` |
 | M24 | Trailing dots or spaces in names removed the executable and double-extension findings | `72d6fcb` |
@@ -258,12 +258,13 @@ The current matrix, by platform and service, is [VERIFICATION_MATRIX](VERIFICATI
   section 1). Remaining: its runtime verification, below.
 - Whether to run `deploy/kubernetes/verify-cluster.sh` on a dedicated test cluster.
 
-## 7. Code review 2026-12-07 (CR-1 to CR-37), and later findings (CR-38)
+## 7. Code review 2026-12-07 (CR-1 to CR-37), and later findings (CR-38, CR-39)
 
 Found in Stages 1 to 3 of the [code review plan](tasks/code-review-and-development-2026-12-07.md);
 each row there (section 12) has the location, the evidence and the proposed fix, and the
 [verification matrix](VERIFICATION_MATRIX.md) section 39 has the runs. All are fixed and in main
-(PRs #77 to #88, merged 2026-12-09 and 2026-12-10; CR-38 with PR #156, 2026-12-19). On
+(PRs #77 to #88, merged 2026-12-09 and 2026-12-10; CR-38 with PR #156, 2026-12-19), except
+CR-39, which comes with PR #159. On
 2026-12-08 the owner approved fixing, in principle, anything that misses malicious input or
 works wrongly; on 2026-12-08 the owner said to continue with the batches below (decision 5).
 
@@ -301,6 +302,7 @@ works wrongly; on 2026-12-08 the owner said to continue with the batches below (
 | CR-23 | defect | `gui_tour.py` captures other windows on macOS | 4.5, fixed in PR #81 (merged) |
 | CR-37 | defect | GUI Logs page opens scrolled sideways; the start of each line is hidden | 4.5, fixed in PR #81 (merged) |
 | CR-38 | defect (lost recovery) | a half-encrypted file was kept as the good copy when the best-effort source could not name its writer; a restored timestamp hid a partly encrypted file (found 2026-12-18, Windows CI) | fixed on `fix/demo-recovery-missed-file` (2026-12-19) |
+| CR-39 | defect (privacy) | `gui_tour.py` could still save another application's window: the check added for CR-23 accepts any picture with enough dark pixels, so a dark window in front passed (found 2026-12-22 on macOS; the pictures were deleted, none left the machine) | PR #159 (2026-12-22): macOS is asked for the app's own window by its number; other systems take pictures only in CI |
 | CR-25 | gap | documented install fails on macOS with Python 3.14 (yara-python build) | 4.5, fixed in PR #81 (merged) |
 | CR-20 | improvement | test homes are never removed | 4.5, fixed in PR #81 (merged) |
 | CR-2 | improvement | Starlette test client deprecation (`httpx`) | 4.5, fixed in PR #81 (merged) |

@@ -45,29 +45,31 @@ SETTINGS_FILE = RS.APP_DIR / "gui_settings.json"
 ENV_FILE = RS.ENV_FILE        # next to the script, or ~/RansomwareScanner in a build
 
 # --- Theme --------------------------------------------------------------------
-# Graphite neutrals with a slight blue cast and one cobalt accent for actions.
-# Red / orange / amber / green are reserved for verdicts and status, so colour
-# always means something.
+# Every colour is a (light, dark) pair; the app follows the computer's appearance
+# unless Settings says otherwise. Neutral greys, one blue for actions and links.
+# Red / orange / amber / green are kept for verdicts and status, so colour always
+# means something. tests/test_gui_overview.py checks that text stays readable.
 
-BG = "#0F1216"
-PANEL = "#151A20"
-PANEL_2 = "#1B2129"
-BORDER = "#232A33"
-BORDER_2 = "#2F3843"
-TEXT = "#E3E7ED"
-MUTED = "#8A94A3"
-ACCENT = "#3E6FD8"
-ACCENT_HOVER = "#335DB8"
-ACCENT_SOFT = "#93B1EE"
-ACCENT_DIM = "#18233A"
-ON_ACCENT = "#FFFFFF"
-OK = "#5FB98E"
-RED = "#E5484D"
-RED_HOVER = "#C73E42"
-RED_SOFT = "#F2A3A5"
-ORANGE = "#EE9454"
-AMBER_SOFT = "#E9BE6C"
-BLUE = "#93B1EE"
-SELECT = "#1F2A3A"
-
-SEV_HIGH, SEV_MED = 7.0, 3.5
+BG = ("#F4F4F6", "#1B1B1D")              # the page
+SIDEBAR = ("#E8E8EC", "#242427")
+SIDEBAR_2 = ("#E2E2E7", "#323236")       # the name of a page under the pointer
+PANEL = ("#FFFFFF", "#29292C")           # a group of rows
+PANEL_2 = ("#E9E9ED", "#3A3A3E")         # a quiet button; a row under the pointer
+PANEL_3 = ("#DCDCE1", "#48484D")         # the same button under the pointer
+BORDER = ("#E4E4E9", "#38383C")          # the line between two rows
+BORDER_2 = ("#C6C6CC", "#55555B")        # the edge of a field, a switch that is off
+TEXT = ("#1D1D1F", "#F2F2F4")
+MUTED = ("#5F5F65", "#A9A9AF")
+ACCENT = ("#0067D1", "#1473E6")
+ACCENT_HOVER = ("#0058B3", "#0F66CF")
+ON_ACCENT = ("#FFFFFF", "#FFFFFF")
+LINK = ("#0062C4", "#6AB2FF")
+OK = ("#1A7230", "#4CD381")
+RED = ("#C0141A", "#FF7A75")
+RED_SOFT = ("#C0141A", "#FF8F8A")
+AMBER_SOFT = ("#7F5300", "#F0C050")
+AMBER_DOT = ("#C87800", "#F0C050")       # beside words that say the same; too light for text
+SELECT = ("#D5E5FB", "#213A5C")          # the selected row of a table
+# Behind the sign of each state on the Overview page and in a result window.
+TINTS = {"danger": ("#FADFE0", "#4C2526"), "warning": ("#FAEBC8", "#46391A"),
+         "ok": ("#D9F1DF", "#1F402B"), "none": PANEL_2, "busy": SELECT}

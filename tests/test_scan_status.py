@@ -237,11 +237,12 @@ def test_members_left_at_the_nesting_limit_make_the_scan_partial(key, box):
 
 # ------------------------------------------------------------- how it is shown
 def test_clean_but_incomplete_never_reads_as_plain_clean(scanner, tmp_path):
-    from aegis_gui.formatting import first_gap, verdict_text
+    from aegis_gui.formatting import gap_text, verdict_text
     _all_up(scanner, macro={"state": DOWN, "detail": "needs oletools", "missing": ["oletools"]})
     r = scanner.scan_file(str(make_docx(tmp_path / "b.docm")))
     assert r["verdict"] == "Clean" and r["verdict_label"] == "Clean (partial scan)"
-    assert verdict_text(r) == "Clean (partial scan)" and first_gap(r).startswith("not fully")
+    assert verdict_text(r) == "Clean (partial scan)"
+    assert gap_text(r) == "not fully checked: Office macros"
     report = scanner.generate_report([r])
     assert "NOT FULLY INSPECTED (1)" in report and "Clean (partial scan)" in report
     assert "No suspicious files detected in what was inspected; 1 scan(s)" in report

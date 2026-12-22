@@ -76,7 +76,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/gui-evidence"
           run() { if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 2048x1280x24" "$@"; else "$@"; fi; }
           status=0
-          RUN_GUI_TESTS=1 run python -m pytest -v -rfs tests/test_gui_smoke.py 2>&1 \
+          # A window that hangs ends the test after 4 minutes and says where it was.
+          RUN_GUI_TESTS=1 run python -m pytest -v -rfs -o faulthandler_timeout=240 \
+            -o faulthandler_exit_on_timeout=true tests/test_gui_smoke.py 2>&1 \
             | tee "$RUNNER_TEMP/gui-evidence/gui-smoke.txt" || status=1
           run python .github/desktop/gui_tour.py "$RUNNER_TEMP/gui-evidence" 2>&1 \
             | tee "$RUNNER_TEMP/gui-evidence/tour.txt" || status=1

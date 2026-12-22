@@ -8,6 +8,7 @@ quarantine + canary flows. Run with an X display (e.g. under xvfb-run):
 import os
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -162,7 +163,26 @@ def test_full_gui_flow(app, tmp_path):
     while not app.last_canary_report.triggered and time.time() < deadline:
         _pump(app, 0.1)
     assert app.last_canary_report.triggered
-    assert dash.card_canary.status_label.cget("text") == "TRIGGERED"
+    assert dash.headline.cget("text") == "Ransomware may be running on this computer"
+    assert page.canary_row.title.cget("text") == "A decoy file was changed"
+
+
+def test_a_damaged_report_does_not_stop_the_app_from_starting(app):
+    """The newest report fills the Overview page when the app starts. One that is cut
+    short, or is something else, is said to be so: never "No threats found"."""
+    folder = Path(app.scanner.report_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    page = app.pages["dashboard"]
+    for n, text in enumerate(['[{"file_name": "a.pdf"', '["a.pdf"]', '{"results": []}', "{}",
+                              '[{"file_name": "a.pdf", "risk_score": "high"}]']):
+        report = folder / f"ransomware_scan_20261222_00000{n}.json"
+        report.write_text(text, encoding="utf-8")
+        os.utime(report, (time.time() + n, time.time() + n))          # the newest one
+        app._bootstrap_last_report()
+        assert page.row_results == {} and page.headline.cget("text") == \
+            "The last report cannot be read", text
+        app.pages["reports"].on_show()
+        assert app.pages["reports"].title.cget("text") == "This report cannot be read", text
 
 
 def test_first_run_check_shows_diagnostics_once(app, monkeypatch):
@@ -264,7 +284,7 @@ def test_monitoring_alerts_cloud_and_key_backup(app, tmp_path, monkeypatch):
     finally:
         col.close()
     out.refresh_status()
-    assert out.status_label.cget("text").startswith("Alerts waiting: 0")
+    assert out.status_label.cget("text") == "Nothing"           # nothing waits to be sent
 
     # -- quarantine key backup --------------------------------------------------------
     app.show_page("protection")
@@ -274,9 +294,9 @@ def test_monitoring_alerts_cloud_and_key_backup(app, tmp_path, monkeypatch):
     monkeypatch.setattr(prot, "ask_open_path", lambda: str(backup))
     monkeypatch.setattr(prot, "ask_secret", lambda title, prompt: "a long passphrase")
     prot._export_key()
-    assert backup.exists() and prot.key_label.cget("text").startswith("Key backup written")
+    assert backup.exists() and prot.key_row.text.cget("text").startswith("Key backup written")
     prot._import_key()
-    assert prot.key_label.cget("text").startswith("This key is already installed")
+    assert prot.key_row.text.cget("text").startswith("This key is already installed")
 
 
 def _clipped(root):
@@ -300,6 +320,132 @@ def test_wrapped_text_fits_a_narrow_window(app):
         app.show_page(key)
         _pump(app, 0.4)
         assert _clipped(app.pages[key]) == [], key
+
+
+@pytest.fixture
+def fits(monkeypatch):
+    """How often each label got another width to wrap at, from the start of the app."""
+    configure, changes = gui.ctk.CTkLabel.configure, Counter()
+
+    def counted(label, *args, **options):
+        changes[str(label)] += "wraplength" in options
+        return configure(label, *args, **options)
+
+    monkeypatch.setattr(gui.ctk.CTkLabel, "configure", counted)
+    return changes
+
+
+def test_a_text_is_fitted_once_for_each_size_it_gets(fits, app, tmp_path):
+    """Every label followed each step of a layout, and each change laid the window out
+    again: 44 changes for one label of a result. On a page that was not shown yet each
+    fit made the next one smaller, 28 times in half a second on Windows."""
+    _pump(app, 0.5)                                   # the Overview is open, no other page
+    for key, _ in app.NAV:
+        app.show_page(key)
+        _pump(app, 0.1)
+    window = gui.DetailWindow(app, app.scanner.scan_one(str(tmp_path / "Downloads" / "statement.eml")))
+    _pump(app, 0.5)
+    assert _clipped(window) == []
+    window.destroy()
+    assert fits and max(fits.values()) <= 4, fits.most_common(3)
+
+
+def test_a_scroll_bar_is_there_only_when_something_is_out_of_sight(app):
+    """A bar that was hidden in the middle of a layout came back beside a page that fits."""
+    from aegis_gui.widgets import ScrollArea
+
+    def areas(root):
+        for child in root.winfo_children():
+            if isinstance(child, ScrollArea):
+                yield child
+            yield from areas(child)
+
+    seen = set()
+    for size in ("1024x700", "1180x1000"):
+        app.geometry(size)
+        for key, _label in app.NAV:
+            app.show_page(key)
+            _pump(app, 0.4)
+            for area in areas(app.pages[key]):
+                fits = area._parent_canvas.yview() == (0.0, 1.0)
+                assert bool(area._scrollbar.winfo_ismapped()) != fits, (key, size)
+                seen.add(fits)
+    assert seen == {True, False}                             # both cases were looked at
+
+
+def test_the_results_table_shows_the_end_of_a_long_name(app):
+    """ttk cuts a long name without a sign: "….pdf.exe" would read as a document."""
+    table = app.pages["dashboard"].table
+    name = "quarterly report for the board of directors, final signed version " * 2 + ".pdf.exe"
+    table.load([{"file_name": name, "file_path": f"/files/{name}", "verdict": "Critical",
+                 "risk_score": 95, "is_malicious": True}], "")
+    _pump(app, 0.4)
+    (row,) = table.tree.get_children()
+    shown = table.tree.item(row, "text")
+    assert shown.endswith(".pdf.exe") and "…" in shown and len(shown) < len(name)
+    font = aegis_gui.common.tkfont.Font(
+        font=aegis_gui.common.ttk.Style(app).lookup("RD.Treeview", "font"))
+    assert font.measure(shown) <= table.tree.column("#0", "width")
+    assert table.row_results[row]["file_name"] == name       # the result itself is whole
+    assert sum(table.tree.column(c, "width") for c in ("#0", "verdict", "why")) \
+        <= table.tree.winfo_width()
+
+
+def test_a_quarantined_file_cannot_hide_what_it_is(app, tmp_path):
+    """L-E9: behind a right-to-left mark "invoice?fdp.exe" reads as "invoiceexe.pdf",
+    and a line break adds a line of the file's own beside the Restore button."""
+    lure = tmp_path / f"invoice{chr(0x202E)}fdp.exe"
+    lure.write_bytes(b"inert")
+    vault = app.scanner.quarantine_vault
+    vault.quarantine(str(lure), reason="test", extra={"verdict": "Critical"})
+    app.show_page("protection")
+    _pump(app, 0.3)
+
+    def texts(widget):
+        own = [widget.cget("text")] if isinstance(widget, gui.ctk.CTkLabel) else []
+        return own + [text for child in widget.winfo_children() for text in texts(child)]
+
+    shown = texts(app.pages["protection"].vault)
+    assert any("fdp.exe" in text for text in shown), shown
+    assert not any(chr(0x202E) in text for text in shown), shown
+
+
+def test_light_and_dark_can_be_changed_while_the_app_runs(app):
+    """The table and its dots are not customtkinter's, so the app paints them itself."""
+    from aegis_gui.app import apply_appearance
+    from aegis_gui.common import PANEL, TEXT, ttk
+    table = app.pages["dashboard"].table
+    table.load([{"file_name": "a.pdf", "file_path": "/files/a.pdf", "verdict": "Critical",
+                 "risk_score": 95, "is_malicious": True}], "")
+    try:
+        dots = {}
+        for mode, look in enumerate(("light", "dark")):
+            apply_appearance(look)
+            _pump(app, 0.4)
+            style = ttk.Style(app)
+            assert style.lookup("RD.Treeview", "background") == PANEL[mode]
+            assert style.lookup("RD.Treeview", "foreground") == TEXT[mode]
+            dots[look] = table.dots["danger"].cget("data")
+        assert dots["light"] != dots["dark"]
+    finally:
+        apply_appearance(app.settings["appearance"])
+
+
+def test_a_result_window_for_a_file_that_could_not_be_checked(app, tmp_path):
+    from engine.workers import ISOLATION_UNAVAILABLE, failure_result
+    never = failure_result(app.scanner, str(tmp_path / "Downloads" / "notes.docx"),
+                           "no isolated worker could start", ISOLATION_UNAVAILABLE, "unavailable")
+    win = gui.DetailWindow(app, never)
+    _pump(app, 0.3)
+    texts, todo = [], [win]
+    while todo:
+        w = todo.pop()
+        todo.extend(w.winfo_children())
+        if isinstance(w, aegis_gui.common.ctk.CTkLabel):
+            texts.append(w.cget("text"))
+    win.destroy()
+    assert "This file was not checked" in texts and "no isolated worker could start" in texts
+    assert not any(t.startswith("Nothing suspicious") for t in texts)
 
 
 def test_the_logs_page_opens_at_the_start_of_each_line(app, tmp_path, monkeypatch):

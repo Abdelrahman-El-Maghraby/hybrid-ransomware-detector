@@ -6,6 +6,39 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed (2026-12-22, desktop app)
+
+- The desktop app has a new, calmer window. **Overview** takes the place of the
+  dashboard's status cards: one sentence says what the last scan found, then what is
+  still worth setting up, then the results. It never says that the computer is
+  protected. The "Database" page is now called "Known malware".
+- It follows the computer's light or dark look, or the one chosen in Settings, and
+  uses the computer's own font.
+- The window of a result starts with why the file got its verdict and how many points
+  each reason gave, then what was not checked. What each check found is under
+  *Details*, now also for Linux programs, scripts, embedded files, QR codes, the
+  script emulator and the sandbox, which were left out before.
+- A long file name keeps its end in the results, so `report.pdf.exe` is seen. A scan
+  that was stopped or failed never reads as "No threats found".
+- The window of a result opens in about a quarter of a second; it took a second. Its
+  texts are fitted to the window once, after a layout, and no longer at each of its steps.
+- Nothing changes in detection, scores, reports or the command line.
+
+### Fixed (2026-12-22, CR-39: the screenshot tool could photograph another window)
+
+- `.github/desktop/gui_tour.py`, which checks the desktop app in CI, took a picture of
+  an area of the screen. Since CR-23 it kept only pictures in the app's colours, but
+  another dark window in front of the app passed that check. On macOS it now asks for
+  the app's own window by its number; on other systems it takes pictures only in CI.
+  It also opens every fold, so labels inside one are checked for clipping.
+
+### Fixed (2026-12-22, desktop app: names in the quarantine list)
+
+- The Protection page showed the name of a file in quarantine as it was written, so a
+  right-to-left mark could make a program read as `invoiceexe.pdf` beside its Restore
+  button, and a line break could add a line of its own. Names there are now cleaned as
+  the results already were (L-E9).
+
 ### Fixed (2026-12-22, maintenance)
 
 - `--import-database` with a file that has the right columns but no valid

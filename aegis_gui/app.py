@@ -1,6 +1,5 @@
-"""The main window: sidebar, pages, status bar, timers."""
+"""The main window: sidebar, pages, timers."""
 
-import json
 import logging
 import platform
 import queue
@@ -8,17 +7,16 @@ import threading
 from typing import Any
 
 from aegis_gui.common import (
-    ACCENT_DIM,
-    ACCENT_SOFT,
     APP_VERSION,
     BG,
     ENV_FILE,
     MUTED,
     PANEL,
-    PANEL_2,
-    RED_SOFT,
+    PANEL_3,
     RS,
     SELECT,
+    SIDEBAR,
+    SIDEBAR_2,
     TEXT,
     Path,
     ctk,
@@ -28,7 +26,7 @@ from aegis_gui.common import (
     tkfont,
     ttk,
 )
-from aegis_gui.formatting import humanize_delta, mono_family
+from aegis_gui.formatting import count, humanize_delta, mono_family, read_report, when_text
 from aegis_gui.pages.dashboard import DashboardPage
 from aegis_gui.pages.database import DatabasePage
 from aegis_gui.pages.logs import LogsPage
@@ -39,51 +37,49 @@ from aegis_gui.pages.reports import ReportsPage
 from aegis_gui.pages.scan import ScanPage
 from aegis_gui.pages.settings import SettingsPage
 from aegis_gui.state import QueueLogHandler, ScanController, SettingsStore
-from aegis_gui.widgets import fit_wrapped_labels
+from aegis_gui.widgets import fit_wrapped_labels, match_title_bar
+
+# --- Appearance -----------------------------------------------------------------------
+
+def apply_appearance(wanted: str) -> None:
+    """Light, dark, or as the computer is set ("system")."""
+    if wanted == "system" and platform.system() == "Linux":
+        # customtkinter asks the computer 33 times a second, and on Linux every
+        # question starts a program (gsettings): there the app asks once.
+        wanted = "dark" if ctk.AppearanceModeTracker.detect_appearance_mode() else "light"
+    ctk.set_appearance_mode(wanted)
+
 
 # --- Application ---------------------------------------------------------------------
 
 class App(ctk.CTk):
-    NAV = [("dashboard", "Dashboard"), ("scan", "Scan"), ("monitoring", "Monitoring"),
-           ("protection", "Protection"), ("outputs", "Alerts & cloud"),
-           ("reports", "Reports"), ("database", "Database"), ("logs", "Logs"),
+    NAV = [("dashboard", "Overview"), ("scan", "Scan"), ("monitoring", "Monitoring"),
+           ("protection", "Protection"), ("reports", "Reports"), ("logs", "Logs"),
+           ("database", "Known malware"), ("outputs", "Alerts & cloud"),
            ("settings", "Settings")]
+    NAV_HEADINGS = {"reports": "History", "database": "Set up"}      # above that page's name
     DELIVERY_SECONDS = 60              # retry queued alerts, upload the cloud spool
 
     def __init__(self):
-        ctk.set_appearance_mode("dark")
+        self.settings = SettingsStore()
+        apply_appearance(self.settings["appearance"])
         super().__init__(fg_color=BG)
         self.title("Aegis Sentinel")
         self.geometry("1180x760")
         self.minsize(1024, 660)
 
-        # fonts (must be created after the root window exists)
-        default_family = tkfont.nametofont("TkDefaultFont").actual("family")
-        self.font_ui = ctk.CTkFont(size=13)
-        self.font_bold = ctk.CTkFont(size=13, weight="bold")
-        self.font_small = ctk.CTkFont(size=11)
-        self.font_h1 = ctk.CTkFont(size=20, weight="bold")
-        self.font_h2 = ctk.CTkFont(size=16, weight="bold")
-        self.font_card = ctk.CTkFont(size=17, weight="bold")
-        self.font_mono = ctk.CTkFont(family=mono_family(), size=13)
-        self.font_mono_small = ctk.CTkFont(family=mono_family(), size=11)
-
-        # ttk style for the results table
-        style = ttk.Style(self)
-        style.theme_use("clam")
-        style.configure("RD.Treeview", background=PANEL, fieldbackground=PANEL,
-                        foreground=TEXT, bordercolor=PANEL, borderwidth=0,
-                        lightcolor=PANEL, darkcolor=PANEL, relief="flat",
-                        rowheight=34, font=(mono_family(), 11))
-        style.configure("RD.Treeview.Heading", background=PANEL, foreground=MUTED,
-                        bordercolor=PANEL, borderwidth=0, relief="flat",
-                        font=(default_family, 10))
-        style.map("RD.Treeview", background=[("selected", SELECT)],
-                  foreground=[("selected", TEXT)])
-        style.map("RD.Treeview.Heading", background=[("active", PANEL)])
+        # The computer's own font (a font needs the window to exist first).
+        family = tkfont.nametofont("TkDefaultFont").actual("family")
+        ctk.ThemeManager.theme["CTkFont"]["family"] = family      # buttons and other widgets
+        self.font_ui = ctk.CTkFont(family, 13)
+        self.font_bold = ctk.CTkFont(family, 13, "bold")
+        self.font_small = ctk.CTkFont(family, 12)
+        self.font_h1 = ctk.CTkFont(family, 24, "bold")
+        self.font_h2 = ctk.CTkFont(family, 18, "bold")
+        self.font_mono_small = ctk.CTkFont(mono_family(), 11)
+        self._style_table()
 
         # state
-        self.settings = SettingsStore()
         self.scanner = RS.RansomwareScanner(self._build_config())
         if self.settings.unsaved_scan_settings:    # M28: chosen before they were shared
             self.save_scan_settings()
@@ -92,8 +88,8 @@ class App(ctk.CTk):
         self.controller = ScanController(self.bus)
         self.next_scan_at = None
         self.last_scan_at = None
-        self._scan_seen_progress = False
         self.last_canary_report = None
+        self.layer_problems = 0          # needed checks that cannot run (Settings counts them)
         self._canary_check_running = False
         self._alerted_signature = None
         # Real-time tripwire watching (watchdog thread -> bus -> UI thread).
@@ -109,16 +105,11 @@ class App(ctk.CTk):
         logging.getLogger("RansomwareScanner").addHandler(log_handler)
         self.gui_log = logging.getLogger("RansomwareScanner.GUI")
 
-        # layout: sidebar | content, status bar at the bottom
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
-
         self._build_sidebar()
-
-        self.content = ctk.CTkFrame(self, fg_color=BG)
-        self.content.grid(row=0, column=1, sticky="nsew", padx=18, pady=(16, 8))
-
-        self._build_status_bar()
+        self.content = ctk.CTkFrame(self, fg_color=BG, corner_radius=0)
+        self.content.grid(row=0, column=1, sticky="nsew")
 
         self.pages = {
             "dashboard": DashboardPage(self),
@@ -143,6 +134,7 @@ class App(ctk.CTk):
         self.after(4000, self._canary_tick)
         if self.settings["monitor_enabled"] and self.settings["watch_dirs"]:
             self.start_monitor()
+        match_title_bar(self)
         self.gui_log.info(f"GUI started (v{APP_VERSION}) on {platform.system()}")
 
     # -- construction helpers ---------------------------------------------------------
@@ -161,57 +153,88 @@ class App(ctk.CTk):
         return config
 
     def _build_sidebar(self):
-        sidebar = ctk.CTkFrame(self, fg_color=BG, width=212, corner_radius=0,
-                               border_width=0)
-        sidebar.grid(row=0, column=0, rowspan=2, sticky="nsw")
-        sidebar.grid_propagate(False)
-
-        brand = ctk.CTkFrame(sidebar, fg_color="transparent")
-        brand.pack(fill="x", padx=16, pady=(18, 14))
-        ctk.CTkLabel(brand, text="Aegis Sentinel", font=self.font_h2,
-                     text_color=TEXT, anchor="w").pack(fill="x")
-        ctk.CTkLabel(brand, text=f"hybrid ransomware detector · v{APP_VERSION}",
-                     font=self.font_small, text_color=MUTED, anchor="w").pack(fill="x")
+        sidebar = ctk.CTkFrame(self, fg_color=SIDEBAR, width=204, corner_radius=0)
+        sidebar.grid(row=0, column=0, sticky="nsw")
+        sidebar.pack_propagate(False)
+        ctk.CTkFrame(sidebar, height=18, fg_color="transparent").pack()
 
         self.nav_buttons = {}
         for key, label in self.NAV:
-            button = ctk.CTkButton(sidebar, text=label, anchor="w", height=36,
-                                   corner_radius=8, fg_color="transparent",
-                                   hover_color=PANEL_2, text_color=MUTED,
-                                   font=self.font_ui,
+            if key in self.NAV_HEADINGS:
+                ctk.CTkLabel(sidebar, text=self.NAV_HEADINGS[key], font=self.font_small,
+                             text_color=MUTED, anchor="w", height=16
+                             ).pack(fill="x", padx=17, pady=(18, 4))
+            button = ctk.CTkButton(sidebar, text=label, anchor="w", height=30,
+                                   corner_radius=6, fg_color="transparent",
+                                   hover_color=SIDEBAR_2, text_color=TEXT, font=self.font_ui,
                                    command=lambda k=key: self.show_page(k))
-            button.pack(fill="x", padx=10, pady=2)
+            button.pack(fill="x", padx=10, pady=1)
             self.nav_buttons[key] = button
 
-        self.protection_label = ctk.CTkLabel(sidebar, text="", font=self.font_small,
-                                             anchor="w")
-        self.protection_label.pack(side="bottom", fill="x", padx=20, pady=14)
+        ctk.CTkLabel(sidebar, text=f"Version {APP_VERSION}", font=self.font_small, height=16,
+                     text_color=MUTED, anchor="w").pack(side="bottom", fill="x", padx=17,
+                                                       pady=(2, 18))
+        self.protection_label = ctk.CTkLabel(sidebar, text="", font=self.font_small, height=16,
+                                             text_color=MUTED, anchor="w")
+        self.protection_label.pack(side="bottom", fill="x", padx=17)
+        # What the app is doing now; seen from every page.
+        self.status_label = ctk.CTkLabel(sidebar, text="", font=self.font_small, height=16,
+                                         text_color=TEXT, anchor="w", justify="left",
+                                         wraplength=164)
+        self.status_label.pack(side="bottom", fill="x", padx=17, pady=(0, 6))
 
-    def _build_status_bar(self):
-        bar = ctk.CTkFrame(self, fg_color=PANEL, corner_radius=0, height=30,
-                           border_width=0)
-        bar.grid(row=1, column=1, sticky="sew", padx=0, pady=0)
-        bar.grid_propagate(False)
-        self.status_label = ctk.CTkLabel(bar, text="Ready.", font=self.font_mono_small,
-                                         text_color=MUTED, anchor="w")
-        self.status_label.pack(side="left", fill="x", expand=True, padx=14)
+    def _style_table(self):
+        """The results table is a ttk widget: it takes one colour, not a (light, dark)
+        pair, and does not follow the display scaling by itself."""
+        def pick(pair):
+            return self._apply_appearance_mode(pair)
+        scale = ctk.ScalingTracker.get_widget_scaling(self)
+        family, panel = self.font_ui.actual("family"), pick(PANEL)
+        style = ttk.Style(self)
+        style.theme_use("clam")
+        flat = dict(borderwidth=0, relief="flat", bordercolor=panel, lightcolor=panel,
+                    darkcolor=panel)
+        style.configure("RD.Treeview", background=panel, fieldbackground=panel,
+                        foreground=pick(TEXT), rowheight=round(30 * scale),
+                        font=(family, -round(13 * scale)), **flat)
+        style.configure("RD.Treeview.Heading", background=panel, foreground=pick(MUTED),
+                        font=(family, -round(12 * scale)), **flat)
+        style.map("RD.Treeview", background=[("selected", pick(SELECT))],
+                  foreground=[("selected", pick(TEXT))])
+        style.map("RD.Treeview.Heading", background=[("active", panel)])
+        # No room for the arrow of a folder: the table has no levels.
+        style.layout("RD.Treeview.Item", [("Treeitem.padding", {"sticky": "nswe", "children": [
+            ("Treeitem.image", {"side": "left", "sticky": ""}),
+            ("Treeitem.text", {"side": "left", "sticky": ""})]})])
+
+    def _set_scaling(self, *args, **kwargs):
+        super()._set_scaling(*args, **kwargs)          # moved to a screen with another scaling
+        if hasattr(self, "font_ui"):
+            self._style_table()
+
+    def _set_appearance_mode(self, mode_string):
+        super()._set_appearance_mode(mode_string)      # customtkinter calls this on a change
+        if hasattr(self, "font_ui"):                   # not while the window is being made
+            self._style_table()
+            for window in (self, *self.winfo_children()):
+                if window is self or isinstance(window, ctk.CTkToplevel):
+                    match_title_bar(window)
 
     def _bootstrap_last_report(self):
-        """Populate the dashboard from the most recent JSON report, if any."""
+        """Fill the Overview page from the most recent JSON report, if any."""
+        dashboard = self.pages["dashboard"]
+        dashboard.load_results([])
         try:
-            report_dir = Path(self.scanner.report_dir)
-            reports = sorted(report_dir.glob("ransomware_scan_*.json"),
+            reports = sorted(Path(self.scanner.report_dir).glob("ransomware_scan_*.json"),
                              key=lambda p: p.stat().st_mtime, reverse=True)
-            if not reports:
-                self.pages["dashboard"].load_results([], "Latest results")
-                return
-            latest = reports[0]
-            self.last_scan_at = datetime.fromtimestamp(latest.stat().st_mtime)
-            results = json.loads(latest.read_text(encoding="utf-8"))
-            self.pages["dashboard"].load_results(results, f"Latest results — {latest.name}")
-        except Exception:
+            if reports:
+                self.last_scan_at = datetime.fromtimestamp(reports[0].stat().st_mtime)
+                dashboard.load_results(read_report(reports[0]))
+        except Exception:                      # the app starts whatever that file holds
             self.gui_log.exception("Could not load the latest report")
-            self.pages["dashboard"].load_results([], "Latest results")
+            dashboard.load_results([])
+            dashboard.problem = "The last report cannot be read"
+        dashboard.refresh()
 
     # -- navigation ----------------------------------------------------------------------
 
@@ -224,10 +247,9 @@ class App(ctk.CTk):
         page.on_show()
         fit_wrapped_labels(page)
         for nav_key, button in self.nav_buttons.items():
-            active = nav_key == key
-            button.configure(fg_color=ACCENT_DIM if active else "transparent",
-                             text_color=ACCENT_SOFT if active else MUTED,
-                             font=self.font_bold if active else self.font_ui)
+            chosen = nav_key == key
+            button.configure(fg_color=PANEL_3 if chosen else "transparent",
+                             hover_color=PANEL_3 if chosen else SIDEBAR_2)
 
     # -- scanning ------------------------------------------------------------------------
 
@@ -238,19 +260,13 @@ class App(ctk.CTk):
         if self.controller.running:
             return
         if mode == "all" and not self.settings["scan_directories"]:
-            messagebox.showinfo("No directories",
-                                "Add at least one directory on the Scan page first.")
+            self.show_page("scan")
+            messagebox.showinfo("No folders chosen", "Choose at least one folder to scan first.")
             return
-        dashboard = self.pages["dashboard"]
-        dashboard.clear_results("Scan in progress…")
-        self._scan_seen_progress = False
-        dashboard.progress_bar.configure(mode="indeterminate")
-        dashboard.progress_bar.start()
-        dashboard.progress_file.configure(text="Collecting files…", text_color=MUTED)
-        dashboard.progress_count.configure(text="")
-        self._set_running_ui(True)
-        started = self.controller.start(self.scanner, mode, target)
-        if started:
+        self.pages["dashboard"].scan_started()
+        self.pages["scan"].set_running(True)
+        self.status_label.configure(text="Scanning…")
+        if self.controller.start(self.scanner, mode, target):
             self.gui_log.info(f"Scan started from GUI (mode={mode})")
             if self.current_page != "dashboard":
                 self.show_page("dashboard")
@@ -258,17 +274,12 @@ class App(ctk.CTk):
     def stop_scan(self):
         if self.controller.running:
             self.controller.stop()
-            self.status_label.configure(text="Stopping after the current file…")
+            self.status_label.configure(text="Stopping after this file…")
 
-    def _set_running_ui(self, running: bool):
-        dashboard = self.pages["dashboard"]
-        if running:
-            dashboard.scan_button.pack_forget()
-            dashboard.stop_button.pack(side="right")
-        else:
-            dashboard.stop_button.pack_forget()
-            dashboard.scan_button.pack(side="right")
-        self.pages["scan"].set_running(running)
+    def _scan_finished(self, results, problem=""):
+        self.pages["dashboard"].scan_finished(results, problem)
+        self.pages["scan"].set_running(False)
+        self.status_label.configure(text="")
 
     # -- event bus / polling ------------------------------------------------------------------
 
@@ -282,7 +293,6 @@ class App(ctk.CTk):
         try:
             while True:
                 line = self.log_queue.get_nowait()
-                self.status_label.configure(text=line[:180])
                 if self.current_page == "logs":
                     self.pages["logs"].append(line)
         except queue.Empty:
@@ -294,51 +304,22 @@ class App(ctk.CTk):
         dashboard = self.pages["dashboard"]
         if kind == "progress":
             _, done, total, path, result = event
-            if not self._scan_seen_progress:
-                self._scan_seen_progress = True
-                dashboard.progress_bar.stop()
-                dashboard.progress_bar.configure(mode="determinate")
-            dashboard.progress_file.configure(text=f"Scanning {path}", text_color=TEXT)
-            dashboard.progress_count.configure(text=f"{done} / {total} files")
-            dashboard.progress_bar.set(done / total if total else 0)
-            if result is not None:
-                dashboard.add_result(result)
+            dashboard.scan_progress(done, total, path, result)
+            self.status_label.configure(text=f"Scanning {done:,} of {total:,}")
         elif kind == "scan_done":
-            _, results, report_text, cancelled = event
-            dashboard.progress_bar.stop()
-            dashboard.progress_bar.configure(mode="determinate")
-            dashboard.progress_bar.set(1 if results and not cancelled else 0)
-            self._set_running_ui(False)
+            _, results, _report_text, cancelled = event
             self.last_scan_at = datetime.now()
             self.reset_schedule()
-            malicious = sum(1 for r in results if r.get("is_malicious"))
-            if cancelled:
-                summary = f"Scan stopped — {len(results)} file(s) scanned, {malicious} malicious."
-                dashboard.results_title.configure(text="Latest results (partial — scan stopped)")
-            elif not results:
-                summary = "Scan finished — no matching files were found."
-                dashboard.results_title.configure(text="Latest results")
-                dashboard.load_results([], "Latest results")
-            else:
-                summary = (f"Scan complete — {len(results)} file(s), {malicious} malicious. "
-                           f"Report saved to {Path(self.scanner.report_dir).name}/")
-                dashboard.results_title.configure(text="Latest results")
-            dashboard.progress_file.configure(text=summary,
-                                              text_color=RED_SOFT if malicious else ACCENT_SOFT)
-            dashboard.progress_count.configure(text="")
-            dashboard.refresh_meta()
+            self._scan_finished(results, "The scan was stopped before it finished"
+                                if cancelled else "")
         elif kind == "scan_error":
-            self._set_running_ui(False)
-            dashboard.progress_bar.stop()
-            dashboard.progress_bar.configure(mode="determinate")
-            dashboard.progress_bar.set(0)
-            dashboard.progress_file.configure(text=f"Scan failed: {event[1]}",
-                                              text_color=RED_SOFT)
+            self._scan_finished(None, f"The scan failed: {event[1]}")
         elif kind == "isolation_unavailable":
             self._on_isolation_unavailable(*event[1:])
         elif kind == "monitor_results":
             for result in event[1]:
-                dashboard.add_result(result)
+                dashboard.table.add(result, first=True)
+            dashboard.refresh()
             if self.current_page == "monitoring":
                 self.pages["monitoring"].refresh_status()
         elif kind == "output_test":
@@ -351,15 +332,13 @@ class App(ctk.CTk):
         elif kind == "canary_event":
             self.check_canaries_now()
 
-    def _on_isolation_unavailable(self, count, mode, target):
+    def _on_isolation_unavailable(self, missed, mode, target):
         """Isolated workers could not start: say so, never scan in this process."""
-        dashboard = self.pages["dashboard"]
-        dashboard.progress_file.configure(
-            text=f"Not scanned: isolated scan workers could not start ({count} file(s)).",
-            text_color=RED_SOFT)
+        self._scan_finished(None, f"{count(missed, 'file')} not scanned: the isolated scan "
+                                  "workers could not start")
         if messagebox.askretrycancel(
                 "Aegis Sentinel: isolated scanning unavailable",
-                f"Isolated scan workers could not start, so {count} file(s) were not "
+                f"Isolated scan workers could not start, so {missed} file(s) were not "
                 "scanned. No file was scanned in the main process.\n\n"
                 "The cause is in the Logs page. Retry the scan?"):
             self.start_scan(mode=mode, target=target)
@@ -397,7 +376,6 @@ class App(ctk.CTk):
         self.refresh_protection_views()
         if report.triggered:
             signature = tuple(sorted((f.path, f.status) for f in report.findings))
-            self.status_label.configure(text=f"CANARY: {report.summary()}")
             if signature != self._alerted_signature:
                 self._alerted_signature = signature
                 details = "\n".join(f"[{f.status}] {f.path}" for f in report.findings[:8])
@@ -410,7 +388,7 @@ class App(ctk.CTk):
 
     def refresh_protection_views(self):
         try:
-            self.pages["dashboard"].refresh_cards()
+            self.pages["dashboard"].refresh()
             if self.current_page == "protection":
                 self.pages["protection"].on_show()
         except Exception:
@@ -500,26 +478,22 @@ class App(ctk.CTk):
         # suggested a guarantee that scheduled scans do not give.
         enabled = self.settings["schedule_enabled"]
         self.protection_label.configure(
-            text=("●  Scheduled scans on" if enabled else "○  Scheduled scans off"),
-            text_color=ACCENT_SOFT if enabled else MUTED)
+            text="Scheduled scans on" if enabled else "Scheduled scans off")
 
     def last_scan_text(self) -> str:
-        return self.last_scan_at.strftime("%H:%M") if self.last_scan_at else "never"
+        return f"Last scan: {when_text(self.last_scan_at)}" if self.last_scan_at else ""
 
     def next_scan_text(self) -> str:
-        if self.controller.running:
-            return "scan running now"
         if self.next_scan_at is None:
-            return "scheduled scans off"
+            return "Scheduled scans are off"
         delta = (self.next_scan_at - datetime.now()).total_seconds()
-        return (f"next scheduled in {humanize_delta(delta)} "
-                f"({self.next_scan_at.strftime('%H:%M')})")
+        return f"Next scan in {humanize_delta(delta)}"
 
     # -- shutdown ---------------------------------------------------------------------------------
 
     def _first_run_check(self):
-        """Once: if a required layer cannot run on this computer, say so and show
-        Diagnostics (Settings), instead of letting every scan quietly be partial."""
+        """Once: if a needed check cannot run on this computer, say so and show the
+        Settings page, instead of letting every scan quietly be partial."""
         if self.settings.data.get("diagnostics_seen"):
             return
         self.settings.data["diagnostics_seen"] = True
@@ -529,10 +503,10 @@ class App(ctk.CTk):
             return
         self.show_page("settings")
         messagebox.showwarning(
-            "Some detection layers cannot run",
+            "Some checks cannot run",
             "Scans on this computer will be marked partial until these are fixed:\n\n"
             + "\n".join(f"• {p}" for p in problems[:8])
-            + "\n\nSettings › Diagnostics lists everything and can copy a report.",
+            + "\n\nSettings › Checks lists everything and can copy a report.",
             parent=self)
 
     def _on_close(self):

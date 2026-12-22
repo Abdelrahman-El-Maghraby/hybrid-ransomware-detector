@@ -41,7 +41,8 @@ first, as the CI job does.
 
 Until 2026-12-22 the baseline (901) had been counted without those packages,
 while CI counted 854 with them, so 47 new errors could have passed unseen, 26 of
-them in `api`. The baseline is now CI's own count: 848 with mypy 2.5.0.
+them in `api`. The baseline is now CI's own count, with mypy 2.5.0: 848 then, and 643
+since the desktop app's pages were rewritten with annotations (`aegis_gui` 414 to 209).
 
 ## SBOM and CVE scan
 

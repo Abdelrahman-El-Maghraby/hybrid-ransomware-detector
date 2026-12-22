@@ -16,8 +16,8 @@ unless support asks for it and your policy allows sharing it.
    "invoice template we create ourselves").
 4. **Version and setup:** `GET /version` (engine, schema, registry, rules) or the
    first lines of the text report; Docker or desktop; profile.
-5. For a desktop install, the **Diagnostics report** (Settings > Diagnostics > Copy
-   report); for a server, the output of `GET /ready` with the token.
+5. For a desktop install, the **report on the checks** (Settings > Checks > Show all >
+   Copy report); for a server, the output of `GET /ready` with the token.
 
 Remove anything confidential from file names and paths before sending. Check these
 result fields too, because they can hold document content: the hidden-text snippets

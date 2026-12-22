@@ -1,97 +1,88 @@
-"""Reports page: past reports and canary alerts."""
+"""Reports page: the results of past scans, and decoy file alarms."""
 
-import json
+from pathlib import Path
+from typing import Any, Dict, Optional
 
-from aegis_gui.common import (
-    BLUE,
-    BORDER,
-    MUTED,
-    PANEL,
-    PANEL_2,
-    TEXT,
-    Path,
-    ctk,
-    datetime,
-)
-from aegis_gui.formatting import layers_summary, open_path
+from aegis_gui.common import MUTED, PANEL, PANEL_2, RED, SELECT, TEXT, ctk, datetime
+from aegis_gui.formatting import count, open_path, overview_headline, read_report, when_text
 from aegis_gui.pages.base import BasePage
-from aegis_gui.widgets import outline_button
+from aegis_gui.results import ResultsTable
+from aegis_gui.widgets import ScrollArea, quiet_button, text_label
 
 
 class ReportsPage(BasePage):
-    def __init__(self, app):
-        super().__init__(app)
-        header = ctk.CTkFrame(self, fg_color="transparent")
-        header.pack(fill="x")
-        ctk.CTkLabel(header, text="Reports", font=app.font_h1, text_color=TEXT,
-                     anchor="w").pack(side="left")
-        outline_button(header, text="Open reports folder", height=30, font=app.font_small,
-                       text_color=BLUE,
-                       command=lambda: open_path(app.scanner.report_dir)).pack(side="right")
-        outline_button(header, text="Refresh", height=30, font=app.font_small,
-                       command=self.on_show).pack(side="right", padx=8)
+    LIMIT = 120                          # the newest reports in the list
 
-        body = ctk.CTkFrame(self, fg_color="transparent")
-        body.pack(fill="both", expand=True, pady=(12, 0))
-        body.grid_columnconfigure(0, weight=0)
-        body.grid_columnconfigure(1, weight=1)
-        body.grid_rowconfigure(0, weight=1)
+    def __init__(self, app: Any) -> None:
+        super().__init__(app, "Reports")
+        quiet_button(self.header, text="Open reports folder", height=32,
+                     command=lambda: open_path(app.scanner.report_dir)).pack(side="right")
+        self.body.grid_columnconfigure(1, weight=1)
+        self.body.grid_rowconfigure(0, weight=1)
+        self.list_frame = ScrollArea(self.body, fg_color=PANEL, corner_radius=10, width=210)
+        self.list_frame.grid(row=0, column=0, sticky="nsw", padx=(0, 14), pady=(0, 24))
+        self.buttons: Dict[Path, Any] = {}
+        self.shown: Optional[Path] = None
 
-        self.list_frame = ctk.CTkScrollableFrame(body, fg_color=PANEL, corner_radius=10,
-                                                 border_width=1, border_color=BORDER,
-                                                 width=250)
-        self.list_frame.grid(row=0, column=0, sticky="nsw", padx=(0, 10))
+        side = ctk.CTkFrame(self.body, fg_color=PANEL, corner_radius=10)
+        side.grid(row=0, column=1, sticky="nsew", pady=(0, 24))
+        self.title = text_label(side, app, "", TEXT, font=app.font_h2, height=24)
+        self.title.pack(fill="x", padx=16, pady=(14, 0))
+        self.about = text_label(side, app)
+        self.about.pack(fill="x", padx=16, pady=(1, 8))
+        self.table = ResultsTable(side, app)
+        self.alarm = ctk.CTkTextbox(side, fg_color=PANEL, text_color=TEXT, font=app.font_mono_small,
+                                    wrap="word", border_width=0)
 
-        viewer_frame = ctk.CTkFrame(body, fg_color=PANEL, corner_radius=10,
-                                    border_width=1, border_color=BORDER)
-        viewer_frame.grid(row=0, column=1, sticky="nsew")
-        self.viewer = ctk.CTkTextbox(viewer_frame, fg_color=PANEL, text_color=TEXT,
-                                     font=app.font_mono_small, wrap="word",
-                                     border_width=0)
-        self.viewer.pack(fill="both", expand=True, padx=8, pady=8)
-        self._set_viewer("Select a report on the left to preview it here.")
-
-    def _set_viewer(self, text):
-        self.viewer.configure(state="normal")
-        self.viewer.delete("1.0", "end")
-        self.viewer.insert("1.0", text)
-        self.viewer.configure(state="disabled")
-
-    def on_show(self):
+    def on_show(self) -> None:
         for child in self.list_frame.winfo_children():
             child.destroy()
-        report_dir = Path(self.app.scanner.report_dir)
-        files = sorted([*report_dir.glob("ransomware_scan_*"), *report_dir.glob("canary_alert_*")],
-                       key=lambda p: p.stat().st_mtime, reverse=True) if report_dir.exists() else []
-        if not files:
-            ctk.CTkLabel(self.list_frame, text="No reports yet.\nRun a scan first.",
-                         font=self.app.font_small, text_color=MUTED,
-                         justify="left").pack(anchor="w", padx=8, pady=8)
-            self._set_viewer("Reports will appear here after your first scan.")
-            return
-        for path in files[:120]:
-            stamp = datetime.fromtimestamp(path.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
-            kind = "ALERT" if path.name.startswith("canary_alert_") else path.suffix.lstrip(".").upper()
-            text = f"{stamp}   ·  {kind}"
-            ctk.CTkButton(self.list_frame, text=text, anchor="w", height=30,
-                          font=self.app.font_mono_small, fg_color="transparent",
-                          hover_color=PANEL_2, text_color=TEXT,
-                          command=lambda p=path: self._preview(p)).pack(fill="x", pady=1)
+        self.buttons.clear()
+        folder = Path(self.app.scanner.report_dir)
+        files = sorted([*folder.glob("ransomware_scan_*.json"), *folder.glob("canary_alert_*")],
+                       key=lambda p: p.stat().st_mtime, reverse=True)[:self.LIMIT]
+        for path in files:
+            alarm = path.name.startswith("canary_alert_")
+            when = when_text(datetime.fromtimestamp(path.stat().st_mtime))
+            button = ctk.CTkButton(
+                self.list_frame, text=when[0].upper() + when[1:] + ("  ·  alarm" if alarm else ""),
+                anchor="w", height=30, corner_radius=6, font=self.app.font_ui, fg_color="transparent",
+                hover_color=PANEL_2, text_color=RED if alarm else TEXT,
+                command=lambda p=path: self._show(p))
+            button.pack(fill="x", pady=1)
+            self.buttons[path] = button
+        if files:
+            self._show(self.shown if self.shown in self.buttons else files[0])
+        else:
+            text_label(self.list_frame, self.app, "No reports yet").pack(anchor="w", padx=10, pady=8)
+            self._say("No scan has been run yet", "Each scan is kept here.")
+            self.table.pack_forget()
+            self.alarm.pack_forget()
 
-    def _preview(self, path: Path):
+    def _say(self, title: str, about: str) -> None:
+        self.title.configure(text=title)
+        self.about.configure(text=about, text_color=MUTED)
+
+    def _show(self, path: Path) -> None:
+        self.shown = path
+        for other, button in self.buttons.items():
+            button.configure(fg_color=SELECT if other == path else "transparent")
+        self.table.pack_forget()
+        self.alarm.pack_forget()
         try:
-            if path.suffix == ".json":
-                results = json.loads(path.read_text(encoding="utf-8"))
-                malicious = [r for r in results if r.get("is_malicious")]
-                lines = [f"{path.name}",
-                         f"Files scanned : {len(results)}",
-                         f"Malicious     : {len(malicious)}", ""]
-                for r in sorted(results, key=lambda r: -float(r.get("severity_score", 0) or 0)):
-                    lines.append(f"[{float(r.get('severity_score', 0) or 0):4.1f}/10] "
-                                 f"{r.get('file_name','?')}  ({layers_summary(r)})")
-                lines += ["", "—" * 60, "", json.dumps(results, indent=2)[:60000]]
-                self._set_viewer("\n".join(lines))
-            else:
-                self._set_viewer(path.read_text(encoding="utf-8", errors="replace"))
+            if path.suffix != ".json":
+                self._say("A decoy file was changed", path.name)
+                self.alarm.configure(state="normal")
+                self.alarm.delete("1.0", "end")
+                self.alarm.insert("1.0", path.read_text(encoding="utf-8", errors="replace"))
+                self.alarm.configure(state="disabled")
+                self.alarm.pack(fill="both", expand=True, padx=10, pady=(0, 10))
+                return
+            results = read_report(path)
+            # What the scan found then, whether or not the files are still there.
+            self._say(overview_headline(results, in_place=lambda _path: True)[1],
+                      f"{count(len(results), 'file')} checked  ·  {path.name}")
+            self.table.load(results, "")
+            self.table.pack(fill="both", expand=True, padx=(12, 6), pady=(0, 10))
         except Exception as e:
-            self._set_viewer(f"Could not read {path.name}:\n{e}")
+            self._say("This report cannot be read", f"{path.name}: {e}")

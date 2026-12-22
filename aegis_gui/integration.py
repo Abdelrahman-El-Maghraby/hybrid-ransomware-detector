@@ -189,6 +189,26 @@ def delivery_status(config: MutableMapping[str, Any]) -> Dict[str, Any]:
     return {"alerts": outbox_for(config).status(), "cloud": cloud.spool_for(config).status()}
 
 
+def channel_states(config: MutableMapping[str, Any]) -> Dict[str, str]:
+    """Where each channel sends to now; '' for one that is off. Host names only: the
+    rest of a webhook address can hold its secret token."""
+    from urllib.parse import urlsplit
+
+    from core.mailer import email_configured, recipients
+    from core.siem import siem_configured
+
+    def host(key: str) -> str:
+        try:
+            return urlsplit(str(config.get(key) or "")).hostname or "the address you set"
+        except ValueError:
+            return "the address you set"
+    where = {"email": ", ".join(recipients(config)) if email_configured(config) else "",
+             "webhook": host("webhook_url") if config.get("webhook_url") else "",
+             "siem": host("siem_url") if siem_configured(config) else "",
+             "cloud": str(config.get("cloud_bucket") or "") if config.get("cloud_upload") else ""}
+    return {name: f"On, to {place}" if place else "" for name, place in where.items()}
+
+
 def status_lines(status: Dict[str, Any]) -> List[str]:
     alerts, spool = status["alerts"], status["cloud"]
     lines = [f"Alerts waiting: {alerts['pending']}"]

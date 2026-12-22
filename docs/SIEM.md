@@ -31,7 +31,7 @@ arrived, so the outbox counts an alert as delivered once it is sent: an alert
 lost on the network is not sent again. An alert larger than one datagram
 (65,507 bytes) is an error; use TLS or TCP for those. Prefer `tls://`.
 
-The settings are also on the Outputs page of the desktop app.
+The settings are also on the **Alerts & cloud** page of the desktop app.
 
 New thresholds for the owner's review: `SIEM_MIN_VERDICT=Medium` (the webhook
 default is `High`; a SIEM usually wants more), `SIEM_FORMAT=ecs`,

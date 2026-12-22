@@ -214,18 +214,18 @@ def test_gui_saves_keys_to_the_keyring_not_to_disk(tmp_path, monkeypatch):
         def configure(self, **kw):
             self.kw.update(kw)
 
-    cfg = {}
+    cfg, checked = {}, []
     monkeypatch.setattr(settings.RS, "CONFIG", cfg)
     page = types.SimpleNamespace(
         key_rows={"OPENAI_API_KEY": (Widget(KEY), Widget(), "chatgpt_api_key"),
                   "VIRUSTOTAL_API_KEY": (Widget(""), Widget(), "virustotal_api_key")},
-        keys_label=Widget(),
-        app=types.SimpleNamespace(scanner=types.SimpleNamespace(config={}),
-                                  pages={"dashboard": types.SimpleNamespace(refresh_cards=lambda: None)}))
+        keys_label=Widget(), refresh_diagnostics=lambda: checked.append(True),
+        app=types.SimpleNamespace(scanner=types.SimpleNamespace(config={})))
     settings.SettingsPage._save_keys(page)
     assert kr.get_password(S.SERVICE, "OPENAI_API_KEY") == KEY and cfg["chatgpt_api_key"] == KEY
     assert not (tmp_path / ".env").exists()
     assert "OS keyring: OPENAI_API_KEY" in page.keys_label.kw["text"]
+    assert checked == [True]                 # a new key can switch a check on
 
     monkeypatch.setattr(S, "keyring_backend", lambda: None)
     page.key_rows["OPENAI_API_KEY"][0].text = KEY
