@@ -67,6 +67,7 @@ from .script_markers import (
     MARKERS,
     OBFUSCATION,
     SHELLCODE,
+    WRITES,
     drops,
     found,
     lowered,
@@ -622,7 +623,7 @@ class ScriptAnalyzer:
         low = lowered(full)
         uses, cut = commands_in(low, shell)
         uses += [Use(cat, label, (words_of(rx),)) for cat, pats in MARKERS if not shell or cat == "ransom_note"
-                 for label, rx in pats if found(rx, full, low)]
+                 for label, rx in pats if found(rx, full, low) and (label not in WRITES or WRITES[label].search(full))]
         for use in uses:
             labels = res.categories.setdefault(use.category, [])
             if use.label not in labels:

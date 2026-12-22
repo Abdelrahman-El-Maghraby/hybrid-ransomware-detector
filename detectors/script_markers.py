@@ -56,6 +56,19 @@ _TABLE = [
 ]
 MARKERS = [(cat, [(label, re.compile(rx, _I)) for label, rx in pats]) for cat, pats in _TABLE]
 
+# Reading these places, or cleaning them up, starts nothing: something has to be written, too.
+WRITES = {
+    "Run key": re.compile(
+        r"\breg(?:\.exe)?[\"']?\s{1,9}(?:add|import|copy|restore)\b|\breg(?:edit|ini)\b|regwrite"
+        r"|(?:set|new|copy|move|rename)-itemproperty|\bsp\s|set\w{0,20}value", _I),
+    "Startup folder": re.compile(
+        r"\b(?:x|robo)?copy(?!right)|\bmove|\b(?:cp|mv|mi|ni|sc|ac|ren|curl|wget|iwr)\s|(?:copy|move|rename)(?:file|here|to)\b"
+        r"|\.(?:copy|move|save)\b|mklink|(?:new|rename)-item\b|createshortcut|(?:create|open|append)textfile"
+        r"|(?:set|add)-content|out-?file|savetofile|writeall|streamwriter|filestream|expand-|extract"
+        r"|download(?:file|to)|bitstransfer|bitsadmin|certutil|symboliclink"
+        r"|(?<![-=])(?<!<\w{4})(?<!<\w{8})>\s{0,9}[\"']?(?:%|!|\$(?!null\b)|[^\n]{0,150}\\startup\b)", _I),
+}
+
 # A marker that shows only once the script is read as Windows reads it. Ordinary scripts do not
 # hide their commands, so this one counts without a second sign of obfuscation.
 HIDDEN = "commands hidden in the text"

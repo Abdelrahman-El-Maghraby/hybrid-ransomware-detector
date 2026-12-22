@@ -3009,11 +3009,53 @@ hive or of a browser's password file, `Medium` 45. A backup script that deletes 
 it made itself is still `Critical` through the YARA rules.
 
 **A thin spot.** Only 153 of the installed scripts are for Windows, because they come from a
-Mac. How often the scripts of Windows administrators are reported is therefore not well
-known: it needs a larger set of ordinary ones, which belongs to the item on false alarms.
+Mac. CR-52 closes it with 2,884 ordinary ones.
 
 Not counted, because ordinary scripts do the same: event logs cleared (the YARA rule gives
 `Medium`), `cipher /w`, `sc create`, new `crontab` or `launchctl` entries, an archive that is
 downloaded and unpacked before something in it is started, and in a shell script a download
 from a named `https` address. Lists of services that ransomware stops need the owner's
 choice (S-Y4).
+
+### CR-52: ordinary Windows scripts called an attack
+
+The thin spot of CR-48. The script files of six public collections were downloaded with the
+owner's consent and scanned as text; none was run, and none is in this repository:
+`microsoft/CSS-Exchange` (698 files), `Azure/azure-docs-powershell-samples` (283),
+`chocolatey-community/chocolatey-packages` (819), `fleschutz/PowerShell` (694),
+`lazywinadmin/PowerShell` (142) and `actions/runner-images` (248).
+
+| 2,884 ordinary scripts | `Clean` | `Low` | `Medium` | `High` | `Critical` | 25 points or more |
+|---|---|---|---|---|---|---|
+| `main`, before CR-40 to CR-48 | 2,473 | 374 | 12 | 18 | 7 | 37 |
+| after CR-48 (`240c6c1`) | 2,460 | 385 | 13 | 19 | 7 | 39 |
+| with this change | 2,465 | 392 | 8 | 18 | 1 | 27 |
+
+Twelve scripts have fewer points, none has more. Four mistakes were behind them, three of them
+older than this branch:
+
+| Mistake | Example | Now |
+|---|---|---|
+| The YARA rule `PowerShell_Download_Cradle` (`High` 65) asked only for the word "powershell" and `DownloadFile` anywhere in a file | a script that saves a QR code as a picture; one that reads the call list of a router: `Critical` 85 | something has to run the download within 300 characters, or a PowerShell command line fetches a program |
+| The name of a server was taken for a program | `http://freevirtualkeyboard.com` was "downloaded" as the program `freevirtualkeyboard.com` and "started": `High` 65 | the name of a file is what comes after the server |
+| A type in a list of parameters was taken for a start | `[string]$Destination`, in Microsoft's `Update-Engines.ps1`: `Critical` 100 | a type starts nothing |
+| Naming a start-up place was enough for "starts again at logon" | a script that shows whether a restart is pending; one that removes its own entry: `Medium` 25 | something has to be written there |
+
+The 27 that are left do what is said of them. Sixteen download a program and start it (`High` 65):
+Chocolatey, Scoop, Firefox, PostgreSQL, Microsoft's Safety Scanner. Three switch Defender off or
+exclude folders from it (`High` 65; `Critical` 100 for `Set-ExchAVExclusions.ps1`), one switches
+off User Account Control and one clears the event logs (`Medium` 40), six register a task or a
+start-up entry (`Medium` 25). A list of trusted addresses would lower some of them, and is left
+out on purpose: a script can name a trusted address and fetch from another one.
+
+| Check | Result |
+|---|---|
+| the 405 imitation files and scripts of this branch | none changed its points, verdict, status or findings |
+| the 15,932 ordinary files | two went from `High` 65 to `Clean`: an app's `app.asar` and a plug-in of PyCharm. Nothing rose. Two more were gone, because macOS had removed them |
+| texts of 5 MB made to be slow for the rule | at most 1.4 s, as before; two of 16 take longer (0.35 to 0.67 s, 0.37 to 0.87 s) |
+| new tests, 49 | twelve fail without the change: 3 ordinary downloads, 5 scripts that only read or clean, 4 texts for the rule. The others hold what must still count: 11 ways to write a start-up entry, and 12 download cradles in ASCII and UTF-16 |
+
+**The price.** A script that names the Run key without any visible way of writing to it no longer
+gets the 25 points. Outside scripts the YARA rule wants the start within 300 characters of the
+download and looks at the first 30 places. `irm https://name | iex` is no match for the rule, as
+before: the script layer gives it `High` 65.

@@ -6,6 +6,21 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed (2026-12-22, ordinary Windows scripts called an attack, CR-52)
+
+- Measured with 2,884 ordinary scripts from six public collections of Windows administrators:
+  39 were reported (`Medium` or more), 27 are now, and those do download and start a program,
+  switch a protection off, or register something that starts again. Twelve went down to `Low` or
+  `Clean`, among them a tool of Microsoft's Exchange team that was `Critical` 100. No imitation
+  attack lost a point.
+- The YARA rule `PowerShell_Download_Cradle` fires when something runs the download close by, or
+  when a PowerShell command line fetches a program. The word "powershell" and a download anywhere
+  in a file are no longer enough.
+- `http://name.com` is an address, not a program called `name.com`, and `[string]$Destination` in
+  a list of parameters does not start the file that was fetched.
+- Reading the Run key or the Startup folder, or removing an entry, is no persistence; writing one
+  still is, in the eleven ways that are tested.
+
 ### Added (2026-12-22, detection: what the commands of a script are told, CR-48)
 
 - `vssadmin`, `reg`, `sc`, `curl` and over 70 others serve an attack and ordinary work. A

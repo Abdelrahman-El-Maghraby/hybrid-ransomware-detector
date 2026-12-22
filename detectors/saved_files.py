@@ -72,6 +72,7 @@ _FED = re.compile(r"(?:\s{1,9}-\w{1,20})?[\"')\s]{0,9}\|\s{0,9}(?:sudo\s{1,9}(?:
                   r"(?!\s{1,9}(?:[\w.$~]|/(?:[ckr]\b\s{0,9}[^\s&|;]|\w{2})|-\w{0,6}[cem]\b))")
 _TITLE = re.compile(r"\bstart\s{1,9}(?:/\w{1,12}\s{1,9}){0,6}\"[^\"\n]{0,200}\"")
 _WITH_ARGUMENTS = re.compile(r"\.\w{2,4} ")
+_TYPE = re.compile(r"\A\[[\w.]{1,80}(?:\[\])?\]\s{0,9}")        # [string]$path, in PowerShell
 # What comes after the condition of a batch file is a command of its own.
 _OPERAND = r"(?:\"[^\"\n]{0,150}\"|[^\s\"=]{1,150})"
 _CONDITION = re.compile(rf"\bif\s{{1,9}}(?:/i\s{{1,9}})?(?:not\s{{1,9}})?(?:(?:exist|defined|errorlevel)\s{{1,9}}{_OPERAND}"
@@ -110,7 +111,10 @@ def _names(word: str, chosen: bool, shell: bool) -> Iterator[str]:
         if not _ONLY_A_FOLDER.fullmatch(word):
             yield word
         return
-    name = re.split(r"[\\/]", word.split("?")[0].split("#")[0])[-1]
+    path = word.split("?")[0].split("#")[0]
+    if "://" in path:                                       # http://example.com names no file
+        path = path.split("://", 1)[1].partition("/")[2]
+    name = re.split(r"[\\/]", path)[-1]
     if _RUNS.match(name) or chosen and len(name) > 3:
         yield name
     elif chosen and name:                                   # too short to look for alone
@@ -203,6 +207,7 @@ class SavedFiles(Generic[Note]):
             command = _CONDITION.sub("", command)
         cut = _folder(command)
         command, folder = command[:cut], command[cut:].lstrip("\"' ")
+        folder = folder if self.shell else _TYPE.sub("", folder)
         if ">" in folder or self.shell and command.rfind("[") > command.rfind("]"):
             return False                                    # written, or [ -f looked for ]
         if _LATER.search(command) or self.shell and command.rstrip().endswith("$("):
