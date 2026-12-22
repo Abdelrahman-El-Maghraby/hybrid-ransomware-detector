@@ -25,6 +25,7 @@ the .env next to the code.
 """
 
 import ctypes
+import faulthandler
 import json
 import os
 import platform
@@ -302,4 +303,5 @@ def _tour(out, scale, tmp):
 
 
 if __name__ == "__main__":
+    faulthandler.dump_traceback_later(420, exit=True)       # a window that hangs says where
     sys.exit(main(Path(sys.argv[1]), float(sys.argv[2]) if len(sys.argv) > 2 else 1.0))
