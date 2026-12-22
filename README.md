@@ -223,6 +223,7 @@ The on-prem production edition (`docs/RELEASE_SCOPE.md`).
 - **Fuzzy database builder.** `python tools/build_fuzzy_db.py SAMPLES_DIR --out fuzzy_signatures.json --benign BENIGN_DIR`, run inside the analysis VM, turns confirmed samples into TLSH/ssdeep signatures, drops near-duplicates and any signature that matches a benign file. Only digests leave the VM.
 - **Fuzzy signatures from a public feed.** `python tools/import_fuzzy_feed.py export.zip --out fuzzy_signatures.json --family LockBit --since 2026-01-01 --benign BENIGN_DIR` reads a MalwareBazaar CSV export (CC0, downloaded by you; the tool makes no network request), keeps rows with a valid TLSH and ssdeep, drops near-duplicates (`--dedup`, TLSH distance 30) and anything that matches a benign file, and adds at most `--limit` (5000) signatures. `--merge` extends an existing database.
 - **Layered obfuscation.** Scripts are unwound up to five nested encodings (base64 inside a Chr() chain inside a reversed string ...), and every layer is analysed.
+- **Hidden commands.** A script is read as Windows would read it, without running it: batch variables, carets, substrings and loops are filled in; PowerShell, JScript and VBScript texts that are put together from pieces, character codes, formats or replacements are joined; text and programs packed as base64, gzip, hexadecimal digits or numbers (also with one number added or XORed) are unpacked. A command that shows only then counts like one that is written out, and hiding it adds points. A script encoded too deeply or too large to read in full is reported as a partial scan. Not read: what depends on the running system or on a key fetched later, data encrypted with AES, and texts that go through a function of the script itself.
 - **What a document carries, and what it does.** A file packed in a Word, Excel, PowerPoint or RTF document, or attached to a PDF, is taken out under the name that runs (not the one shown under the icon) and scanned like an attachment; a program or a script in a document is a finding by itself. So is an Equation Editor object that holds code, an object that Office loads from a server, a DDE field that starts a command, and a PDF that starts a command, reaches for a server or opens its own attachment. Nothing is run and no address is contacted.
 - **OneNote, CHM, MSI, XLL, password-protected Office.** The files these carry are carved out or decrypted and scanned like attachments; XLL add-ins and CHM command objects are flagged. A CHM help file is read up to its first 1,000 pages (one 7-Zip run each); a larger one is reported as a partial scan that names the pages not read, since a command object on those pages is not seen. Such a help file, and any other partial or locked scan (an archive or member limit, a stopped layer, an encrypted member), also sends a separate **incomplete-scan notice** (`kind: incomplete_scan`, not a detection, with its reasons) to the configured webhook and e-mail, whatever the verdict; the score, verdict and scan status do not change. A layer that is down on the whole install (for example no QR decoder) is shown in the report header, not notified per file. Locked Office documents are opened with the password from the e-mail when there is one (`pip install msoffcrypto-tool`).
 - **Allowlist.** `python RansomwareScanner.py --allow vendor_setup.ps1 --note "checked"` adds a known-good SHA-256; the file is still scanned and reported but not scored.
@@ -395,7 +396,7 @@ The original hardcoded equation (`10·db + 5·llm + 5·vt`) gave a *semantic* gu
 | Fuzzy family match | technical | 72 × confidence |
 | Encrypted content (ransomware impact) · HTML smuggling · payload appended to an image | technical | 70 |
 | External link: remote template / external OLE / UNC (+8 per extra kind) · document that starts a command · document that loads something from a server | technical | 70 |
-| Script: recovery tampering / dropper / ransom note / defence evasion / persistence / download or execute alone (+8 per extra) | technical | 70 / 65 / 60 / 40 / 25 / 20 |
+| Script: recovery tampering / dropper or shellcode / ransom note / carries a program / defence evasion / persistence / download or execute alone (+8 per extra) | technical | 70 / 65 / 60 / 45 / 40 / 25 / 20 |
 | ELF: ransom note / miner or reverse shell / download-and-run / evasion / persistence (+8 per extra) | technical | 60 / 45 / 35 / 25 / 20 |
 | Windows program deletes shadow copies / backups (T1490) | technical | 60 |
 | Double extension or RTLO name (a loose file, in an archive or a mail) · zip bomb · CHM command object · file embedded in a web page · program packed in a document | technical | 60 |
@@ -408,7 +409,7 @@ The original hardcoded equation (`10·db + 5·llm + 5·vt`) gave a *semantic* gu
 | Executable inside an archive · password form posting elsewhere · QR code to a risky link | technical | 35 |
 | Mail: display-name spoof · archive password in the body · deceptive link · Reply-To diversion | technical | 30 · 30 · 25 · 15 |
 | Script Encoder output · scan failed (timeout or crash) · program appended to a program | technical | 30 · 25 · 25 |
-| Encrypted archive not opened · obfuscated script · packed ELF or Windows program · process-injection imports · page redirect | technical | 20 |
+| Encrypted archive not opened · obfuscated script or hidden command · packed ELF or Windows program · process-injection imports · page redirect | technical | 20 |
 | Unsigned program importing encrypt + directory walk + file write | technical | 15 |
 | Hidden content · injection phrasing · format mismatch · obfuscated page script · page builds a download | technical | 15 |
 | Archive only partly unpacked · locked Office document · ELF without section table · writable code section · imports resolved at run time · malformed Windows program | technical | 10 |
@@ -953,6 +954,10 @@ hybrid-ransomware-detector/
 │   ├── web_content.py           # HTML smuggling, SVG, phishing forms
 │   ├── script_analysis.py       # JS / VBS / HTA / PS1 / BAT, layered deobfuscation
 │   ├── script_markers.py        # the words that show what a script does and how it hides
+│   ├── script_spelling.py       # a script as Windows reads it, with its words put together
+│   ├── cmd_reader.py            # batch files and cmd lines: variables, carets, loops
+│   ├── constant_folding.py, constant_values.py  # PowerShell, JScript and VBScript texts built from pieces
+│   ├── script_data.py           # text and programs packed as data in a script
 │   ├── embedded_content.py      # OneNote / CHM / MSI / XLL / password-protected Office
 │   ├── document_objects.py      # what is packed in Office, RTF and PDF documents; exploit objects
 │   ├── pdf_objects.py, rtf_objects.py, ole_objects.py  # attachments and actions of a PDF; readers for RTF and OLE objects

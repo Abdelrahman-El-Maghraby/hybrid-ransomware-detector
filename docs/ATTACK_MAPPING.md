@@ -47,9 +47,9 @@ indicator alone proves the technique.
 | `document_opens_file` | T1059.007 JavaScript, T1204.002 | A script in a PDF that saves its attachment and opens it | main |
 | `chm_shortcut_command` | T1218.001 Compiled HTML File | Help file runs a command | main |
 | `msi_script_custom_action` | T1218.007 Msiexec | Installer script custom action | main |
-| `script_behaviour` | T1059.001 PowerShell, .005, .007 JavaScript, T1105 | Scripts that download or run code; also flags T1490 commands | main |
+| `script_behaviour` | T1059.001 PowerShell, .003, .005, .007 JavaScript, T1105, T1027.009 Embedded Payloads | Scripts that download or run code, or carry a program or shellcode; also flags T1490 commands | main |
 | `script_encoded` | T1027.010 Command Obfuscation | Encoded scripts (JSE/VBE, base64 blobs) | main |
-| `script_obfuscation`, `js_obfuscation` | T1027.010 | | main |
+| `script_obfuscation`, `js_obfuscation` | T1027.010 | Two signs of obfuscation, or a command that shows only once its pieces are put together | main |
 | `emulated_dropper` | T1105, T1204.002 | Emulation saw download-and-run | main |
 | `emulated_network` | T1105 | Emulation saw a URL being contacted | main |
 | `sandbox_behaviour` | Depends on what ran | Generic sandbox signal | main |

@@ -2919,3 +2919,33 @@ them are linear now (1 MB of `<?a?>` 0.03 s). `tests/test_regex_guard.py` did no
 shape; it now repeats every repeated group of every detector pattern. Two of the new tests
 expected things of this Mac (poppler for OCR, names that keep their case), and one unused
 comment raised the strict-typing count by 1.
+
+### CR-47: scripts that hide their commands
+
+One command that deletes the backups, or one that downloads and starts a program, in 45
+spellings; each file is scanned by the whole scanner, with `11533e0` and with this change:
+
+| Imitation | Before | After |
+|---|---|---|
+| batch, 15 files: carets, quotes, variables, substrings, replaced junk, `goto` order, delayed expansion, loops, zero bytes, a false two-byte mark | 12 `Clean`, 1 `Low`, 2 `Critical` | 14 `Critical`, 1 `High` |
+| PowerShell, 18 files: joined, formatted, split, reversed and XORed texts, aliases, gzip, hexadecimal, every fifth character, short forms of `-EncodedCommand`, a program, shellcode | 6 `Clean`, 8 `Low`, 1 `Medium`, 3 `High` | 12 `Critical`, 6 `High` |
+| JScript, 6 files: names in pieces, junk, letters as `\x57`, sums of codes, reversed, an array | 2 `Clean`, 2 `Low`, 2 `High` | 6 `Critical` |
+| VBScript, 6 files: `Chr` sums, a text built line by line, `Replace`, `StrReverse`, numbers plus 7, a class number for the object | 3 `Clean`, 1 `Low`, 2 `High` | 6 `Critical` |
+| ordinary scripts, 6 files: a build script, a report with `-f` and `-join`, a file list, a web page's script, a row of numbers, a picture in base64 | `Clean` 0 | the same |
+
+One of the 45 is the plain batch command, `Critical` before and after.
+
+The 15,932 ordinary files (875 of them scripts): no new finding, no status changed. Three
+JavaScript files went from `Low` 20 to `Clean`, because their joined texts no longer count as
+layers of encoding.
+
+| Check | Result |
+|---|---|
+| 140,000 random texts through every reader and the analyser | no exception, the slowest 0.16 s |
+| 46 texts of 5 MB made to be slow | the slowest 18.5 s; the limit of a scan is 300 s |
+| memory for such texts | at most 1.2 GB (0.45 GB before); a worker may use 2 GB. An early version needed 2.6 GB and was changed |
+| the 875 ordinary scripts, script layer alone | 22.6 s (17 s before); the slowest file, 1.7 MB, 4.8 s (2.9 s before) |
+
+Not read: values that depend on the running system (`%RANDOM%`, the date), data encrypted with
+AES or fetched later, and texts that pass through a function of the script itself (the string
+tables of JavaScript obfuscators). The optional emulation covers a part of the last kind.

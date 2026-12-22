@@ -65,6 +65,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple, Union
 
 from .registry import REGISTRY
+from .script_markers import CARRIES, HIDDEN, drops
 from .signals import PeSignal, PluginSignal, Signals, WorstMember, as_signals
 
 # ---- Category weight ceilings ---------------------------------------------
@@ -632,8 +633,8 @@ def _script(m: ScoringMatrix, s: Signals) -> List[Contribution]:
         return []
     out: List[Contribution] = []
     cats = dict(sc.categories or {})
-    if "download" in cats and "execute" in cats:      # the combination is the dropper
-        cats["dropper"] = cats.pop("download") + cats.pop("execute")
+    if drops(cats):                                   # the combination is the dropper
+        cats["dropper"] = [label for part in ("download", CARRIES, "execute") for label in cats.pop(part, [])]
     names = sorted((c for c in cats if c in m.W_SCRIPT_BEHAVIOUR),
                    key=lambda c: -m.W_SCRIPT_BEHAVIOUR[c])
     if names:
@@ -645,7 +646,7 @@ def _script(m: ScoringMatrix, s: Signals) -> List[Contribution]:
         out.append(C("script_encoded", "technical", m.W_SCRIPT_ENCODED,
                      "Script is encoded with the Windows Script Encoder (source hidden)."))
     obf = [o for o in (sc.obfuscation or []) if not o.startswith("Script Encoder")]
-    if len(obf) >= 2:
+    if len(obf) >= 2 or HIDDEN in obf:
         out.append(C("script_obfuscation", "technical", m.W_SCRIPT_OBFUSCATION,
                      "Obfuscated script: " + ", ".join(obf[:4]) + "."))
     return out

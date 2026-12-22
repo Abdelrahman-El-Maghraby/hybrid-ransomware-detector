@@ -6,7 +6,7 @@
 # Change a weight here, run the test suite and the regression corpus, and bump
 # `version` - reports record which registry version scored a file.
 
-version: "2026.12.22-2"
+version: "2026.12.22-3"
 
 caps:            # each category's total is capped, then the total is clamped to max_raw
   technical: 100.0
@@ -106,15 +106,17 @@ weights:         # points when an indicator fires fully
   W_QR_URL: 8.0   # semantic: a QR code carries a web link (quishing pattern)
   W_SCRIPT_BEHAVIOUR:   # script attachments (JS / VBS / HTA / PS1 / BAT), by category
     recovery: 70.0
-    dropper: 65.0
+    dropper: 65.0        # downloads something, or carries a program, and starts one
+    shellcode: 65.0      # machine code in the data of the script
     ransom_note: 60.0
+    carries_program: 45.0   # a Windows program in the data of the script
     defence_evasion: 40.0
     persistence: 25.0
     download: 20.0
     execute: 20.0
   W_SCRIPT_BEHAVIOUR_EXTRA: 8.0   # each additional category
   W_SCRIPT_ENCODED: 30.0   # Script Encoder output (.vbe / .jse): hides the source
-  W_SCRIPT_OBFUSCATION: 20.0   # two or more obfuscation markers
+  W_SCRIPT_OBFUSCATION: 20.0   # two or more obfuscation markers, or a command hidden in pieces
   W_ONENOTE_RISKY: 45.0   # OneNote page carrying a script / program / shortcut
   W_DOCUMENT_PROGRAM: 60.0   # a program packed in an Office, RTF or PDF document
   W_DOCUMENT_SCRIPT: 45.0   # a script for an administrator packed in one (manuals carry them)

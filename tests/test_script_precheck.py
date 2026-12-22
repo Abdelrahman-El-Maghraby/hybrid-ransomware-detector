@@ -1,9 +1,12 @@
 """D1 (part 5.9): the script layer skips a marker pattern's whole-text search when
-the text is ASCII and holds none of the words every match of that pattern needs.
+the text holds none of the words that every match of that pattern needs.
 The answer must be exactly the search's: these tests compare the two on generated
 texts and on whole analyses, and check that a skipped search is never run."""
 
 import random
+import re
+import sys
+from string import ascii_lowercase
 
 import pytest
 
@@ -16,7 +19,7 @@ PATTERNS = ([(label, rx) for _cat, pats in M.MARKERS for label, rx in pats]
 
 # Pieces that make the markers match, nearly match, or change case; and the
 # non-ASCII letters that IGNORECASE folds onto ASCII ones (long s, Kelvin sign,
-# dotted and dotless i), which is why non-ASCII text is always searched.
+# dotted and dotless i), which `lowered` writes as those.
 WORDS = sorted({w for need in M.NEEDS.values() for w in need})
 PIECES = (WORDS + [w.upper() for w in WORDS] + [w.title() for w in WORDS] + [
     " ", "  ", "\t", "\n", "\r\n", "(", ")", "'", '"', "''", "/", "\\", ",", ".", "-", "+", "&",
@@ -36,6 +39,7 @@ POSITIVES = [
     "wbadmin delete catalog -quiet", "Set-MpPreference -DisableRealtimeMonitoring $true",
     "Add-MpPreference -ExclusionPath C:\\", "[Ref].Assembly.GetType('AmsiUtils')", "amsiInitFailed",
     "chr(65) & " * 21, "String.fromCharCode(" + "72, " * 21, "w`r`i`t`e`-`h`o`s`t",
+    "[char[]](72, 105)", "[char]72+[char]105",
     "'" + "QUJD" * 110 + "'"]
 PIECES = PIECES + POSITIVES + [p.upper() for p in POSITIVES]
 
@@ -56,7 +60,7 @@ def test_most_patterns_have_required_words():
 def test_the_pre_check_gives_the_search_answer_on_generated_texts():
     matched = {label: 0 for label, _rx in PATTERNS}
     for text in _texts(59, 6000):
-        lowered = M.lower_ascii(text)
+        lowered = M.lowered(text)
         for label, rx in PATTERNS:
             expected = rx.search(text) is not None
             assert M.found(rx, text, lowered) is expected, (label, text)
@@ -73,15 +77,22 @@ class _NeverSearched:
 def test_a_pattern_whose_words_are_absent_is_not_searched(monkeypatch):
     stub = _NeverSearched()
     monkeypatch.setitem(M.NEEDS, stub, ("vssadmin",))
-    assert M.found(stub, "Write-Output 'quarterly report'", M.lower_ascii(
+    assert M.found(stub, "Write-Output 'quarterly report'", M.lowered(
         "Write-Output 'quarterly report'")) is False
 
 
-def test_non_ascii_text_is_always_searched():
-    # The long s folds onto "s" under IGNORECASE, so "ſchtasks" matches the
-    # scheduled-task marker; the lower-case text does not hold "schtasks".
+def test_letters_that_match_an_ascii_one_are_lowered_to_it():
+    # IGNORECASE matches four letters outside ASCII with an ASCII one. All of Unicode is
+    # tried, so a Python that adds another one fails here.
+    letters = re.compile("[a-z]", re.I)
+    for code in range(0x80, sys.maxunicode + 1):
+        char = chr(code)
+        assert bool(letters.fullmatch(char)) is (M.lowered(char) in ascii_lowercase), hex(code)
+
+
+def test_a_marker_in_such_letters_is_found():
+    # "\u017f" is the long s, so this matches the scheduled-task marker.
     text = "\u017fchtasks /create /tn upd /tr c:\\x.exe"
-    assert M.lower_ascii(text) is None
     result = ScriptAnalyzer().analyze_bytes(text.encode(), ScriptResult(is_script=True))
     assert result.categories.get("persistence") == ["scheduled task"]
 
@@ -125,5 +136,4 @@ def test_generated_scripts_analyse_identically(monkeypatch):
     (r"a\bb", ("a",)),                          # a zero-width assertion ends a word
 ])
 def test_required_words_are_derived_soundly(pattern, need):
-    import re
     assert M.need_of(re.compile(pattern, re.I)) == need

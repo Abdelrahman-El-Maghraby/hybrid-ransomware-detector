@@ -6,6 +6,27 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (2026-12-22, detection: scripts that hide their commands, CR-47)
+
+- A script is read as Windows would read it, without running it, and its commands are looked
+  for there too. Batch files: variables, substrings, replacements, carets, quotes, delayed
+  expansion, `call`, `for` loops. PowerShell, JScript and VBScript: joined, formatted,
+  replaced, split and reversed texts, character codes with sums or XOR, aliases, properties
+  written as texts, code inside `Execute`, `eval` and `iex`.
+- Data in a script is unpacked: base64 over several lines, in `echo` lines or backwards,
+  gzip and deflate, hexadecimal digits, lists of numbers, also with one number added or
+  XORed, and text hidden among other characters.
+- New behaviours: a script that carries a Windows program (45 points; with a command that
+  starts something it counts as a dropper, 65) and one that carries shellcode (65).
+- A command that shows only when its pieces are put together adds the 20 points of an
+  obfuscated script. Base64 and ordinary variables do not count as hiding.
+- Every spelling of PowerShell's `-EncodedCommand` is decoded (`-ec`, `/enc`, `-enco`, a
+  long dash, a quoted value).
+- A script that is encoded too deeply, or too large to decode in full, makes the scan
+  `partial`. A fault in one of the readers does too; what the script says as written counts.
+- An ordinary script whose joined texts were counted as further layers no longer gets the
+  label "nested encoding".
+
 ### Added (2026-12-22, detection: commands in Office documents without a macro, CR-46)
 
 - A DDE field or link that starts a command is `High` (70, `document_command`) in Word

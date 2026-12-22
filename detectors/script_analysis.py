@@ -25,11 +25,16 @@ Behaviour markers on the script text, in categories:
 * ransom_note     - ransom-note wording
 * defence_evasion - Defender switched off or excluded, AMSI bypass
 * persistence     - Run keys, scheduled tasks, the Startup folder
+* carries_program - a Windows program in the data of the script; shellcode likewise
 
 Obfuscation markers (eval/Execute, long Chr()/fromCharCode chains, string
 reversal, PowerShell backtick and -join [char] tricks, Script Encoder `#@~^`
 output). PowerShell `-EncodedCommand` payloads and `FromBase64String('...')`
 literals are decoded one level and analysed together with the outer script.
+
+The same words are looked for in the script as Windows would read it: variables
+filled in, split texts joined, data unpacked (script_spelling.py, script_data.py).
+A command that shows only there was hidden on purpose, and is reported as such.
 
 A download alone or an execute alone is common in admin scripts; the scoring
 gives the combination (a dropper) far more weight than either part.
@@ -39,12 +44,28 @@ from __future__ import annotations
 
 import base64
 import binascii
+import logging
 import re
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterator, List, Optional, Tuple, Union
+from typing import Deque, Dict, Iterator, List, NamedTuple, Optional, Set, Tuple, Union
 
-from .script_markers import MARKERS, OBFUSCATION, found, lower_ascii
+from .script_data import carried, text_in, unpacked
+from .script_markers import (
+    CARRIES,
+    HIDDEN,
+    MARKERS,
+    OBFUSCATION,
+    SHELLCODE,
+    drops,
+    found,
+    lowered,
+    put_together,
+)
+from .script_spelling import READ_AS, Languages, drives_windows, language_of, spelled
+
+logger = logging.getLogger("RansomwareScanner.script")
 
 PathLike = Union[str, Path]
 
@@ -60,7 +81,8 @@ MAX_DECODED = 1024 * 1024
 
 _I = re.I
 _ENCODED_SCRIPT = re.compile(rb"#@~\^[A-Za-z0-9+/]{6}==")
-_PS_ENC = re.compile(r"\s-(?:e|en|enc|encodedcommand)\s+([a-z0-9+/]{20,}={0,2})", _I)
+# PowerShell takes any beginning of -EncodedCommand, "/" or a long dash for "-", and quotes.
+_PS_ENC = re.compile(r"[\s\"',][-/\u2013-\u2015](?:e|ec|en|enc[odecman]{0,11})[\s\"',]{1,9}([a-z0-9+/]{16,}={0,2})", _I)
 _FROM_B64 = re.compile(r"frombase64string\s*\(\s*['\"]([a-z0-9+/]{16,}={0,2})['\"]", _I)
 _URL = re.compile(r"https?://[^\s'\"<>)]{4,200}", _I)
 
@@ -122,8 +144,10 @@ def decode_script_encoder(text: str) -> str:
 # obfuscation (base64 of a Chr() chain of a reversed string ...) is unwound up to
 # MAX_LAYERS deep. Nothing is evaluated: only literal patterns are decoded.
 MAX_LAYERS = 5
-MAX_FRAGMENTS = 64
-MAX_TOTAL_DECODED = 4 * 1024 * 1024
+MAX_FRAGMENTS = 400
+MANY = 20                                # more texts than this from one kind of decoding are one text
+MAX_TOTAL_DECODED = 8 * 1024 * 1024
+MAX_READINGS = 200                       # texts that are read as Windows reads them
 
 _STR = r"(?:\"((?:[^\"\\\n]|\\.){1,20000})\"|'((?:[^'\\\n]|\\.){1,20000})')"
 _CONCAT = re.compile(r"([\"'])\s*(?:\+|&)\s*(?:_\s*\r?\n\s*)?\1")
@@ -245,16 +269,14 @@ def _codes_to_text(codes) -> str:
         return ""
 
 
-def _t_concat(text):
+def _t_joined(text: str) -> List[str]:
+    """The whole text again, without the seams of split strings and without backticks."""
     joined = _CONCAT.sub("", text)
-    return [joined] if len(joined) < len(text) - 8 else []
-
-
-def _t_backticks(text):
-    if text.count("`") < 4:
-        return []
-    clean = _BACKTICK.sub("", text)
-    return [clean] if clean != text else []
+    if len(joined) >= len(text) - 8:
+        joined = text
+    if joined.count("`") >= 4:
+        joined = _BACKTICK.sub("", joined)
+    return [joined] if joined != text else []
 
 
 def _t_base64(text):
@@ -296,31 +318,121 @@ def _t_reverse_replace(text):
     return out
 
 
-_TRANSFORMS = (_t_concat, _t_backticks, _t_base64, _t_char_codes, _t_escapes, _t_reverse_replace)
+_TRANSFORMS = (_t_joined, _t_base64, _t_char_codes, _t_escapes, _t_reverse_replace)
 
 
 def deobfuscate(text: str, max_layers: int = MAX_LAYERS) -> Tuple[List[str], int]:
     """Texts recovered from `text` (not including it) and the deepest layer reached."""
+    unwound = _unwind(text, max_layers)
+    return unwound.texts, unwound.depth
+
+
+class Unwound(NamedTuple):
+    texts: List[str]                         # recovered from the text, in the order found
+    depth: int                               # the deepest layer reached
+    fresh: List[str]                         # those that are not the text itself, joined up
+    packed: List[str]                        # those in base64 or from the Script Encoder
+    cut: bool                                # a limit left something encoded
+
+
+class _Layer(NamedTuple):
+    text: str
+    level: int
+    again: bool                              # the text itself, only joined up
+    packed: bool                             # as many programs store a text, so not hidden
+
+
+def _next_layer(text: str, level: int, same: bool) -> Iterator[_Layer]:
+    """All that `text` decodes to."""
+    for transform in _TRANSFORMS:
+        again = same and transform is _t_joined
+        texts = transform(text)
+        if len(texts) > MANY:                                 # the escaped words of a translation
+            texts = ["\n".join(texts)]
+        for decoded in texts:
+            yield _Layer(decoded, max(level, 1) if again else level + 1, again, transform is _t_base64)
+
+
+def _unwind(text: str, max_layers: int = MAX_LAYERS, whole: bool = True) -> Unwound:
+    """`whole`: look at the text joined up too, unless it is joined up already."""
     first = decode_script_encoder(text)
-    seeds = [first] if first else []
     found: List[str] = []
+    fresh: List[str] = []
+    packed: List[str] = []
     seen = {hash(text)}
-    frontier = [(t, 1) for t in seeds]
-    frontier += [(t, 1) for tf in _TRANSFORMS for t in tf(text)]
+    frontier = deque([_Layer(first, 1, False, True)] if first else [])
+    frontier += (layer for layer in _next_layer(text, 0, True) if whole or not layer.again)
     depth = total = 0
-    while frontier and len(found) < MAX_FRAGMENTS:
-        cand, level = frontier.pop(0)
-        if not cand or len(cand) < 4 or hash(cand) in seen or level > max_layers:
+    cut = False
+    while frontier:
+        cand, level, same, plain = frontier.popleft()
+        if not cand or len(cand) < 4 or hash(cand) in seen:
             continue
         seen.add(hash(cand))
         total += len(cand)
-        if total > MAX_TOTAL_DECODED:
+        if level > max_layers or total > MAX_TOTAL_DECODED or len(found) >= MAX_FRAGMENTS:
+            cut = True
             break
         found.append(cand)
+        if not same:
+            fresh.append(cand)
+        if plain:
+            packed.append(cand)
         depth = max(depth, level)
-        for tf in _TRANSFORMS:
-            frontier.extend((t, level + 1) for t in tf(cand))
-    return found, depth
+        frontier += _next_layer(cand, level, same)
+    return Unwound(found, depth, fresh, packed, cut)
+
+
+class Shown(NamedTuple):
+    """What a script and the texts decoded from it say when they are read as Windows does."""
+    texts: List[str]
+    packed: List[str]                        # those that stood there in plain base64
+    programs: List[str]                      # the kinds of programs in its data
+    cut: bool
+
+
+def _shown(text: str, fragments: List[str], languages: Languages) -> Shown:
+    texts: List[str] = []
+    packed: List[str] = []
+    programs: List[str] = []
+    todo: Deque[Tuple[str, Languages, int]] = deque([(text, languages, 0)])
+    todo += [(part, language_of(part), 1) for part in fragments]
+    seen: Set[int] = {hash(part) for part, _languages, _level in todo}
+    room, cut = MAX_TOTAL_DECODED + len(text), False
+
+    def add(more: List[str], level: int) -> None:
+        nonlocal cut
+        for part in more:
+            if len(part) > 3 and hash(part) not in seen:
+                seen.add(hash(part))
+                texts.append(part)
+                if level > MAX_LAYERS:
+                    cut = True
+                else:
+                    todo.append((part, language_of(part), level))
+
+    for _count in range(MAX_READINGS):
+        if not todo or room < 0:
+            break
+        part, spoken, level = todo.popleft()
+        if spoken == READ_AS["JScript"] and not drives_windows(part):
+            continue                                        # a web page's or Node's own script
+        reading = spelled(part, spoken)
+        data = carried(part, reading.long)
+        programs += data.programs
+        packed += data.packed
+        add(data.texts, level + 1)
+        cut |= reading.cut or data.cut
+        room -= len(part) + len(reading.text)
+        if reading.text and hash(reading.text) not in seen:
+            seen.add(hash(reading.text))
+            texts.append(reading.text)
+            unwound, data = _unwind(reading.text, whole=False), carried(reading.text)
+            programs += data.programs
+            packed += unwound.packed + data.packed
+            add(unwound.fresh + data.texts, level + 1)
+            cut |= unwound.cut or data.cut
+    return Shown(texts, packed, sorted(set(programs)), cut or bool(todo))
 
 
 @dataclass
@@ -334,11 +446,12 @@ class ScriptResult:
     obfuscation: List[str] = field(default_factory=list)
     urls: List[str] = field(default_factory=list)
     truncated: bool = False
+    cut: bool = False                        # a limit left a part of it encoded or unread
     detail: str = ""
 
     @property
     def dropper(self) -> bool:
-        return "download" in self.categories and "execute" in self.categories
+        return drops(self.categories)
 
     def as_dict(self) -> Dict:
         out = {"language": self.language, "encoded": self.encoded,
@@ -349,6 +462,8 @@ class ScriptResult:
         if self.truncated:      # audit D7: the scan must not read as complete
             out["not_checked"] = (f"script text after the first {MAX_READ // (1024 * 1024)} MiB "
                                   "not analysed")
+        elif self.cut:          # CR-47: nor when a limit stopped the decoding
+            out["not_checked"] = "script text that is encoded too deeply or too large to decode in full"
         return out
 
 
@@ -367,15 +482,23 @@ def _decode_b64_text(blob: str, utf16: bool) -> str:
         raw = base64.b64decode(blob, validate=True)[:MAX_DECODED]
     except (binascii.Error, ValueError):
         return ""
-    for enc in (("utf-16-le", "utf-8") if utf16 else ("utf-8", "utf-16-le")):
+    return text_in(raw, utf16) or text_in(unpacked(raw), utf16)
+
+
+def _text_of(raw: bytes) -> str:
+    """The script as text. cmd and mshta pass over zero bytes. A mark that promises two bytes a
+    character (FF FE) before a text of single bytes only hides it, so that is read both ways."""
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = raw.decode("utf-16", errors="replace")
+        if 4 * raw.count(0) < len(raw):
+            text += "\n" + raw[2:].decode("latin-1")
+    else:
         try:
-            text = raw.decode(enc)
-        except UnicodeDecodeError:
-            continue
-        printable = sum(ch.isprintable() or ch in "\r\n\t" for ch in text)
-        if text and printable / len(text) > 0.9:
-            return text
-    return ""
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError as error:
+            # latin-1 keeps different letters different, for names such as %\xe9\xe8%
+            text = raw.decode("utf-8", errors="ignore") if error.start > len(raw) - 4 else raw.decode("latin-1")
+    return text.replace("\0", "")
 
 
 class ScriptAnalyzer:
@@ -403,31 +526,43 @@ class ScriptAnalyzer:
 
     def analyze_bytes(self, raw: bytes, res: ScriptResult) -> ScriptResult:
         res.encoded = bool(_ENCODED_SCRIPT.search(raw))
-        if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
-            text = raw.decode("utf-16", errors="replace")
-        else:
-            text = raw.decode("utf-8", errors="replace")
+        text = _text_of(raw)
 
         # unwind layered encodings (Script Encoder, base64 / -enc, char codes, escapes,
         # split strings, reversal, junk replacement) and analyse every layer
-        inner, res.decoded_layers = deobfuscate(text)
-        res.decoded_fragments = len(inner)
-        full = "\n".join([text] + inner)
-        low_full = lower_ascii(full)
+        unwound = _unwind(text)
+        res.decoded_layers, res.decoded_fragments = unwound.depth, len(unwound.texts)
+        written = "\n".join([text] + unwound.texts)
+        # and every one of these texts once more, as Windows would read it
+        try:
+            shown = _shown(text, unwound.fresh, READ_AS.get(res.language) or language_of(text))
+        except Exception:       # what the script says as it is written still counts
+            logger.warning("A script could not be read as Windows reads it", exc_info=True)
+            shown = Shown([], [], [], True)
+        res.cut = unwound.cut or shown.cut
+        full = "\n".join([written] + shown.texts)
 
-        for cat, pats in MARKERS:
-            hits = [label for label, rx in pats if found(rx, full, low_full)]
-            if hits:
-                res.categories[cat] = hits
-        low_text = lower_ascii(text)
+        low_full, low_text = lowered(full), lowered(text)
+        hits = [(cat, label, rx) for cat, pats in MARKERS for label, rx in pats if found(rx, full, low_full)]
+        for cat, label, _rx in hits:
+            res.categories.setdefault(cat, []).append(label)
+        for kind in shown.programs:
+            res.categories[SHELLCODE if kind == SHELLCODE else CARRIES] = [f"{kind} in its data"]
+        plain = "\n".join([low_text] + [lowered(part) for part in unwound.packed + shown.packed]) if hits else ""
+        hidden = any(put_together(rx, plain) for _cat, _label, rx in hits)
         res.obfuscation = [label for label, rx in OBFUSCATION if found(rx, text, low_text)]
         if res.encoded:
             res.obfuscation.insert(0, "Script Encoder output (#@~^)")
         if res.decoded_layers >= 2:
             res.obfuscation.append(f"nested encoding ({res.decoded_layers} layers)")
-        seen = []
-        for u in _URL.findall(full):
+        if hidden:
+            res.obfuscation.insert(0, HIDDEN)
+        seen: List[str] = []
+        for u in _URL.findall(written):
             if u not in seen:
+                seen.append(u)
+        for u in _URL.findall("\n".join(shown.texts)):
+            if not any(u.startswith(known) or known.startswith(u) for known in seen[:20]):
                 seen.append(u)
         res.urls = seen[:20]
         res.detail = self._summary(res)
@@ -437,7 +572,8 @@ class ScriptAnalyzer:
     def _summary(res: ScriptResult) -> str:
         bits = [res.language or "script"]
         if res.dropper:
-            bits.append("downloads and runs code (dropper)")
+            bits.append(("downloads" if "download" in res.categories else "carries a program")
+                        + " and runs code (dropper)")
         if res.categories:
             bits.append("behaviour: " + ", ".join(sorted(res.categories)))
         if res.decoded_layers:
