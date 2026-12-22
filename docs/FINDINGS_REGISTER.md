@@ -309,3 +309,15 @@ works wrongly; on 2026-12-08 the owner said to continue with the batches below (
 | CR-3 | improvement | tests for the least-covered modules | 4.5, fixed in PR #81 (merged) |
 | CR-4 | improvement | `.tar` and `.gz` are not unpacked | 5.1, done in PR #83 (merged) |
 | CR-5 | improvement | `profile_layers.py` rounds to 0.01 s | 5.2, done in PR #84 (merged) |
+
+## 8. Detection accuracy (2026-12-22, CR-40 and later)
+
+Part 2 of the owner's request of 2026-12-22: "improve the detection accuracy through code or
+YARA rules", then "if they are not there, add them, and correct any mistake". Found by
+scanning about 200 harmless generated files that imitate known techniques, and 15,932
+ordinary files that were already on the development Mac (programs, packages and system
+files). Runs, tables and limits: [verification matrix](VERIFICATION_MATRIX.md), section 41.
+
+| ID | Category | Short description | State |
+|---|---|---|---|
+| CR-40 | gap (missed malicious) | folder scans and the monitor chose files by extension only: shortcuts, consoles and twelve types that a layer reads were not on the list, a program under another name was passed over, and a list saved by an older version kept new types out | fixed on `feat/detection-accuracy` |

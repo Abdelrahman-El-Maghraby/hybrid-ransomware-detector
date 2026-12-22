@@ -210,11 +210,13 @@ class TypeGroup(NamedTuple):
 
 _TYPE_GROUPS = (
     ("Documents", "PDF, Word, Excel, PowerPoint, OneNote",
-     ".pdf .docx .doc .docm .dotm .dot .rtf .xlsx .xlsm .xls .xlsb .xltm .xlam .xlm .pptx .pptm "
-     ".ppt .potm .ppam .ppsm .one"),
-    ("E-mail and web pages", "Saved messages, HTML and SVG", ".eml .msg .html .htm .svg"),
-    ("Programs and scripts", "Windows programs, installers, PowerShell, JavaScript",
-     ".exe .dll .scr .cpl .sys .msi .xll .chm .js .jse .vbs .vbe .wsf .hta .ps1 .bat .cmd"),
+     ".pdf .docx .doc .docm .dotx .dotm .dot .rtf .xlsx .xlsm .xls .xlsb .xltx .xltm .xlt .xlam "
+     ".xla .xlm .pptx .pptm .ppt .potx .potm .pot .ppsx .ppsm .pps .ppam .one"),
+    ("E-mail and web pages", "Saved messages, HTML and SVG",
+     ".eml .msg .html .htm .shtml .xhtml .svg"),
+    ("Programs, scripts and shortcuts", "Also when they have another name, like update.dat",
+     ".exe .dll .scr .com .pif .cpl .sys .elf .msi .xll .chm .lnk .url .msc .js .jse .vbs .vbe "
+     ".wsf .wsh .hta .ps1 .psm1 .bat .cmd .sh .command"),
     ("Archives and disk images", "The files inside are checked too",
      ".zip .7z .rar .tar .tgz .gz .iso .img .dmg .pkg .mpkg"),
     ("Pictures", "Checked for QR codes and hidden data", ".jpg .jpeg .png .gif .bmp .webp"))

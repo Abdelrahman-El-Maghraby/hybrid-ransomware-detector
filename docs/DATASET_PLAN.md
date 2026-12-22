@@ -9,16 +9,19 @@ VM.
 
 ## Part 1: what the scanner inspects, by layer
 
-**Supported extensions** (`engine/config.py`, `SUPPORTED_EXTENSIONS`; folder scans
-and `tools/evaluate.py` pick files by these; `evaluate.py` also takes, whatever
-their name, Windows shortcuts, ELF and PE files, and OneNote, CHM, MSI, XLL and
-encrypted Office files, which it recognises by content):
-`.pdf .docx .doc .docm .dotm .xlsx .xlsm .xls .pptx .pptm .ppt .rtf .dot .xlsb
-.xltm .xlam .xlm .potm .ppam .ppsm .zip .7z .rar
-.iso .img .pkg .mpkg .dmg .eml .msg .html .htm .svg .js .jse .vbs .vbe .wsf .hta
-.ps1 .bat .cmd .one .chm .msi .xll .exe .dll .scr .cpl .sys .jpg .jpeg .png .gif
-.bmp .webp`. Images are left out of folder scans by default but are scanned when
-uploaded, inside archives and e-mails, and by `evaluate.py`.
+**Supported extensions** (`engine/config.py`, `SUPPORTED_EXTENSIONS`):
+`.pdf .docx .doc .docm .dotx .dotm .dot .rtf .xlsx .xlsm .xls .xlsb .xltx .xltm .xlt
+.xlam .xla .xlm .pptx .pptm .ppt .potx .potm .pot .ppsx .ppsm .pps .ppam .one .chm
+.eml .msg .html .htm .shtml .xhtml .svg .zip .7z .rar .tar .tgz .gz .iso .img .pkg
+.mpkg .dmg .js .jse .vbs .vbe .wsf .wsh .hta .ps1 .psm1 .bat .cmd .sh .command .lnk
+.url .msc .exe .dll .scr .cpl .sys .com .pif .msi .xll .elf .jpg .jpeg .png .gif .bmp
+.webp`.
+
+Folder scans, the folder monitor, `tools/evaluate.py` and `tools/calibrate_weights.py`
+pick files by one rule (`engine/file_types.py`): the extension is in the list, or the
+first bytes show a Windows program or installer, a Linux program, a shortcut, a OneNote or
+CHM file or a shell script under another name. Images are left out of folder scans by
+default but are scanned when uploaded, inside archives and e-mails, and by both tools.
 
 **Every file** goes through `hashes`, `allowlist`, `local-db` (MD5 list), `fuzzy`
 (TLSH / ssdeep), `yara`, `integrity` and `ml` (except archives and mail), plus
@@ -40,10 +43,8 @@ uploaded, inside archives and e-mails, and by `evaluate.py`.
 | mail | `.eml`, `.msg` (Outlook OLE or RFC 822) | MIME / OLE | SPF / DKIM / DMARC, spoofing, risky attachments (scanned as members), forwarded items |
 | emulation | `.js .jse` (off by default) | box-js | URLs fetched, files written, commands run |
 
-Not scanned by extension (skipped by folder scans and by `evaluate.py`), although
-some are recognised by content when they arrive inside an archive, an e-mail or an
-API upload: `.lnk`, `.jar`, `.sh`, `.so`, `.elf`, `.xlsb`, `.vhd(x)`, `.url`,
-`.tar`, `.gz`, `.cab`, extension-less files.
+Not picked up by folder scans or by the two tools: `.jar`, `.vhd(x)`, `.cab`, text files
+(`.txt`, `.csv`), and any other file whose name and first bytes show none of the above.
 
 ## Part 2: collection plan
 

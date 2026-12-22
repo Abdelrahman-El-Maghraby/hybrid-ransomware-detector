@@ -1,47 +1,32 @@
 # Current task handoff
 
-## Desktop app redesign (2026-12-22)
+## Detection accuracy (2026-12-22, part 2 of 4)
 
-- **Goal** (owner's request of 2026-12-22): improve the program in four parts, one at
-  a time, with a report and the owner's word between them:
-  1. the desktop app's look and wording (this branch);
-  2. detection accuracy, through code and YARA rules;
-  3. the security of the program itself;
-  4. code structure.
-- **Boundary of part 1:** the window only. Detection, scoring, rules, weights, reports,
-  protection code and the command line are unchanged.
-- **Branch:** `feat/gui-redesign`, from `main` at `bbcd6f9`, pull request #159. Agent:
-  Claude Code; nobody else works on it. The owner merges. After the merge there is no
-  active task until the owner starts part 2.
-- **Done:** listed in `CHANGELOG.md`, [Unreleased], "2026-12-22, desktop app" and
-  "CR-39".
-- **Checks:** [verification matrix](VERIFICATION_MATRIX.md), section 40. Not done: a
-  person using the new window on Windows or Linux.
-- **State:** everything is committed and pushed; the pull request waits for the owner.
-
-**First item for part 2** (measured on 2026-12-22 with harmless generated files): a double
-extension counts only inside an archive or a message. The same file alone in a folder gets
-nothing for its name:
-
-| File in a scanned folder | Verdict | Points |
-|---|---|---|
-| `invoice.pdf.exe`, `invoice.pdf.scr` | `Low` 10 | only the test file's malformed header |
-| `statement.docx.js`, `photo.jpg.vbs` | `Clean` 0 | none |
-| `invoice<right-to-left mark>fdp.exe` | `High` 70 | 60 for the spoofed name |
-
-A ransomware lure that was unpacked by hand is therefore not flagged by its name. The fix
-changes scoring, so it needs a failing test first, a false-positive check on ordinary names
-(`setup-1.2.exe`, `jquery.min.js`, `backup.tar.gz`) and a before/after table.
+- **Goal** (owner's request of 2026-12-22): improve the program in four parts, one at a
+  time, with a report and the owner's word between them: 1. the desktop app (pull request
+  #159, `feat/gui-redesign`; the owner said to merge it); **2. detection accuracy through
+  code and YARA rules (this branch)**; 3. the security of the program itself; 4. code
+  structure. For part 2 the owner also said: add what is missing and correct any mistake.
+- **Branch:** `feat/detection-accuracy`, from `feat/gui-redesign` at `11533e0`. Agent: Claude
+  Code; nobody else works on it. Its pull request opens as a draft once #159 is in `main`.
+- **Method:** a failing test first; each finding has a CR number in the
+  [register](FINDINGS_REGISTER.md), section 8; the runs are in the
+  [verification matrix](VERIFICATION_MATRIX.md), section 41. After each item the same
+  15,932 ordinary files are scanned again: no new alarm may appear without a reason.
+- **Done:** CR-40.
+- **Next, in this order:** a double extension on a loose file (`invoice.pdf.exe` is `Low`);
+  programs inside Office and PDF files; DDE and hidden RTF objects; script spellings and
+  missing commands; shortcuts; false alarms (Microsoft's own Excel add-ins are `Critical`,
+  `.js.gz` web files and some Apple PDF pictures are `Medium` or `High`, admin scripts that
+  keep backups are `Critical`); settings and location files; web pages; ransom notes in
+  other languages; encryption with ordinary tools; archive types that are not opened.
+- **Not claimed:** a detection rate. That needs real samples in the isolated machine.
 
 ## Open points from the maintenance branch
 
 `chore/maintenance-cleanup` was merged on 2026-12-22 as `bbcd6f9` (#158). Found then and
 left alone, because each needs a decision or belongs to another step:
 
-- `tools/calibrate_weights.py` and `tools/evaluate.py` choose files by different
-  rules: calibration takes supported extensions only and skips symbolic links,
-  the evaluation also takes files recognised by content. Decide which rule holds
-  before the dataset is scanned, so both measure the same kind of files.
 - No tool writes the manifest that `docs/DATASET_PLAN.md` part 3 asks for before
   the first scan, and none converts a MalwareBazaar export to the
   `sha256,type,family` labels file.

@@ -165,12 +165,13 @@ def test_a_stopped_evaluation_keeps_the_files_it_measured(tmp_path, folders, mon
 def test_files_recognised_by_content_are_measured(tmp_path):
     """MalwareBazaar names samples <sha256>.<file_type>: .elf, .lnk or no extension
     used to be skipped as unsupported although the engine analyses them by content."""
+    from engine.file_types import LNK_MAGIC
     from tools import evaluate as E
     root = tmp_path / "malicious"
     (root / "elf").mkdir(parents=True)
     (root / "elf" / f"{'a' * 64}.elf").write_bytes(b"\x7fELF\x02\x01\x01" + b"\0" * 57)
     (root / "lnk").mkdir()
-    (root / "lnk" / "invoice.lnk").write_bytes(E.LNK_MAGIC + b"\0" * 68)
+    (root / "lnk" / "invoice.lnk").write_bytes(LNK_MAGIC + b"\0" * 68)
     (root / "pe").mkdir()
     (root / "pe" / "no_extension").write_bytes(make_pe(imports={"kernel32.dll": ["ExitProcess"]}))
     (root / "other").mkdir()
@@ -179,7 +180,7 @@ def test_files_recognised_by_content_are_measured(tmp_path):
     files = {Path(f["path"]).name: f for f in E.collect([str(root)], "malicious", {".pdf"})}
     assert files[f"{'a' * 64}.elf"]["supported"] and files[f"{'a' * 64}.elf"]["by_content"] == "elf"
     assert files["invoice.lnk"]["by_content"] == "lnk" and files["invoice.lnk"]["supported"]
-    assert files["no_extension"]["by_content"] == "pe" and files["no_extension"]["ext"] == "(none)"
+    assert files["no_extension"]["by_content"] == "exe" and files["no_extension"]["ext"] == "(none)"
     assert not files["notes.xyz"]["supported"] and files["notes.xyz"]["by_content"] == ""
     assert files["doc.pdf"]["supported"] and files["doc.pdf"]["by_content"] == ""     # by extension
     import argparse
@@ -192,6 +193,29 @@ def test_files_recognised_by_content_are_measured(tmp_path):
     text = E.summarise(rows, [files["notes.xyz"]], out, args)
     assert "Recognised by content, extension not in the scanner's list: 3" in text
     assert ".elf (elf) 1" in text and "Unsupported extensions skipped: 1" in text
+
+
+def test_both_tools_measure_the_files_a_folder_scan_takes(tmp_path, monkeypatch):
+    """The weights were fitted on files the evaluation leaves out (any `.bin`, any file
+    without an extension) and never on a picture, which it measures."""
+    from types import SimpleNamespace
+
+    from engine.config import SUPPORTED_EXTENSIONS
+    from tools import calibrate_weights as CW
+    from tools import evaluate as E
+    program = make_pe(imports={"kernel32.dll": ["ExitProcess"]})
+    for name, data in {"a.pdf": b"%PDF-1.4\n", "b.lnk": b"x", "photo.png": b"x", "c.bin": program,
+                       ("d" * 64): program, "LICENSE": b"Text.\n", "data.bin": b"\0" * 64,
+                       "notes.xyz": b"Text.\n"}.items():
+        (tmp_path / name).write_bytes(data)
+    taken = {"a.pdf", "b.lnk", "photo.png", "c.bin", "d" * 64}
+    measured = E.collect([str(tmp_path)], "benign", SUPPORTED_EXTENSIONS)
+    assert {Path(f["path"]).name for f in measured if f["supported"]} == taken
+    scanned = []
+    monkeypatch.setattr(CW, "_scanner", lambda: SimpleNamespace(
+        file_extensions=[".pdf"], scan_one=lambda path: scanned.append(Path(path).name) or {}))
+    CW.scan_folders([], [tmp_path])
+    assert set(scanned) == taken
 
 
 def test_errored_files_are_not_counted_as_clean(tmp_path):

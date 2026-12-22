@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from dotenv import dotenv_values, set_key
 
+import RansomwareScanner as RS
 from engine.config import split_dir_list, split_extension_list
 from engine.validation import validate_config
 from tests.test_scanner_integration import _config
@@ -136,3 +137,14 @@ def test_an_older_gui_choice_is_kept_and_marked_for_saving(store):
     assert [s[k] for k in KEYS] == [["/gui"], [".eml"], 2]
     assert s.unsaved_scan_settings is True
     assert store({}).unsaved_scan_settings is False          # first run: the defaults
+
+
+def test_a_list_saved_by_an_older_version_is_brought_up_to_date(store, monkeypatch):
+    """CR-40: from .env as from the window's own file, and nothing is written for it."""
+    from engine.config import DEFAULT_EXTENSIONS
+    from tests.test_file_selection import SAVED_BY_4_9
+    fresh, _ = _fresh_config({"FILE_EXTENSIONS": ",".join(SAVED_BY_4_9)})
+    assert fresh["file_extensions"] == DEFAULT_EXTENSIONS
+    monkeypatch.setitem(RS.CONFIG, "file_extensions", list(DEFAULT_EXTENSIONS))
+    s = store({"file_extensions": SAVED_BY_4_9})
+    assert s["file_extensions"] == DEFAULT_EXTENSIONS and s.unsaved_scan_settings is False

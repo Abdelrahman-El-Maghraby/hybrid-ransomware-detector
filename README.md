@@ -617,7 +617,7 @@ cp .env.example .env        # Windows: copy .env.example .env
 | `ISOLATE_SCANS`, `SCAN_WORKERS`, `SCAN_TIMEOUT_SECONDS`, `WORKER_MEMORY_MB` | `true`, auto, `300`, `2048` | isolated worker processes for every scan (folders, single files, the API). When workers cannot start, nothing is scanned in the main process: the files get a `failed` result (`isolation_unavailable`), the CLI exits with code 3 and the API answers 503. On Linux `WORKER_MEMORY_MB` must be 0 (no limit) or at least 1024: below that no worker can start, so the program refuses it. `ISOLATE_SCANS=0` is a development-only opt-out, recorded in `provenance.isolation` and refused under `AEGIS_PROFILE=production` |
 | `ML_ENABLED`, `ML_MODEL_PATH` | `true`, data folder | ML layer and a model you trained |
 | `JSONL_PATH`, `WEBHOOK_URL`, `WEBHOOK_SECRET`, `WEBHOOK_MIN_VERDICT` | empty, empty, empty, `High` | SIEM outputs (HMAC-signed webhook). For chat services the webhook URL is itself a credential: keep `.env` private; delivery errors name only its host |
-| `SCAN_DIRECTORIES`, `FILE_EXTENSIONS`, `SCAN_INTERVAL_HOURS` | `~/Downloads`, every supported type except pictures, `6` | folders for folder scans (semicolon-separated), comma-separated file types, hours between scheduled scans. Shared by the CLI, the background service and the GUI, which saves its Scan page choices here |
+| `SCAN_DIRECTORIES`, `FILE_EXTENSIONS`, `SCAN_INTERVAL_HOURS` | `~/Downloads`, every supported type except pictures, `6` | folders for folder scans (semicolon-separated), comma-separated file types, hours between scheduled scans. A type also covers a program, shortcut or shell script whose content shows it under another name (`update.dat`). Shared by the CLI, the background service and the GUI, which saves its Scan page choices here |
 | `WATCH_DIRS`, `WATCH_SETTLE_SECONDS`, `WATCH_MAX_QUEUE`, `WATCH_RETRY_MINUTES` | empty, `2`, `1000`, `5` | desktop monitoring roots (semicolon-separated), settle delay, queue bound and retry delay |
 | `RUNTIME_GUARD`, `RUNTIME_GUARD_DIRS`, `RUNTIME_GUARD_SOURCE` | off, `WATCH_DIRS`, `auto` | runtime protection in background mode; folders it protects; `fanotify`, `etw`, `endpointsecurity`, `fsevents`, `watchdog` or `auto` ([details](docs/RUNTIME_PROTECTION.md#6-settings)) |
 | `RUNTIME_GUARD_WINDOW_SECONDS`, `RUNTIME_GUARD_ENCRYPTED_FILES`, `RUNTIME_GUARD_NOTE_FILES` | `10`, `10`, `3` | window per process; encrypted-looking files that stop it; the same with a ransom note |
@@ -733,7 +733,7 @@ aegis-api                                         # optional REST API (pip insta
 python RansomwareScanner.py --version
 ```
 
-Scan directories, file types and the scan interval come from `SCAN_DIRECTORIES`, `FILE_EXTENSIONS` and `SCAN_INTERVAL_HOURS` (environment or `.env`), else the defaults in `engine/config.py`. Since 4.8 the defaults include the macro-capable `.dot .xlsb .xltm .xlam .xlm .potm .ppam .ppsm`; a `FILE_EXTENSIONS` you set yourself (or saved from the GUI) is kept as it is, so add them there. The GUI's Scan and Settings pages save their choices to the same `.env` file, so the background service started at login scans the same folders; a running service picks up a change at its next start. All paths are derived from the user's home directory via `pathlib`, so they adapt to the host OS.
+Scan directories, file types and the scan interval come from `SCAN_DIRECTORIES`, `FILE_EXTENSIONS` and `SCAN_INTERVAL_HOURS` (environment or `.env`), else the defaults in `engine/config.py`. A `FILE_EXTENSIONS` you chose yourself is kept as it is; a list that holds everything an earlier version offered (the GUI saves the whole list) also gets the types added since. The GUI's Scan and Settings pages save their choices to the same `.env` file, so the background service started at login scans the same folders; a running service picks up a change at its next start. All paths are derived from the user's home directory via `pathlib`, so they adapt to the host OS.
 
 ### Example report (excerpt, recorded with 4.6.0)
 
@@ -920,6 +920,7 @@ hybrid-ransomware-detector/
 │   ├── secret_store.py          # secrets: environment, OS keyring, .env migration
 │   ├── completeness.py, provenance.py  # scan_status and its reasons; what each result was built with
 │   ├── capabilities.py, readiness.py   # --capabilities report; the production-profile readiness check
+│   ├── file_types.py            # which files a scan takes: by name, or programs by their content
 │   ├── fsutil.py                # regular-file checks, atomic writes
 │   ├── logs.py, metrics.py      # text / JSON logging; runtime counters (/metrics)
 │   ├── scanner.py               # RansomwareScanner facade: engines, folder walks, runs

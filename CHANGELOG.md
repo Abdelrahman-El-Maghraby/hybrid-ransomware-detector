@@ -6,6 +6,24 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed (2026-12-22, detection: which files are scanned, CR-40)
+
+- Folder scans, the folder monitor and the background service also take Windows and
+  Internet shortcuts and management consoles (`.lnk .url .msc`). YARA rules for them
+  existed, but only a direct scan, an archive or a message reached them. New too: `.com
+  .pif .elf .sh .command`, and the twelve types a layer already read (`.dotx .pot .potx
+  .pps .ppsx .xla .xlt .xltx .psm1 .wsh .shtml .xhtml`).
+- A program, an installer, a shortcut, a OneNote or help file or a shell script is found
+  under any name by its first bytes: `update.dat`, or a name without an extension. A file
+  that is only in the cloud, or a download still running, is not opened for that.
+- The app saves the whole list of types, so after an update it looked like a choice and
+  new types never reached an existing user. A saved list that holds everything an
+  earlier version offered now gets the types added since; a real choice stays as it is.
+- `tools/evaluate.py` and `tools/calibrate_weights.py` measure the files a folder scan
+  takes; before, each had a rule of its own.
+- Cost: 5 % more files in a folder of 150,300 program files, less elsewhere. With
+  VirusTotal on, each of them is one more look-up.
+
 ### Changed (2026-12-22, desktop app)
 
 - The desktop app has a new, calmer window. **Overview** takes the place of the

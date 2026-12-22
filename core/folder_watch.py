@@ -18,8 +18,10 @@ parsed with no user action):
     changed for WATCH_SETTLE_SECONDS. Duplicates are skipped by path, size,
     modification time and SHA-256 (a touch that changes nothing is not
     rescanned).
-  * Only regular files with a configured extension, whose real path is inside a
-    watched folder: links are never followed out of a watched root.
+  * Only regular files of a chosen type, whose real path is inside a watched
+    folder: links are never followed out of a watched root. A name that is not in
+    the list waits in a queue of its own, and once it has settled its first bytes
+    decide (engine/file_types.py, CR-40): `update.dat` can be a program.
   * The app's own output is never scanned - app data (logs included),
     reports, quarantine, keys, the alert outbox, the cloud spool, the JSON
     Lines file, the cache database and the scan workers' temporary folders -
@@ -52,6 +54,7 @@ if TYPE_CHECKING:
     from engine.scanner import RansomwareScanner
 
 from engine import own_temp
+from engine.file_types import BY_CONTENT, content_extension
 from engine.fsutil import open_regular
 
 logger = logging.getLogger("RansomwareScanner.monitor")
@@ -174,6 +177,9 @@ class FolderMonitor:
         self.exts = tuple(e.lower() for e in (self.config.get("file_extensions") or ()))
         self.exclude_files = set(own_files(self.config))
         self._pending: Dict[str, _Pending] = {}
+        # Other names, judged by content once they settle. Their own queue: a flood of
+        # temporary files cannot push out a file whose name is on the list.
+        self._unnamed: Dict[str, _Pending] = {}
         self._seen: OrderedDict[str, Tuple[int, int, str]] = OrderedDict()   # path -> size, mtime, sha
         self._lock = threading.Lock()
         self._stop = threading.Event()
@@ -241,41 +247,47 @@ class FolderMonitor:
     def status(self) -> Dict[str, Any]:
         with self._lock:
             return {"running": self.running, "folders": list(self.roots),
-                    "pending": len(self._pending), "paused": self.paused_reason,
+                    "pending": len(self._pending) + len(self._unnamed),
+                    "paused": self.paused_reason,
                     **self.counts}
 
     # ------------------------------------------------------------- events
     def wanted(self, path: str) -> Optional[str]:
-        """The real path when `path` should be scanned, else None."""
+        """The real path when `path` should be scanned for its place and name, else None."""
+        real, listed = self._place(path)
+        return real if listed else None
+
+    def _place(self, path: str) -> Tuple[Optional[str], bool]:
+        """(real path, whether its type is on the list); (None, False) for a file that is
+        not in a watched place or belongs to this program."""
         try:
             if os.path.islink(path):
-                return None                      # never follow a link
+                return None, False               # never follow a link
             real = _real(path)
         except OSError:
-            return None
+            return None, False
         if not any(_inside(real, root) for root in self.roots):
-            return None                          # resolved outside every watched root
+            return None, False                   # resolved outside every watched root
         if any(_inside(real, own) for own in self.exclude) or real in self.exclude_files:
-            return None                          # the scanner's own output
-        name = os.path.basename(real)
-        if name.startswith("~$") or _in_own_temp_folder(real):
-            return None
-        if self.exts and not name.lower().endswith(self.exts):
-            return None
-        try:
-            if real in self.scanner.canaries.paths():
-                return None
+            return None, False                   # the scanner's own output
+        if os.path.basename(real).startswith("~$") or _in_own_temp_folder(real):
+            return None, False
+        listed = not self.exts or real.lower().endswith(self.exts)
+        try:                                     # an unlisted name is no program if it is a decoy
+            if listed and real in self.scanner.canaries.paths():
+                return None, False
         except Exception:
             pass
-        return real
+        return real, listed
 
     def note(self, path: str) -> None:
         """Record a path from an event (cheap; nothing is opened)."""
-        real = self.wanted(path)
-        if real is None:
+        real, listed = self._place(path)
+        if real is None or (not listed and BY_CONTENT.isdisjoint(self.exts)):
             with self._lock:
                 self.counts["ignored"] += 1
             return
+        queue = self._pending if listed else self._unnamed
         try:
             st = os.stat(real)
         except OSError:
@@ -286,16 +298,16 @@ class FolderMonitor:
             return
         now = self._clock()
         with self._lock:
-            entry = self._pending.get(real)
+            entry = queue.get(real)
             if entry is None:
-                if len(self._pending) >= self.max_queue:
+                if len(queue) >= self.max_queue:
                     self.counts["dropped"] += 1
                     if self.counts["dropped"] in (1, 10, 100) or self.counts["dropped"] % 1000 == 0:
                         logger.warning("Folder monitor queue full (%d): %d file event(s) dropped.",
                                        self.max_queue, self.counts["dropped"],
                                        extra={"event": "monitor_queue_full"})
                     return
-                self._pending[real] = _Pending(st.st_size, st.st_mtime_ns, now)
+                queue[real] = _Pending(st.st_size, st.st_mtime_ns, now)
                 self.counts["queued"] += 1
             elif (entry.size, entry.mtime_ns) != (st.st_size, st.st_mtime_ns):
                 entry.size, entry.mtime_ns, entry.changed = st.st_size, st.st_mtime_ns, now
@@ -303,32 +315,40 @@ class FolderMonitor:
     # ------------------------------------------------------------- scanning
     def due(self) -> List[str]:
         """Paths that have settled; re-checks size and mtime first."""
-        now = self._clock()
-        ready: List[str] = []
         with self._lock:
             if self.paused_reason:
-                if now - self._paused_at < self.retry_seconds:
+                if self._clock() - self._paused_at < self.retry_seconds:
                     return []
                 logger.info("Folder monitor: retrying isolated scans after a pause.")
                 self.paused_reason = ""
-            for real, entry in list(self._pending.items()):
-                if now - entry.changed < self.settle:
-                    continue
-                try:
-                    st = os.stat(real)
-                except OSError:
-                    del self._pending[real]              # gone (deleted or renamed away)
-                    continue
-                if (st.st_size, st.st_mtime_ns) != (entry.size, entry.mtime_ns):
-                    entry.size, entry.mtime_ns, entry.changed = st.st_size, st.st_mtime_ns, now
-                    continue
-                del self._pending[real]
-                seen = self._seen.get(real)
-                if seen and seen[:2] == (st.st_size, st.st_mtime_ns):
-                    self.counts["duplicates"] += 1
-                    continue
-                ready.append(real)
-        return [p for p in ready if self._new_content(p)]
+            ready, unnamed = self._settled(self._pending), self._settled(self._unnamed)
+        programs = [p for p in unnamed if content_extension(p) in self.exts]
+        with self._lock:
+            self.counts["ignored"] += len(unnamed) - len(programs)
+        return [p for p in ready + programs if self._new_content(p)]
+
+    def _settled(self, queue: Dict[str, _Pending]) -> List[str]:
+        """Takes the paths that no longer change off the queue (under the lock)."""
+        now = self._clock()
+        ready: List[str] = []
+        for real, entry in list(queue.items()):
+            if now - entry.changed < self.settle:
+                continue
+            try:
+                st = os.stat(real)
+            except OSError:
+                del queue[real]                          # gone (deleted or renamed away)
+                continue
+            if (st.st_size, st.st_mtime_ns) != (entry.size, entry.mtime_ns):
+                entry.size, entry.mtime_ns, entry.changed = st.st_size, st.st_mtime_ns, now
+                continue
+            del queue[real]
+            seen = self._seen.get(real)
+            if seen and seen[:2] == (st.st_size, st.st_mtime_ns):
+                self.counts["duplicates"] += 1
+                continue
+            ready.append(real)
+        return ready
 
     def _new_content(self, real: str) -> bool:
         """False when the file's SHA-256 equals the last scanned one for this path."""

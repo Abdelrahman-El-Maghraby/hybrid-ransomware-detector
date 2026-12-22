@@ -2822,3 +2822,31 @@ Not checked: a person using the window on Windows or Linux, screen readers, and 
 one display. The runners' screens for Windows and macOS (1024 x 768) are smaller than the
 window's minimum at 125 and 150 %. There, at 150 % on macOS only, 16 field names were cut
 off (14 on "Alerts & cloud", 2 on Settings); customtkinter never scales on macOS by itself.
+
+
+## 41. Detection accuracy (2026-12-22, this Mac)
+
+Branch `feat/detection-accuracy`, from `feat/gui-redesign` at `11533e0`. macOS 27.3 arm64,
+Python 3.14.2; VirusTotal, the language model and the sandbox off. No malware was used,
+opened or downloaded. Two sets, scanned with the code before (`11533e0`) and after:
+
+- **Imitations:** about 200 generated, inert files that show one known technique each
+  (hosts end in `.invalid` or are 203.0.113.0/24; the "programs" hold no code), with
+  harmless look-alikes beside them.
+- **Ordinary files:** 15,932 files that were already on this Mac: programs, packages and
+  system files, a fixed sample by type (at most 700 of one type, under 6 MB). No personal
+  folder was read. Before any change 167 of them were `Medium` or higher.
+
+These numbers say whether a technique is seen and whether an ordinary file raises an
+alarm. They are **not** a detection rate: that needs real samples in the isolated machine
+(`docs/DATASET_PLAN.md`).
+
+### CR-40: which files are scanned
+
+| Check | Before | After |
+|---|---|---|
+| Files taken from a Homebrew installation of 150,300 files | 20,343 | 21,324 (946 of the new ones are shell scripts) |
+| Time to choose them there | 0.04 s | 13.7 s, once, with a cold cache; about 0.1 ms a file |
+| Files taken from 454,057 files of `/Applications` | 41,311 | 41,891 |
+| `invoice.lnk`, `invoice.url`, `invoice.msc`, `update.dat` (a program), `worker` (an ELF file) in a scanned or watched folder | not scanned | scanned |
+| A list of types saved by 4.7, 4.8 or 4.9 without a choice | stays short for ever | gets the types added since |
