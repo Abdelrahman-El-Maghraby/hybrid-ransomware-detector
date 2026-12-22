@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import stat
+import sys
 import tempfile
 from pathlib import Path
 from typing import BinaryIO, Optional, Union
@@ -29,6 +30,37 @@ def is_regular_file(path: str) -> bool:
         return False
 
 
+if sys.platform == "win32":
+    import ctypes
+    import msvcrt
+
+    def open_shared(path: str) -> int:
+        """A descriptor for reading. The one of os.open() keeps other programs from renaming
+        or deleting the file meanwhile. Many programs save into a new file and then give it
+        the final name: that failed ("used by another process") while the file was being
+        read here (CR-49)."""
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        number, pointer = ctypes.c_uint32, ctypes.c_void_p
+        k32.CreateFileW.restype = pointer
+        k32.CreateFileW.argtypes = [ctypes.c_wchar_p, number, number, pointer, number, number,
+                                    pointer]
+        k32.CloseHandle.argtypes = [pointer]
+        # GENERIC_READ; others may read, write and delete; OPEN_EXISTING
+        handle = k32.CreateFileW(path, 0x80000000, 7, None, 3, 0, None)
+        if handle in (None, pointer(-1).value):
+            error = ctypes.get_last_error()
+            raise OSError(0, ctypes.FormatError(error), path, error)
+        try:
+            return msvcrt.open_osfhandle(handle, _OPEN_FLAGS)
+        except OSError:                                          # too many files are open
+            k32.CloseHandle(handle)
+            raise
+else:
+    def open_shared(path: str) -> int:
+        """A descriptor for reading; Windows needs more than os.open() for it."""
+        return os.open(path, _OPEN_FLAGS)
+
+
 def open_regular(path: str) -> Optional[BinaryIO]:
     """Open `path` for binary reading only when it is a regular file.
 
@@ -37,7 +69,7 @@ def open_regular(path: str) -> Optional[BinaryIO]:
     after an earlier stat() is still refused. Raises OSError when the path
     cannot be opened at all.
     """
-    fd = os.open(path, _OPEN_FLAGS)
+    fd = open_shared(path)
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             os.close(fd)

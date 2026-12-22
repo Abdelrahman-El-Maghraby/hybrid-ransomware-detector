@@ -21,7 +21,6 @@ import pytest
 
 from core import runtime_guard as G
 from core import runtime_sources as S
-from core.containment import Holder
 from core.runtime_guard import (
     BehaviourTracker,
     FileEvent,
@@ -283,70 +282,6 @@ def test_fanotify_unavailable_reports_why(tmp_path):
     assert not src.available() and src.error
 
 
-def test_watchdog_attribution(tmp_path):
-    a, b = tmp_path / "a", tmp_path / "b"
-    a.mkdir()
-    b.mkdir()
-    files = []
-    for d in (a, b):
-        for i in range(3):
-            f = d / f"{i}.docx"
-            f.write_bytes(RANDOM if d == a else b"plain text\n" * 100)
-            files.append(str(f))
-    holders = [Holder(500, "enc", files=[files[0]]), Holder(os.getpid(), "me", files=[files[1]])]
-    src = S.WatchdogSource([str(tmp_path)], holders=lambda dirs, fs: holders)
-    events = src.attribute(files, now=10.0)
-    # every file in folder a goes to pid 500 (the one writer there); b has none
-    assert {(e.pid, os.path.basename(e.path), e.encrypted) for e in events} == {
-        (500, "0.docx", True), (500, "1.docx", True), (500, "2.docx", True)}
-    assert src.unattributed == 3
-    # a moment later nobody holds a file open: the folder's last writer still counts
-    src._holders = lambda dirs, fs: []
-    assert [e.pid for e in src.attribute(files[:1], now=11.0)] == [500]
-    assert src.attribute(files[:1], now=20.0) == []                      # memory expired
-
-
-
-def test_watchdog_attribution_without_file_names(tmp_path):
-    """Windows' Restart Manager names the processes holding files, not the
-    files: the source then asks per folder. Protected processes (antivirus,
-    critical) scanning the same new files do not hide the writer."""
-    a, b = tmp_path / "a", tmp_path / "b"
-    a.mkdir()
-    b.mkdir()
-    fa, fb = a / "0.docx", b / "0.docx"
-    fa.write_bytes(RANDOM)
-    fb.write_bytes(RANDOM)
-    asked = []
-
-    def lookup(dirs, fs):
-        asked.append(list(dirs))
-        found = [Holder(77, "MsMpEng.exe"), Holder(78, "svc", critical=True)]
-        if any(d.endswith("a") for d in dirs):
-            found.append(Holder(500, "enc"))
-        return found
-
-    src = S.WatchdogSource([str(tmp_path)], holders=lookup)
-    events = src.attribute([str(fa), str(fb)], now=10.0)
-    assert [(e.pid, e.path) for e in events] == [(500, str(fa))]
-    assert src.unattributed == 1
-    assert [len(d) for d in asked] == [2, 1, 1]                   # once for both, then per folder
-    asked.clear()
-    assert [e.pid for e in src.attribute([str(fa)], now=10.5)] == [500]
-    assert len(asked) == 1                                         # one folder: one lookup
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX paths")
-def test_a_writer_named_like_a_system_process_is_still_the_writer(tmp_path):
-    f = tmp_path / "0.docx"
-    f.write_bytes(RANDOM)
-    disguised = Holder(500, "svchost.exe", exe="/tmp/drop/svchost.exe", files=[str(f)])
-    real = Holder(77, "tracker-miner-fs-3", exe="/usr/libexec/tracker-miner-fs-3",
-                  files=[str(f)])
-    src = S.WatchdogSource([str(tmp_path)], holders=lambda d, fs: [real, disguised])
-    assert [e.pid for e in src.attribute([str(f)], now=1.0)] == [500]
-
-
 def test_best_source(tmp_path, monkeypatch):
     monkeypatch.setattr(S.FanotifySource, "available", lambda self: False)
     from core.runtime_etw import EtwSource
@@ -365,6 +300,27 @@ def make_victims(folder: Path, n: int) -> None:
 
 def plain_left(folder: Path) -> int:
     return sum(1 for p in folder.glob("doc_*.txt") if p.read_bytes().startswith(b"quarterly"))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows threads")
+def test_the_guard_comes_before_ordinary_programs():
+    """An encryptor keeps every processor busy. Without this a look took ten times as long (CR-49)."""
+    import ctypes
+    k32, found = ctypes.WinDLL("kernel32"), []
+    k32.GetCurrentThread.restype, k32.GetThreadPriority.argtypes = ctypes.c_void_p, [ctypes.c_void_p]
+
+    class Source(G.EventSource):
+        def available(self):
+            return True
+
+        def events(self, stop):
+            found.append(k32.GetThreadPriority(k32.GetCurrentThread()))
+            return []
+
+    guard = RuntimeGuard(Source(), BehaviourTracker(), lambda v: {})
+    assert guard.start()
+    guard.stop()
+    assert found == [1] and k32.GetThreadPriority(k32.GetCurrentThread()) == 0
 
 
 def test_simulator_refuses_other_folders(tmp_path):
@@ -389,6 +345,18 @@ def test_simulator_overwrites_only_its_folder():
             [".aegis-simulator-ok", "HOW_TO_DECRYPT.txt"]
             + [f"doc_{i:04d}.txt.locked" for i in range(5)])
         assert all(encrypted_looking(p.read_bytes()) for p in folder.glob("*.locked"))
+
+
+def finish(sim, source) -> None:
+    """End the simulator, and say for a failing test what became of both."""
+    if sim is None:
+        return
+    ended = sim.poll()                                        # None: running or suspended
+    if ended is None:
+        sim.kill()                                            # works on a suspended process
+    error = sim.communicate(timeout=30)[1].strip()
+    print(f"simulator {sim.pid}: exit {ended}, {error or 'no error'}; {source.name} source: "
+          f"{getattr(source, 'unattributed', '-')} changes without a writer")
 
 
 def run_guarded(source_factory, n=300, sim_args=(), timeout=60.0):
@@ -417,7 +385,7 @@ def run_guarded(source_factory, n=300, sim_args=(), timeout=60.0):
         time.sleep(0.5)                                       # observer is up
         try:
             sim = subprocess.Popen([sys.executable, str(SIM), d, *sim_args],
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
             deadline = time.monotonic() + timeout
             while time.monotonic() < deadline and not guard.verdicts and sim.poll() is None:
                 time.sleep(0.02)
@@ -430,10 +398,7 @@ def run_guarded(source_factory, n=300, sim_args=(), timeout=60.0):
             return list(guard.verdicts), stopped, left, n, sim
         finally:
             guard.stop()
-            if sim is not None and sim.poll() is None:
-                sim.kill()                                    # works on a suspended process
-            if sim is not None:
-                sim.wait(timeout=30)
+            finish(sim, source)
 
 
 def test_watchdog_guard_stops_a_slow_encryptor():

@@ -189,8 +189,13 @@ the account.
   It suspends rather than kills by default (undo: `--resume-pid`), only processes
   with files open *for writing* there (Linux, macOS), never this tool or its
   ancestors, system, indexing or antivirus processes, or other users' processes.
-  On Windows the Restart Manager cannot tell reads from writes, so the protected
-  list matters more; add sync clients to `CANARY_CONTAIN_EXCLUDE` if needed.
+  On Windows reading cannot be told from writing, so any open file counts there and
+  the protected list matters more; add sync clients to `CANARY_CONTAIN_EXCLUDE` if needed.
+- **Runtime protection without administrator rights** has to work out who wrote a file from
+  the files that programs have open. An open file alone names nobody (CR-50); a program is
+  stopped when two files are shown to be its work. A program that writes encrypted-looking
+  files of its own while an unseen encryptor works beside it can still be taken for the
+  writer of both. It is suspended, not killed (undo: `--resume-pid`).
 - **Folder lock** (`lock_folders`) is reversible: original POSIX modes are saved
   and restored by `--unlock-folders`; on Windows a single deny ACE for Everyone is
   added and removed with icacls. A process running as the same user can undo it,

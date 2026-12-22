@@ -16,7 +16,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 CONTAINMENT = ("core.containment", "core.response", "core.runtime_guard", "core.runtime_sources",
                "core.runtime_etw", "core.shadow_copies", "core.remote_sessions",
-               "core.runtime_macos", "core.runtime_es", "core.fileless")
+               "core.runtime_macos", "core.runtime_es", "core.fileless", "core.open_files")
 
 
 def _run(code: str, tmp_path) -> dict:
@@ -95,6 +95,7 @@ def test_containment_is_only_reached_from_desktop_entry_points(module):
                "core/response.py", "core/runtime_guard.py", "core/runtime_sources.py",
                "core/runtime_etw.py", "core/shadow_copies.py", "core/remote_sessions.py",
                "core/runtime_macos.py", "core/runtime_es.py", "core/fileless.py",
+               "core/containment.py", "core/open_files.py",
                # trace replay drives the guard with a stopper that only records;
                # only tools/replay_events.py and the tests import it
                "core/runtime_replay.py"}

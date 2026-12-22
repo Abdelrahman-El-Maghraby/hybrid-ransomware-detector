@@ -3017,6 +3017,89 @@ downloaded and unpacked before something in it is started, and in a shell script
 from a named `https` address. Lists of services that ransomware stops need the owner's
 choice (S-Y4).
 
+### CR-49 to CR-51: the live protection without administrator rights
+
+Two tests in which the guard stops a slow encryptor failed now and then on GitHub's Windows
+machines, since 2026-12-12 at the latest, and this was put down to slow machines. On `240c6c1`
+they failed in both attempts. The cause was in the program, and the search for it found more.
+Runs with administrator or root rights (ETW, fanotify) are not concerned: there the system names
+the writer.
+
+"Before" is `240c6c1`, "after" is this change. Both were measured in turn on the same GitHub
+machines (Windows Server 2025, Ubuntu 26.04) and on this Mac, with the harmless simulator, by a
+temporary workflow that is not part of the repository.
+
+**CR-49: asking got in the way.** Windows' Restart Manager, which said who has a file open, opens
+the file for itself alone for a moment. A program that opens or replaces the file in that moment
+fails, and so did the encryptor of the test: it died, and nobody was stopped. Any other program is
+hit the same way:
+
+| Saves of a program beside an encryptor that nobody stops, four runs of 15 s | Before | After |
+|---|---|---|
+| in place | 11 of 22,673 failed (0.5 per 1,000) | 0 of 36,383 |
+| by replacing the old file | 303 of 28,138 failed (10.8 per 1,000) | 7 of 28,888 (0.24 per 1,000) |
+| time of the guard | 14 to 41 % of one processor | 31 to 53 % |
+
+**CR-50: the wrong program was blamed.** The rule was "the only program that has a file open in
+that folder". Word has a file open as long as a document is on the screen. Seven kinds of
+encryptor, 300 files, five runs each:
+
+| | The encryptor is named: before | after | Somebody else is named: before | after |
+|---|---|---|---|---|
+| Windows (2 machines), no other program | 50 of 70 | 50 of 70 | 0 | 0 |
+| Windows, an editor has two documents open | **0 of 70** | 50 of 70 | **50 of 70** | 0 |
+| Linux, no other program | 25 of 35 | 25 of 35 | 0 | 0 |
+| Linux, an editor | 18 of 35 | 25 of 35 | **17 of 35** | 0 |
+| macOS, no other program | 32 of 35 | 34 of 35 | 0 | 0 |
+| macOS, an editor | 25 of 35 | 34 of 35 | **14 of 35** | 0 |
+
+What Windows and Linux still do not name are the two fastest kinds, which have each file open for
+less than a thousandth of a second. An earlier round on four Windows machines, before the last
+repair below, gave the same picture: the editor was blamed in 91 of 140 runs before, in none after.
+
+Found with it, and corrected: on Windows the list of protected programs never matched, because it
+holds the names of program files and the Restart Manager gives titles ("Python"); a protected
+folder that is reached through a link matched nothing on Linux and macOS; and on a Windows file
+server a colleague who had a document open was cut off for what somebody else did.
+
+**CR-51: ordinary saves never reached the recovery store.** Without administrator rights a program
+that saves and closes its file at once has no name, and changes without a name were dropped. A
+recovery brought back the version from the start of the protection: of 20 files that an ordinary
+program saved again, none had its new version in the store. Now each has (tested on all three
+systems).
+
+**A computer that is kept busy.** With every processor busy the two tests still failed at times
+(1 of 30 rounds on Python 3.9). 420 recorded rounds on six machines showed why: Windows let the
+guard wait, and a look at the open files took 0.25 s instead of 0.05 s. The guard's thread now
+comes one step before those of ordinary programs.
+
+| Every processor busy, Windows | Before | After |
+|---|---|---|
+| encryptor named (40, 10 and 4 ms per file; two machines, five runs each) | 20 of 30 | 30 of 30, and 30 of 30 beside an editor |
+| files lost by then, medians | 32 and 33; 211; 22 and 28 | 11 and 14; 24 and 27; 14 |
+| the two tests, repeated | 8 of 25 rounds failed | 0 of 200 failed (Python 3.9: 120, 3.12: 80; five machines) |
+
+| Check | Result |
+|---|---|
+| the tests around it, on GitHub's Windows machines, with real network shares | 328 passed, 28 skipped (Python 3.9 and 3.12) |
+| the same on Ubuntu | 338 passed, 18 skipped |
+| new tests against the old code | they fail, each with the mistake it describes: an editor, a reader or a backup named as the writer |
+| benchmark of the guard (`tools/guard_benchmark.py --source watchdog`) | stopped 3 of 3 on Windows (after 11 and 13 files) and on Linux (after 10) |
+
+**The price.** Two files have to be shown to be somebody's work before anybody is named. An
+encryptor that has each file open for 10 ms is therefore named some ten files later than before
+where no other program has a file open (Windows 33 to 35 instead of 22 to 27, Linux 32 instead of
+21). While encrypted-looking files come in, the guard takes up to half of one processor.
+
+**Not checked.** Windows 10 and 11 (the machines run Windows Server 2025), network folders of
+other makers, and real ransomware. The question which processes have a file open
+(`FileProcessIdsUsingFileInformation`) is one that Microsoft reserves for the system: should a
+later Windows not answer it, nobody is named and nobody is stopped by this source.
+
+**Left as it is.** The decoy files' answer `stop_writers` (off by default) stops every program
+that has a file open in the folder, on Windows also one that only reads: noted for the part on the
+security of the program.
+
 ### CR-52: ordinary Windows scripts called an attack
 
 The thin spot of CR-48. The script files of six public collections were downloaded with the

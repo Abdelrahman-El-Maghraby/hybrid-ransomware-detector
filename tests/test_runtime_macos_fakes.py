@@ -241,6 +241,26 @@ def test_the_source_samples_fast_while_files_change(tmp_path, no_observer, caplo
     assert src._take() == [str(tmp_path / "x.docx")]
 
 
+def test_samples_are_not_tied_to_the_changes(tmp_path):
+    """The change of a file is reported when it was closed. A sample right after each change always
+    came between two files: 300 looks at an encryptor, and never a file open."""
+    src = M.FsEventsSource([str(tmp_path)], proc=FakeProc())
+    now = time.monotonic()
+    src.note(str(tmp_path / "a"))
+    assert src._wake.is_set()                                  # leaves the slow pace at once
+    src._wake.clear()
+    src.note(str(tmp_path / "b"))
+    assert not src._wake.is_set()                              # and then keeps its own
+    rests = {src._rest(now) for _ in range(50)}
+    assert len(rests) > 25 and 0.4 * M.HOT_INTERVAL < min(rests) < max(rests) < 1.6 * M.HOT_INTERVAL
+    src._hot_until = now + 1                                   # several files wait for their writer
+    assert max(src._rest(now) for _ in range(50)) < 1.6 * M.FAST_INTERVAL
+    src.sampler.last_cost = 0.1                                # a slow sample: a quarter of the time
+    assert src._rest(now) >= 0.5 * 0.3
+    src._hot_until = src._sample_until = 0.0
+    assert src._rest(now) >= 0.5 * M.IDLE_INTERVAL
+
+
 def test_the_source_needs_libproc(tmp_path, monkeypatch):
     monkeypatch.setattr(M, "libproc_or_none", lambda: None)
     src = M.FsEventsSource([str(tmp_path)])
@@ -249,17 +269,22 @@ def test_the_source_needs_libproc(tmp_path, monkeypatch):
     src.close()                                                # nothing started
 
 
-def test_lookup_turns_sightings_into_holders(tmp_path):
+def test_every_waiting_change_is_compared_with_the_samples(tmp_path):
+    """The samples show the writer with two files. A third, which no sample saw, is the newest
+    change; all three are its work."""
     proc = FakeProc()
     src = M.FsEventsSource([str(tmp_path)], proc=proc)
-    f = str(tmp_path / "w.docx")
+    paths = [str(tmp_path / f"{i}.docx") for i in range(3)]
     proc.writes_[80] = 0
     src.sampler.sample()
-    proc.writes_[80] = 5
-    proc.files_[80] = [(f, True)]
-    src.sampler.sample()
-    (holder,) = src._lookup([str(tmp_path)], [f])
-    assert (holder.pid, holder.name, holder.exe, holder.files) == (
-        80, "proc80", "/usr/bin/proc80", [f])
+    for i, path in enumerate(paths):
+        with open(path, "wb") as fh:
+            fh.write(os.urandom(8192))
+        proc.writes_[80] = 8192 * (i + 1)
+        proc.files_[80] = [(path, True)] if i < 2 else []
+        src.sampler.sample()
+    assert [(h.pid, h.name, h.exe, h.files) for h in src._lookup([], [])] == []   # nothing waits
+    assert [(e.pid, e.process, e.path) for e in src.attribute(paths)] == [
+        (80, "proc80", path) for path in paths]
     src._holders = lambda dirs, files: ["replaced"]
     assert src._lookup([], []) == ["replaced"]

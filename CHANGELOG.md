@@ -6,6 +6,27 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed (2026-12-22, live protection without administrator rights, CR-49 to CR-51)
+
+- **It named the wrong program.** An open file alone made a program the writer, and Word has every
+  document open that is on the screen. With two documents open in an editor, the encryptor was
+  never named on Windows (0 of 70 runs) and the editor was in 50. Now a program is named when two
+  files are shown to be its work: it had them open, let go of them, and they were changed. The
+  encryptor is named in 50 of the same 70 runs, and nobody else in any. The same rule holds on
+  Linux and macOS, and for the clients of a Windows file server.
+- **It disturbed other programs.** On Windows, 11 of 1,000 saves failed while the protection asked
+  who has a file open. It asks in another way now (`core/open_files.py`): 0.24 of 1,000. It also
+  reads changed files in a way that lets others rename them meanwhile.
+- **Recovery had old versions.** What an ordinary program saves is copied to the recovery store
+  now; without administrator rights it never was.
+- On Windows the guard's thread comes one step before those of ordinary programs: an encryptor
+  that keeps every processor busy held it up.
+- The list of protected programs is compared with the name of the program file on Windows, and
+  protected folders that are reached through a link work on Linux and macOS.
+- Encryptors that have each file open for less than about a millisecond are still not seen on
+  Windows and Linux without administrator or root rights
+  ([measured](docs/RUNTIME_PROTECTION.md#4-measured-behaviour)).
+
 ### Fixed (2026-12-22, ordinary Windows scripts called an attack, CR-52)
 
 - Measured with 2,884 ordinary scripts from six public collections of Windows administrators:

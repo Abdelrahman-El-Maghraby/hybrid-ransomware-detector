@@ -7,11 +7,12 @@ FanotifySource  Linux, root (CAP_SYS_ADMIN). The kernel's fanotify API in
                 descriptor to the file, so the content is read without a race
                 on the name. Exact attribution; no polling.
 WatchdogSource  Every platform, no special rights. File-system events
-                (inotify / FSEvents / ReadDirectoryChangesW through watchdog),
-                attributed to the processes that hold files open for writing
-                in that folder (core/containment.find_holders: /proc, lsof or
-                the Restart Manager). Best effort: a process that opens, writes
-                and closes each file between two polls can be missed.
+                (inotify / FSEvents / ReadDirectoryChangesW through watchdog)
+                for what changed, and repeated looks at the files that
+                processes have open (core/containment.look_up_holders: /proc, lsof
+                or core/open_files.py) for who changed it. Best effort: a
+                process that opens, writes and closes each file between two
+                looks can be missed.
 
 EtwSource       Windows, administrator (core/runtime_etw.py). A real-time ETW
                 session on the Microsoft-Windows-Kernel-File provider: the
@@ -44,7 +45,20 @@ import subprocess
 import sys
 import threading
 import time
-from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from dataclasses import dataclass, field
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Callable,
+    Dict,
+    Hashable,
+    Iterable,
+    List,
+    NamedTuple,
+    Optional,
+    Sequence,
+    Tuple,
+)
 
 if TYPE_CHECKING:
     from watchdog.events import FileSystemEvent
@@ -53,8 +67,9 @@ if TYPE_CHECKING:
 
     HolderLookup = Callable[[Sequence[str], Sequence[str]], List[Holder]]
 
+from core.open_files import FileState, Seen, least_written, state
 from core.runtime_guard import EventSource, FileEvent, encrypted_looking, read_head
-from detectors.file_integrity import HEAD_BYTES
+from detectors.file_integrity import HEAD_BYTES, RANSOM_NOTE_RE
 
 logger = logging.getLogger("RansomwareScanner.runtime")
 
@@ -233,9 +248,16 @@ except ImportError:  # pragma: no cover - depends on the environment
     WATCHDOG_AVAILABLE = False
 
 _CHANGE_EVENTS = frozenset({"created", "modified", "moved", "closed"})
-ATTRIBUTION_MEMORY = 2.0     # seconds a folder's last writer still explains new events
 MAX_PENDING_PATHS = 5000
-MAX_FOLDER_LOOKUPS = 16     # per batch, where the lookup cannot name files (Windows)
+WAIT_SECONDS = 10.0          # a suspicious change waits this long for its writer
+LOOK_SECONDS = 2.0           # after the last one, open files are looked at this long; a file
+#                              that was seen open explains a change this long
+MIN_PROOFS = 2               # files shown to be its work before a process is the writer
+HOT_CHANGES = 3              # so many waiting changes shorten the pause between looks
+HOT_INTERVAL = 0.05          # to this, where a look is quick
+LONGEST_PAUSE = 0.5          # after a look that took long: something else keeps the computer busy
+MAX_LOOK_FOLDERS = 16        # the folders of the newest changes, per look
+MAX_HELD_FILES = 8           # files seen open by one process and changed, asked about again
 
 
 class _Handler(FileSystemEventHandler):
@@ -251,7 +273,68 @@ class _Handler(FileSystemEventHandler):
             self.source.note(os.fsdecode(path))
 
 
+@dataclass
+class _Change:
+    """An encrypted-looking file or a ransom note whose writer is not known yet."""
+    path: str
+    when: float
+    encrypted: bool
+    state: Optional[FileState]
+
+
+class _Sighting(NamedTuple):
+    """A file that a process had open at a look."""
+    when: float
+    state: FileState
+    seen: Optional[Seen]                    # what Windows told; None: it was open for writing
+
+    def still_written(self, later: Optional[FileState]) -> bool:
+        """Was it changed again right after it was seen open? The times of the file itself say so,
+        however late this tool came to look: an encryptor that keeps every processor busy holds it
+        up, too."""
+        passed = later.content[0] - self.state.content[0] if later else 0
+        return 0 < passed <= LOOK_SECONDS * 1e9
+
+
+@dataclass
+class _Process:
+    """What the looks showed about one process."""
+    name: str
+    started: Optional[str]
+    held: Dict[Hashable, _Sighting] = field(default_factory=dict)   # file -> the last one
+    wrote: Dict[Hashable, float] = field(default_factory=dict)      # shown to be its work
+    maybe: Dict[Hashable, _Change] = field(default_factory=dict)    # its work, or done just before
+    written: List[Tuple[float, int]] = field(default_factory=list)  # Windows: bytes in all, by when
+
+    def grown(self) -> int:
+        """Bytes it is known to have written since it was first seen."""
+        return self.written[-1][1] - self.written[0][1] if self.written else 0
+
+    def proofs(self) -> Dict[Hashable, float]:
+        """The files shown to be its work, and when each changed. One that changed while
+        Windows was asked who has it open counts only when the process has written as
+        much: a virus scanner opens each file right after its writer closed it."""
+        if self.grown() < least_written(c.state for c in self.maybe.values()):
+            return self.wrote
+        return {**{key: c.when for key, c in self.maybe.items()}, **self.wrote}
+
+
 class WatchdogSource(EventSource):
+    """File events say what changed, not who did it, and the system names the
+    processes that have a file open, not its writer: Word has every document open
+    that is on the screen. So nobody is the writer because of an open file alone.
+
+    * An ordinary change is an event at once, without a writer (pid 0). The
+      recovery store copies the new version, and no open file is looked at.
+    * An encrypted-looking file or a ransom note waits for its writer, and looks
+      record which process has which file open. A file that a process had open for
+      writing, let go of, and that waits here since then, is a proof. Windows does
+      not tell reading from writing; there the file must have been changed after it
+      was seen open.
+    * The process with the most proofs, at least MIN_PROOFS, is the writer of all
+      that waits. Windows also tells how much it has written: when that cannot be
+      all, only the files of the proofs are its work."""
+
     name = "watchdog"
 
     def __init__(self, roots: Sequence[str], interval: float = 0.2,
@@ -261,21 +344,27 @@ class WatchdogSource(EventSource):
         self._holders = holders                 # tests may replace the lookup
         self._observer: Optional[Any] = None
         self._lock = threading.Lock()
-        self._pending: Set[str] = set()
-        self._recent: Dict[str, Tuple[float, int, str]] = {}   # folder -> (when, pid, name)
-        self.unattributed = 0
+        self._pending: Dict[str, None] = {}                    # newest last
+        self._waiting: Dict[Hashable, _Change] = {}            # newest last
+        self._processes: Dict[int, _Process] = {}
+        self._last_change = self._hot_until = float("-inf")
+        self.look_seconds = 0.0                 # what the last look took
+        self.unattributed = 0                   # suspicious changes without a writer
 
     def available(self) -> bool:
         return WATCHDOG_AVAILABLE and bool(self.roots)
 
     def note(self, path: str) -> None:
         with self._lock:
-            if len(self._pending) < MAX_PENDING_PATHS:
-                self._pending.add(path)
+            if path in self._pending:
+                del self._pending[path]             # the newest change goes last
+            elif len(self._pending) >= MAX_PENDING_PATHS:
+                return
+            self._pending[path] = None
 
     def _take(self) -> List[str]:
         with self._lock:
-            out, self._pending = sorted(self._pending), set()
+            out, self._pending = list(self._pending), {}
         return out
 
     def _start(self) -> None:
@@ -287,82 +376,162 @@ class WatchdogSource(EventSource):
         observer.start()
         self._observer = observer
 
+    # -------------------------------------------------- who wrote it
+    def attribute(self, paths: Sequence[str], now: Optional[float] = None) -> List[FileEvent]:
+        """The events of the changed `paths`, and of earlier changes whose writer is
+        known now."""
+        now = time.monotonic() if now is None else now
+        self._expire(now)
+        events = self._judge(paths, now)
+        if self._waiting and now - self._last_change <= LOOK_SECONDS:
+            try:
+                self._look(now)
+            except Exception as e:                   # who was not found then is not known
+                logger.warning("Runtime protection could not look at the open files: %s", e)
+            events += self._explain()
+        return events
+
+    def waiting(self) -> int:
+        """Suspicious changes that still wait for their writer."""
+        return len(self._waiting)
+
+    def forget(self, pids: Sequence[int]) -> None:
+        """These were stopped: what still changes is the work of somebody else."""
+        for pid in pids:
+            self._processes.pop(pid, None)
+
+    def _judge(self, paths: Sequence[str], now: float) -> List[FileEvent]:
+        ordinary = []
+        for path in paths:
+            head, seen = read_head(path), state(path)
+            encrypted = bool(head) and encrypted_looking(head or b"")
+            key = seen.file if seen else path
+            if self._waiting.pop(key, None):         # judged again
+                self.unattributed -= 1
+            if not encrypted and not (seen and RANSOM_NOTE_RE.search(os.path.basename(path))):
+                ordinary.append(FileEvent(0, path, now, "write", False))
+                continue
+            self._waiting[key] = _Change(path, now, encrypted, seen)
+            self._last_change = now
+            self.unattributed += 1
+        if len(self._waiting) >= HOT_CHANGES and self._last_change == now:
+            self._hot_until = now + LOOK_SECONDS
+        return ordinary
+
     def _lookup(self, dirs: Sequence[str], files: Sequence[str]) -> List[Holder]:
         if self._holders is not None:
             return self._holders(dirs, files)
-        from core.containment import find_holders
-        return find_holders(dirs, files)
+        from core.containment import look_up_holders
+        # Linux lists the open files of each process, whatever their folder: there the
+        # protected folders are asked about as a whole.
+        return look_up_holders(self.roots if sys.platform.startswith("linux") else dirs, files)
 
-    def _holders_by_folder(self, paths: Sequence[str]) -> List[Tuple[str, List[Holder]]]:
-        """(folder, holders) pairs. Linux and macOS name the files each process
-        holds; Windows' Restart Manager names only the processes, so there the
-        lookup is made per folder (at most MAX_FOLDER_LOOKUPS per batch) to know
-        where each one writes. Processes the guard would never stop (this tool,
-        critical, system, indexing and antivirus processes) are left out: they
-        would only hide the real writer when they scan the same new files."""
+    def _ask(self, files: Sequence[str] = ()) -> List[Holder]:
+        """Who has `files` open, and others where files wait for their writer? Processes
+        the guard would never stop (this tool, critical, system, indexing and antivirus
+        processes) are left out. A protected name counts only for a program in a
+        system folder: malware named like svchost.exe elsewhere may be the writer."""
         from core.containment import borrows_protected_name
-        own = os.getpid()
-
-        def usable(found: List[Holder]) -> List[Holder]:
-            # A protected name counts only for a program in a system folder, so
-            # malware named like svchost.exe elsewhere is still the writer.
-            return [h for h in found if h.pid != own and not h.critical
-                    and not borrows_protected_name(h, runner=runner)]
-
+        began = time.perf_counter()
+        newest: Dict[str, str] = {}                  # folder -> its last changed file
+        for change in reversed(list(self._waiting.values())):
+            newest.setdefault(os.path.dirname(change.path), change.path)
+        dirs = list(newest)[:MAX_LOOK_FOLDERS]
         runner = subprocess.run if self._holders is None else None
+        try:
+            return [h for h in self._lookup(dirs, [*files, *(newest[d] for d in dirs)])
+                    if h.pid != os.getpid() and not h.critical
+                    and not borrows_protected_name(h, runner=runner)]
+        finally:
+            self.look_seconds = time.perf_counter() - began
 
-        dirs = sorted({os.path.dirname(p) for p in paths})
-        if not dirs:
+    def _process(self, h: Holder) -> _Process:
+        known = self._processes.get(h.pid)
+        if known is None or known.started != h.started:      # CR-36: a pid used again
+            known = self._processes[h.pid] = _Process(h.name, h.started)
+        return known
+
+    def _look(self, now: float) -> None:
+        """Note who has which file open, and judge what was let go since the last look."""
+        asked = {key for p in self._processes.values()                    # the newest of each
+                 for key in [k for k in reversed(p.held) if k in self._waiting][:MAX_HELD_FILES]}
+        still = set()
+        for h in self._ask([self._waiting[key].path for key in asked]):
+            process = self._process(h)
+            for path in h.files:
+                seen = h.seen.get(path)
+                at = seen.state if seen else state(path)
+                if at is not None:
+                    process.held[at.file] = _Sighting(now, at, seen)
+                    still.add((h.pid, at.file))
+                if seen and seen.written is not None:
+                    process.written.append((now, seen.written))
+        for pid, process in list(self._processes.items()):
+            for key in asked.intersection(process.held):
+                if (pid, key) not in still:
+                    self._let_go(process, key)
+
+    def _let_go(self, process: _Process, key: Hashable) -> None:
+        """`process` has closed a file that waits here. Is that its work?"""
+        held, change = process.held[key], self._waiting[key]
+        when, seen = held.when, held.seen
+        if change.when > when + LOOK_SECONDS and not held.still_written(change.state):
+            return                                   # changed later, by somebody else
+        if seen is None:
+            process.wrote[key] = change.when
+        elif change.when > when and change.state and change.state.content != seen.state.content:
+            if seen.same:
+                process.wrote[key] = change.when
+            else:
+                process.maybe[key] = change
+        else:
+            return                                   # not changed since: it may have read it
+        del process.held[key]
+
+    def _explain(self) -> List[FileEvent]:
+        """The events of what waits, once a process is shown to be the writer."""
+        shown = []
+        for pid, p in list(self._processes.items()):
+            proofs = p.proofs()
+            if len(proofs) >= MIN_PROOFS:
+                shown.append((len(proofs), p.grown(), max(proofs.values()), pid))
+        if not shown:
             return []
-        holders = usable(self._lookup(dirs, paths))
-        if len(dirs) == 1 or all(h.files for h in holders):
-            only = os.path.normcase(os.path.abspath(dirs[0])) if len(dirs) == 1 else ""
-            return [(only, holders)]
-        out = [("", [h for h in holders if h.files])]
-        for d in dirs[:MAX_FOLDER_LOOKUPS]:
-            mine = [p for p in paths if os.path.dirname(p) == d]
-            out.append((os.path.normcase(os.path.abspath(d)),
-                        [h for h in usable(self._lookup([d], mine)) if not h.files]))
-        return out
+        pid = max(shown)[-1]
+        writer = self._processes[pid]
+        mine = dict(self._waiting)
+        if writer.written and 2 * writer.grown() < least_written(c.state for c in mine.values()):
+            proofs = writer.proofs()
+            mine = {key: c for key, c in mine.items() if key in proofs}
+        for key in mine:
+            del self._waiting[key]
+        self.unattributed -= len(mine)
+        return [self._event(pid, c) for c in mine.values()]
 
-    def attribute(self, paths: Sequence[str], now: Optional[float] = None) -> List[FileEvent]:
-        """Turn changed paths into events for the processes that wrote them."""
-        now = time.monotonic() if now is None else now
-        by_file: Dict[str, List[Tuple[int, str]]] = {}
-        by_dir: Dict[str, Set[Tuple[int, str]]] = {}
-        for folder, holders in self._holders_by_folder(paths):
-            for h in holders:
-                for f in h.files:
-                    key = os.path.normcase(os.path.abspath(f))
-                    by_file.setdefault(key, []).append((h.pid, h.name))
-                    by_dir.setdefault(os.path.dirname(key), set()).add((h.pid, h.name))
-                if not h.files and folder:      # Windows: a process, not its files
-                    by_dir.setdefault(folder, set()).add((h.pid, h.name))
-        for d, who in by_dir.items():
-            if len(who) == 1:
-                pid, name = next(iter(who))
-                self._recent[d] = (now, pid, name)
-        out = []
-        for p in paths:
-            key = os.path.normcase(os.path.abspath(p))
-            writers = by_file.get(key)
-            if not writers:
-                folder = os.path.dirname(key)
-                folks = by_dir.get(folder)
-                if folks and len(folks) == 1:
-                    writers = list(folks)
-                else:
-                    recent = self._recent.get(folder)
-                    if recent and now - recent[0] <= ATTRIBUTION_MEMORY:
-                        writers = [(recent[1], recent[2])]
-            if not writers:
-                self.unattributed += 1
-                continue
-            head = read_head(p)
-            verdict = bool(head) and encrypted_looking(head or b"")
-            for pid, name in writers:
-                out.append(FileEvent(pid, p, now, "write", verdict, name))
-        return out
+    def _event(self, pid: int, change: _Change) -> FileEvent:
+        return FileEvent(pid, change.path, change.when, "write", change.encrypted,
+                         self._processes[pid].name)
+
+    def _expire(self, now: float) -> None:
+        old = now - WAIT_SECONDS
+        self._waiting = {k: c for k, c in self._waiting.items() if c.when >= old}
+        for pid, p in list(self._processes.items()):
+            p.held = {k: held for k, held in p.held.items() if held.when >= old}
+            p.wrote = {k: when for k, when in p.wrote.items() if when >= old}
+            p.maybe = {k: c for k, c in p.maybe.items() if c.when >= old}
+            p.written = [seen for seen in p.written if seen[0] >= old]
+            if not (p.held or p.wrote or p.maybe):
+                self.forget([pid])
+
+    # -------------------------------------------------- the loop
+    def pause(self, now: float) -> float:
+        """Seconds until the next step. Shorter while several files wait for their
+        writer: an encryptor has each file open for a moment only. Looks take at most
+        half of the time, unless something else holds them up."""
+        if now >= self._hot_until:
+            return self.interval
+        return min(max(HOT_INTERVAL, 3 * self.look_seconds),
+                   max(self.interval, self.look_seconds), max(self.interval, LONGEST_PAUSE))
 
     def events(self, stop: threading.Event) -> Iterable[List[FileEvent]]:
         if not self.available():
@@ -370,9 +539,9 @@ class WatchdogSource(EventSource):
         if self._observer is None:
             self._start()
         while not stop.is_set():
-            stop.wait(self.interval)
+            stop.wait(self.pause(time.monotonic()))
             paths = self._take()
-            if paths:
+            if paths or self._waiting:
                 try:
                     yield self.attribute(paths)
                 except Exception:

@@ -9,8 +9,8 @@ encryption after a canary changed, so what it can do is shorten the damage:
   canary changed are found with the operating system's own interfaces:
     - Linux:   /proc/<pid>/fd and fdinfo - only handles open for writing count;
     - macOS:   lsof (-F output) - only handles opened 'w' or 'u' count;
-    - Windows: the Restart Manager API (RmGetList), the documented way to ask
-               "which processes have these files open"; it cannot tell reads
+    - Windows: core/open_files.py, which opens the files for their attributes
+               only and so disturbs no other program; it cannot tell reads
                from writes, so the protected-process list matters more there.
   Ransomware that opens, encrypts and closes each file quickly may have no
   handle open at the moment of the check; then nothing is found and the other
@@ -21,9 +21,9 @@ encryption after a canary changed, so what it can do is shorten the damage:
 * **Never stop the system or this tool.** Skipped: this process and its
   ancestors (the GUI, the terminal), process IDs 0/1/4, a list of system,
   indexing and antivirus processes that open files on their own (search
-  indexers, Defender, Spotlight ...), Restart Manager "critical" processes,
-  and on POSIX processes of other users (and system binaries when running as
-  root).
+  indexers, Defender, Spotlight ...), processes that Windows itself needs
+  (IsProcessCritical), and on POSIX processes of other users (and system
+  binaries when running as root).
 
 * **Lock the folders.** Write access to the configured folders is removed:
   `chmod a-w` on POSIX (original modes are saved and restored by
@@ -36,6 +36,7 @@ Every function here is bounded and returns results instead of raising.
 from __future__ import annotations
 
 import ctypes
+import itertools
 import json
 import logging
 import ntpath
@@ -47,17 +48,32 @@ import stat
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    List,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+)
 
 from core.tools import (
     trusted_which as trusted_which,  # re-exported: callers and tests use core.containment.trusted_which
 )
 
+if TYPE_CHECKING:
+    from core.open_files import Seen
+
 logger = logging.getLogger("RansomwareScanner.containment")
 
 Runner = Callable[..., "subprocess.CompletedProcess[str]"]
 TIMEOUT = 30
-MAX_FILES_PER_DIR = 1000          # Restart Manager registration (Windows)
+MAX_FILES_PER_DIR = 20_000        # listed for one look (Windows)
+FOLLOWING_FILES = 8               # files next in line in all folders of a look
 MAX_LOCK_ENTRIES = 50_000         # files + folders whose permissions are changed
 
 # Processes that open other programs' files by design. Lower-case names.
@@ -99,6 +115,9 @@ class Holder:
     uid: Optional[int] = None
     critical: bool = False
     started: Optional[str] = None     # CR-36: when the process started, as found
+    # Windows: what was seen of each file. Reading cannot be told from writing there;
+    # only a file that was changed after that shows who wrote it.
+    seen: Dict[str, Seen] = field(default_factory=dict)
 
     def label(self) -> str:
         return f"{self.name or '?'} (pid {self.pid})"
@@ -237,21 +256,31 @@ def _start_lookup(system: str, runner: Runner) -> Optional[Callable[[int], Optio
 # ------------------------------------------------------------------ who holds files
 def find_holders(dirs: Sequence[str], files: Sequence[str] = (), system: str = "",
                  runner: Runner = subprocess.run) -> List[Holder]:
-    """Processes with files open in `dirs` (Linux/macOS: open for writing)."""
-    system = system or platform.system()
-    roots = [os.path.normcase(os.path.abspath(d)) for d in dirs if d]
-    if not roots:
-        return []
+    """look_up_holders, and nobody when that failed."""
     try:
-        if system == "Linux":
-            holders = _linux_holders(roots)
-        elif system == "Windows":
-            holders = _restart_manager_holders(_candidate_files(roots, files))
-        else:
-            holders = _lsof_holders(roots, runner)
+        return look_up_holders(dirs, files, system, runner)
     except Exception as e:
         logger.warning("Could not look up processes holding canary files: %s", e)
         return []
+
+
+def look_up_holders(dirs: Sequence[str], files: Sequence[str] = (), system: str = "",
+                    runner: Runner = subprocess.run) -> List[Holder]:
+    """Processes with files open in `dirs` (Linux/macOS: open for writing). Windows
+    asks about `files` first and then goes on after the last of them. Raises when the
+    system did not answer: nobody found and nobody asked are not the same."""
+    system = system or platform.system()
+    # /proc and lsof name files by their real path, whatever link leads to the folder
+    real = os.path.abspath if system == "Windows" else os.path.realpath
+    roots = [os.path.normcase(real(d)) for d in dirs if d]
+    if not roots:
+        return []
+    if system == "Linux":
+        holders = _linux_holders(roots)
+    elif system == "Windows":
+        holders = _windows_holders(*_candidate_files(roots, files))
+    else:
+        holders = _lsof_holders(roots, runner)
     for h in holders:                     # CR-36: compared again right before a signal
         if h.started is None:
             h.started = process_start(h.pid, system, runner)
@@ -262,7 +291,7 @@ def process_start(pid: int, system: str = "", runner: Runner = subprocess.run,
                   proc: str = "/proc") -> Optional[str]:
     """When `pid` started, as text that changes when the pid is reused (CR-36); None
     when it cannot be read (gone). Linux: /proc start time in ticks; Windows: the
-    creation FILETIME (the Restart Manager's ProcessStartTime); others: ps lstart."""
+    creation FILETIME; others: ps lstart."""
     system = system or platform.system()
     try:
         if system == "Linux":
@@ -354,19 +383,29 @@ def _parse_lsof(text: str, roots: Sequence[str]) -> List[Holder]:
     return [h for h in holders.values() if h.files and h.pid != me]
 
 
-def _candidate_files(roots: Sequence[str], files: Sequence[str]) -> List[str]:
-    out = [f for f in files if f and os.path.isfile(f)]
+def _candidate_files(roots: Sequence[str],
+                     files: Sequence[str]) -> Tuple[List[str], List[str], List[str]]:
+    """What to ask about, in this order: `files`; the files that are next in line; the rest of
+    each folder. An encryptor goes through a folder in order, so the file it has open now comes
+    soon after the last one of `files` there."""
+    first = {os.path.normcase(f): f for f in files if f and os.path.isfile(f)}
+    following: Dict[str, str] = {}
+    others: Dict[str, str] = {}
     for r in roots:
+        last = next((f.upper() for f in reversed(files)
+                     if os.path.normcase(os.path.dirname(f)) == r), "")
         try:
             with os.scandir(r) as it:
-                for i, e in enumerate(it):
-                    if i >= MAX_FILES_PER_DIR:
-                        break
-                    if e.is_file(follow_symlinks=False):
-                        out.append(e.path)
+                names = sorted((e.path for e in itertools.islice(it, MAX_FILES_PER_DIR)
+                                if e.is_file(follow_symlinks=False)), key=str.upper)
         except OSError:
             continue
-    return sorted(set(out))
+        at = next((i for i, name in enumerate(names) if name.upper() > last), 0)
+        near = max(1, FOLLOWING_FILES // len(roots)) if last else 0
+        for i, name in enumerate(names[at:] + names[:at]):
+            if os.path.normcase(name) not in first:
+                (following if i < near else others)[os.path.normcase(name)] = name
+    return list(first.values()), list(following.values()), list(others.values())
 
 
 def _read(path: str) -> str:
@@ -843,8 +882,6 @@ PROCESS_TERMINATE = 0x0001
 PROCESS_SUSPEND_RESUME = 0x0800
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 TH32CS_SNAPPROCESS = 0x00000002
-RM_CRITICAL = 1000
-ERROR_MORE_DATA = 234
 
 
 def _last_error() -> int:
@@ -941,7 +978,7 @@ def _filetime(t: _FileTime) -> int:
 
 
 def _windows_start(pid: int) -> Optional[str]:
-    """The creation time of `pid` (GetProcessTimes), in the Restart Manager's form."""
+    """The creation time of `pid` (GetProcessTimes)."""
     k32 = _win("kernel32")
     k32.OpenProcess.restype = ctypes.c_void_p
     k32.CloseHandle.argtypes = [ctypes.c_void_p]
@@ -962,48 +999,38 @@ def _windows_stop(pid: int, terminate: bool) -> None:
     _windows_call(pid, "TerminateProcess" if terminate else "NtSuspendProcess")
 
 
-class _RmUniqueProcess(ctypes.Structure):
-    # a FILETIME (two DWORDs, 4-byte aligned), not a 64-bit integer: 12 bytes in all
-    _fields_ = [("dwProcessId", ctypes.c_uint32), ("ProcessStartTime", _FileTime)]
-
-
-class _RmProcessInfo(ctypes.Structure):
-    _fields_ = [("Process", _RmUniqueProcess), ("strAppName", ctypes.c_wchar * 256),
-                ("strServiceShortName", ctypes.c_wchar * 64), ("ApplicationType", ctypes.c_int),
-                ("AppStatus", ctypes.c_uint32), ("TSSessionId", ctypes.c_uint32),
-                ("bRestartable", ctypes.c_int)]
-
-
-def _restart_manager_holders(files: Sequence[str]) -> List[Holder]:
-    if not files:
-        return []
-    rm = _win("rstrtmgr")
-    session = ctypes.c_uint32()
-    key = ctypes.create_unicode_buffer(33)
-    if rm.RmStartSession(ctypes.byref(session), 0, key) != 0:
-        raise OSError("RmStartSession failed")
+def _windows_critical(pid: int) -> bool:
+    """IsProcessCritical: Windows itself stops when this process ends. False when it
+    cannot be read; such a process cannot be stopped from here either."""
+    k32 = _win("kernel32")
+    k32.OpenProcess.restype = ctypes.c_void_p
+    k32.CloseHandle.argtypes = [ctypes.c_void_p]
+    k32.IsProcessCritical.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    handle = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return False
     try:
-        arr = (ctypes.c_wchar_p * len(files))(*files)
-        if rm.RmRegisterResources(session, len(files), arr, 0, None, 0, None) != 0:
-            raise OSError("RmRegisterResources failed")
-        needed, count, reasons = ctypes.c_uint32(0), ctypes.c_uint32(0), ctypes.c_uint32(0)
-        status = rm.RmGetList(session, ctypes.byref(needed), ctypes.byref(count), None,
-                              ctypes.byref(reasons))
-        if status not in (0, ERROR_MORE_DATA) or not needed.value:
-            return []
-        info = (_RmProcessInfo * needed.value)()
-        count.value = needed.value
-        if rm.RmGetList(session, ctypes.byref(needed), ctypes.byref(count), info,
-                        ctypes.byref(reasons)) != 0:
-            return []
-        me = os.getpid()
-        out = []
-        for i in range(count.value):
-            p = info[i]
-            pid = int(p.Process.dwProcessId)
-            if pid != me:
-                out.append(Holder(pid, p.strAppName, critical=p.ApplicationType == RM_CRITICAL,
-                                  started=str(_filetime(p.Process.ProcessStartTime))))
-        return out
+        critical = ctypes.c_int(0)
+        return bool(k32.IsProcessCritical(handle, ctypes.byref(critical)) and critical.value)
     finally:
-        rm.RmEndSession(session)
+        k32.CloseHandle(handle)
+
+
+def _windows_holders(first: Sequence[str], following: Sequence[str] = (),
+                     others: Sequence[str] = ()) -> List[Holder]:
+    """The processes that have one of these files open, by the name of their program file:
+    PROTECTED_NAMES lists program files, not titles such as "Python" (CR-50)."""
+    from core.open_files import in_use
+    held: Dict[int, Holder] = {}
+    for seen in in_use(first, following, others) if first or following or others else ():
+        h = held.setdefault(seen.pid, Holder(seen.pid, ""))
+        h.files.append(seen.path)
+        h.seen[seen.path] = seen
+    for h in held.values():
+        h.exe, h.critical = _windows_image(h.pid), _windows_critical(h.pid)
+        h.name = ntpath.basename(h.exe)
+    if not all(h.name for h in held.values()):       # another user's, or a protected one
+        table = _windows_table()
+        for h in held.values():
+            h.name = h.name or table.get(h.pid, (0, ""))[1]
+    return list(held.values())

@@ -1,14 +1,13 @@
 """A1 (part 5.7): the Windows ctypes layer of core/containment.py on any platform.
 
 The process table (Toolhelp), suspend/resume/terminate, process start times and
-the Restart Manager lookup are reached through `_win()`. Coverage is measured on
-Linux, where these paths never run, and the real Restart Manager test needs
-Windows. Here `_win()` returns fake DLLs that fill the same structures, so the
-decoding and every failure branch are checked. Nothing is suspended or stopped:
-the fakes only record the calls."""
+the critical flag are reached through `_win()`. Coverage is measured on Linux,
+where these paths never run. Here `_win()` returns fake DLLs that fill the same
+structures, so the decoding and every failure branch are checked. Nothing is
+suspended or stopped: the fakes only record the calls. Who has a file open is
+asked in core/open_files.py (tests/test_open_files.py)."""
 
 import ctypes
-import os
 
 import pytest
 
@@ -162,82 +161,53 @@ def test_windows_start_is_unknown_when_the_process_cannot_be_read(monkeypatch):
     assert k32.calls[-1] == "CloseHandle"
 
 
-# -------------------------------------------------------- Restart Manager
+# ------------------------------------------------- who has the files open
 
-class FakeRm:
-    """Restart Manager stand-in: `holders` are (pid, name, type, (low, high))."""
-
-    def __init__(self, holders, start=0, register=0, first=c.ERROR_MORE_DATA, second=0):
-        self.holders, self.results = holders, {"start": start, "register": register,
-                                               "first": first, "second": second}
-        self.registered = None
-        self.ended = False
-        self.RmStartSession = _Fn(self._start)
-        self.RmRegisterResources = _Fn(self._register)
-        self.RmGetList = _Fn(self._get_list)
-        self.RmEndSession = _Fn(self._end)
-
-    def _start(self, session, flags, key):
-        session._obj.value = 7
-        return self.results["start"]
-
-    def _register(self, session, count, files, *rest):
-        self.registered = [files[i] for i in range(count)]
-        return self.results["register"]
-
-    def _get_list(self, session, needed, count, info, reasons):
-        needed._obj.value = len(self.holders)
-        if info is None:
-            return self.results["first"]
-        for i, (pid, name, kind, (low, high)) in enumerate(self.holders):
-            info[i].Process.dwProcessId = pid
-            info[i].Process.ProcessStartTime.low = low
-            info[i].Process.ProcessStartTime.high = high
-            info[i].strAppName = name
-            info[i].ApplicationType = kind
-        count._obj.value = len(self.holders)
-        return self.results["second"]
-
-    def _end(self, session):
-        self.ended = True
-        return 0
+def _critical_dll(critical, handle=0x40, ok=1):
+    def ask(h, answer):
+        answer._obj.value = critical
+        return ok
+    return FakeDll(OpenProcess=lambda access, inherit, pid: handle, CloseHandle=lambda h: 1,
+                   IsProcessCritical=ask)
 
 
-def test_restart_manager_lists_the_holders_but_not_this_process(monkeypatch):
-    rm = FakeRm([(4321, "Editor", 1, (5, 1)), (os.getpid(), "me", 1, (0, 0)),
-                 (99, "csrss", c.RM_CRITICAL, (7, 0))])
-    _use(monkeypatch, rstrtmgr=rm)
-    holders = c._restart_manager_holders(["C:\\data\\a.docx", "C:\\data\\b.xlsx"])
-    assert rm.registered == ["C:\\data\\a.docx", "C:\\data\\b.xlsx"] and rm.ended
-    assert [(h.pid, h.name, h.critical, h.started) for h in holders] == [
-        (4321, "Editor", False, str((1 << 32) | 5)), (99, "csrss", True, "7")]
+def test_windows_says_which_process_it_needs(monkeypatch):
+    k32 = _critical_dll(1)
+    _use(monkeypatch, kernel32=k32)
+    assert c._windows_critical(600) is True and k32.calls[-1] == "CloseHandle"
+    _use(monkeypatch, kernel32=_critical_dll(0))
+    assert c._windows_critical(1234) is False
+    _use(monkeypatch, kernel32=_critical_dll(1, ok=0))
+    assert c._windows_critical(1234) is False
+    k32 = _critical_dll(1, handle=0)                      # another user's process
+    _use(monkeypatch, kernel32=k32)
+    assert c._windows_critical(1234) is False and "CloseHandle" not in k32.calls
 
 
-def test_restart_manager_with_no_files_opens_no_session(monkeypatch):
-    rm = FakeRm([])
-    _use(monkeypatch, rstrtmgr=rm)
-    assert c._restart_manager_holders([]) == []
-    assert rm.registered is None and not rm.ended
+def test_holders_are_named_by_their_program_file(monkeypatch):
+    """PROTECTED_NAMES lists program files. The title that Windows gives (Python, Microsoft Word,
+    Antimalware Service Executable) matched none of them (CR-50)."""
+    from core import open_files
+    letter, table_ = "C:\\d\\letter.docx", "C:\\d\\table.xlsx"
+    found = [open_files.Seen(path, pid, open_files.FileState(path, (5, 10)), True, None)
+             for path, pid in ((letter, 700), (letter, 701), (table_, 700), (table_, 702))]
+    asked = []
 
+    def in_use(*parts):
+        asked.append(parts)
+        return found
 
-def test_restart_manager_session_failures_raise(monkeypatch):
-    _use(monkeypatch, rstrtmgr=FakeRm([], start=5))
-    with pytest.raises(OSError, match="RmStartSession failed"):
-        c._restart_manager_holders(["C:\\a"])
-    rm = FakeRm([], register=87)
-    _use(monkeypatch, rstrtmgr=rm)
-    with pytest.raises(OSError, match="RmRegisterResources failed"):
-        c._restart_manager_holders(["C:\\a"])
-    assert rm.ended                                       # the session is always closed
-
-
-@pytest.mark.parametrize("holders, first, second", [
-    ([], c.ERROR_MORE_DATA, 0),                   # nothing holds the files
-    ([(4321, "Editor", 1, (0, 0))], 5, 0),        # first query failed
-    ([(4321, "Editor", 1, (0, 0))], c.ERROR_MORE_DATA, 5),   # second query failed
-])
-def test_restart_manager_query_failures_find_no_holder(monkeypatch, holders, first, second):
-    rm = FakeRm(holders, first=first, second=second)
-    _use(monkeypatch, rstrtmgr=rm)
-    assert c._restart_manager_holders(["C:\\a"]) == []
-    assert rm.ended
+    programs = {700: r"C:\Office\WINWORD.EXE", 701: r"C:\Defender\MsMpEng.exe"}
+    monkeypatch.setattr(open_files, "in_use", in_use)
+    monkeypatch.setattr(c, "_windows_image", lambda pid: programs.get(pid, ""))
+    monkeypatch.setattr(c, "_windows_critical", lambda pid: pid == 702)
+    monkeypatch.setattr(c, "_windows_table", lambda: {702: (4, "csrss.exe")})
+    word, defender, csrss = c._windows_holders([letter], [table_], [])
+    assert (word.pid, word.name, word.exe, word.files) == (
+        700, "WINWORD.EXE", programs[700], [letter, table_])
+    assert word.seen == {letter: found[0], table_: found[2]} and not word.critical
+    assert (defender.name, defender.files) == ("MsMpEng.exe", [letter])
+    # the path of this one cannot be read: the process table knows its name
+    assert (csrss.name, csrss.exe, csrss.critical) == ("csrss.exe", "", True)
+    assert asked == [([letter], [table_], [])]
+    assert c._windows_holders([]) == [] and len(asked) == 1       # nothing to ask about

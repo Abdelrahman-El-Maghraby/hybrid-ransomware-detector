@@ -13,23 +13,29 @@
   [register](FINDINGS_REGISTER.md), section 8; the runs are in the
   [verification matrix](VERIFICATION_MATRIX.md), section 41. After each item the same
   15,932 ordinary files are scanned again: no new alarm may appear without a reason.
-- **Done:** CR-40 to CR-48. Draft pull request: #160. The owner gets a report after CR-48
-  and says when the next item starts.
-- **Checks of `18dc8fd` (CR-48):** the suite passes on this Mac, on Windows (Python 3.9, 3.12),
-  Ubuntu (3.9 to 3.14) and macOS (3.12); the window tests pass on this Mac. In the desktop
-  workflow one Windows window test failed, because Tk could not read a file of its own before
-  the app started; the test tries again now. Three macOS jobs got no machine. Run the desktop
-  workflow again on the last commit before this branch is called ready.
+- **Done:** CR-40 to CR-52. Draft pull request: #160. The owner gets a report after CR-52 and
+  says when the next item starts.
+- **CR-49 to CR-51 were not planned.** They came from two tests that failed on Windows for
+  `240c6c1`, both times. The live protection without administrator rights disturbed other
+  programs, blamed an editor instead of the encryptor, and never copied ordinary saves for
+  recovery. Measured on GitHub's Windows and Linux machines and on this Mac with a temporary
+  workflow on the branch `diag/windows-writer-lookup`, which is not to be merged and is
+  deleted at the end; the figures are in the verification matrix.
+- **CR-52** used 2,884 ordinary Windows scripts of six public collections, downloaded with the
+  owner's word on 2026-12-22 and scanned as text. They are not in the repository.
 - **Next, in this order:** shortcuts; false alarms (Microsoft's own Excel add-ins are
   `Critical`, `.js.gz` web files and some Apple PDF pictures are `Medium` or `High`); settings
   and location files; web pages; ransom notes in other languages; encryption with ordinary
   tools (BitLocker, RAR; `detectors/script_commands.py` has the table for it); archive types
   that are not opened; links in PDF and Office files.
-- **Known red check:** `dependency-audit` reports CVE-2026-137940 in Pillow 13.0.0, the newest
-  release. The affected module (ImageMath) is not used here; `main` has the same result. An
-  exception needs the owner's word.
-- **Thin spot:** only 153 of the ordinary scripts used for comparison are for Windows. A larger
-  set has to be downloaded for the item on false alarms, which needs the owner's word.
+- **Dependency audit:** CVE-2026-137940 in Pillow 13.0.0 (ImageMath, which nothing here uses) has
+  no fixed release yet. With the owner's word there is an exception until 2027-01-31
+  (`tools/audit_exceptions.py`), after which the audit fails again by itself. It is merged into
+  this branch; for `main` it is #162, which waits for the owner. It closes issue #161.
+- **For the part on the security of the program:** the decoy files' answer `stop_writers` stops
+  every program that has a file open in the folder (on Windows also one that only reads); a burst
+  of encrypted-looking files whose writer is not known raises no alert; a helper that runs `exec`
+  between the check and the signal survives (L-E5).
 - **Not claimed:** a detection rate. That needs real samples in the isolated machine.
 
 ## Open points from the maintenance branch
@@ -166,7 +172,8 @@ main = `b09dd81`, no open pull requests.
   goes back to `core.containment`, which re-exports the name explicitly.
   Lesson: update each PR with main and let CI run again before merging, not
   only after its own run.
-- Timing-sensitive tests that failed now and then on slow runners (2026-12-16):
+- Timing-sensitive tests that failed now and then on slow runners (2026-12-16; for those that use
+  the best-effort source, CR-49 to CR-51 found the cause in the program on 2026-12-22):
   - `test_guard_benchmark` and `test_recovery`
     (`test_files_encrypted_before_the_stop_are_recovered`): with 80 and 60
     files the simulator sometimes finished before the best-effort watchdog
@@ -181,7 +188,8 @@ main = `b09dd81`, no open pull requests.
     older processes whose dead parent's ID had been reused by the stopped
     process (`test_vss_guard`, fixed in #148).
   - `test_runtime_guard` (`test_watchdog_guard_stops_a_slow_encryptor`) failed
-    only on Duet development branches of 2026-12-12; `test_partial_encryption`
+    only on Duet development branches of 2026-12-12 (later on others, too: CR-49);
+    `test_partial_encryption`
     (`test_tiny_random_chunks_in_a_small_text_file_are_found`) left no failure
     log that is still kept. Unchanged; watch for them.
 - mypy 2.5.0 came out on 2026-12-16 and the lint job, which installed the
@@ -259,8 +267,8 @@ simulators only). On main `63917ac`:
   `--recover` restored all 14 byte for byte, then the clean uninstall.
   `test_demo_guard` (both cases, watchdog source) failed once on
   ubuntu-24.04 Python 3.9 in that run (the guard did not trip) and passed on a
-  rerun; main at `df8136a` had passed the same job. If it fails again, look
-  at the open-files lookup of the best-effort source on slow runners.
+  rerun; main at `df8136a` had passed the same job. The lookup of the best-effort
+  source was rewritten with CR-49 and CR-50.
 - Order agreed with the owner (2026-12-19): finish this check, then M1
   (detection rate on real samples, measured safely), then code signing.
 

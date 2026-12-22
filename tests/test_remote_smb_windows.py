@@ -9,6 +9,9 @@ session, Close-SmbSession ends it and a firewall rule for the client address is
 added; the test then removes the rule with the --unblock-remote code and
 removes the share.
 
+A second test has a document open through the share while files in the folder are
+encrypted on this machine itself: that session must be left alone (CR-50).
+
 Limits of this test: Windows does not filter loopback traffic, so it checks
 that the rule exists, not that it blocks; and it is our own session that is
 ended, which the SMB client may silently reopen.
@@ -99,6 +102,42 @@ def test_smb_session_writing_encrypted_files_is_ended_and_blocked(share):
         assert any("loopback" in s for s in outcome["skipped"]), outcome
     finally:
         guard.stop()
+
+
+def test_a_colleague_with_a_document_open_is_left_alone(share):
+    """CR-50. The encryptor runs on the server itself. A colleague works on one document in the
+    share and reads another: whoever had a file open there used to be cut off."""
+    from core.open_files import state as file_state
+    from core.runtime_guard import BehaviourTracker, RuntimeGuard
+
+    name, folder, _state = share
+    docs = [folder / f"report{i}.docx" for i in range(14)]
+    for path in docs:
+        path.write_bytes(b"minutes of the meeting\n" * 200)
+    mine, other = (file_state(str(path)).file for path in docs[:2])
+    trips: List[Any] = []
+    src = R.SmbSessionSource([str(folder)], poll_seconds=0.3)
+    guard = RuntimeGuard(src, BehaviourTracker(window=60, encrypted_files=4),
+                         lambda v: trips.append(v) or {}, may_stop=R.is_remote_actor)
+    assert guard.start()
+    try:
+        unc = rf"\\localhost\{name}"
+        with open(os.path.join(unc, "report0.docx"), "r+b") as letter, \
+                open(os.path.join(unc, "report1.docx"), "rb") as read_only:
+            assert letter.read(7) == read_only.read(7) == b"minutes"
+            deadline = time.time() + 60
+            while mine not in src._opened and time.time() < deadline:
+                time.sleep(0.1)
+            assert mine in src._opened, "Windows never listed the document"
+            assert other not in src._opened                # it is only read
+            for path in docs[2:]:
+                path.write_bytes(os.urandom(64 * 1024))
+                time.sleep(0.1)
+            time.sleep(2)
+            assert mine in src._opened and other not in src._opened
+    finally:
+        guard.stop()
+    assert trips == [] and src.unattributed == 12
 
 
 def test_firewall_rule_for_a_remote_client_is_added_and_removed(tmp_path):
