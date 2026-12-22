@@ -4,8 +4,8 @@ Which files do other programs have open on Windows? Asked without getting in the
 The Restart Manager, the documented way to ask, opens each file for itself alone for a
 moment, and a program that opens or saves the file in that moment fails ("used by another
 process"). Runtime protection asks again and again while files are being encrypted: with the
-Restart Manager 3 to 8 of every 1,000 saves of a busy program failed (measured on Windows
-Server 2025, CR-49).
+Restart Manager 11 of every 1,000 saves of a program that replaces the old file failed (measured
+on Windows Server 2025, CR-49).
 
 Here each file is opened for its attributes only, which no sharing mode refuses, and two
 questions are asked:

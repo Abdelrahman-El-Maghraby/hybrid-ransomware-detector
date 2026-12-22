@@ -3085,6 +3085,14 @@ comes one step before those of ordinary programs.
 | the same on Ubuntu | 338 passed, 18 skipped |
 | new tests against the old code | they fail, each with the mistake it describes: an editor, a reader or a backup named as the writer |
 | benchmark of the guard (`tools/guard_benchmark.py --source watchdog`) | stopped 3 of 3 on Windows (after 11 and 13 files) and on Linux (after 10) |
+| whole safe suite on this Mac, with CR-52 (`a10758c`) | 4,912 passed, 55 skipped, 4 deselected (15 min 21 s) |
+| GitHub, the same commit | `tests` on Windows (Python 3.9 and 3.12) and Linux (3.9, 3.12 to 3.14) and `quality` passed, coverage 95.13 % |
+
+The first run of the whole suite (`26798fd`) found a mistake in this change: twelve tests of the
+replay tool (`tools/replay_events.py`) failed, here and on GitHub. The guard now tells its source
+which process was stopped, and the stand-in source of that tool did not know the message. It is a
+real `EventSource` now, so that the type check sees such a gap. A test that depended on the order
+in which the system lists a folder was corrected, too.
 
 **The price.** Two files have to be shown to be somebody's work before anybody is named. An
 encryptor that has each file open for 10 ms is therefore named some ten files later than before

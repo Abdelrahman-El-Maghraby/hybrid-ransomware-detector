@@ -19,8 +19,11 @@
   `240c6c1`, both times. The live protection without administrator rights disturbed other
   programs, blamed an editor instead of the encryptor, and never copied ordinary saves for
   recovery. Measured on GitHub's Windows and Linux machines and on this Mac with a temporary
-  workflow on the branch `diag/windows-writer-lookup`, which is not to be merged and is
-  deleted at the end; the figures are in the verification matrix.
+  workflow, whose branch is deleted again; the figures are in the verification matrix.
+- **Checks of `a10758c`:** the whole safe suite on this Mac 4,912 passed, 55 skipped,
+  4 deselected; on GitHub `quality` (coverage 95.13 %, the dependency audit is green again) and
+  `tests` on Windows and Linux with Python 3.9 to 3.14 passed. GitHub had no macOS machine for
+  the two macOS jobs then; the state of the last commit is on the pull request.
 - **CR-52** used 2,884 ordinary Windows scripts of six public collections, downloaded with the
   owner's word on 2026-12-22 and scanned as text. They are not in the repository.
 - **Next, in this order:** shortcuts; false alarms (Microsoft's own Excel add-ins are

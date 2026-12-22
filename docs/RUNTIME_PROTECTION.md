@@ -147,8 +147,8 @@ needed, and it is the fallback everywhere.
 
 **On Windows the question must not get in anybody's way.** The documented way to ask, the
 Restart Manager, opens each file for itself alone for a moment, and a program that opens or
-saves the file in that moment fails: 3 to 8 of every 1,000 saves of a busy program did
-(CR-49). `core/open_files.py` opens a file for its attributes only, which no sharing mode
+saves the file in that moment fails: 11 of every 1,000 saves did where a program replaces the
+old file (CR-49). `core/open_files.py` opens a file for its attributes only, which no sharing mode
 refuses, and asks for a filter oplock, which is granted only when nobody else has the file
 open. Only for a file in use it asks which processes have it open
 (`NtQueryInformationFile`, class 47); Microsoft reserves that for the system, so an answer
