@@ -7,17 +7,17 @@ import random
 
 import pytest
 
-from detectors import script_analysis as S
+from detectors import script_markers as M
 from detectors.script_analysis import ScriptAnalyzer, ScriptResult
 from tests.test_scripts import DROPPER_VBS
 
-PATTERNS = ([(label, rx) for _cat, pats in S._COMPILED for label, rx in pats]
-            + list(S._OBFUSCATION))
+PATTERNS = ([(label, rx) for _cat, pats in M.MARKERS for label, rx in pats]
+            + list(M.OBFUSCATION))
 
 # Pieces that make the markers match, nearly match, or change case; and the
 # non-ASCII letters that IGNORECASE folds onto ASCII ones (long s, Kelvin sign,
 # dotted and dotless i), which is why non-ASCII text is always searched.
-WORDS = sorted({w for need in S._NEEDS.values() for w in need})
+WORDS = sorted({w for need in M.NEEDS.values() for w in need})
 PIECES = (WORDS + [w.upper() for w in WORDS] + [w.title() for w in WORDS] + [
     " ", "  ", "\t", "\n", "\r\n", "(", ")", "'", '"', "''", "/", "\\", ",", ".", "-", "+", "&",
     "$x", "`", "a`b", "e`x`e", "65", "chr(65) & ", "Chr(72) + ", "[char]65+", "delete",
@@ -48,18 +48,18 @@ def _texts(seed, count):
 
 def test_most_patterns_have_required_words():
     # A parser change that loses them would only cost speed; this keeps it visible.
-    assert len(S._NEEDS) >= len(PATTERNS) - 2
-    for need in S._NEEDS.values():
+    assert len(M.NEEDS) >= len(PATTERNS) - 2
+    for need in M.NEEDS.values():
         assert need and all(w and w.isascii() and w == w.lower() for w in need)
 
 
 def test_the_pre_check_gives_the_search_answer_on_generated_texts():
     matched = {label: 0 for label, _rx in PATTERNS}
     for text in _texts(59, 6000):
-        lowered = S._lower_ascii(text)
+        lowered = M.lower_ascii(text)
         for label, rx in PATTERNS:
             expected = rx.search(text) is not None
-            assert S._search(rx, text, lowered) is expected, (label, text)
+            assert M.found(rx, text, lowered) is expected, (label, text)
             matched[label] += expected
     # Not vacuous: the generated texts make most patterns match many times.
     assert all(n >= 5 for n in matched.values()), matched
@@ -72,8 +72,8 @@ class _NeverSearched:
 
 def test_a_pattern_whose_words_are_absent_is_not_searched(monkeypatch):
     stub = _NeverSearched()
-    monkeypatch.setitem(S._NEEDS, stub, ("vssadmin",))
-    assert S._search(stub, "Write-Output 'quarterly report'", S._lower_ascii(
+    monkeypatch.setitem(M.NEEDS, stub, ("vssadmin",))
+    assert M.found(stub, "Write-Output 'quarterly report'", M.lower_ascii(
         "Write-Output 'quarterly report'")) is False
 
 
@@ -81,7 +81,7 @@ def test_non_ascii_text_is_always_searched():
     # The long s folds onto "s" under IGNORECASE, so "ſchtasks" matches the
     # scheduled-task marker; the lower-case text does not hold "schtasks".
     text = "\u017fchtasks /create /tn upd /tr c:\\x.exe"
-    assert S._lower_ascii(text) is None
+    assert M.lower_ascii(text) is None
     result = ScriptAnalyzer().analyze_bytes(text.encode(), ScriptResult(is_script=True))
     assert result.categories.get("persistence") == ["scheduled task"]
 
@@ -99,7 +99,7 @@ def test_whole_analyses_are_identical_with_and_without_the_pre_check(monkeypatch
     def analyse():
         return ScriptAnalyzer().analyze_bytes(text.encode(), ScriptResult(is_script=True)).as_dict()
     with_check = analyse()
-    monkeypatch.setattr(S, "_NEEDS", {})
+    monkeypatch.setattr(M, "NEEDS", {})
     assert analyse() == with_check
 
 
@@ -109,7 +109,7 @@ def test_generated_scripts_analyse_identically(monkeypatch):
         return [ScriptAnalyzer().analyze_bytes(t.encode(), ScriptResult(is_script=True)).as_dict()
                 for t in texts]
     with_check = analyse_all()
-    monkeypatch.setattr(S, "_NEEDS", {})
+    monkeypatch.setattr(M, "NEEDS", {})
     assert analyse_all() == with_check
 
 
@@ -126,4 +126,4 @@ def test_generated_scripts_analyse_identically(monkeypatch):
 ])
 def test_required_words_are_derived_soundly(pattern, need):
     import re
-    assert S._need(re.compile(pattern, re.I)) == need
+    assert M.need_of(re.compile(pattern, re.I)) == need

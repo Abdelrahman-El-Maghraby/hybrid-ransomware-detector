@@ -31,6 +31,7 @@ except ImportError:
 SIZE = 20_000
 PER_CALL = 0.5          # seconds; linear patterns need about a millisecond here
 TOTAL = 240             # seconds for the child process
+DEPTH = 6               # tables inside tables: the script markers lie five deep
 
 # Patterns the child skips, with the reason (H-04+ entries removed when it was
 # fixed, so the guard covers the web-content patterns too).
@@ -66,10 +67,10 @@ def _patterns():
     def walk(obj, name, depth=0):
         if isinstance(obj, re.Pattern):
             found.setdefault(id(obj), (name, obj))
-        elif depth < 2 and isinstance(obj, (tuple, list)):
+        elif depth < DEPTH and isinstance(obj, (tuple, list)):
             for i, x in enumerate(obj):
                 walk(x, f"{name}[{i}]", depth + 1)
-        elif depth < 2 and isinstance(obj, dict):
+        elif depth < DEPTH and isinstance(obj, dict):
             for k, x in obj.items():
                 walk(x, f"{name}[{k!r}]", depth + 1)
 
