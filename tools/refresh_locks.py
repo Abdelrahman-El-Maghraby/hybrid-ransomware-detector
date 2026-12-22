@@ -33,6 +33,10 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from tools.audit_exceptions import options  # noqa: E402
+
 COMMON = ["--python-version", "3.12", "--universal", "--generate-hashes", "--no-header",
           "--prerelease=disallow"]
 SERVER_EXTRAS = ["fuzzy", "macro", "yara", "archives", "office", "qr", "api"]
@@ -126,7 +130,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("\n".join(changes(old, new)) or "  no pin changed", flush=True)
         if audit and subprocess.run(  # nosec B603
                 [audit, "--require-hashes", "--disable-pip", "--progress-spinner", "off",
-                 "-r", str(out / lock)]).returncode:
+                 *options(), "-r", str(out / lock)]).returncode:
             print(f"   pip-audit reports a problem in {lock}", file=sys.stderr)
             failed = True
     print(f"\nRefreshed locks in {out}. The tracked locks are unchanged; review, copy the "

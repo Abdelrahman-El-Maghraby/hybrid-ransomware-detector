@@ -6,6 +6,14 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed (2026-12-22, dependency audit)
+
+- The audit passes over CVE-2026-137940 until 2027-01-31, with the owner's agreement. It is a
+  crash in Pillow's `ImageMath` module, which nothing here uses, and Pillow has no corrected
+  release yet. The exception ends by itself: after that day the audit fails again
+  (`tools/audit_exceptions.py`). While the audit was red it stopped at the first lock file
+  and did not look at the other four.
+
 ### Changed (2026-12-22, desktop app)
 
 - The desktop app has a new, calmer window. **Overview** takes the place of the

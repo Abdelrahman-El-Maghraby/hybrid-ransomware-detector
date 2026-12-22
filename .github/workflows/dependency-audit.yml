@@ -28,7 +28,7 @@ jobs:
       - name: Known vulnerabilities in the pinned dependencies
         run: |
           for lock in requirements.lock requirements-server.lock requirements-build.lock requirements-sbom.lock requirements-pip.lock; do
-            pip-audit --require-hashes -r "$lock" --progress-spinner off
+            pip-audit --require-hashes -r "$lock" --progress-spinner off $(python tools/audit_exceptions.py)
           done
 
   report:
