@@ -952,6 +952,7 @@ hybrid-ransomware-detector/
 │   ├── mail_analyzer.py         # MailGuard: auth, spoofing, links, attachments, archive passwords
 │   ├── web_content.py           # HTML smuggling, SVG, phishing forms
 │   ├── script_analysis.py       # JS / VBS / HTA / PS1 / BAT, layered deobfuscation
+│   ├── script_markers.py        # the words that show what a script does and how it hides
 │   ├── embedded_content.py      # OneNote / CHM / MSI / XLL / password-protected Office
 │   ├── document_objects.py      # what is packed in Office, RTF and PDF documents; exploit objects
 │   ├── pdf_objects.py, rtf_objects.py, ole_objects.py  # attachments and actions of a PDF; readers for RTF and OLE objects
