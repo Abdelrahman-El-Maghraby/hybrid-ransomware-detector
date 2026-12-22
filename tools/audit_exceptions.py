@@ -16,8 +16,10 @@ EXCEPTIONS: Dict[str, date] = {
     # Pillow 13.0.0, the newest release: a division in its ImageMath module can crash the
     # program. Nothing here imports that module (tests/test_audit_exceptions.py), and on
     # 2026-12-22, when the owner agreed, neither did any package of the locks that works with
-    # pictures. Remove the entry when the locks hold a corrected Pillow.
-    "CVE-2026-137940": date(2027, 1, 31),
+    # pictures. The correction is written (python-pillow/Pillow#10641) and planned for
+    # 13.1.0 on 2027-01-02. Refresh the locks then and remove the entry: the monthly
+    # lock-refresh runs on the 1st, a day too early.
+    "CVE-2026-137940": date(2027, 1, 10),
 }
 
 
