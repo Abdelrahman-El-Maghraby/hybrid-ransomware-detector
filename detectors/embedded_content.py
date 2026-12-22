@@ -1,7 +1,7 @@
 """
 File types that carry other files: OneNote notebooks, compiled HTML help (CHM),
-Windows Installer packages (MSI), password-protected Office documents, and Excel
-add-ins (XLL).
+Windows Installer packages (MSI), password-protected Office documents, Excel
+add-ins (XLL), and Office, RTF and PDF documents with files packed inside.
 
 WHY THIS EXISTS
 ---------------
@@ -25,6 +25,7 @@ WHAT IS DONE (nothing is executed)
   in the e-mail it came with, Excel's default "VelvetSweatshop", the delivery
   list and the file name - and the decrypted document is scanned.
 * XLL: a Windows DLL that exports Excel's xlAutoOpen entry point.
+* Office, RTF and PDF: see document_objects.py.
 
 Every step is bounded (bytes read, members, member size) and every member lives
 in a sandbox folder that is deleted when the scan of the container ends.
@@ -43,8 +44,10 @@ from typing import Callable, Dict, Iterator, List, Optional, Sequence, Tuple, Un
 
 from engine import own_temp
 
-from .container_extractor import not_a_device
+from .container_extractor import not_a_device, visible_name
+from .document_objects import PackedFile, document_kind, document_objects
 from .file_integrity import detect_format
+from .relationship_scanner import defang
 
 logger = logging.getLogger("RansomwareScanner.embedded")
 
@@ -81,6 +84,9 @@ CHM_MAGIC = b"ITSF"
 OLE_MAGIC = bytes.fromhex("D0CF11E0A1B11AE1")
 _MSI_CLSID = "000C1084-0000-0000-C000-000000000046"
 _HHCTRL_CLSID = "adb880a6-d8ff-11cf-9377-00aa003b7a11"
+# Documents, and what each is called in a sentence.
+DOCUMENTS = {"office-document": "Office document", "rtf-document": "RTF document",
+             "pdf-document": "PDF document"}
 DEFAULT_OFFICE_PASSWORDS = ("VelvetSweatshop", "infected", "password", "1234", "123456")
 
 _EXT_BY_FORMAT = {"pe": ".exe", "elf": ".elf", "macho": ".macho", "lnk": ".lnk", "zip": ".zip",
@@ -150,13 +156,20 @@ class EmbeddedMember:
 
 @dataclass
 class EmbeddedResult:
-    kind: str = ""                    # onenote | chm | msi | office-encrypted | xll
+    # onenote | chm | msi | office-encrypted | xll | office-document | rtf-document | pdf-document
+    kind: str = ""
     members: List[EmbeddedMember] = field(default_factory=list)
     risky_members: List[str] = field(default_factory=list)
     findings: List[str] = field(default_factory=list)
     chm_shortcut: bool = False
     msi_script_actions: List[str] = field(default_factory=list)
     xll_addin: bool = False
+    programs: List[str] = field(default_factory=list)          # packed inside a document
+    scripts: List[str] = field(default_factory=list)
+    exploit_objects: List[str] = field(default_factory=list)
+    remote_objects: List[str] = field(default_factory=list)
+    commands: List[str] = field(default_factory=list)
+    opens_file: bool = False
     encrypted: bool = False
     decrypted_with: Optional[str] = None
     password_from_message: bool = False
@@ -175,11 +188,20 @@ class EmbeddedResult:
                 "risky_members": self.risky_members, "findings": self.findings,
                 "chm_shortcut": self.chm_shortcut,
                 "msi_script_actions": self.msi_script_actions, "xll_addin": self.xll_addin,
+                **({"programs": self.programs, "scripts": self.scripts,
+                    "exploit_objects": self.exploit_objects,
+                    "remote_objects": self.remote_objects, "commands": self.commands,
+                    "opens_file": self.opens_file} if self.kind in DOCUMENTS else {}),
                 "encrypted": self.encrypted, "decrypted": self.decrypted_with is not None,
                 "password_from_message": self.password_from_message,
                 "skipped": self.skipped + ([f"... {self.skipped_more:,} more not listed"]
                                            if self.skipped_more else []),
                 "detail": self.detail}
+
+
+def _short(command: str) -> str:
+    """A command as a report shows it: one line, and no address that can be clicked."""
+    return defang(re.sub(r"(?i)\bhttp(s?://)", r"hxxp\1", " ".join(command.split())))[:300]
 
 
 def _guess_text_extension(data: bytes) -> str:
@@ -226,18 +248,19 @@ def sniff(path: PathLike) -> str:
                 with open(path, "rb") as fh:
                     if msoffcrypto.OfficeFile(fh).is_encrypted():
                         return "office-encrypted"
-            except Exception:
-                return ""
-        return ""
+            except Exception as e:         # it cannot say: read as an ordinary document
+                logger.debug("Encryption check failed for %s: %s", path, e)
     if head[:2] == b"MZ":
         try:
             with open(path, "rb") as fh:
                 data = fh.read(8 * 1024 * 1024)
         except OSError:
             return ""
-        if b"xlAutoOpen" in data and detect_format(data[:4096]) == "pe":
-            return "xll"
-    return ""
+        return "xll" if b"xlAutoOpen" in data and detect_format(data[:4096]) == "pe" else ""
+    try:
+        return document_kind(Path(path), head)
+    except Exception:                      # a damaged document: the other layers say so
+        return ""
 
 
 class EmbeddedContentAnalyzer:
@@ -265,7 +288,8 @@ class EmbeddedContentAnalyzer:
         try:
             try:
                 handler = {"onenote": self._onenote, "chm": self._chm, "msi": self._msi,
-                           "office-encrypted": self._office, "xll": self._xll}.get(res.kind)
+                           "office-encrypted": self._office, "xll": self._xll,
+                           **dict.fromkeys(DOCUMENTS, self._document)}.get(res.kind)
                 if handler:
                     handler(p, res, sandbox, extract)
             except Exception as e:                    # hostile file: a finding, not a crash
@@ -279,7 +303,7 @@ class EmbeddedContentAnalyzer:
     # ------------------------------------------------------------- helpers
     def _add(self, res: EmbeddedResult, sandbox: Path, extract: bool, name: str,
              data: bytes, kind: Optional[str] = None,
-             limit_note: str = "member limit reached") -> None:
+             limit_note: str = "member limit reached", risky: bool = False) -> None:
         if len(res.members) >= MAX_MEMBERS:
             res.skip(f"{name}: {limit_note}")
             return
@@ -296,7 +320,7 @@ class EmbeddedContentAnalyzer:
             target.write_bytes(data)
             member.path = str(target)
         res.members.append(member)
-        if Path(safe).suffix.lower() in RISKY_EXTENSIONS:
+        if risky or Path(safe).suffix.lower() in RISKY_EXTENSIONS:
             res.risky_members.append(safe)
 
     # ------------------------------------------------------------- OneNote
@@ -440,6 +464,30 @@ class EmbeddedContentAnalyzer:
             return
         res.skip("password-protected document; password unknown")
 
+    # ------------------------------------------------------------- documents
+    def _document(self, path: Path, res: EmbeddedResult, sandbox: Path, extract: bool) -> None:
+        found = document_objects(path, res.kind)
+        # What runs is scanned first: the member limit must not leave it out.
+        for packed in sorted(found.files, key=lambda f: not f.kind):
+            self._add_packed(res, sandbox, extract, packed)
+        res.exploit_objects, res.opens_file = found.exploits, found.opens_file
+        res.remote_objects = [defang(url) for url in found.remote]
+        res.commands = [_short(text) for text in found.commands]
+        res.findings += [*found.exploits, *(f"starts {text}" for text in res.commands[:3]),
+                         *(f"loads {url}" for url in res.remote_objects[:3]),
+                         *(["a script opens the attached file"] if found.opens_file else [])]
+        for text in found.skipped:
+            res.skip(text)
+
+    def _add_packed(self, res: EmbeddedResult, sandbox: Path, extract: bool,
+                    packed: PackedFile) -> None:
+        name = visible_name(packed.name)
+        if packed.kind:
+            (res.programs if packed.kind == "program" else res.scripts).append(name)
+            if packed.shown_as:
+                res.findings.append(f"{name} is shown as {packed.shown_as}")
+        self._add(res, sandbox, extract, packed.name, packed.data, risky=bool(packed.kind))
+
     # ------------------------------------------------------------- XLL
     @staticmethod
     def _xll(path: Path, res: EmbeddedResult, sandbox: Path, extract: bool) -> None:
@@ -449,7 +497,8 @@ class EmbeddedContentAnalyzer:
     @staticmethod
     def _summary(res: EmbeddedResult) -> str:
         names = {"onenote": "OneNote notebook", "chm": "compiled HTML help", "msi": "Windows Installer package",
-                 "office-encrypted": "password-protected Office document", "xll": "Excel add-in (XLL)"}
+                 "office-encrypted": "password-protected Office document",
+                 "xll": "Excel add-in (XLL)", **DOCUMENTS}
         bits = [names.get(res.kind, "file")]
         if res.members:
             bits.append(f"{len(res.members)} embedded file(s)")

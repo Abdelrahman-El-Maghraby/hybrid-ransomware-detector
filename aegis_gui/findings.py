@@ -205,7 +205,9 @@ def _web(d: Data) -> Answer:
 def _embedded(d: Data) -> Answer:
     return any(d.get(k) for k in ("risky_members", "findings", "chm_shortcut", "msi_script_actions",
                                   "xll_addin", "encrypted")), \
-        d.get("detail") or "", _members(d.get("member_results"), 5)
+        d.get("detail") or "", [
+            *_listed("Starts", d.get("commands")), *_listed("Loads", d.get("remote_objects")),
+            *_members(d.get("member_results"), 5)]
 
 
 def _emulation(d: Data) -> Answer:

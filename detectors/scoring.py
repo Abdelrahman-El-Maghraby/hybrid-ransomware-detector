@@ -671,6 +671,26 @@ def _embedded(m: ScoringMatrix, s: Signals) -> List[Contribution]:
         out.append(C("xll_addin", "technical", m.W_XLL_ADDIN,
                      "Excel add-in DLL (xlAutoOpen): Excel runs its code when the file is "
                      "opened."))
+    if e.exploit_objects:
+        out.append(C("document_exploit_object", "technical", m.W_DOCUMENT_EXPLOIT,
+                     "The document holds an object made to attack Office: "
+                     + "; ".join(e.exploit_objects[:2]) + "."))
+    if e.commands:
+        out.append(C("document_command", "technical", m.W_DOCUMENT_COMMAND,
+                     "The document starts a program or a command: " + "; ".join(e.commands[:2]) + "."))
+    if e.remote_objects:
+        out.append(C("document_remote_object", "technical", m.W_DOCUMENT_REMOTE,
+                     "The document loads something from a server when it is opened: "
+                     + ", ".join(e.remote_objects[:2]) + "."))
+    if e.opens_file:
+        out.append(C("document_opens_file", "technical", m.W_DOCUMENT_OPENS_FILE,
+                     "A script in the document saves an attached file and opens it."))
+    if e.programs:
+        out.append(C("document_program", "technical", m.W_DOCUMENT_PROGRAM,
+                     "The document carries a program: " + ", ".join(e.programs[:3]) + "."))
+    elif e.scripts:
+        out.append(C("document_script", "technical", m.W_DOCUMENT_SCRIPT,
+                     "The document carries a script or link: " + ", ".join(e.scripts[:3]) + "."))
     if e.encrypted_unopened:
         out.append(C("office_encrypted_unopened", "technical", m.W_OFFICE_ENCRYPTED,
                      "Password-protected document: its content could not be checked."))

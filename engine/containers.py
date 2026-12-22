@@ -22,6 +22,7 @@ import os
 from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Tuple
 
 from detectors.container_extractor import _priority_name
+from detectors.embedded_content import DOCUMENTS
 from detectors.signals import ArchiveSignal, EmbeddedSignal, MailSignal, WebSignal, WorstMember
 
 from .completeness import PARTIAL
@@ -85,6 +86,10 @@ class ContainerHandler:
     def capture(self, view: Any, ctx: ScanContext) -> None:
         """Copy anything else the pipeline needs out of the view before it closes."""
 
+    def empty(self, view: Any) -> bool:
+        """True when there is nothing to report: the file held nothing after all."""
+        return False
+
     def decorate(self, view_dict: Dict[str, Any], summaries: List[Dict[str, Any]]) -> None:
         """Attach container-level findings to member summaries."""
 
@@ -103,6 +108,8 @@ def scan_container(scanner: RansomwareScanner, handler: ContainerHandler,
     # H6 (b): in a worker, the outer file's findings are reported as they are made
     listener = getattr(scanner, "member_listener", None) if ctx.depth == 0 else None
     with handler.open(scanner, ctx.path) as view:
+        if handler.empty(view):
+            return
         if listener is not None:
             try:
                 listener("container", handler.signal_key, handler.signals(view.as_dict()))
@@ -247,8 +254,9 @@ class WebHandler(ContainerHandler):
 
 
 class EmbeddedHandler(ContainerHandler):
-    """OneNote / CHM / MSI / encrypted Office / XLL: carved or decrypted content is
-    the members; the container's own findings are its signals."""
+    """OneNote / CHM / MSI / encrypted Office / XLL, and what is packed in a document:
+    carved or decrypted content is the members; the container's own findings are its
+    signals."""
 
     result_key = signal_key = "embedded"
     members_key = "member_results"
@@ -262,6 +270,9 @@ class EmbeddedHandler(ContainerHandler):
     def open(self, scanner: RansomwareScanner, path: str) -> Any:
         return scanner.embedded_analyzer.open(path)
 
+    def empty(self, view: Any) -> bool:
+        return view.kind in DOCUMENTS and not (view.members or view.findings or view.skipped)
+
     def budget(self, scanner: RansomwareScanner) -> int:
         return 25
 
@@ -274,6 +285,10 @@ class EmbeddedHandler(ContainerHandler):
         return EmbeddedSignal(
             kind=d["kind"], risky_members=d["risky_members"], chm_shortcut=d["chm_shortcut"],
             msi_script_actions=d["msi_script_actions"], xll_addin=d["xll_addin"],
+            programs=d.get("programs") or [], scripts=d.get("scripts") or [],
+            exploit_objects=d.get("exploit_objects") or [],
+            remote_objects=d.get("remote_objects") or [], commands=d.get("commands") or [],
+            opens_file=bool(d.get("opens_file")),
             encrypted_unopened=bool(d["encrypted"] and not d["decrypted"]),
             password_from_message=d["password_from_message"])
 

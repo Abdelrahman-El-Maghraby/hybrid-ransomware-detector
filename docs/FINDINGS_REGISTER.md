@@ -322,3 +322,7 @@ files). Runs, tables and limits: [verification matrix](VERIFICATION_MATRIX.md), 
 |---|---|---|---|
 | CR-40 | gap (missed malicious) | folder scans and the monitor chose files by extension only: shortcuts, consoles and twelve types that a layer reads were not on the list, a program under another name was passed over, and a list saved by an older version kept new types out | fixed on `feat/detection-accuracy` |
 | CR-41 | defect (missed malicious; false positive) | `invoice.pdf.exe` alone in a folder got nothing for its name; `Aspose.Pdf.dll` in an archive or a message counted as a lure | fixed on `feat/detection-accuracy` |
+| CR-42 | gap (missed malicious) | a program, script or shortcut packed in a Word, Excel, PowerPoint or RTF document was not looked at: `Clean` | fixed on `feat/detection-accuracy` |
+| CR-43 | gap (missed malicious) | a file attached to a PDF was not looked at: `Clean` | fixed on `feat/detection-accuracy` |
+| CR-44 | gap (missed malicious) | exploit and link objects were known only in the plain text of an RTF file: hidden by spaces, or inside a `.docx`, `.xlsx`, `.doc` or `.xls`, they were `Clean` | fixed on `feat/detection-accuracy` |
+| CR-45 | gap (missed malicious) | a PDF that starts a command or opens its attachment was `Medium` like any PDF with an automatic script; one that reaches for a Windows share was `Clean` | fixed on `feat/detection-accuracy` |

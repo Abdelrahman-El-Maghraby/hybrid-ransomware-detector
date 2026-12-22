@@ -6,7 +6,7 @@
 # Change a weight here, run the test suite and the regression corpus, and bump
 # `version` - reports record which registry version scored a file.
 
-version: "2026.12.22-1"
+version: "2026.12.22-2"
 
 caps:            # each category's total is capped, then the total is clamped to max_raw
   technical: 100.0
@@ -116,6 +116,12 @@ weights:         # points when an indicator fires fully
   W_SCRIPT_ENCODED: 30.0   # Script Encoder output (.vbe / .jse): hides the source
   W_SCRIPT_OBFUSCATION: 20.0   # two or more obfuscation markers
   W_ONENOTE_RISKY: 45.0   # OneNote page carrying a script / program / shortcut
+  W_DOCUMENT_PROGRAM: 60.0   # a program packed in an Office, RTF or PDF document
+  W_DOCUMENT_SCRIPT: 45.0   # a script for an administrator packed in one (manuals carry them)
+  W_DOCUMENT_EXPLOIT: 90.0   # an object made to attack Office (Equation Editor, script moniker)
+  W_DOCUMENT_REMOTE: 70.0   # loads an object or a file from a server, as external_ole
+  W_DOCUMENT_COMMAND: 70.0   # starts a program or a command (a PDF Launch action)
+  W_DOCUMENT_OPENS_FILE: 45.0   # a script in a PDF that saves its attachment and opens it
   W_CHM_SHORTCUT: 60.0   # help page that runs a command (HTML Help ShortCut object)
   W_MSI_SCRIPT_ACTION: 40.0   # VBScript / JScript custom action in an installer
   W_XLL_ADDIN: 40.0   # Excel add-in DLL: code that runs when Excel opens it
@@ -194,6 +200,12 @@ indicators:      # name -> category, the weight it uses, label in the app
   qr_code_suspicious_url: {category: technical, weight: W_QR_SUSPICIOUS_URL, label: "QR code to a risky link"}
   qr_code_url: {category: semantic, weight: W_QR_URL, label: "QR code with a link"}
   onenote_embedded_file: {category: technical, weight: W_ONENOTE_RISKY, label: "OneNote with runnable file"}
+  document_program: {category: technical, weight: W_DOCUMENT_PROGRAM, label: "document with a program inside"}
+  document_script: {category: technical, weight: W_DOCUMENT_SCRIPT, label: "document with a script inside"}
+  document_exploit_object: {category: technical, weight: W_DOCUMENT_EXPLOIT, label: "object made to attack Office"}
+  document_remote_object: {category: technical, weight: W_DOCUMENT_REMOTE, label: "document loads from a server"}
+  document_command: {category: technical, weight: W_DOCUMENT_COMMAND, label: "document starts a command"}
+  document_opens_file: {category: technical, weight: W_DOCUMENT_OPENS_FILE, label: "document opens its attachment"}
   chm_shortcut_command: {category: technical, weight: W_CHM_SHORTCUT, label: "help file runs a command"}
   msi_script_custom_action: {category: technical, weight: W_MSI_SCRIPT_ACTION, label: "installer script action"}
   xll_addin: {category: technical, weight: W_XLL_ADDIN, label: "Excel add-in code"}

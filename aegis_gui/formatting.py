@@ -344,7 +344,7 @@ CHECK_NAMES = {
     "mail": "E-mail senders, links and attachments",
     "prompt-guard": "Hidden text and orders to an AI", "relationships": "Links in Office files",
     "qr": "QR codes", "archive": "Files inside archives", "web": "Web pages",
-    "embedded": "Files inside documents", "emulation": "Running scripts in an emulator",
+    "embedded": "Files and commands in documents", "emulation": "Running scripts in an emulator",
     "ml": "Statistical check", "llm": "Language model", "virustotal": "VirusTotal",
     "sandbox": "Sandbox"}
 

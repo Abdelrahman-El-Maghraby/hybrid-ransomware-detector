@@ -175,6 +175,12 @@ class EmbeddedSignal:
     chm_shortcut: bool = False
     msi_script_actions: List[str] = _list()
     xll_addin: bool = False
+    programs: List[str] = _list()            # CR-42: packed inside a document
+    scripts: List[str] = _list()
+    exploit_objects: List[str] = _list()
+    remote_objects: List[str] = _list()
+    commands: List[str] = _list()
+    opens_file: bool = False
     encrypted_unopened: bool = False
     password_from_message: bool = False
     worst: Optional[WorstMember] = None

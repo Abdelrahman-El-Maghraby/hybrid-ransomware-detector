@@ -3,18 +3,18 @@
 ## Detection accuracy (2026-12-22, part 2 of 4)
 
 - **Goal** (owner's request of 2026-12-22): improve the program in four parts, one at a
-  time, with a report and the owner's word between them: 1. the desktop app (pull request
-  #159, `feat/gui-redesign`; the owner said to merge it); **2. detection accuracy through
+  time, with a report and the owner's word between them: 1. the desktop app (done: #159,
+  merged on 2026-12-22 as `b7bfa23` with the owner's word); **2. detection accuracy through
   code and YARA rules (this branch)**; 3. the security of the program itself; 4. code
   structure. For part 2 the owner also said: add what is missing and correct any mistake.
-- **Branch:** `feat/detection-accuracy`, from `feat/gui-redesign` at `11533e0`. Agent: Claude
-  Code; nobody else works on it. Its pull request opens as a draft once #159 is in `main`.
+- **Branch:** `feat/detection-accuracy`, from `feat/gui-redesign` at `11533e0`; `main` at
+  `b7bfa23` is merged into it. Agent: Claude Code; nobody else works on it.
 - **Method:** a failing test first; each finding has a CR number in the
   [register](FINDINGS_REGISTER.md), section 8; the runs are in the
   [verification matrix](VERIFICATION_MATRIX.md), section 41. After each item the same
   15,932 ordinary files are scanned again: no new alarm may appear without a reason.
-- **Done:** CR-40, CR-41.
-- **Next, in this order:** programs inside Office and PDF files; DDE and hidden RTF objects; script spellings and
+- **Done:** CR-40 to CR-45.
+- **Next, in this order:** DDE commands and remote ribbons in Office files; script spellings and
   missing commands; shortcuts; false alarms (Microsoft's own Excel add-ins are `Critical`,
   `.js.gz` web files and some Apple PDF pictures are `Medium` or `High`, admin scripts that
   keep backups are `Critical`); settings and location files; web pages; ransom notes in

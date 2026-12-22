@@ -2864,3 +2864,31 @@ Names of 1,051,609 files in program, package and system folders of this Mac: the
 rule matched 4 before (three .NET libraries and one Java library); now it matches 1, and
 the rule for loose files matches none. The price: a script that
 somebody named `convert.pdf.js` now reads `High` too.
+
+### CR-42 to CR-45: what a document carries and does
+
+| Imitation | Before | After |
+|---|---|---|
+| Word file with a packed `invoice.exe`; `invoice.js`; `invoice.pdf.lnk` | `Clean` 0 | `High` 60; `Critical` 100; `Critical` 100 |
+| `.doc`, `.xls`, `.ppt` and RTF file with a packed program | `Clean` 0 | `High` 60 or more |
+| RTF file with an Equation object, spaces between the digits | `Clean` 0 | `Critical` 90 |
+| `.xlsx` with an Equation object that holds code | `Clean` 0 | `Critical` 90 |
+| PDF with an attached `invoice.exe` | `Clean` 0 | `High` 60 |
+| PDF that starts `cmd.exe` when it is opened | `Medium` 40 | `Critical` 100 |
+| PDF whose script saves its attachment and opens it | `Medium` 40 | `Critical` 85 |
+| PDF that reaches for a Windows share when it is opened | `Clean` 0 | `High` 70 |
+| Word file with a packed PDF or text file; PDF e-invoice with its XML; PDF form with number fields; 30 charts in a presentation | `Clean` 0, `complete` | the same |
+
+The 15,932 ordinary files: no file changed its points, verdict or status, and the scan took
+as long as before (about 150 s). 1,446 of them are Office, RTF or PDF documents, and the new
+reader costs 1 s for all of them together. **Limit of this check:** none of those 1,446 has
+a file packed inside, so how often an ordinary company document carries a script or a
+program is not measured. A PDF of 300 pages with 6,000 links in compressed streams takes
+0.2 s, as long as reading its text.
+
+The RTF reader gives the same bytes as `oletools` on 6,000 objects hidden with random
+tricks, and 10 MB of hostile text takes it under 3 s (its time grows with the length; the
+reference reader's grows faster).
+
+Not read: file links in legacy objects (a workbook linked from a file server is ordinary),
+scripts in XFA forms, and objects in the single-file XML and MHTML forms of Word.

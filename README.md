@@ -223,6 +223,7 @@ The on-prem production edition (`docs/RELEASE_SCOPE.md`).
 - **Fuzzy database builder.** `python tools/build_fuzzy_db.py SAMPLES_DIR --out fuzzy_signatures.json --benign BENIGN_DIR`, run inside the analysis VM, turns confirmed samples into TLSH/ssdeep signatures, drops near-duplicates and any signature that matches a benign file. Only digests leave the VM.
 - **Fuzzy signatures from a public feed.** `python tools/import_fuzzy_feed.py export.zip --out fuzzy_signatures.json --family LockBit --since 2026-01-01 --benign BENIGN_DIR` reads a MalwareBazaar CSV export (CC0, downloaded by you; the tool makes no network request), keeps rows with a valid TLSH and ssdeep, drops near-duplicates (`--dedup`, TLSH distance 30) and anything that matches a benign file, and adds at most `--limit` (5000) signatures. `--merge` extends an existing database.
 - **Layered obfuscation.** Scripts are unwound up to five nested encodings (base64 inside a Chr() chain inside a reversed string ...), and every layer is analysed.
+- **What a document carries, and what it does.** A file packed in a Word, Excel, PowerPoint or RTF document, or attached to a PDF, is taken out under the name that runs (not the one shown under the icon) and scanned like an attachment; a program or a script in a document is a finding by itself. So is an Equation Editor object that holds code, an object that Office loads from a server, and a PDF that starts a command, reaches for a server or opens its own attachment. Nothing is run and no address is contacted.
 - **OneNote, CHM, MSI, XLL, password-protected Office.** The files these carry are carved out or decrypted and scanned like attachments; XLL add-ins and CHM command objects are flagged. A CHM help file is read up to its first 1,000 pages (one 7-Zip run each); a larger one is reported as a partial scan that names the pages not read, since a command object on those pages is not seen. Such a help file, and any other partial or locked scan (an archive or member limit, a stopped layer, an encrypted member), also sends a separate **incomplete-scan notice** (`kind: incomplete_scan`, not a detection, with its reasons) to the configured webhook and e-mail, whatever the verdict; the score, verdict and scan status do not change. A layer that is down on the whole install (for example no QR decoder) is shown in the report header, not notified per file. Locked Office documents are opened with the password from the e-mail when there is one (`pip install msoffcrypto-tool`).
 - **Allowlist.** `python RansomwareScanner.py --allow vendor_setup.ps1 --note "checked"` adds a known-good SHA-256; the file is still scanned and reported but not scored.
 - **Optional sandbox.** Point `SANDBOX_URL` at your own [CAPEv2](https://github.com/kevoreilly/CAPEv2) server and suspicious top-level files are detonated there; behaviour signatures (shadow-copy deletion, encryption, injection ...) are scored in a new *dynamic* category. Nothing is sent anywhere else, and it is off by default.
@@ -304,7 +305,7 @@ flowchart TD
         MG["MailGuard<br/>SPF / DKIM / DMARC · spoofing"]
         AR["Archives<br/>bomb · slip · lures"]
         WB["Web pages<br/>HTML smuggling · SVG"]
-        EM["OneNote · CHM<br/>MSI · XLL"]
+        EM["Office · PDF · RTF<br/>OneNote · CHM · MSI · XLL"]
     end
 
     subgraph S3["3 · Slow layers: in parallel, skipped once the score is 100"]
@@ -369,7 +370,7 @@ Signals fall into five weight categories: **technical** (everything structural, 
 15. **Scripts (4.4).** `.js`, `.jse`, `.vbs`, `.vbe`, `.wsf`, `.hta`, `.ps1`, `.bat`, `.cmd`: up to five nested encodings are unwound (Script Encoder, base64, `Chr()` / `fromCharCode` chains, reversed strings, PowerShell `-EncodedCommand`), then download, execute, recovery tampering (T1490), Defender/AMSI tampering and persistence are looked for. Download *plus* execute (a dropper) is High; either one alone stays Low.
 16. **QR codes (4.4).** Codes in images, PDF pages, Office documents and attachments are decoded and their links judged (bare IP, punycode, `user@host`, shorteners, script schemes). Up to 10 PDF pages and 20 images of at most 8 MiB and 25 megapixels are decoded; anything over a limit is named in `qr_codes.not_checked` and the scan is partial. Needs `pyzbar` + zbar or OpenCV.
 17. **Web pages (4.4).** HTML smuggling (a payload rebuilt in the browser from base64 with `Blob`), active SVG, password forms posting elsewhere and redirects. Hidden payloads are decoded and scanned like attachments.
-18. **Embedded content (4.4).** OneNote notebooks, CHM help files, MSI installers, XLL add-ins and password-protected Office files: the files they carry are carved out or decrypted (with the password from the e-mail when there is one) and scanned.
+18. **Embedded content (4.4).** OneNote notebooks, CHM help files, MSI installers, XLL add-ins, password-protected Office files, and the files packed in Office, RTF and PDF documents: what they carry is carved out or decrypted (with the password from the e-mail when there is one) and scanned. The actions of a PDF and the exploit objects of Office documents are read here too.
 19. **JavaScript emulation (4.5, opt-in).** With [box-js](https://github.com/CapacitorSet/box-js) installed and `EMULATION_ENABLED=1`, scripts run against fake WScript / ActiveX objects and the URLs fetched, files written and commands run are recorded, including URLs built only at run time. Enable it inside an analysis VM. A script box-js cannot finish (time-out, no results, over 2 MB) makes the scan partial (`emulation.status`).
 20. **CAPEv2 sandbox (4.4, opt-in).** Suspicious top-level files go to *your own* CAPEv2 server (`SANDBOX_URL`); its behaviour signatures are scored in the dynamic category.
 
@@ -389,18 +390,18 @@ The original hardcoded equation (`10·db + 5·llm + 5·vt`) gave a *semantic* gu
 |---|---|---:|
 | Local hash-DB match | technical | 100 |
 | YARA match (critical / high / medium / low; +8 per extra rule) | technical | 90 / 65 / 40 / 18 |
-| VBA stomping · executable disguised as a document · exploit URI scheme / Follina-style OLE | technical | 90 |
+| VBA stomping · executable disguised as a document · exploit URI scheme / Follina-style OLE · object made to attack Office | technical | 90 |
 | Archive zip slip | technical | 80 |
 | Fuzzy family match | technical | 72 × confidence |
 | Encrypted content (ransomware impact) · HTML smuggling · payload appended to an image | technical | 70 |
-| External link: remote template / external OLE / UNC (+8 per extra kind) | technical | 70 |
+| External link: remote template / external OLE / UNC (+8 per extra kind) · document that starts a command · document that loads something from a server | technical | 70 |
 | Script: recovery tampering / dropper / ransom note / defence evasion / persistence / download or execute alone (+8 per extra) | technical | 70 / 65 / 60 / 40 / 25 / 20 |
 | ELF: ransom note / miner or reverse shell / download-and-run / evasion / persistence (+8 per extra) | technical | 60 / 45 / 35 / 25 / 20 |
 | Windows program deletes shadow copies / backups (T1490) | technical | 60 |
-| Double extension or RTLO name (archive or mail) · zip bomb · CHM command object · file embedded in a web page | technical | 60 |
+| Double extension or RTLO name (a loose file, in an archive or a mail) · zip bomb · CHM command object · file embedded in a web page · program packed in a document | technical | 60 |
 | XLM macro sheet | technical | 55 |
 | Confirmed prompt injection | technical | 50 |
-| Mail: executable, script or macro-enabled attachment · OneNote page with a runnable file | technical | 45 |
+| Mail: executable, script or macro-enabled attachment · OneNote page with a runnable file · administrator's script packed in a document · PDF that opens its own attachment | technical | 45 |
 | Macro: exec primitive (+8 each extra) / auto-run / dropper synergy / other suspicious call | technical | 40 / 22 / 20 / 10 |
 | Active SVG · MSI script custom action · XLL add-in | technical | 40 |
 | Mail: DMARC failure (SPF/DKIM failure without it) | technical | 35 (20) |
@@ -952,6 +953,8 @@ hybrid-ransomware-detector/
 │   ├── web_content.py           # HTML smuggling, SVG, phishing forms
 │   ├── script_analysis.py       # JS / VBS / HTA / PS1 / BAT, layered deobfuscation
 │   ├── embedded_content.py      # OneNote / CHM / MSI / XLL / password-protected Office
+│   ├── document_objects.py      # what is packed in Office, RTF and PDF documents; exploit objects
+│   ├── pdf_objects.py, rtf_objects.py, ole_objects.py  # attachments and actions of a PDF; readers for RTF and OLE objects
 │   ├── elf_analysis.py, qr_scanner.py, macos_packages.py
 │   ├── emulation.py             # optional box-js JavaScript emulation
 │   ├── ole_limits.py            # never reads an OLE stream past the size of its file

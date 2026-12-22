@@ -6,6 +6,27 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (2026-12-22, detection: what documents carry and do, CR-42 to CR-45)
+
+- A file packed in a Word, Excel, PowerPoint or RTF document, or attached to a PDF, is
+  taken out and scanned like an attachment. Before, only the text around it was read: a
+  Word file with a program behind a PDF icon was `Clean`.
+- A program in a document is `High` by itself (60 points, `document_program`); a script
+  that administrators use is `Medium` (45, `document_script`), unless the icon shows
+  another type. The name that runs counts, not the one under the icon, and a program is
+  known by its content under any name.
+- New (90 points, `document_exploit_object`): an Equation Editor object that holds code or
+  an equation made to overflow it, a link that starts a script or a SOAP address, and an
+  Equation object whose class name is hidden in an RTF file with spaces, braces or other
+  control words. The YARA rule for RTF files saw the plain spelling only.
+- New (70 points): a document that loads an object from a server (`document_remote_object`),
+  and a PDF that starts a program or a command (`document_command`). A PDF whose script
+  saves its attachment and opens it adds 45 (`document_opens_file`).
+- An ordinary document stays as it was: the workbook behind a chart, a packed text file, an
+  e-invoice with its XML, an equation, a PDF link to a report on the file server.
+- An RTF text named `.doc` is no longer `partial`: the macro parser refuses it because the
+  format has no macros, and that is not a gap.
+
 ### Fixed (2026-12-22, detection: deceptive file names, CR-41)
 
 - `invoice.pdf.exe`, `photo.jpg.vbs` or `statement.docx.js` alone in a folder is now `High`
