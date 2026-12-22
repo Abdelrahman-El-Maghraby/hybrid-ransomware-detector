@@ -349,13 +349,18 @@ def _prompt_guard(m: ScoringMatrix, s: Signals) -> List[Contribution]:
 
 
 def _file_name(m: ScoringMatrix, s: Signals) -> List[Contribution]:
-    """M30: the scanned file's own name, scored as an archive member's is."""
+    """M30, CR-41: the scanned file's own name, scored as an archive member's is."""
     i = s.integrity
-    if i is None or not i.rtlo_name:
-        return []
-    return [C("file_rtlo_spoof", "technical", m.W_FILE_RTLO,
-              "Right-to-left override in the file name (the shown extension is "
-              f"reversed): {i.rtlo_name}.")]
+    out: List[Contribution] = []
+    if i is not None and i.rtlo_name:
+        out.append(C("file_rtlo_spoof", "technical", m.W_FILE_RTLO,
+                     "Right-to-left override in the file name (the shown extension is "
+                     f"reversed): {i.rtlo_name}."))
+    if i is not None and i.double_extension:
+        out.append(C("file_double_extension", "technical", m.W_FILE_DOUBLE_EXT,
+                     "A document's name on a file that runs (Windows hides the last "
+                     f"extension): {i.double_extension}."))
+    return out
 
 
 def _appended_payload(m: ScoringMatrix, s: Signals) -> List[Contribution]:

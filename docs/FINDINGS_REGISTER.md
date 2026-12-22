@@ -321,3 +321,4 @@ files). Runs, tables and limits: [verification matrix](VERIFICATION_MATRIX.md), 
 | ID | Category | Short description | State |
 |---|---|---|---|
 | CR-40 | gap (missed malicious) | folder scans and the monitor chose files by extension only: shortcuts, consoles and twelve types that a layer reads were not on the list, a program under another name was passed over, and a list saved by an older version kept new types out | fixed on `feat/detection-accuracy` |
+| CR-41 | defect (missed malicious; false positive) | `invoice.pdf.exe` alone in a folder got nothing for its name; `Aspose.Pdf.dll` in an archive or a message counted as a lure | fixed on `feat/detection-accuracy` |

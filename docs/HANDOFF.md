@@ -13,9 +13,8 @@
   [register](FINDINGS_REGISTER.md), section 8; the runs are in the
   [verification matrix](VERIFICATION_MATRIX.md), section 41. After each item the same
   15,932 ordinary files are scanned again: no new alarm may appear without a reason.
-- **Done:** CR-40.
-- **Next, in this order:** a double extension on a loose file (`invoice.pdf.exe` is `Low`);
-  programs inside Office and PDF files; DDE and hidden RTF objects; script spellings and
+- **Done:** CR-40, CR-41.
+- **Next, in this order:** programs inside Office and PDF files; DDE and hidden RTF objects; script spellings and
   missing commands; shortcuts; false alarms (Microsoft's own Excel add-ins are `Critical`,
   `.js.gz` web files and some Apple PDF pictures are `Medium` or `High`, admin scripts that
   keep backups are `Critical`); settings and location files; web pages; ransom notes in

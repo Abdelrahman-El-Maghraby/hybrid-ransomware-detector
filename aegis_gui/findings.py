@@ -115,7 +115,7 @@ def _yara(d: Data) -> Answer:
 
 def _integrity(d: Data) -> Answer:
     found = any(d.get(k) for k in ("disguised_executable", "encrypted_likely", "format_mismatch",
-                                   "appended_payload", "rtlo_name"))
+                                   "appended_payload", "rtlo_name", "double_extension"))
     return found, d.get("detail") or "", [
         *map(str, d.get("notes") or []),
         f"Format {d.get('detected_format', '?')}, entropy "

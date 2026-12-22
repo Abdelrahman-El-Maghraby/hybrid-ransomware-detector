@@ -2850,3 +2850,17 @@ alarm. They are **not** a detection rate: that needs real samples in the isolate
 | Files taken from 454,057 files of `/Applications` | 41,311 | 41,891 |
 | `invoice.lnk`, `invoice.url`, `invoice.msc`, `update.dat` (a program), `worker` (an ELF file) in a scanned or watched folder | not scanned | scanned |
 | A list of types saved by 4.7, 4.8 or 4.9 without a choice | stays short for ever | gets the types added since |
+
+### CR-41: a double extension on a loose file
+
+| File in a scanned folder | Before | After |
+|---|---|---|
+| `invoice.pdf.exe`, `invoice.pdf.scr`, `video.mp4.exe`, `cv.doc.com`, `bill.pdf.pif`, `invoice.pdf`, 80 spaces, `.exe` | `Clean` 0 or `Low` 10 (the test program's malformed header) | `High` 60 |
+| `statement.docx.js`, `photo.jpg.vbs`, `report.pdf.hta`, `contract.pdf.bat`, `payslip.xlsx.cmd` | `Clean` 0 | `High` 60 |
+| `Aspose.Pdf.dll` in a ZIP or a message | lure name (60 points) | not a lure |
+| `setup-1.2.exe`, `jquery.min.js`, `page.html.js`, `report.pdf.lnk`, `www.example.com` | nothing | nothing |
+
+Names of 1,051,609 files in program, package and system folders of this Mac: the archive's
+rule matched 4 before (three .NET libraries and one Java library); now it matches 1, and
+the rule for loose files matches none. The price: a script that
+somebody named `convert.pdf.js` now reads `High` too.

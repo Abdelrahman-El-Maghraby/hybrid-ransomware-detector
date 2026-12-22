@@ -6,6 +6,16 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed (2026-12-22, detection: deceptive file names, CR-41)
+
+- `invoice.pdf.exe`, `photo.jpg.vbs` or `statement.docx.js` alone in a folder is now `High`
+  (60 points, `file_double_extension`), as it was inside an archive or a message. Many
+  spaces before the real extension do not hide it.
+- Not counted, because they are ordinary names of a loose file: a shortcut or link that
+  Windows named itself (`report.pdf.lnk`), and a developer's `page.html.js`.
+- A .NET library such as `Aspose.Pdf.dll` in an archive or a message no longer counts as a
+  double extension: a double click does not start a library.
+
 ### Changed (2026-12-22, detection: which files are scanned, CR-40)
 
 - Folder scans, the folder monitor and the background service also take Windows and

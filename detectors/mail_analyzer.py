@@ -72,8 +72,8 @@ from engine import own_temp
 from .cfb_writer import MAX_TREE_BYTES, write_cfb
 from .container_extractor import (
     EXECUTABLE_EXTENSIONS,
-    LURE_EXTENSIONS,
     RTLO,
+    double_extension,
     not_a_device,
     visible_name,
     windows_name,
@@ -694,7 +694,7 @@ class MailAnalyzer:
             sha256=hashlib.sha256(data).hexdigest(), rtlo=RTLO in base)
         if suffixes and suffixes[-1] in _RISKY_ATTACHMENT_EXTENSIONS:
             info.executable = True
-            info.double_extension = len(suffixes) >= 2 and suffixes[-2] in LURE_EXTENSIONS
+            info.double_extension = double_extension(base, _RISKY_ATTACHMENT_EXTENSIONS)
         target_dir = sandbox / f"a{len(res.attachments):04d}"
         target_dir.mkdir(parents=True, exist_ok=True)
         safe = re.sub(r"[^\w.\- ]", "_", clean)[-120:].lstrip(".") or "attachment.bin"

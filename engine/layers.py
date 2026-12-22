@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 from api import SCHEMA_VERSION
 from core.sandbox import SandboxResult
 from detectors import FUZZY_AVAILABLE
-from detectors.container_extractor import RTLO, visible_name
+from detectors.container_extractor import RTLO, double_extension, visible_name
 from detectors.elf_analysis import is_elf
 from detectors.embedded_content import sniff as embedded_sniff
 from detectors.file_integrity import IMAGE_EXTENSIONS
@@ -272,6 +272,10 @@ class IntegrityLayer(Layer):
         rtlo_name = visible_name(name) if ctx.depth == 0 and RTLO in name else ""
         if rtlo_name:
             ctx.scan_results["file_integrity"]["rtlo_name"] = rtlo_name
+        two_types = (visible_name(name) if ctx.depth == 0 and double_extension(name, loose=True)
+                     else "")                                                       # CR-41
+        if two_types:
+            ctx.scan_results["file_integrity"]["double_extension"] = two_types
         fmt = res.detected_format
         document = (fmt in DOCUMENT_FORMATS
                     or (fmt in ("zip", "ole") and ctx.path.lower().endswith(OFFICE_EXTENSIONS)))
@@ -279,7 +283,7 @@ class IntegrityLayer(Layer):
         ctx.signals.integrity = IntegritySignal(
             disguised_executable=res.disguised_executable, encrypted_likely=res.encrypted_likely,
             format_mismatch=res.format_mismatch, appended_payload=res.appended_payload,
-            detail=res.detail, rtlo_name=rtlo_name, document=document)
+            detail=res.detail, rtlo_name=rtlo_name, double_extension=two_types, document=document)
 
 
 class ElfLayer(Layer):

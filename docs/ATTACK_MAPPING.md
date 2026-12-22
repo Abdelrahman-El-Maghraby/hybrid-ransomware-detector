@@ -80,7 +80,7 @@ indicator alone proves the technique.
 | `mail_display_name_spoof`, `mail_reply_to_mismatch` | T1656 Impersonation | | main |
 | `mail_lure_subject` | T1566 | Pressure wording in the subject (semantic, capped low) | main |
 | `mail_archive_password_in_body` | T1566.001, T1027.013 | The archive password is in the mail, to get past scanners | main |
-| `mail_double_extension`, `archive_double_extension` | T1036.007 Double File Extension | | main |
+| `mail_double_extension`, `archive_double_extension`, `file_double_extension` | T1036.007 Double File Extension | | main |
 | `mail_rtlo_spoof`, `archive_rtlo_spoof`, `file_rtlo_spoof` | T1036.002 Right-to-Left Override | | main |
 | `archive_executable` | T1204.002 | Program inside an archive | main |
 | `qr_code_suspicious_url`, `qr_code_url` | T1566.002 | QR-code phishing | main |
