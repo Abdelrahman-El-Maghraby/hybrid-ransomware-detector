@@ -28,8 +28,10 @@ from detectors.prompt_guard import PromptGuard
 from detectors.qr_scanner import QRScanner
 from detectors.relationship_scanner import RelationshipScanner
 from detectors.script_analysis import ScriptAnalyzer, deobfuscate
+from detectors.shortcuts import ShortcutAnalyzer
 from detectors.web_content import WebContentAnalyzer
 from tests.helpers import make_docx, make_pdf
+from tests.lnk_builder import shortcut
 from tests.msg_builder import build_msg
 from tests.test_mail_analyzer import make_eml
 
@@ -63,6 +65,8 @@ def _seeds(tmp):
     seeds["js"] = b"var s = String.fromCharCode(104,101,108,108,111); eval(s);"
     seeds["one"] = bytes.fromhex("E4525C7B8CD8A74DAEB15378D02996D3") + b"\0" * 64 + bytes.fromhex(
         "E716E3BD65261145A4C48D4D0B7A9EAC") + struct.pack("<QIQ", 5, 0, 0) + b"hello"
+    seeds["lnk"] = shortcut("C:\\Windows\\System32\\cmd.exe", "/c echo hello", name="s", folder="C:\\",
+                            icon="C:\\a.ico", variable="%windir%\\System32\\cmd.exe")
     return seeds
 
 
@@ -186,6 +190,12 @@ def test_onenote(tmp_path, data):
 
 
 @FUZZ
+@given(data=inputs("lnk"))
+def test_shortcuts(tmp_path, data):
+    run(tmp_path, "f.lnk", data, ShortcutAnalyzer(ScriptAnalyzer()).analyze_file)
+
+
+@FUZZ
 @given(data=st.binary(max_size=4096))
 def test_cpio(data):
     try:
@@ -195,7 +205,7 @@ def test_cpio(data):
 
 
 @pytest.mark.parametrize("kind,name", [("docx", "f.docx"), ("eml", "f.eml"), ("zip", "f.zip"),
-                                       ("pdf", "f.pdf"), ("one", "f.one")])
+                                       ("pdf", "f.pdf"), ("one", "f.one"), ("lnk", "f.lnk")])
 def test_full_scanner_survives_a_mutated_sample(tmp_path, kind, name):
     import random
 

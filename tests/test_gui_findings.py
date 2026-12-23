@@ -81,6 +81,16 @@ def test_the_worst_file_in_an_archive_is_named_first(scanner, tmp_path):
     assert archive.state == F.FOUND and archive.evidence[0].startswith("setup.exe: ")
 
 
+@pytest.mark.parametrize("layer, key", [
+    ("archive", "member_results"), ("embedded", "member_results"), ("mail", "attachment_results"),
+    ("web", "payload_results")])
+def test_a_check_that_opened_a_harmful_file_found_something(layer, key):
+    """CR-54: it read "Nothing found" above a line that called the file inside High."""
+    member = {"name": "a.zip!/letter.docm", "verdict": "High", "risk_score": 60}
+    assert _one(layer, {key: [member], "detail": "1 file"}).state == F.FOUND
+    assert _one(layer, {key: [{**member, "verdict": "Clean", "risk_score": 0}], "detail": "1 file"}).state == F.CLEAN
+
+
 @pytest.mark.parametrize("layer, answer", [
     ("yara", {"available": False, "detail": "yara-python is not installed"}),
     ("pe", {"is_pe": True, "error": "PEFormatError: truncated"}),

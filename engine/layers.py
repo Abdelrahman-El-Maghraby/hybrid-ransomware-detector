@@ -37,7 +37,7 @@ from detectors.embedded_content import sniff as embedded_sniff
 from detectors.file_integrity import IMAGE_EXTENSIONS
 from detectors.pe_analysis import is_pe
 from detectors.relationship_scanner import defang
-from detectors.script_analysis import SHELL, is_script
+from detectors.script_analysis import SHELL, ScriptResult, is_script
 from detectors.signals import (
     ElfSignal,
     EmulationSignal,
@@ -52,6 +52,7 @@ from detectors.signals import (
     RelationshipSignal,
     SandboxSignal,
     ScriptSignal,
+    ShortcutSignal,
     Signals,
     VirusTotalSignal,
     YaraSignal,
@@ -78,7 +79,7 @@ class ScanContext:
     is_archive: bool = False
     is_mail: bool = False
     is_web: bool = False
-    embedded_kind: str = ""      # onenote | chm | msi | office-encrypted | xll
+    embedded_kind: str = ""      # onenote | chm | msi | shortcut | office-encrypted | xll
     _data: Optional[bytes] = None
     _data_loaded: bool = False
 
@@ -322,6 +323,11 @@ class PeLayer(Layer):
             signature_problem=res.signature_problem, unpacking_signs=res.unpacking)
 
 
+def _script_signal(res: ScriptResult) -> ScriptSignal:
+    return ScriptSignal(language=res.language, categories=res.categories, encoded=res.encoded,
+                        obfuscation=res.obfuscation)
+
+
 class ScriptLayer(Layer):
     """Script files (JS / VBS / HTA / WSF / PS1 / BAT, and shell scripts under any name):
     download, execute, recovery tampering, defence evasion, persistence and obfuscation markers."""
@@ -335,8 +341,26 @@ class ScriptLayer(Layer):
             return
         res = scanner.script_analyzer.analyze_file(ctx.path, data=ctx.data(), language="" if named else SHELL)
         ctx.scan_results["script_analysis"] = res.as_dict()
-        ctx.signals.script = ScriptSignal(language=res.language, categories=res.categories,
-                                          encoded=res.encoded, obfuscation=res.obfuscation)
+        ctx.signals.script = _script_signal(res)
+
+
+class ShortcutLayer(Layer):
+    """CR-54: Windows shortcuts under any name: what they start, and what they hide. Their
+    command line is judged like a script. Not only for files that are no archive: a shortcut
+    with an archive behind it is both."""
+    name = "shortcut"
+
+    def run(self, scanner: RansomwareScanner, ctx: ScanContext) -> None:
+        packed = ctx.depth > 0
+        res = scanner.shortcut_analyzer.analyze_file(
+            ctx.path, data=ctx.data(), name="" if packed else ctx.result["file_name"], packed=packed)
+        if res is None:
+            return
+        ctx.scan_results["shortcut"] = res.as_dict()
+        ctx.signals.shortcut = ShortcutSignal(signs=res.signs)
+        if res.script is not None:
+            ctx.scan_results["script_analysis"] = res.script.as_dict()
+            ctx.signals.script = _script_signal(res.script)
 
 
 class ContainerLayer(Layer):
@@ -636,6 +660,7 @@ def default_pipeline() -> List[Layer]:
         ElfLayer(),
         PeLayer(),
         ScriptLayer(),
+        ShortcutLayer(),
         ContainerLayer(MailHandler()),       # before the prompt guard: it reads the body
         PromptGuardLayer(),
         RelationshipLayer(),

@@ -109,7 +109,7 @@ def build(meta: dict) -> Diagram:
     signals = d.klass(20, 624, "Signals", [
         "+ local_db_hit : bool", "+ allowlisted : str", "+ scan_failed : str",
         "+ yara : Optional[YaraSignal]", "+ macro, pe, mail, llm, sandbox, ...",
-        "   19 typed signals: one per layer,",
+        "   20 typed signals: one per layer,",
         "   not hash, allowlist or local-db"], [
         "+ set(key, value)", "+ copy() : Signals", "+ changed_since(before) : Dict"],
         w=250, stereotype="detectors/signals.py (dataclass)", fill=SCORE)
@@ -125,7 +125,7 @@ def build(meta: dict) -> Diagram:
     y_pipe = scanner.side("left", 0.2)[1]
     d.edge([(scanner.left, y_pipe), (layer.right, y_pipe)], "comp", ends=(scanner, layer),
            name="pipeline")
-    d.label(between - 5, y_pipe - 12, "pipeline  22", 12, check=False)
+    d.label(between - 5, y_pipe - 12, "pipeline  23", 12, check=False)
     y_use = y_pipe + 36
     d.edge([(layer.right, y_use), (scanner.left, y_use)], "msg", ends=(layer, scanner),
            name="a layer uses the scanner's engines")
@@ -135,12 +135,12 @@ def build(meta: dict) -> Diagram:
 
     fast = ["HashLayer", "AllowlistLayer", "FuzzyHashLayer", "LocalDatabaseLayer", "MacroLayer",
             "YaraLayer", "IntegrityLayer", "ElfLayer", "PeLayer", "ScriptLayer",
-            "PromptGuardLayer", "RelationshipLayer", "QRLayer", "ContainerLayer"]
+            "ShortcutLayer", "PromptGuardLayer", "RelationshipLayer", "QRLayer", "ContainerLayer"]
     heavy = ["EmulationLayer", "MLLayer", "LLMLayer", "VirusTotalLayer", "SandboxLayer"]
     col_x, top, pitch = [306, 440, 574], 532, 30
     boxes = {}
     for i, name in enumerate(fast):
-        col, row = divmod(i, 7)
+        col, row = divmod(i, 8)
         boxes[name] = d.name_box(col_x[col], top + row * pitch, name, w=126, h=24, fill=PIPE,
                                  size=12, pad=4)
     for row, name in enumerate(heavy):
@@ -150,7 +150,7 @@ def build(meta: dict) -> Diagram:
     d.edge([(layer.cx, rail_y), layer.b()], "gen", name="layers inherit", check=False)
     d.edge([(col_x[0] - 7, rail_y), (layer.cx, rail_y)], "line", name="layers inherit",
            check=False, radius=0)
-    for col, names in ((0, fast[:7]), (1, fast[7:]), (2, heavy)):
+    for col, names in ((0, fast[:8]), (1, fast[8:]), (2, heavy)):
         tree(d, None or (0, 0), col_x[col] - 7, [boxes[n] for n in names], bus_y=rail_y,
              name="layers inherit")
     d.text(col_x[2] + 126, top + 5 * pitch + 14, "heavy = True", 12, anchor="end", fill=MUTED)
@@ -225,16 +225,16 @@ def build(meta: dict) -> Diagram:
            ["its process builds", "its own scanner"], (gap_x + 2, y_own + 20), (worker, scanner))
 
     # ---------------------------------------------------- owned parts (below)
-    d.frame(20, 1192, 724, 196, "Detection engines: one attribute each, created in "
+    d.frame(20, 1192, 724, 200, "Detection engines: one attribute each, created in "
                                 "RansomwareScanner.__init__()", "#f0f9ff", "#0369a1",
             sub="QRScanner, MLClassifier and ScriptEmulator are optional (0..1).")
     engines = ["YaraEngine", "MacroAnalyzer", "FuzzyHasher", "FileIntegrityAnalyzer",
-               "ElfAnalyzer", "PeAnalyzer", "ScriptAnalyzer", "PromptGuard",
-               "RelationshipScanner", "QRScanner", "ContainerExtractor", "MailAnalyzer",
+               "ElfAnalyzer", "PeAnalyzer", "ScriptAnalyzer", "ShortcutAnalyzer",
+               "PromptGuard", "RelationshipScanner", "QRScanner", "ContainerExtractor", "MailAnalyzer",
                "WebContentAnalyzer", "EmbeddedContentAnalyzer", "MLClassifier", "ScriptEmulator"]
     for i, name in enumerate(engines):
         row, col = divmod(i, 4)
-        d.name_box(30 + col * 177, 1246 + row * 34, name, w=172, h=26, fill=ENGINE, size=12, pad=5)
+        d.name_box(30 + col * 177, 1246 + row * 28, name, w=172, h=24, fill=ENGINE, size=12, pad=5)
 
     d.frame(760, 1192, 490, 408, "External services: llm_backend 1, sandbox 0..1, intel 0..1",
             "#fff1f2", "#be123c")
@@ -326,7 +326,7 @@ NOTES: List[str] = [
     "The callers do not scan by themselves: ScanController, FolderMonitor and MailboxScanner "
     "call scan_one() or _scan_targets() on a RansomwareScanner, and _ScanService calls "
     "scan_isolated() with the scanner it owns.",
-    "default_pipeline() builds 22 layer objects from 19 Layer subclasses: ContainerLayer is "
+    "default_pipeline() builds 23 layer objects from 20 Layer subclasses: ContainerLayer is "
     "created four times, once per handler (mail, archive, web, embedded).",
     "Layer and ContainerHandler are plain base classes whose methods raise NotImplementedError; "
     "only LLMBackend is declared abstract (ABC).",

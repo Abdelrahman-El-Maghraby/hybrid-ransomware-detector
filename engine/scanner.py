@@ -48,6 +48,7 @@ from detectors.embedded_content import EmbeddedContentAnalyzer
 from detectors.pe_analysis import PeAnalyzer
 from detectors.qr_scanner import QRScanner
 from detectors.script_analysis import ScriptAnalyzer
+from detectors.shortcuts import ShortcutAnalyzer
 from detectors.web_content import WebContentAnalyzer
 
 from .capabilities import external_services, layer_states, summary_line
@@ -239,6 +240,7 @@ class RansomwareScanner(StagedPipelineMixin, ProtectionMixin, ReportMixin, Exter
         self.elf_analyzer = ElfAnalyzer()
         self.pe_analyzer = PeAnalyzer()
         self.script_analyzer = ScriptAnalyzer()
+        self.shortcut_analyzer = ShortcutAnalyzer(self.script_analyzer)
         self.qr_scanner: Optional[QRScanner] = (
             QRScanner() if config.get("qr_scan_enabled", True) else None)
         self.ml: Optional[MLClassifier] = (

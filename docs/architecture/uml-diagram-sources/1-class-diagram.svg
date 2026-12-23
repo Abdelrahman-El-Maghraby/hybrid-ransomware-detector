@@ -8,7 +8,7 @@
 <text x="302" y="338" font-size="13" fill="#0f172a" font-weight="700">Pipeline layers</text>
 <rect x="1210" y="318" width="370" height="814" fill="#faf5ff" rx="8" stroke="#6d28d9" stroke-width="1.4"/>
 <text x="1222" y="338" font-size="13" fill="#0f172a" font-weight="700">Isolated scan</text>
-<rect x="20" y="1192" width="724" height="196" fill="#f0f9ff" rx="8" stroke="#0369a1" stroke-width="1.4"/>
+<rect x="20" y="1192" width="724" height="200" fill="#f0f9ff" rx="8" stroke="#0369a1" stroke-width="1.4"/>
 <text x="32" y="1212" font-size="13" fill="#0f172a" font-weight="700">Detection engines: one attribute each, created in RansomwareScanner.__init__()</text>
 <text x="32" y="1228.9" font-size="12" fill="#334155">QRScanner, MLClassifier and ScriptEmulator are optional (0..1).</text>
 <rect x="760" y="1192" width="490" height="408" fill="#fff1f2" rx="8" stroke="#be123c" stroke-width="1.4"/>
@@ -47,7 +47,7 @@
 <path d="M574,508 L574,497" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 <polygon points="574,484 581.5,497 566.5,497" fill="#ffffff" stroke="#0f172a" stroke-width="1.6" stroke-linejoin="round"/>
 <path d="M299,508 L574,508" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M299,508 L299,724" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M299,508 L299,754" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M299,544 L306,544" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M299,574 L306,574" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M299,604 L306,604" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -55,6 +55,7 @@
 <path d="M299,664 L306,664" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M299,694 L306,694" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M299,724 L306,724" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M299,754 L306,754" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M433,508 L433,724" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M433,544 L440,544" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M433,574 L440,574" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -220,7 +221,7 @@
 <text x="30" y="721" font-size="12.5" fill="#0f172a">+ scan_failed : str</text>
 <text x="30" y="738.5" font-size="12.5" fill="#0f172a">+ yara : Optional[YaraSignal]</text>
 <text x="30" y="756" font-size="12.5" fill="#0f172a">+ macro, pe, mail, llm, sandbox, ...</text>
-<text x="30" y="773.5" font-size="12.5" fill="#0f172a">   19 typed signals: one per layer,</text>
+<text x="30" y="773.5" font-size="12.5" fill="#0f172a">   20 typed signals: one per layer,</text>
 <text x="30" y="791" font-size="12.5" fill="#0f172a">   not hash, allowlist or local-db</text>
 <line x1="20" y1="800.5" x2="270" y2="800.5" stroke="#0f172a" stroke-width="1.2" stroke-linecap="round"/>
 <text x="30" y="818.5" font-size="12.5" fill="#0f172a">+ set(key, value)</text>
@@ -251,12 +252,14 @@
 <text x="369" y="698.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">YaraLayer</text>
 <rect x="306" y="712" width="126" height="24" fill="#dcfce7" rx="3" stroke="#0f172a" stroke-width="1.4"/>
 <text x="369" y="728.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">IntegrityLayer</text>
+<rect x="306" y="742" width="126" height="24" fill="#dcfce7" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="369" y="758.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ElfLayer</text>
 <rect x="440" y="532" width="126" height="24" fill="#dcfce7" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="503" y="548.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ElfLayer</text>
+<text x="503" y="548.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">PeLayer</text>
 <rect x="440" y="562" width="126" height="24" fill="#dcfce7" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="503" y="578.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">PeLayer</text>
+<text x="503" y="578.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ScriptLayer</text>
 <rect x="440" y="592" width="126" height="24" fill="#dcfce7" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="503" y="608.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ScriptLayer</text>
+<text x="503" y="608.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ShortcutLayer</text>
 <rect x="440" y="622" width="126" height="24" fill="#dcfce7" rx="3" stroke="#0f172a" stroke-width="1.4"/>
 <text x="503" y="638.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">PromptGuardLayer</text>
 <rect x="440" y="652" width="126" height="24" fill="#dcfce7" rx="3" stroke="#0f172a" stroke-width="1.4"/>
@@ -383,38 +386,40 @@
 <text x="1410" y="1066" font-size="12.5" fill="#0f172a">+ collect(force)</text>
 <text x="1410" y="1083.5" font-size="12.5" fill="#0f172a">+ ready()</text>
 <text x="1410" y="1101" font-size="12.5" fill="#0f172a">+ stop(sig)</text>
-<rect x="30" y="1246" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="116" y="1263.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">YaraEngine</text>
-<rect x="207" y="1246" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="293" y="1263.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">MacroAnalyzer</text>
-<rect x="384" y="1246" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="470" y="1263.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">FuzzyHasher</text>
-<rect x="561" y="1246" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="647" y="1263.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">FileIntegrityAnalyzer</text>
-<rect x="30" y="1280" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="116" y="1297.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ElfAnalyzer</text>
-<rect x="207" y="1280" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="293" y="1297.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">PeAnalyzer</text>
-<rect x="384" y="1280" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="470" y="1297.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ScriptAnalyzer</text>
-<rect x="561" y="1280" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="647" y="1297.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">PromptGuard</text>
-<rect x="30" y="1314" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="116" y="1331.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">RelationshipScanner</text>
-<rect x="207" y="1314" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="293" y="1331.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">QRScanner</text>
-<rect x="384" y="1314" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="470" y="1331.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ContainerExtractor</text>
-<rect x="561" y="1314" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="647" y="1331.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">MailAnalyzer</text>
-<rect x="30" y="1348" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="116" y="1365.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">WebContentAnalyzer</text>
-<rect x="207" y="1348" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="293" y="1365.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">EmbeddedContentAnalyzer</text>
-<rect x="384" y="1348" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="470" y="1365.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">MLClassifier</text>
-<rect x="561" y="1348" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="647" y="1365.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ScriptEmulator</text>
+<rect x="30" y="1246" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="116" y="1262.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">YaraEngine</text>
+<rect x="207" y="1246" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="293" y="1262.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">MacroAnalyzer</text>
+<rect x="384" y="1246" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="470" y="1262.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">FuzzyHasher</text>
+<rect x="561" y="1246" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="647" y="1262.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">FileIntegrityAnalyzer</text>
+<rect x="30" y="1274" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="116" y="1290.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ElfAnalyzer</text>
+<rect x="207" y="1274" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="293" y="1290.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">PeAnalyzer</text>
+<rect x="384" y="1274" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="470" y="1290.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ScriptAnalyzer</text>
+<rect x="561" y="1274" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="647" y="1290.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ShortcutAnalyzer</text>
+<rect x="30" y="1302" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="116" y="1318.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">PromptGuard</text>
+<rect x="207" y="1302" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="293" y="1318.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">RelationshipScanner</text>
+<rect x="384" y="1302" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="470" y="1318.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">QRScanner</text>
+<rect x="561" y="1302" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="647" y="1318.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ContainerExtractor</text>
+<rect x="30" y="1330" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="116" y="1346.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">MailAnalyzer</text>
+<rect x="207" y="1330" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="293" y="1346.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">WebContentAnalyzer</text>
+<rect x="384" y="1330" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="470" y="1346.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">EmbeddedContentAnalyzer</text>
+<rect x="561" y="1330" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="647" y="1346.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">MLClassifier</text>
+<rect x="30" y="1358" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="116" y="1374.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ScriptEmulator</text>
 <rect x="776" y="1232" width="270" height="89" fill="#ffffff" rx="3" stroke="#0f172a" stroke-width="1.6"/>
 <rect x="776" y="1232" width="270" height="44" fill="#ffe4e6" rx="3" stroke="#0f172a" stroke-width="1.6"/>
 <rect x="776.8" y="1270" width="268.4" height="6" fill="#ffe4e6" stroke="none"/>
@@ -532,7 +537,7 @@
 <rect x="159.1" y="584.6" width="59.7" height="18.4" rx="3" fill="#ffffff" fill-opacity="0.94" stroke="none"/>
 <text x="189" y="598.1" font-size="12" fill="#0f172a" text-anchor="middle">signals  1</text>
 <rect x="674.7" y="377.6" width="70.6" height="18.4" rx="3" fill="#ffffff" fill-opacity="0.94" stroke="none"/>
-<text x="710" y="391.1" font-size="12" fill="#0f172a" text-anchor="middle">pipeline  22</text>
+<text x="710" y="391.1" font-size="12" fill="#0f172a" text-anchor="middle">pipeline  23</text>
 <rect x="694.3" y="437.6" width="41.3" height="18.4" rx="3" fill="#ffffff" fill-opacity="0.94" stroke="none"/>
 <text x="715" y="451.1" font-size="12" fill="#0f172a" text-anchor="middle">«use»</text>
 <rect x="333.1" y="420.9" width="97.8" height="18.4" rx="3" fill="#ffffff" fill-opacity="0.94" stroke="none"/>

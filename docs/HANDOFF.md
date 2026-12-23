@@ -13,26 +13,31 @@
   [register](FINDINGS_REGISTER.md), section 8; the runs are in the
   [verification matrix](VERIFICATION_MATRIX.md), section 41. After each item the same
   15,932 ordinary files are scanned again: no new alarm may appear without a reason.
-- **Done:** CR-40 to CR-53. Draft pull request: #160. The owner got a report after CR-52 and
-  said to go on with shortcuts (CR-54, in work).
+- **Done:** CR-40 to CR-54. Draft pull request: #160. With the report on CR-54 (shortcuts) the
+  owner is asked whether #162 and then this branch are merged, before anything new is started.
 - **CR-49 to CR-51 were not planned.** They came from two tests that failed on Windows for
   `240c6c1`, both times. The live protection without administrator rights disturbed other
   programs, blamed an editor instead of the encryptor, and never copied ordinary saves for
   recovery. Measured on GitHub's Windows and Linux machines and on this Mac with a temporary
   workflow, whose branch is deleted again; the figures are in the verification matrix.
-- **Checks of `a10758c`:** the whole safe suite on this Mac 4,912 passed, 55 skipped,
-  4 deselected; on GitHub `quality` (coverage 95.13 %, the dependency audit is green again) and
-  `tests` on Windows and Linux with Python 3.9 to 3.14 passed. GitHub had no macOS machine for
-  the two macOS jobs then; the state of the last commit is on the pull request.
+- **Checks of CR-54:** the whole safe suite on this Mac 5,148 passed, 57 skipped, 4 deselected;
+  the tests with a real window 30 passed; mypy 2.5.0 clean for Linux and macOS, strict count 631
+  (baseline 643). The state on GitHub is on the pull request.
+- **CR-54 was compared with Windows itself** on GitHub's Windows Server 2022 and 2025 and
+  Windows 11, with a temporary workflow, whose branch is deleted again: 615 shortcuts of these
+  machines are `Clean`. `tests/test_shortcut_windows.py` repeats the comparison for the examples
+  on every Windows job.
+- **Two tests with a short time limit** failed on GitHub's Ubuntu with Python 3.12 for `6b5c54c`
+  (`test_shared_vt_pace.py`, `test_slow_layer_deadline.py`). They were changed with CR-54.
 - **CR-53 was not planned.** It came up while the pypdf advisory below was measured: a small PDF
   made a library write 47 MB of its content into the log of a server.
 - **CR-52** used 2,884 ordinary Windows scripts of six public collections, downloaded with the
   owner's word on 2026-12-22 and scanned as text. They are not in the repository.
-- **Next, in this order:** shortcuts; false alarms (Microsoft's own Excel add-ins are
-  `Critical`, `.js.gz` web files and some Apple PDF pictures are `Medium` or `High`); settings
-  and location files; web pages; ransom notes in other languages; encryption with ordinary
-  tools (BitLocker, RAR; `detectors/script_commands.py` has the table for it); archive types
-  that are not opened; links in PDF and Office files.
+- **Next, in this order, each after the owner's word:** false alarms (Microsoft's own Excel
+  add-ins are `Critical`, `.js.gz` web files and some Apple PDF pictures are `Medium` or `High`);
+  settings and location files; web pages; ransom notes in other languages; encryption with
+  ordinary tools (BitLocker, RAR; `detectors/script_commands.py` has the table for it); archive
+  types that are not opened; links in PDF and Office files.
 - **Dependency audit:** two findings, both dealt with in #162 (for `main`; issue #161) and merged
   into this branch. CVE-2026-137940 in Pillow 13.0.0 (ImageMath, which nothing here uses) has no
   fixed release yet: with the owner's word there is an exception until 2027-01-10
@@ -41,7 +46,8 @@
   CVE-2026-150312 in pypdf 6.21.4 was published on 2026-12-22 and does reach the program (a small
   PDF that uses much memory, held by the limit of the scan process): the lock files are at
   pypdf 7.4.2. The owner agreed to the merge of #162 before the second one was added, so the
-  merge needs a new word.
+  merge needs a new word. Its checks passed, except one macOS job that never got a machine. The
+  `.venv` on this Mac still has pypdf 6.21.4; the newer one is downloaded with the owner's word.
 - **For the part on the security of the program:** the decoy files' answer `stop_writers` stops
   every program that has a file open in the folder (on Windows also one that only reads); a burst
   of encrypted-looking files whose writer is not known raises no alert; a helper that runs `exec`
@@ -62,7 +68,8 @@ left alone, because each needs a decision or belongs to another step:
   2026-12-12 a signature that does not hold leaves two PE checks on (the
   changelog describes it).
 - `docs/security-overview/` is an edition for 4.8.0: its sources were edited after
-  its PDF was built, and it still counts 31 YARA rules in five files (33 in six).
+  its PDF was built, and it still counts 31 YARA rules in five files (33 in six). It does
+  not know the shortcut check (CR-54) either.
 - `build.py` and `tools/make_installer.py` each have `engine_version()` and write
   `SHA256SUMS`. A mistake there shows only when a release is built.
 - `RansomwareScanner.py` holds the whole command line (1,595 lines). A larger change

@@ -652,6 +652,16 @@ def _script(m: ScoringMatrix, s: Signals) -> List[Contribution]:
     return out
 
 
+def _shortcut(m: ScoringMatrix, s: Signals) -> List[Contribution]:
+    signs = s.shortcut.signs if s.shortcut else {}
+    found = sorted((one for one in signs if one in m.W_SHORTCUT), key=lambda one: -m.W_SHORTCUT[one])
+    if not found:
+        return []
+    points = m.W_SHORTCUT[found[0]] + (len(found) - 1) * m.W_SHORTCUT_EXTRA
+    return [C("shortcut_trick", "technical", points,
+              "Shortcut: " + "; ".join(signs[one][0] for one in found[:3]) + ".")]
+
+
 def _embedded(m: ScoringMatrix, s: Signals) -> List[Contribution]:
     e = s.embedded
     if e is None:
@@ -805,7 +815,7 @@ def _plugins(m: ScoringMatrix, s: Signals) -> List[Contribution]:
 SCORERS: Tuple[Scorer, ...] = (
     _local_db, _yara, _fuzzy, _macro,
     _integrity, _file_name, _prompt_guard, _appended_payload, _relationships, _archive,
-    _mail, _web, _elf, _qr, _pe, _script, _embedded, _scan_failed,
+    _mail, _web, _elf, _qr, _pe, _script, _shortcut, _embedded, _scan_failed,
     _ml, _emulation, _sandbox, _virustotal, _llm, _plugins,
 )
 

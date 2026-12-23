@@ -63,7 +63,7 @@ _CONTAINER_RESULTS = ("archive", "mail", "web", "embedded")
 # core layers that report "could not analyse" as data (an `error` field)
 _ANALYSIS_RESULTS = (("yara", "yara"), ("macro", "macro_analysis"),
                      ("relationships", "relationships"), ("qr", "qr_codes"),
-                     ("script", "script_analysis"))
+                     ("script", "script_analysis"), ("shortcut", "shortcut"))
 
 Reason = Dict[str, str]
 
@@ -313,7 +313,9 @@ def _format_gaps(ctx: ScanContext, out: List[Reason]) -> None:
     encrypted = bool((sr.get("file_integrity") or {}).get("encrypted_likely"))
     # a `._name` AppleDouble file of Finder metadata: the integrity layer read it whole
     metadata = bool((sr.get("file_integrity") or {}).get("apple_metadata"))
-    if fmt in UNSUPPORTED_FORMATS and not opened and not encrypted and not metadata:
+    # CR-54: a shortcut has its own check; without a whole header it could not run
+    shortcut = fmt == "lnk" and isinstance(sr.get("shortcut"), dict)
+    if fmt in UNSUPPORTED_FORMATS and not opened and not encrypted and not metadata and not shortcut:
         # CR-7: content judged encrypted is ciphertext; no format analysis applies
         out.append(reason(UNSUPPORTED, ctx.display, "integrity",
                           f"no type-specific analysis for {fmt} content; only the generic "

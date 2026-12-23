@@ -74,8 +74,9 @@ footer { margin: 22px 0 36px; font-size: 14px; color: #334155; }
 <ul class="facts">
 <li><b>Branch</b><code>review/production-hardening</code></li>
 <li><b>Baseline commit</b><code>e012d3f</code> <span title="e012d3fb63c573303815e5b2068238d69f1c405d">(documentation checkpoint)</span></li>
-<li><b>Code last changed in</b><code>d45715a</code> Later commits change documentation only.</li>
+<li><b>Code last changed in</b><code>d45715a</code> at the baseline.</li>
 <li><b>Drawn</b>2026-11-19, from the source files and the Graphify graph</li>
+<li><b>Added since</b>2026-12-22: the layer for Windows shortcuts, in diagrams 1, 3, 4 and 8 (CR-54). Nothing else was reviewed again.</li>
 </ul>
 <nav class="toc" aria-label="Diagrams">
 <a href="#class-diagram">1. Class diagram: what makes up the scanner?</a>
@@ -95,7 +96,7 @@ footer { margin: 22px 0 36px; font-size: 14px; color: #334155; }
 </header>
 <section class="diagram" id="class-diagram">
 <h2>1. Class diagram: what makes up the scanner?</h2>
-<p>RansomwareScanner is the facade every entry point uses. It inherits its behaviour from five mixins, owns the 22-layer pipeline, the scoring matrix and the detection engines, and hands files to _IsolatedScan, which runs them in worker processes. Hollow triangles are inheritance. Filled diamonds are composition: the owner creates the part and keeps it. Solid open arrows are references that are not owned, and dashed arrows are dependencies.</p>
+<p>RansomwareScanner is the facade every entry point uses. It inherits its behaviour from five mixins, owns the 23-layer pipeline, the scoring matrix and the detection engines, and hands files to _IsolatedScan, which runs them in worker processes. Hollow triangles are inheritance. Filled diamonds are composition: the owner creates the part and keeps it. Solid open arrows are references that are not owned, and dashed arrows are dependencies.</p>
 <div class="toolbar">
 <button type="button" data-zoom="fit" aria-pressed="false">Fit width</button>
 <button type="button" data-zoom="full" aria-pressed="false">Actual size</button>
@@ -114,7 +115,7 @@ footer { margin: 22px 0 36px; font-size: 14px; color: #334155; }
 <text x="302" y="338" font-size="13" fill="#0f172a" font-weight="700">Pipeline layers</text>
 <rect x="1210" y="318" width="370" height="814" fill="#faf5ff" rx="8" stroke="#6d28d9" stroke-width="1.4"/>
 <text x="1222" y="338" font-size="13" fill="#0f172a" font-weight="700">Isolated scan</text>
-<rect x="20" y="1192" width="724" height="196" fill="#f0f9ff" rx="8" stroke="#0369a1" stroke-width="1.4"/>
+<rect x="20" y="1192" width="724" height="200" fill="#f0f9ff" rx="8" stroke="#0369a1" stroke-width="1.4"/>
 <text x="32" y="1212" font-size="13" fill="#0f172a" font-weight="700">Detection engines: one attribute each, created in RansomwareScanner.__init__()</text>
 <text x="32" y="1228.9" font-size="12" fill="#334155">QRScanner, MLClassifier and ScriptEmulator are optional (0..1).</text>
 <rect x="760" y="1192" width="490" height="408" fill="#fff1f2" rx="8" stroke="#be123c" stroke-width="1.4"/>
@@ -153,7 +154,7 @@ footer { margin: 22px 0 36px; font-size: 14px; color: #334155; }
 <path d="M574,508 L574,497" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 <polygon points="574,484 581.5,497 566.5,497" fill="#ffffff" stroke="#0f172a" stroke-width="1.6" stroke-linejoin="round"/>
 <path d="M299,508 L574,508" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M299,508 L299,724" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M299,508 L299,754" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M299,544 L306,544" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M299,574 L306,574" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M299,604 L306,604" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -161,6 +162,7 @@ footer { margin: 22px 0 36px; font-size: 14px; color: #334155; }
 <path d="M299,664 L306,664" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M299,694 L306,694" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M299,724 L306,724" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M299,754 L306,754" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M433,508 L433,724" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M433,544 L440,544" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M433,574 L440,574" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -326,7 +328,7 @@ footer { margin: 22px 0 36px; font-size: 14px; color: #334155; }
 <text x="30" y="721" font-size="12.5" fill="#0f172a">+ scan_failed : str</text>
 <text x="30" y="738.5" font-size="12.5" fill="#0f172a">+ yara : Optional[YaraSignal]</text>
 <text x="30" y="756" font-size="12.5" fill="#0f172a">+ macro, pe, mail, llm, sandbox, ...</text>
-<text x="30" y="773.5" font-size="12.5" fill="#0f172a">   19 typed signals: one per layer,</text>
+<text x="30" y="773.5" font-size="12.5" fill="#0f172a">   20 typed signals: one per layer,</text>
 <text x="30" y="791" font-size="12.5" fill="#0f172a">   not hash, allowlist or local-db</text>
 <line x1="20" y1="800.5" x2="270" y2="800.5" stroke="#0f172a" stroke-width="1.2" stroke-linecap="round"/>
 <text x="30" y="818.5" font-size="12.5" fill="#0f172a">+ set(key, value)</text>
@@ -357,12 +359,14 @@ footer { margin: 22px 0 36px; font-size: 14px; color: #334155; }
 <text x="369" y="698.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">YaraLayer</text>
 <rect x="306" y="712" width="126" height="24" fill="#dcfce7" rx="3" stroke="#0f172a" stroke-width="1.4"/>
 <text x="369" y="728.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">IntegrityLayer</text>
+<rect x="306" y="742" width="126" height="24" fill="#dcfce7" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="369" y="758.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ElfLayer</text>
 <rect x="440" y="532" width="126" height="24" fill="#dcfce7" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="503" y="548.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ElfLayer</text>
+<text x="503" y="548.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">PeLayer</text>
 <rect x="440" y="562" width="126" height="24" fill="#dcfce7" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="503" y="578.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">PeLayer</text>
+<text x="503" y="578.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ScriptLayer</text>
 <rect x="440" y="592" width="126" height="24" fill="#dcfce7" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="503" y="608.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ScriptLayer</text>
+<text x="503" y="608.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ShortcutLayer</text>
 <rect x="440" y="622" width="126" height="24" fill="#dcfce7" rx="3" stroke="#0f172a" stroke-width="1.4"/>
 <text x="503" y="638.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">PromptGuardLayer</text>
 <rect x="440" y="652" width="126" height="24" fill="#dcfce7" rx="3" stroke="#0f172a" stroke-width="1.4"/>
@@ -489,38 +493,40 @@ footer { margin: 22px 0 36px; font-size: 14px; color: #334155; }
 <text x="1410" y="1066" font-size="12.5" fill="#0f172a">+ collect(force)</text>
 <text x="1410" y="1083.5" font-size="12.5" fill="#0f172a">+ ready()</text>
 <text x="1410" y="1101" font-size="12.5" fill="#0f172a">+ stop(sig)</text>
-<rect x="30" y="1246" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="116" y="1263.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">YaraEngine</text>
-<rect x="207" y="1246" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="293" y="1263.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">MacroAnalyzer</text>
-<rect x="384" y="1246" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="470" y="1263.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">FuzzyHasher</text>
-<rect x="561" y="1246" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="647" y="1263.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">FileIntegrityAnalyzer</text>
-<rect x="30" y="1280" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="116" y="1297.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ElfAnalyzer</text>
-<rect x="207" y="1280" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="293" y="1297.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">PeAnalyzer</text>
-<rect x="384" y="1280" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="470" y="1297.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ScriptAnalyzer</text>
-<rect x="561" y="1280" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="647" y="1297.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">PromptGuard</text>
-<rect x="30" y="1314" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="116" y="1331.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">RelationshipScanner</text>
-<rect x="207" y="1314" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="293" y="1331.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">QRScanner</text>
-<rect x="384" y="1314" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="470" y="1331.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ContainerExtractor</text>
-<rect x="561" y="1314" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="647" y="1331.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">MailAnalyzer</text>
-<rect x="30" y="1348" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="116" y="1365.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">WebContentAnalyzer</text>
-<rect x="207" y="1348" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="293" y="1365.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">EmbeddedContentAnalyzer</text>
-<rect x="384" y="1348" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="470" y="1365.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">MLClassifier</text>
-<rect x="561" y="1348" width="172" height="26" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
-<text x="647" y="1365.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ScriptEmulator</text>
+<rect x="30" y="1246" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="116" y="1262.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">YaraEngine</text>
+<rect x="207" y="1246" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="293" y="1262.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">MacroAnalyzer</text>
+<rect x="384" y="1246" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="470" y="1262.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">FuzzyHasher</text>
+<rect x="561" y="1246" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="647" y="1262.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">FileIntegrityAnalyzer</text>
+<rect x="30" y="1274" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="116" y="1290.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ElfAnalyzer</text>
+<rect x="207" y="1274" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="293" y="1290.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">PeAnalyzer</text>
+<rect x="384" y="1274" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="470" y="1290.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ScriptAnalyzer</text>
+<rect x="561" y="1274" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="647" y="1290.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ShortcutAnalyzer</text>
+<rect x="30" y="1302" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="116" y="1318.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">PromptGuard</text>
+<rect x="207" y="1302" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="293" y="1318.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">RelationshipScanner</text>
+<rect x="384" y="1302" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="470" y="1318.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">QRScanner</text>
+<rect x="561" y="1302" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="647" y="1318.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ContainerExtractor</text>
+<rect x="30" y="1330" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="116" y="1346.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">MailAnalyzer</text>
+<rect x="207" y="1330" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="293" y="1346.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">WebContentAnalyzer</text>
+<rect x="384" y="1330" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="470" y="1346.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">EmbeddedContentAnalyzer</text>
+<rect x="561" y="1330" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="647" y="1346.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">MLClassifier</text>
+<rect x="30" y="1358" width="172" height="24" fill="#e0f2fe" rx="3" stroke="#0f172a" stroke-width="1.4"/>
+<text x="116" y="1374.3" font-size="12" fill="#0f172a" font-weight="700" text-anchor="middle">ScriptEmulator</text>
 <rect x="776" y="1232" width="270" height="89" fill="#ffffff" rx="3" stroke="#0f172a" stroke-width="1.6"/>
 <rect x="776" y="1232" width="270" height="44" fill="#ffe4e6" rx="3" stroke="#0f172a" stroke-width="1.6"/>
 <rect x="776.8" y="1270" width="268.4" height="6" fill="#ffe4e6" stroke="none"/>
@@ -638,7 +644,7 @@ footer { margin: 22px 0 36px; font-size: 14px; color: #334155; }
 <rect x="159.1" y="584.6" width="59.7" height="18.4" rx="3" fill="#ffffff" fill-opacity="0.94" stroke="none"/>
 <text x="189" y="598.1" font-size="12" fill="#0f172a" text-anchor="middle">signals  1</text>
 <rect x="674.7" y="377.6" width="70.6" height="18.4" rx="3" fill="#ffffff" fill-opacity="0.94" stroke="none"/>
-<text x="710" y="391.1" font-size="12" fill="#0f172a" text-anchor="middle">pipeline  22</text>
+<text x="710" y="391.1" font-size="12" fill="#0f172a" text-anchor="middle">pipeline  23</text>
 <rect x="694.3" y="437.6" width="41.3" height="18.4" rx="3" fill="#ffffff" fill-opacity="0.94" stroke="none"/>
 <text x="715" y="451.1" font-size="12" fill="#0f172a" text-anchor="middle">«use»</text>
 <rect x="333.1" y="420.9" width="97.8" height="18.4" rx="3" fill="#ffffff" fill-opacity="0.94" stroke="none"/>
@@ -688,7 +694,7 @@ footer { margin: 22px 0 36px; font-size: 14px; color: #334155; }
 <li>RansomwareScanner inherits from the five mixins in this order: StagedPipelineMixin, ProtectionMixin, ReportMixin, ExternalLookupsMixin, TextExtractionMixin (engine/scanner.py).</li>
 <li>A layer never calls another layer. Layer.run(scanner, ctx) reaches its engine through the scanner (YaraLayer calls scanner.yara_engine) and writes its result and its typed signal into the ScanContext (engine/layers.py).</li>
 <li>The callers do not scan by themselves: ScanController, FolderMonitor and MailboxScanner call scan_one() or _scan_targets() on a RansomwareScanner, and _ScanService calls scan_isolated() with the scanner it owns.</li>
-<li>default_pipeline() builds 22 layer objects from 19 Layer subclasses: ContainerLayer is created four times, once per handler (mail, archive, web, embedded).</li>
+<li>default_pipeline() builds 23 layer objects from 20 Layer subclasses: ContainerLayer is created four times, once per handler (mail, archive, web, embedded).</li>
 <li>Layer and ContainerHandler are plain base classes whose methods raise NotImplementedError; only LLMBackend is declared abstract (ABC).</li>
 <li>The six *_listener attributes are callbacks that _worker_main() sets inside a worker process; they send the pipe messages shown in the activity diagram.</li>
 <li>Each _Worker starts a child process that builds its own RansomwareScanner; _IsolatedScan keeps the caller&#x27;s scanner only to build failure results and to call on_result().</li>
@@ -809,7 +815,7 @@ def build(meta: dict) -&gt; Diagram:
     signals = d.klass(20, 624, &quot;Signals&quot;, [
         &quot;+ local_db_hit : bool&quot;, &quot;+ allowlisted : str&quot;, &quot;+ scan_failed : str&quot;,
         &quot;+ yara : Optional[YaraSignal]&quot;, &quot;+ macro, pe, mail, llm, sandbox, ...&quot;,
-        &quot;   19 typed signals: one per layer,&quot;,
+        &quot;   20 typed signals: one per layer,&quot;,
         &quot;   not hash, allowlist or local-db&quot;], [
         &quot;+ set(key, value)&quot;, &quot;+ copy() : Signals&quot;, &quot;+ changed_since(before) : Dict&quot;],
         w=250, stereotype=&quot;detectors/signals.py (dataclass)&quot;, fill=SCORE)
@@ -825,7 +831,7 @@ def build(meta: dict) -&gt; Diagram:
     y_pipe = scanner.side(&quot;left&quot;, 0.2)[1]
     d.edge([(scanner.left, y_pipe), (layer.right, y_pipe)], &quot;comp&quot;, ends=(scanner, layer),
            name=&quot;pipeline&quot;)
-    d.label(between - 5, y_pipe - 12, &quot;pipeline  22&quot;, 12, check=False)
+    d.label(between - 5, y_pipe - 12, &quot;pipeline  23&quot;, 12, check=False)
     y_use = y_pipe + 36
     d.edge([(layer.right, y_use), (scanner.left, y_use)], &quot;msg&quot;, ends=(layer, scanner),
            name=&quot;a layer uses the scanner&#x27;s engines&quot;)
@@ -835,12 +841,12 @@ def build(meta: dict) -&gt; Diagram:
 
     fast = [&quot;HashLayer&quot;, &quot;AllowlistLayer&quot;, &quot;FuzzyHashLayer&quot;, &quot;LocalDatabaseLayer&quot;, &quot;MacroLayer&quot;,
             &quot;YaraLayer&quot;, &quot;IntegrityLayer&quot;, &quot;ElfLayer&quot;, &quot;PeLayer&quot;, &quot;ScriptLayer&quot;,
-            &quot;PromptGuardLayer&quot;, &quot;RelationshipLayer&quot;, &quot;QRLayer&quot;, &quot;ContainerLayer&quot;]
+            &quot;ShortcutLayer&quot;, &quot;PromptGuardLayer&quot;, &quot;RelationshipLayer&quot;, &quot;QRLayer&quot;, &quot;ContainerLayer&quot;]
     heavy = [&quot;EmulationLayer&quot;, &quot;MLLayer&quot;, &quot;LLMLayer&quot;, &quot;VirusTotalLayer&quot;, &quot;SandboxLayer&quot;]
     col_x, top, pitch = [306, 440, 574], 532, 30
     boxes = {}
     for i, name in enumerate(fast):
-        col, row = divmod(i, 7)
+        col, row = divmod(i, 8)
         boxes[name] = d.name_box(col_x[col], top + row * pitch, name, w=126, h=24, fill=PIPE,
                                  size=12, pad=4)
     for row, name in enumerate(heavy):
@@ -850,7 +856,7 @@ def build(meta: dict) -&gt; Diagram:
     d.edge([(layer.cx, rail_y), layer.b()], &quot;gen&quot;, name=&quot;layers inherit&quot;, check=False)
     d.edge([(col_x[0] - 7, rail_y), (layer.cx, rail_y)], &quot;line&quot;, name=&quot;layers inherit&quot;,
            check=False, radius=0)
-    for col, names in ((0, fast[:7]), (1, fast[7:]), (2, heavy)):
+    for col, names in ((0, fast[:8]), (1, fast[8:]), (2, heavy)):
         tree(d, None or (0, 0), col_x[col] - 7, [boxes[n] for n in names], bus_y=rail_y,
              name=&quot;layers inherit&quot;)
     d.text(col_x[2] + 126, top + 5 * pitch + 14, &quot;heavy = True&quot;, 12, anchor=&quot;end&quot;, fill=MUTED)
@@ -925,16 +931,16 @@ def build(meta: dict) -&gt; Diagram:
            [&quot;its process builds&quot;, &quot;its own scanner&quot;], (gap_x + 2, y_own + 20), (worker, scanner))
 
     # ---------------------------------------------------- owned parts (below)
-    d.frame(20, 1192, 724, 196, &quot;Detection engines: one attribute each, created in &quot;
+    d.frame(20, 1192, 724, 200, &quot;Detection engines: one attribute each, created in &quot;
                                 &quot;RansomwareScanner.__init__()&quot;, &quot;#f0f9ff&quot;, &quot;#0369a1&quot;,
             sub=&quot;QRScanner, MLClassifier and ScriptEmulator are optional (0..1).&quot;)
     engines = [&quot;YaraEngine&quot;, &quot;MacroAnalyzer&quot;, &quot;FuzzyHasher&quot;, &quot;FileIntegrityAnalyzer&quot;,
-               &quot;ElfAnalyzer&quot;, &quot;PeAnalyzer&quot;, &quot;ScriptAnalyzer&quot;, &quot;PromptGuard&quot;,
-               &quot;RelationshipScanner&quot;, &quot;QRScanner&quot;, &quot;ContainerExtractor&quot;, &quot;MailAnalyzer&quot;,
+               &quot;ElfAnalyzer&quot;, &quot;PeAnalyzer&quot;, &quot;ScriptAnalyzer&quot;, &quot;ShortcutAnalyzer&quot;,
+               &quot;PromptGuard&quot;, &quot;RelationshipScanner&quot;, &quot;QRScanner&quot;, &quot;ContainerExtractor&quot;, &quot;MailAnalyzer&quot;,
                &quot;WebContentAnalyzer&quot;, &quot;EmbeddedContentAnalyzer&quot;, &quot;MLClassifier&quot;, &quot;ScriptEmulator&quot;]
     for i, name in enumerate(engines):
         row, col = divmod(i, 4)
-        d.name_box(30 + col * 177, 1246 + row * 34, name, w=172, h=26, fill=ENGINE, size=12, pad=5)
+        d.name_box(30 + col * 177, 1246 + row * 28, name, w=172, h=24, fill=ENGINE, size=12, pad=5)
 
     d.frame(760, 1192, 490, 408, &quot;External services: llm_backend 1, sandbox 0..1, intel 0..1&quot;,
             &quot;#fff1f2&quot;, &quot;#be123c&quot;)
@@ -1026,7 +1032,7 @@ NOTES: List[str] = [
     &quot;The callers do not scan by themselves: ScanController, FolderMonitor and MailboxScanner &quot;
     &quot;call scan_one() or _scan_targets() on a RansomwareScanner, and _ScanService calls &quot;
     &quot;scan_isolated() with the scanner it owns.&quot;,
-    &quot;default_pipeline() builds 22 layer objects from 19 Layer subclasses: ContainerLayer is &quot;
+    &quot;default_pipeline() builds 23 layer objects from 20 Layer subclasses: ContainerLayer is &quot;
     &quot;created four times, once per handler (mail, archive, web, embedded).&quot;,
     &quot;Layer and ContainerHandler are plain base classes whose methods raise NotImplementedError; &quot;
     &quot;only LLMBackend is declared abstract (ABC).&quot;,
@@ -1645,7 +1651,7 @@ NOTES: List[str] = [
 <rect x="930" y="575" width="400" height="135" fill="#f0fdf4" rx="10" stroke="#0f172a" stroke-width="1.5"/>
 <text x="1130" y="597.9" font-size="13.5" fill="#0f172a" font-weight="700" text-anchor="middle">Fast layers, in pipeline order (_run_layer)</text>
 <text x="1130" y="614.7" font-size="12.5" fill="#0f172a" text-anchor="middle">hashes, allowlist, fuzzy, local-db, macro, yara, integrity, elf, pe,</text>
-<text x="1130" y="631.2" font-size="12.5" fill="#0f172a" text-anchor="middle">script, mail, prompt-guard, relationships, qr, archive, web,</text>
+<text x="1130" y="631.2" font-size="12.5" fill="#0f172a" text-anchor="middle">script, shortcut, mail, prompt-guard, relationships, qr, archive, web,</text>
 <text x="1130" y="647.7" font-size="12.5" fill="#0f172a" text-anchor="middle">embedded.</text>
 <text x="1130" y="664.2" font-size="12.5" fill="#0f172a" text-anchor="middle">Container members go through the same pipeline at depth + 1. A</text>
 <text x="1130" y="680.7" font-size="12.5" fill="#0f172a" text-anchor="middle">layer that raises is recorded in layer_errors and the scan goes on</text>
@@ -1970,7 +1976,7 @@ def build(meta: dict) -&gt; Diagram:
                   &quot;ScanContext.&quot;, h=84, fill=WORKER, name=&quot;serve&quot;)
     d.edge([b2.r(), c1.l()], &quot;msg&quot;, &quot;path&quot;, ((b2.right + c1.left) / 2, b2.cy - 12), (b2, c1))
     c2 = d.titled(cx, c1.bottom + 36, cw, &quot;Fast layers, in pipeline order (_run_layer)&quot;,
-                  [&quot;hashes, allowlist, fuzzy, local-db, macro, yara, integrity, elf, pe, script, &quot;
+                  [&quot;hashes, allowlist, fuzzy, local-db, macro, yara, integrity, elf, pe, script, shortcut, &quot;
                    &quot;mail, prompt-guard, relationships, qr, archive, web, embedded.&quot;,
                    &quot;Container members go through the same pipeline at depth + 1. A layer that &quot;
                    &quot;raises is recorded in layer_errors and the scan goes on (partial).&quot;],
@@ -2470,6 +2476,9 @@ NOTES: List[str] = [
 <ellipse cx="325" cy="1013.5" rx="2.2" ry="2.2" fill="#0f172a" stroke="#0f172a" stroke-width="1"/>
 <text x="334" y="1018" font-size="12.5" fill="#0f172a" font-weight="700">script</text>
 <text x="372.7" y="1018" font-size="12.5" fill="#0f172a">JS, VBS, PS1, BAT ...</text>
+<ellipse cx="325" cy="1033.5" rx="2.2" ry="2.2" fill="#0f172a" stroke="#0f172a" stroke-width="1"/>
+<text x="334" y="1038" font-size="12.5" fill="#0f172a" font-weight="700">shortcut</text>
+<text x="389" y="1038" font-size="12.5" fill="#0f172a">what a .lnk starts</text>
 <rect x="580" y="862" width="290" height="190" fill="#f0fdf4" rx="8" stroke="#0f172a" stroke-width="1.5"/>
 <text x="725" y="884" font-size="13.5" fill="#0f172a" font-weight="700" text-anchor="middle">Open containers and documents</text>
 <line x1="590" y1="894" x2="860" y2="894" stroke="#64748b" stroke-width="1" stroke-linecap="round"/>
@@ -2887,7 +2896,8 @@ def build(meta: dict) -&gt; Diagram:
     s2 = stage(d, 310, top, 240, height, &quot;Inspect structure and code&quot;, [
         (&quot;macro&quot;, &quot;VBA / XLM macros&quot;), (&quot;yara&quot;, &quot;rule matches&quot;),
         (&quot;integrity&quot;, &quot;format vs extension&quot;), (&quot;elf&quot;, &quot;Linux programs&quot;),
-        (&quot;pe&quot;, &quot;Windows programs&quot;), (&quot;script&quot;, &quot;JS, VBS, PS1, BAT ...&quot;)])
+        (&quot;pe&quot;, &quot;Windows programs&quot;), (&quot;script&quot;, &quot;JS, VBS, PS1, BAT ...&quot;),
+        (&quot;shortcut&quot;, &quot;what a .lnk starts&quot;)])
     s3 = stage(d, 580, top, 290, height, &quot;Open containers and documents&quot;, [
         (&quot;mail&quot;, &quot;e-mail and attachments&quot;), (&quot;prompt-guard&quot;, &quot;hidden text, injection&quot;),
         (&quot;relationships&quot;, &quot;Office external links&quot;), (&quot;qr&quot;, &quot;QR codes and their links&quot;),
@@ -4211,7 +4221,7 @@ NOTES: List[str] = [
 <g id="d8-frame">
 <rect x="24" y="92" width="420" height="656" fill="#f8fafc" rx="8" stroke="#475569" stroke-width="1.4"/>
 <text x="36" y="112" font-size="13" fill="#0f172a" font-weight="700">scan_file(): the coordinator</text>
-<text x="36" y="128.9" font-size="12" fill="#334155">runs the 22 layers in order</text>
+<text x="36" y="128.9" font-size="12" fill="#334155">runs the 23 layers in order</text>
 <rect x="1040" y="92" width="536" height="656" fill="#f8fafc" rx="8" stroke="#475569" stroke-width="1.4"/>
 <text x="1052" y="112" font-size="13" fill="#0f172a" font-weight="700">_assemble(ctx): once, at the end</text>
 <text x="1052" y="128.9" font-size="12" fill="#334155">no logging, no side effects</text>
@@ -4261,7 +4271,7 @@ NOTES: List[str] = [
 <rect x="44" y="266" width="380" height="69" fill="#eff6ff" rx="10" stroke="#0f172a" stroke-width="1.5"/>
 <text x="234" y="288.9" font-size="13.5" fill="#0f172a" font-weight="700" text-anchor="middle">2 Structure</text>
 <text x="234" y="305.7" font-size="12.5" fill="#0f172a" text-anchor="middle">macro, yara, integrity,</text>
-<text x="234" y="322.2" font-size="12.5" fill="#0f172a" text-anchor="middle">elf, pe, script -&gt; one signal each</text>
+<text x="234" y="322.2" font-size="12.5" fill="#0f172a" text-anchor="middle">elf, pe, script, shortcut -&gt; one signal each</text>
 <rect x="44" y="349" width="380" height="69" fill="#eff6ff" rx="10" stroke="#0f172a" stroke-width="1.5"/>
 <text x="234" y="371.9" font-size="13.5" fill="#0f172a" font-weight="700" text-anchor="middle">3 Mail container</text>
 <text x="234" y="388.7" font-size="12.5" fill="#0f172a" text-anchor="middle">mail: opens the message, scans each</text>
@@ -4298,7 +4308,7 @@ NOTES: List[str] = [
 <rect x="560.8" y="414" width="398.4" height="6" fill="#dcfce7" stroke="none"/>
 <line x1="560" y1="420" x2="960" y2="420" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round"/>
 <text x="760" y="410" font-size="14" fill="#0f172a" font-weight="700" text-anchor="middle">Signals</text>
-<text x="570" y="438" font-size="12.5" fill="#0f172a">19 typed signals (FuzzySignal ... EmulationSignal)</text>
+<text x="570" y="438" font-size="12.5" fill="#0f172a">20 typed signals (FuzzySignal ... EmulationSignal)</text>
 <text x="570" y="455.5" font-size="12.5" fill="#0f172a">flags: allowlisted, local_db_hit, scan_failed</text>
 <text x="570" y="473" font-size="12.5" fill="#0f172a">container signals carry .worst (WorstMember)</text>
 <text x="570" y="490.5" font-size="12.5" fill="#0f172a">extra: signals of third-party layers</text>
@@ -4396,11 +4406,11 @@ def build(meta: dict) -&gt; object:
     d.title_block()
 
     # ------------------------------------------------ the pipeline (left)
-    d.frame(24, 92, 420, 656, &quot;scan_file(): the coordinator&quot;, sub=&quot;runs the 22 layers in order&quot;)
+    d.frame(24, 92, 420, 656, &quot;scan_file(): the coordinator&quot;, sub=&quot;runs the 23 layers in order&quot;)
     groups = [
         (&quot;1  Identity&quot;, [&quot;hashes  -&gt;  md5, sha256&quot;, &quot;allowlist  -&gt;  flag allowlisted&quot;,
                          &quot;fuzzy  -&gt;  FuzzySignal&quot;, &quot;local-db  -&gt;  flag local_db_hit&quot;]),
-        (&quot;2  Structure&quot;, [&quot;macro, yara, integrity,&quot;, &quot;elf, pe, script  -&gt;  one signal each&quot;]),
+        (&quot;2  Structure&quot;, [&quot;macro, yara, integrity,&quot;, &quot;elf, pe, script, shortcut  -&gt;  one signal each&quot;]),
         (&quot;3  Mail container&quot;, [&quot;mail: opens the message, scans each&quot;, &quot;attachment, keeps the body as text&quot;]),
         (&quot;4  Content&quot;, [&quot;prompt-guard: extracts text + strings once&quot;, &quot;relationships, qr&quot;]),
         (&quot;5  Containers&quot;, [&quot;archive, web, embedded: members go back&quot;, &quot;through scan_file at depth + 1&quot;]),
@@ -4432,7 +4442,7 @@ def build(meta: dict) -&gt; object:
         &quot;layer_log, member_reasons, member_shared&quot;,
     ], [], w=400, fill=CTX)
     sig = d.klass(560, ctx.bottom + 60, &quot;Signals&quot;, [
-        &quot;19 typed signals (FuzzySignal ... EmulationSignal)&quot;,
+        &quot;20 typed signals (FuzzySignal ... EmulationSignal)&quot;,
         &quot;flags: allowlisted, local_db_hit, scan_failed&quot;,
         &quot;container signals carry .worst (WorstMember)&quot;,
         &quot;extra: signals of third-party layers&quot;,

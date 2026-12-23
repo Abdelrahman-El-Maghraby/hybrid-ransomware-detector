@@ -6,7 +6,7 @@
 # Change a weight here, run the test suite and the regression corpus, and bump
 # `version` - reports record which registry version scored a file.
 
-version: "2026.12.22-4"
+version: "2026.12.22-5"
 
 caps:            # each category's total is capped, then the total is clamped to max_raw
   technical: 100.0
@@ -122,6 +122,16 @@ weights:         # points when an indicator fires fully
   W_SCRIPT_BEHAVIOUR_EXTRA: 8.0   # each additional category
   W_SCRIPT_ENCODED: 30.0   # Script Encoder output (.vbe / .jse): hides the source
   W_SCRIPT_OBFUSCATION: 20.0   # two or more obfuscation markers, or a command hidden in pieces
+  W_SHORTCUT:   # CR-54: tricks of a Windows shortcut (detectors/shortcuts.py); its command counts as a script
+    hidden_payload: 65.0   # its command reads data that the shortcut itself carries
+    remote: 65.0           # a program on a stranger's server, or an icon that makes Windows sign in there
+    deceives: 60.0         # the name, the icon or the properties show something else than it starts
+    odd_place: 60.0        # starts or loads a file in a folder where no program belongs
+    carries_data: 45.0     # carries data that belongs to no shortcut
+    came_along: 25.0       # starts a program or a script from the same archive or disk image
+    remote_folder: 20.0    # opens a folder on a stranger's server
+    script_beside: 15.0    # starts a script in its own folder, as portable programs do, too
+  W_SHORTCUT_EXTRA: 8.0   # each additional sign
   W_ONENOTE_RISKY: 45.0   # OneNote page carrying a script / program / shortcut
   W_DOCUMENT_PROGRAM: 60.0   # a program packed in an Office, RTF or PDF document
   W_DOCUMENT_SCRIPT: 45.0   # a script for an administrator packed in one (manuals carry them)
@@ -220,6 +230,7 @@ indicators:      # name -> category, the weight it uses, label in the app
   script_behaviour: {category: technical, label: "script downloads / runs code"}
   script_encoded: {category: technical, weight: W_SCRIPT_ENCODED, label: "encoded script"}
   script_obfuscation: {category: technical, weight: W_SCRIPT_OBFUSCATION, label: "obfuscated script"}
+  shortcut_trick: {category: technical, label: "shortcut that hides what it starts"}
   html_smuggling: {category: technical, weight: W_HTML_SMUGGLING, label: "HTML smuggling"}
   web_download_construct: {category: technical, weight: W_WEB_DOWNLOAD_CONSTRUCT, label: "page builds a download"}
   web_embedded_payload: {category: technical, weight: W_WEB_PAYLOAD, label: "file hidden in page"}

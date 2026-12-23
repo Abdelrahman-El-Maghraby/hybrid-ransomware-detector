@@ -1,7 +1,7 @@
 """33.4: a test for each public YARA rule that no test named. For each rule,
 an inert synthetic input that has every part of its condition matches, and a
-near miss without one part does not. The rules are unchanged; these pin their
-current thresholds (benign-corpus questions are owner items M29, M32, S-Y1-4).
+near miss without one part does not. These pin the current thresholds
+(benign-corpus questions are owner items M29, M32, S-Y1-4).
 Domains are reserved (.invalid); nothing here runs."""
 
 from pathlib import Path
@@ -43,8 +43,8 @@ CASES = {
         f"Files encrypted. Install Tor Browser, open {ONION}, quote your ID to decrypt.".encode(),
         f"Files encrypted. Open {ONION}, quote your ID to decrypt.".encode()),  # no Tor mention
     "LNK_Shortcut_Runs_Script_Host": (
-        LNK_HEADER + "powershell -w hidden".encode("utf-16le"),
-        b"\x00" * 76 + "powershell -w hidden".encode("utf-16le")),        # no shell link header
+        LNK_HEADER + "powershell -w hidden iex $a".encode("utf-16le"),
+        LNK_HEADER + "powershell -w hidden -File a.ps1".encode("utf-16le")),   # CR-54: an administrator's
     "HTA_Application_With_Script_Execution": (
         b'<hta:application id="a"/><script>new ActiveXObject("WScript.Shell").Run("x")</script>',
         b'<html><script>new ActiveXObject("WScript.Shell").Run("x")</script></html>'),

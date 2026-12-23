@@ -57,7 +57,7 @@ def generate(group, destination):
         seeds["pkg"] = build_pkg(root / "safe.pkg", payload=[
             ("./readme.txt", b"hello", 0o100644)]).read_bytes()
     kinds = (["zip", "docx", "docx", "pdf", "eml", "msg", "html", "js",
-              "elf", "one", "bin", "dmg", "pkg"] if group == "parsers" else
+              "elf", "one", "bin", "dmg", "pkg", "lnk"] if group == "parsers" else
              ["docx", "pdf", "docx", "ole", "ole", "docx", "pdf", "docx",
               "rtf", "bin", "bin", "bin"])
     _write(destination, kinds, seeds)

@@ -341,6 +341,7 @@ CHECK_NAMES = {
     "local-db": "Known malware list", "fuzzy": "Files like known malware",
     "macro": "Office macros", "yara": "YARA rules", "integrity": "Disguised or encrypted files",
     "elf": "Linux programs", "pe": "Windows programs", "script": "Scripts",
+    "shortcut": "Shortcuts",
     "mail": "E-mail senders, links and attachments",
     "prompt-guard": "Hidden text and orders to an AI", "relationships": "Links in Office files",
     "qr": "QR codes", "archive": "Files inside archives", "web": "Web pages",

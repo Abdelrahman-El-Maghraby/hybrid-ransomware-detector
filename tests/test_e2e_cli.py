@@ -45,12 +45,12 @@ def test_version_and_capabilities(tmp_path):
     caps = json.loads(run.stdout)
     assert caps["engine_version"] == VERSION and caps["profile"] == "standard"
     layers = caps["layers"]
-    assert len(layers) == 22
+    assert len(layers) == 23
     # No key, URL or LLM is configured, so the outside services are off, each with
     # its reason; the local layers that need nothing outside are up.
     for name in ("llm", "virustotal", "sandbox"):
         assert layers[name]["state"] != "up" and layers[name]["detail"], (name, layers[name])
-    for name in ("hashes", "allowlist", "yara", "integrity", "pe", "script", "mail", "archive"):
+    for name in ("hashes", "allowlist", "yara", "integrity", "pe", "script", "shortcut", "mail", "archive"):
         assert layers[name]["state"] == "up", (name, layers[name])
 
 

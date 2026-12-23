@@ -78,7 +78,7 @@ def build(meta: dict) -> Diagram:
                   "ScanContext.", h=84, fill=WORKER, name="serve")
     d.edge([b2.r(), c1.l()], "msg", "path", ((b2.right + c1.left) / 2, b2.cy - 12), (b2, c1))
     c2 = d.titled(cx, c1.bottom + 36, cw, "Fast layers, in pipeline order (_run_layer)",
-                  ["hashes, allowlist, fuzzy, local-db, macro, yara, integrity, elf, pe, script, "
+                  ["hashes, allowlist, fuzzy, local-db, macro, yara, integrity, elf, pe, script, shortcut, "
                    "mail, prompt-guard, relationships, qr, archive, web, embedded.",
                    "Container members go through the same pipeline at depth + 1. A layer that "
                    "raises is recorded in layer_errors and the scan goes on (partial)."],

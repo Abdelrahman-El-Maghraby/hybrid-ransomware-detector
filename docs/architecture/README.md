@@ -7,7 +7,9 @@ last changed in `d45715a`; `deploy/kubernetes/` in `a1c752e`); the review record
 [DIAGRAM_REVIEW](../security-overview/DIAGRAM_REVIEW.md). Class, method and message names
 are the ones in the code. Rechecked on 2026-11-27 against the code changes of pull request #49
 (up to `648a80b`): no drawing changed; the background-service rows in section 4 now
-say that canary checks have their own thread (RV-C1). The prose tour is in [ARCHITECTURE](../ARCHITECTURE.md); the full
+say that canary checks have their own thread (RV-C1). On 2026-12-22 the layer for Windows
+shortcuts was added to diagrams 1, 3, 4 and 8 and to the text below (CR-54); nothing else was
+reviewed again then. The prose tour is in [ARCHITECTURE](../ARCHITECTURE.md); the full
 technical overview (PDF) is in [security-overview](../security-overview/README.md).
 
 | # | Diagram | Question it answers | Drawing | Definition |
@@ -40,9 +42,9 @@ read in the files named.
   runner, `_assemble`), `ProtectionMixin` (quarantine, canaries), `ReportMixin`
   (`generate_report`), `ExternalLookupsMixin` (LLM, VirusTotal) and
   `TextExtractionMixin`.
-- It owns (creates and keeps): `pipeline`, 22 `Layer` objects built by
-  `default_pipeline()` from 19 `Layer` subclasses; `scoring`, a `ScoringMatrix`;
-  16 detection engines, one attribute each (`yara_engine`, `macro_analyzer`,
+- It owns (creates and keeps): `pipeline`, 23 `Layer` objects built by
+  `default_pipeline()` from 20 `Layer` subclasses; `scoring`, a `ScoringMatrix`;
+  17 detection engines, one attribute each (`yara_engine`, `macro_analyzer`,
   `container_extractor`, `mail_analyzer`, ...; `qr_scanner`, `ml` and `emulator` are
   optional); `llm_backend` (an `LLMBackend`: `NullBackend`, `OllamaBackend`,
   `OpenAIBackend` or `IntelLLMBackend`); `sandbox` (a `CapeClient` or an
@@ -55,7 +57,7 @@ read in the files named.
   `SandboxLayer`. `ContainerLayer` is created four times, each owning one
   `ContainerHandler` (`MailHandler`, `ArchiveHandler`, `WebHandler`,
   `EmbeddedHandler`).
-- `ScanContext` owns a `Signals` object: 19 typed signals, one for each layer
+- `ScanContext` owns a `Signals` object: 20 typed signals, one for each layer
   except the hash, allowlist and local-db layers (the last two set the flags
   `allowlisted` and `local_db_hit`; the hash layer sets no signal).
   `ScoringMatrix.score(signals)` returns a `ScoreResult` that owns its
@@ -100,7 +102,7 @@ read in the files named.
 3. `_dispatch()` sends the path over a pipe and starts the clock
    (`scan_timeout_seconds`, 300 s).
 4. The worker runs the fast layers in order: hashes, allowlist, fuzzy, local-db,
-   macro, yara, integrity, elf, pe, script, mail, prompt-guard, relationships, qr,
+   macro, yara, integrity, elf, pe, script, shortcut, mail, prompt-guard, relationships, qr,
    archive, web, embedded. Container members go through the same pipeline at
    depth + 1. A layer that raises is recorded in `layer_errors` and the scan goes on.
 5. If the file is allowlisted (and not in the hash database) or already at risk
@@ -225,7 +227,7 @@ Output behaviour that differs by entry point, and why:
   parent sends the path and `None`; the worker sends size-limited JSON messages checked by
   `check_reply()`; at the time limit a settled or completed snapshot is kept, a provisional
   one becomes `stopped_result()`, none gives `failure_result()`.
-- **8, layer flow:** `scan_file()` runs the 22 layers on one `ScanContext`; each writes a
+- **8, layer flow:** `scan_file()` runs the 23 layers on one `ScanContext`; each writes a
   `scan_results` entry and a typed signal; heavy layers run on copies merged back in pipeline
   order; `_assemble()` scores, assesses and records provenance once.
 - **9, nested containers:** an illustrative e-mail with an encrypted archive: passwords from

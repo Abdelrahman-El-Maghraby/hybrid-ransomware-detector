@@ -38,6 +38,7 @@ default but are scanned when uploaded, inside archives and e-mails, and by both 
 | qr | images, OOXML (embedded media), `.pdf` | image decoding (zbar) | QR codes, their URLs (shorteners, credential phishing) |
 | embedded | content-detected: OneNote, CHM, MSI, encrypted Office, XLL; OLE objects in `.doc .xls .ppt` | magic / OLE CLSID / `xlAutoOpen` export | scripts and programs embedded in OneNote / CHM / MSI, encrypted documents, Excel add-ins |
 | script | `.js .jse .vbs .vbe .wsf .wsh .hta .ps1 .psm1 .bat .cmd` | extension | download, execution, obfuscation and recovery-inhibition markers |
+| shortcut | any extension | header of 76 bytes with the class number of shortcuts | what it starts and with which words, targets that contradict each other, hidden commands, data carried inside |
 | web | `.html .htm .shtml .xhtml .hta .svg` | extension | HTML / SVG smuggling, embedded payloads, phishing forms |
 | archive | `.zip`, `.7z`, `.rar`, `.iso .img`, `.pkg .mpkg`, `.dmg` | extension **and** magic must agree | members (scanned by every layer, nested to the limits), encrypted members (tries passwords from the delivery mail), zip slip, zip bombs, executables in archives |
 | mail | `.eml`, `.msg` (Outlook OLE or RFC 822) | MIME / OLE | SPF / DKIM / DMARC, spoofing, risky attachments (scanned as members), forwarded items |

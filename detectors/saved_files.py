@@ -21,10 +21,10 @@ Note = TypeVar("Note")
 # the own network knows (http://intranet/, http://repo.corp.local:8080/). It must end there:
 # http://localhost.example.com/ and http://intranet@example.com/ lead elsewhere.
 _INSIDE = r"[\w.-]{1,200}\.(?:local|lan|internal|intranet|corp)(?![\w.-])"
-_NEAR = (r"(?:127(?:\.\d{1,3}){1,3}|169\.254(?:\.\d{1,3}){2}|[\[ ]::1[\] ]|(?!\d+(?![\w-])|0x)[\w-]+"
-         rf"|{_INSIDE})(?::(?:\d{{0,5}}|\$\w{{1,60}}|[%!]\w{{1,60}}[%!]))?(?=[/?#\\\s\"'`)\]}}<>,;|&]|\Z)")
+NEAR = (r"(?:127(?:\.\d{1,3}){1,3}|169\.254(?:\.\d{1,3}){2}|[\[ ]::1[\] ]|(?!\d+(?![\w-])|0x)[\w-]+"
+        rf"|{_INSIDE})(?::(?:\d{{0,5}}|\$\w{{1,60}}|[%!]\w{{1,60}}[%!]))?(?=[/?#\\\s\"'`)\]}}<>,;|&]|\Z)")
 # An address that says nothing about its owner: plain http, or a bare number.
-UNNAMED = (rf"(?:http://(?!{_NEAR})|https://(?:[^\s/?#@]{{0,200}}@)?"
+UNNAMED = (rf"(?:http://(?!{NEAR})|https://(?:[^\s/?#@]{{0,200}}@)?"
            r"(?:\d{1,3}(?:\.\d{1,3}){3}|\d{8,10}|0x[\da-f]{8})(?![\w.-]))")
 # The share of a server outside: \\files.example.com\s, \\host@80\s, not \\fileserver\s
 SHARE = rf"\\\\(?!{_INSIDE})(?:[\w-]{{1,100}}\.[\w.-]{{1,200}}|[\w.-]{{1,200}}@\w{{2,5}}|[\w-]{{1,100}}\\davwwwroot\b)"

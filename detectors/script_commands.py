@@ -261,6 +261,11 @@ _WINDOWS: Dict[str, Sequence[_Rule]] = {
     "conhost": (_Rule("execute", "hides the window of a command", (r"\A (?:--\w+ \d+ ){0,3}--headless ",)),),
     "cmstp": (_Rule("execute", "runs a profile for a connection", (r"/(?:s|ni|au)\b", r"\.inf\b")),),
     "pcalua": (_Rule("execute", _DETOUR, (r"-a\b",)),),
+    "scriptrunner": (_Rule("execute", _DETOUR, (r"-appvscript\b",)),),
+    # `ssh -o ProxyCommand="ssh -W %h:%p jump"` is the ordinary way through another computer
+    "ssh": (_Rule("execute", _DETOUR, (rf"(?<!permit)localcommand[ =]|proxycommand[ =]{{1,3}}(?:[^ ]{{0,200}}\\)?{_TOOLS}\b",)),),
+    "scp": (_Rule("download", "copies a file from a bare address",
+                  (r"(?:\A| |@)(?!10\.|127\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)\d{1,3}(?:\.\d{1,3}){3}:",)),),
     "odbcconf": (_Rule("execute", _DETOUR, ("regsvr",)),),
     "installutil": (_Rule("execute", _DETOUR, ("/logtoconsole=false", r"/u\b")),),
 }

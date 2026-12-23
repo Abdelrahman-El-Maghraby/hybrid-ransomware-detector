@@ -254,7 +254,7 @@ class WebHandler(ContainerHandler):
 
 
 class EmbeddedHandler(ContainerHandler):
-    """OneNote / CHM / MSI / encrypted Office / XLL, and what is packed in a document:
+    """OneNote / CHM / MSI / encrypted Office / XLL, and what is packed in a document or shortcut:
     carved or decrypted content is the members; the container's own findings are its
     signals."""
 
@@ -271,7 +271,7 @@ class EmbeddedHandler(ContainerHandler):
         return scanner.embedded_analyzer.open(path)
 
     def empty(self, view: Any) -> bool:
-        return view.kind in DOCUMENTS and not (view.members or view.findings or view.skipped)
+        return view.kind in (*DOCUMENTS, "shortcut") and not (view.members or view.findings or view.skipped)
 
     def budget(self, scanner: RansomwareScanner) -> int:
         return 25

@@ -26,6 +26,7 @@ WHAT IS DONE (nothing is executed)
   list and the file name - and the decrypted document is scanned.
 * XLL: a Windows DLL that exports Excel's xlAutoOpen entry point.
 * Office, RTF and PDF: see document_objects.py.
+* Shortcut (.lnk): what somebody put behind its end; see shortcuts.py for the rest.
 
 Every step is bounded (bytes read, members, member size) and every member lives
 in a sandbox folder that is deleted when the scan of the container ends.
@@ -48,6 +49,8 @@ from .container_extractor import not_a_device, visible_name
 from .document_objects import PackedFile, document_kind, document_objects
 from .file_integrity import detect_format
 from .relationship_scanner import defang
+from .shortcut_file import MAGIC as SHORTCUT_MAGIC
+from .shortcut_file import read_shortcut
 
 logger = logging.getLogger("RansomwareScanner.embedded")
 
@@ -156,7 +159,7 @@ class EmbeddedMember:
 
 @dataclass
 class EmbeddedResult:
-    # onenote | chm | msi | office-encrypted | xll | office-document | rtf-document | pdf-document
+    # onenote | chm | msi | office-encrypted | xll | shortcut | office-document | rtf-document | pdf-document
     kind: str = ""
     members: List[EmbeddedMember] = field(default_factory=list)
     risky_members: List[str] = field(default_factory=list)
@@ -237,6 +240,8 @@ def sniff(path: PathLike) -> str:
         return "onenote"
     if head.startswith(CHM_MAGIC):
         return "chm"
+    if head.startswith(SHORTCUT_MAGIC):
+        return "shortcut"
     if head.startswith(OLE_MAGIC) and olefile is not None:
         try:
             with olefile.OleFileIO(str(path)) as ole:
@@ -291,7 +296,7 @@ class EmbeddedContentAnalyzer:
         try:
             try:
                 handler = {"onenote": self._onenote, "chm": self._chm, "msi": self._msi,
-                           "office-encrypted": self._office, "xll": self._xll,
+                           "office-encrypted": self._office, "xll": self._xll, "shortcut": self._shortcut,
                            **dict.fromkeys(DOCUMENTS, self._document)}.get(res.kind)
                 if handler:
                     handler(p, res, sandbox, extract)
@@ -491,6 +496,19 @@ class EmbeddedContentAnalyzer:
                 res.findings.append(f"{name} is shown as {packed.shown_as}")
         self._add(res, sandbox, extract, packed.name, packed.data, risky=bool(packed.kind))
 
+    # ------------------------------------------------------------- shortcuts
+    def _shortcut(self, path: Path, res: EmbeddedResult, sandbox: Path, extract: bool) -> None:
+        """CR-54: what somebody put behind the end of a shortcut, for its command to take out."""
+        with open(path, "rb") as fh:
+            parts = read_shortcut(fh)
+            if parts is None or not parts.behind_start:
+                return
+            fh.seek(parts.behind_at)
+            data = fh.read(MAX_MEMBER_BYTES + 1)
+        # a page behind a shortcut is there for mshta.exe
+        ending = ".hta" if detect_format(data[:65536]) == "html" else member_extension(data)
+        self._add(res, sandbox, extract, "behind_the_shortcut" + ending, data)
+
     # ------------------------------------------------------------- XLL
     @staticmethod
     def _xll(path: Path, res: EmbeddedResult, sandbox: Path, extract: bool) -> None:
@@ -501,7 +519,7 @@ class EmbeddedContentAnalyzer:
     def _summary(res: EmbeddedResult) -> str:
         names = {"onenote": "OneNote notebook", "chm": "compiled HTML help", "msi": "Windows Installer package",
                  "office-encrypted": "password-protected Office document",
-                 "xll": "Excel add-in (XLL)", **DOCUMENTS}
+                 "xll": "Excel add-in (XLL)", "shortcut": "Windows shortcut", **DOCUMENTS}
         bits = [names.get(res.kind, "file")]
         if res.members:
             bits.append(f"{len(res.members)} embedded file(s)")

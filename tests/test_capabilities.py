@@ -24,7 +24,7 @@ def test_every_pipeline_layer_has_a_state_in_pipeline_order(tmp_path):
     states = cap.layer_states(scanner)
     assert list(states) == [layer.name for layer in scanner.pipeline]
     assert all(s["state"] in (cap.UP, cap.DOWN, cap.DISABLED) for s in states.values())
-    for name in ("hashes", "integrity", "pe", "elf", "script", "web"):
+    for name in ("hashes", "integrity", "pe", "elf", "script", "shortcut", "web"):
         assert states[name] == {"state": cap.UP, "detail": "", "missing": []}
     assert set(cap.PRODUCTION_REQUIRED) <= set(states)
 

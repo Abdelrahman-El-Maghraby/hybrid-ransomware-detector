@@ -6,6 +6,35 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (2026-12-22, detection: Windows shortcuts, CR-54)
+
+- A `.lnk` file is read field by field (`detectors/shortcut_file.py`) and judged by what it
+  starts and what it hides (`detectors/shortcuts.py`). Before, one YARA rule looked for words
+  in it, and the scan of every shortcut ended as `unsupported`. Nothing is started, looked up or
+  contacted.
+- What it starts goes through the script check together with the words it passes on: PowerShell
+  that downloads and runs, `mshta` with an address, a program started by a detour, shadow
+  copies deleted.
+- The shortcut itself counts, too (`shortcut_trick`). 65 points: its command reads data that is
+  hidden in it, or it starts something from a stranger's server. 60: it deceives (blanks push the
+  command out of the window, its parts name different targets, it has the name or the icon of
+  a document), or it starts something from a folder for temporary files or one that nobody
+  sees. 45: a program or a script hangs behind its end. 25: it starts what came along in the
+  same archive or disk image. 20: it opens a folder on a stranger's server. 15: it starts a
+  script beside it.
+- `report.pdf.lnk` counts now when it starts a program (CR-41 had left it out): `High` 60.
+- A file or an archive behind the end of a shortcut is taken out and scanned.
+- Ordinary shortcuts stay `Clean`: to programs, documents, folders, Windows settings, a
+  company's file server, and with the commands of administrators.
+
+### Fixed (2026-12-22, CR-54)
+
+- The YARA rule `LNK_Shortcut_Runs_Script_Host` gave `High` to administrators' own shortcuts,
+  for the word "hidden" or an address beside the name of a script host. It asks for pairs now
+  that attacks use, such as `mshta` with an address.
+- The app said "Nothing found" next to a check that had opened a harmful file, for example an
+  archive or a message with a dangerous attachment. The points were right.
+
 ### Fixed (2026-12-22, CR-53: a small PDF could push everything else out of a server's log)
 
 - What a library says about a file went to the error channel, in full and without a limit. pypdf

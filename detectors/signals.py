@@ -105,6 +105,13 @@ class ScriptSignal:
 
 
 @dataclass
+class ShortcutSignal:
+    """CR-54: signs of a trick in a Windows shortcut (detectors/shortcuts.py), each with what
+    was seen. What its command does is in the ScriptSignal."""
+    signs: Dict[str, List[str]] = field(default_factory=dict)
+
+
+@dataclass
 class PromptGuardSignal:
     injection_status: str = "none"          # none | suspicious | confirmed
     indicators: List[str] = _list()
@@ -252,6 +259,7 @@ class Signals:
     elf: Optional[ElfSignal] = None
     pe: Optional[PeSignal] = None
     script: Optional[ScriptSignal] = None
+    shortcut: Optional[ShortcutSignal] = None
     prompt_guard: Optional[PromptGuardSignal] = None
     relationships: Optional[RelationshipSignal] = None
     qr: Optional[QrSignal] = None
@@ -330,6 +338,7 @@ def _build(kind: Type[S], value: Dict[str, Any]) -> S:
 _TYPES: Dict[str, type] = {
     "fuzzy": FuzzySignal, "macro": MacroSignal, "yara": YaraSignal,
     "integrity": IntegritySignal, "elf": ElfSignal, "pe": PeSignal, "script": ScriptSignal,
+    "shortcut": ShortcutSignal,
     "prompt_guard": PromptGuardSignal, "relationships": RelationshipSignal, "qr": QrSignal,
     "archive": ArchiveSignal, "mail": MailSignal, "web": WebSignal, "embedded": EmbeddedSignal,
     "ml": MlSignal, "llm": LlmSignal, "virustotal": VirusTotalSignal, "sandbox": SandboxSignal,

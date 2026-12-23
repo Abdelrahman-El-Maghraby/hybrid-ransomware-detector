@@ -173,7 +173,8 @@ def build(meta: dict) -> Diagram:
     s2 = stage(d, 310, top, 240, height, "Inspect structure and code", [
         ("macro", "VBA / XLM macros"), ("yara", "rule matches"),
         ("integrity", "format vs extension"), ("elf", "Linux programs"),
-        ("pe", "Windows programs"), ("script", "JS, VBS, PS1, BAT ...")])
+        ("pe", "Windows programs"), ("script", "JS, VBS, PS1, BAT ..."),
+        ("shortcut", "what a .lnk starts")])
     s3 = stage(d, 580, top, 290, height, "Open containers and documents", [
         ("mail", "e-mail and attachments"), ("prompt-guard", "hidden text, injection"),
         ("relationships", "Office external links"), ("qr", "QR codes and their links"),

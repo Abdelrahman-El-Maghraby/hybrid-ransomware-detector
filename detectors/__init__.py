@@ -41,6 +41,7 @@ from .qr_scanner import QR_AVAILABLE, QRResult, QRScanner
 from .relationship_scanner import RelationshipResult, RelationshipScanner
 from .scoring import ScoreResult, ScoringMatrix
 from .script_analysis import ScriptAnalyzer, ScriptResult
+from .shortcuts import ShortcutAnalyzer, ShortcutResult
 from .yara_engine import YARA_AVAILABLE, YaraEngine, YaraResult
 
 __all__ = [
@@ -56,5 +57,6 @@ __all__ = [
     "MailAnalyzer", "MailResult", "MSG_AVAILABLE",
     "MLClassifier", "MLResult", "SKLEARN_AVAILABLE",
     "ScoringMatrix", "ScoreResult",
-    "ElfAnalyzer", "ElfResult", "ScriptAnalyzer", "ScriptResult", "QRScanner", "QRResult", "QR_AVAILABLE",
+    "ElfAnalyzer", "ElfResult", "ScriptAnalyzer", "ScriptResult",
+    "ShortcutAnalyzer", "ShortcutResult", "QRScanner", "QRResult", "QR_AVAILABLE",
 ]

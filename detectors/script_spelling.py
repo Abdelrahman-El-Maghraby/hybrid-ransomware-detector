@@ -22,13 +22,14 @@ MAX_DEPTH = 3                            # code inside code inside code
 MAX_TEXTS = 400                          # read for one script
 
 BATCH, POWERSHELL, JSCRIPT, VBSCRIPT = "batch", "powershell", "jscript", "vbscript"
+COMMAND = "command line"                 # one, that another program hands to cmd
 Languages = Tuple[str, ...]
 # How each kind of script is read, by the name script_analysis.py gives it; a page may hold two.
 _PAGE = (VBSCRIPT, JSCRIPT)
 READ_AS: Dict[str, Languages] = {
     "batch": (BATCH,), "PowerShell": (POWERSHELL,), "JScript": (JSCRIPT,), "JScript (encoded)": (JSCRIPT,),
     "VBScript": (VBSCRIPT,), "VBScript (encoded)": (VBSCRIPT,), "HTML Application": _PAGE,
-    "Windows Script File": _PAGE,
+    "Windows Script File": _PAGE, "Windows shortcut": (COMMAND,),
 }
 
 # Web pages and Node programs are JavaScript too. What drives Windows names its objects
@@ -79,8 +80,8 @@ class _View:
             self.cut |= len(self.seen) >= MAX_TEXTS
             return
         self.seen.add(hash((text, language)))
-        if language == BATCH:
-            self._batch(text, depth)
+        if language in (BATCH, COMMAND):
+            self._batch(text, max(depth, 1) if language == COMMAND else depth)
         else:
             self._folded(text, language, depth)
 
@@ -149,5 +150,5 @@ def language_of(text: str, around: Languages = ()) -> Languages:
     """The language of a text that came out of an encoded one, by the words it uses. If they do
     not tell, it is a command line, or in a language of the script `around` it."""
     low = text[:20_000].lower()
-    unclear = (BATCH, *(language for language in around if language != BATCH))
+    unclear = (BATCH, *(language for language in around if language not in (BATCH, COMMAND)))
     return next((spoken for spoken, words in _SPOKEN if any(word in low for word in words)), unclear)

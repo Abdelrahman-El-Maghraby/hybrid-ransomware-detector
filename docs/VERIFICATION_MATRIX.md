@@ -3165,3 +3165,83 @@ Python 3.14, pypdf 6.21.4, one scan process at a time:
 
 pypdf 7.4.2 still writes such lines (read in its source), so the version alone does not solve
 CR-53. Not checked here: 7.4.2 itself, which only GitHub's machines install so far.
+
+Checks of `6b5c54c` on this Mac: the whole safe suite 4,921 passed, 55 skipped, 4 deselected in
+939 s; the tests with a real window 30 passed. On GitHub every job that got a machine passed,
+except Ubuntu with Python 3.12 (4,939 passed, 2 failed): `test_two_real_processes_share_the_pace`
+and the test of a layer that hangs. Both set a short time limit for work that a loaded machine
+does later, and passed on the six other systems. The first asks now what a second process is told,
+not when it is served; the second allows 60 s for a stand-in that would hang for 600.
+
+### CR-54: Windows shortcuts
+
+171 imitated shortcuts, made by `tests/lnk_builder.py`. They are inert, and none was started. This
+Mac, Python 3.14, the whole program:
+
+| | Before (`6b5c54c`) | With this change |
+|---|---|---|
+| 32 attacks by what the command line does | `High` 18, `Clean` 14 | `Critical` 22, `High` 8, `Low` 1, `Clean` 1 |
+| 38 attacks by a trick of the shortcut itself | `High` 4, `Low` 2, `Clean` 32 | `Critical` 5, `High` 33 |
+| 75 ordinary ones with a command line | `High` 5, `Clean` 70 | `High` 1, `Clean` 74 |
+| 26 ordinary ones that look odd | `High` 1, `Clean` 25 | `Low` 1, `Clean` 25 |
+| status of the scan | all `unsupported` | 170 `complete`, 1 `partial` |
+
+So 68 of 70 attacks are `High` or `Critical` (22 before) and one of 101 ordinary shortcuts (six
+before). These are imitations written for this check, not a detection rate. The two that are missed
+start a program or a script that lies beside the shortcut, as portable programs do; in an archive or
+a disk image that counts. The ordinary one starts PowerShell that downloads from a named https
+address and runs the answer: the known price of CR-48.
+
+**Against Windows itself.** The format is only partly documented, so three versions of Windows were
+asked on GitHub's machines (a temporary workflow, its branch is deleted again): Windows Server 2022,
+Windows Server 2025 and Windows 11 on ARM.
+
+| Asked | Answer |
+|---|---|
+| the shortcuts that lie on these machines (start menu, desktop, installed programs) | 246, 192 and 177 different ones: all `Clean`, all `complete`. Windows names the same target and the same arguments for all but four: a web address on each of the two servers, for which Windows shows no path, and two links of another account on Windows 11, for which it shows the folders of the account that asks |
+| 59 shortcuts that each version made on request, to programs, documents, settings, folders of the user, a drive and a share | 54 `Clean`. Five `High` 60, as intended: programs in folders for temporary and shared files, and 400 blanks or 100 line ends before a command |
+| the ordinary examples of the tests | read as Windows reads them (`tests/test_shortcut_windows.py`, which only runs on Windows) |
+| 150 questions about how a target on a server may be written | the same answers from all three versions |
+
+What came out of it; the first three were mistakes in the reader, and are corrected:
+
+- Windows also notes the way from the shortcut's folder to its target. That is no second target: a
+  shortcut to `sysdm.cpl` had been `High` 60 for "naming different targets".
+- The server of a network target stands in an item of its own, and the next one may hold only the
+  name of the share. The reader showed the name of the file then, and missed the server.
+- The folders of the user (Desktop, Documents, Downloads and seven more) are written as numbers,
+  in one way by Windows Server 2022 and in another by the newer ones.
+- Where the parts of a shortcut name different targets, the one in the list wins. The report shows
+  that one first and the others after it.
+
+| Check | Result |
+|---|---|
+| 48,000 shortcuts with random damage | no exception, no hang; the slowest took 0.14 s |
+| the 405 other imitation files of this branch | only shortcuts changed: eight attacks rose from `High` (65 or 73) to `Critical` 100, four from `Clean` to `High` 60 or more; the seven ordinary ones stay `Clean` |
+| the 15,932 ordinary files and the 2,884 ordinary scripts, at an earlier state of this change | no file rose. Only one of them is a shortcut; the machines above stand for the rest |
+| speed of `rules/delivery_techniques.yar` on texts of 5 MB made to be slow | at most 0.84 s, as before |
+| new tests | 225 with those that run only on Windows |
+| the whole safe suite on this Mac | 5,148 passed, 57 skipped, 4 deselected (16 min 7 s) |
+| the tests with a real window | 30 passed |
+| mypy 2.5.0, as on GitHub; strict count | clean for Linux and macOS; 631 (baseline 643) |
+
+**The price.** These ordinary shortcuts would be reported: a program on a server with a public number
+(`High` 65; a folder there `Low` 20), an installer on a USB stick that copies itself to the user's
+folder and starts from there (`High` 65), a program started from Temp or directly from
+`C:\Users\Public` (`High` 60), `irm https://name | iex` (`High` 65), a portable program or a
+driver disc whose shortcut lies in the same zip or ISO (`High` 60 with the points of the archive), and
+a loose shortcut to a script beside it (`Low` 15).
+
+**The limits.** A loose shortcut to a program beside it is not told from a portable program. An icon
+on a named server outside, without a port, is no finding. A target that is written in an unknown form
+makes the scan `partial` when no other part of the file names one. Not checked: real malicious
+shortcuts, and the shortcuts of offices, which use servers and scripts more than these machines do.
+
+Sources for the format: Microsoft's
+[MS-SHLLINK](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-shllink/747629b3-b5be-452a-8101-b9a2ec49978c)
+and the working notes on
+[shell items](https://github.com/libyal/libfwsi/blob/main/documentation/Windows%20Shell%20Item%20format.asciidoc).
+For the tricks:
+[four ways to hide a target](https://www.wietzebeukema.nl/blog/trust-me-im-a-shortcut),
+[blanks before a command, CVE-2025-9491](https://www.helpnetsecurity.com/2025/10/31/zdi-can-25373-cve-2025-9491-exploited-again/)
+and [LNK stomping, CVE-2024-38217](https://asec.ahnlab.com/en/90299/).

@@ -52,6 +52,7 @@ indicator alone proves the technique.
 | `script_behaviour` | T1562.001 Disable or Modify Tools, .002, .004, T1548.002 Bypass User Account Control, T1553.001 Gatekeeper Bypass, T1036.003, T1112 | Protection, firewall, logs or the question for permission switched off; a Windows tool copied under another name | main |
 | `script_behaviour` | T1053.005 Scheduled Task, T1547.001, .004, T1546.003, .008, .012, T1197 BITS Jobs | Starts again after a restart, at logon, or on an event | main |
 | `script_behaviour` | T1003.001, .002, .003, T1555.003, T1056.002 GUI Input Capture, T1048 | Copies the passwords that Windows or a browser keeps, asks for one and sends it, sends data to a bare address | main |
+| `shortcut_trick` | T1204.002, T1036 Masquerading, T1036.007 Double File Extension, T1027.009 Embedded Payloads, T1027.012 LNK Icon Smuggling, T1187 Forced Authentication | A Windows shortcut that hides its command, names two targets, carries data, or reaches for a stranger's server for its target, icon or working folder; what the command does is `script_behaviour` | main |
 | `script_encoded` | T1027.010 Command Obfuscation | Encoded scripts (JSE/VBE, base64 blobs) | main |
 | `script_obfuscation`, `js_obfuscation` | T1027.010 | Two signs of obfuscation, or a command that shows only once its pieces are put together | main |
 | `emulated_dropper` | T1105, T1204.002 | Emulation saw download-and-run | main |

@@ -39,6 +39,8 @@ META = {
     "code_commit": "d45715a",
     "code_commit_full": "d45715a34eec30d4c8e244ac0830a774fa4c55fa",
     "built": "2026-11-19",
+    "added": "2026-12-22: the layer for Windows shortcuts, in diagrams 1, 3, 4 and 8 (CR-54). "
+             "Nothing else was reviewed again.",
     # Diagrams 6 and 11 draw deploy/kubernetes/ (last changed in this commit).
     "k8s_commit": "a1c752e",
     "k8s_built": "2026-11-19",
@@ -51,7 +53,7 @@ DIAGRAMS = [  # module, svg file, anchor, page heading, how to read it
     ("d1_class_diagram", "1-class-diagram.svg", "class-diagram",
      "1. Class diagram: what makes up the scanner?",
      "RansomwareScanner is the facade every entry point uses. It inherits its behaviour from "
-     "five mixins, owns the 22-layer pipeline, the scoring matrix and the detection engines, "
+     "five mixins, owns the 23-layer pipeline, the scoring matrix and the detection engines, "
      "and hands files to _IsolatedScan, which runs them in worker processes. Hollow triangles "
      "are inheritance. Filled diamonds are composition: the owner creates the part and keeps "
      "it. Solid open arrows are references that are not owned, and dashed arrows are "
@@ -297,8 +299,9 @@ def page(items, check: bool) -> str:
         f"<li><b>Baseline commit</b><code>{m['commit']}</code> "
         f"<span title=\"{m['commit_full']}\">(documentation checkpoint)</span></li>",
         f"<li><b>Code last changed in</b><code>{m['code_commit']}</code> "
-        "Later commits change documentation only.</li>",
+        "at the baseline.</li>",
         f"<li><b>Drawn</b>{m['built']}, from the source files and the Graphify graph</li>",
+        f"<li><b>Added since</b>{escape(m['added'])}</li>",
         "</ul>",
         '<nav class="toc" aria-label="Diagrams">',
     ]

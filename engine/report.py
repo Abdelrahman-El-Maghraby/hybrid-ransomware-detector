@@ -204,7 +204,7 @@ LLM posture:            {self._llm_posture_label()}
             layers.append("macro")
         if YARA_AVAILABLE:
             layers.append("yara")
-        layers += ["integrity", "elf", "pe", "script", "prompt-guard", "relationships", "archives", "mail",
+        layers += ["integrity", "elf", "pe", "script", "shortcut", "prompt-guard", "relationships", "archives", "mail",
                    "web", "embedded"]
         qr = getattr(self, "qr_scanner", None)
         if qr is not None and QR_AVAILABLE:
@@ -450,6 +450,13 @@ def _script(sr: Dict[str, Any]) -> Lines:
             + [f"              - {defang(url)}" for url in (sc.get("urls") or [])[:3]])
 
 
+def _shortcut(sr: Dict[str, Any]) -> Lines:
+    shortcut = sr.get("shortcut", {})
+    if not shortcut.get("signs"):
+        return []
+    return ["  [Shortcut]  " + _URL.sub(lambda m: defang(m.group(0)), shortcut.get("detail", ""))]
+
+
 def _embedded(sr: Dict[str, Any]) -> Lines:
     emb = sr.get("embedded", {})
     if not emb:
@@ -562,7 +569,7 @@ def _skipped(sr: Dict[str, Any]) -> Lines:
 
 FINDING_SECTIONS: Tuple[Callable[[Dict[str, Any]], Lines], ...] = (
     _local_db, _fuzzy, _macro, _yara, _integrity, _prompt_guard, _elf, _pe, _sandbox,
-    _allowlist, _script, _embedded, _qr, _relationships, _archive, _mail, _web, _ml,
+    _allowlist, _script, _shortcut, _embedded, _qr, _relationships, _archive, _mail, _web, _ml,
     _virustotal, _llm, _emulation, _skipped,
 )
 

@@ -613,7 +613,7 @@ class ScriptAnalyzer:
                 break
             if not any(u.startswith(known) or known.startswith(u) for known in res.urls):
                 res.urls.append(u)
-        res.detail = self._summary(res)
+        res.detail = self.summary(res)
         return res
 
     @staticmethod
@@ -631,7 +631,7 @@ class ScriptAnalyzer:
         return {words for use in uses for words in use.words}, cut
 
     @staticmethod
-    def _summary(res: ScriptResult) -> str:
+    def summary(res: ScriptResult) -> str:
         bits = [res.language or "script"]
         if res.dropper:
             brings = ("downloads" if "download" in res.categories
