@@ -407,6 +407,10 @@ def _archive(m: ScoringMatrix, s: Signals) -> List[Contribution]:
         out.append(C("archive_rtlo_spoof", "technical", m.W_ARCHIVE_RTLO,
                      "Right-to-left-override character used to spoof a file name: "
                      + ", ".join(a.rtlo_members[:3]) + "."))
+    if a.hidden_programs:
+        out.append(C("archive_hidden_program", "technical", m.W_ARCHIVE_HIDDEN,
+                     "Shows a shortcut and hides a program beside it: "
+                     + ", ".join(a.hidden_programs[:3]) + "."))
     if a.executable_members:
         out.append(C("archive_executable", "technical", m.W_ARCHIVE_EXECUTABLE,
                      "Executable/script/shortcut inside the archive: "

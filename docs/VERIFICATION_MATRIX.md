@@ -3230,7 +3230,8 @@ What came out of it; the first three were mistakes in the reader, and are correc
 folder and starts from there (`High` 65), a program started from Temp or directly from
 `C:\Users\Public` (`High` 60), `irm https://name | iex` (`High` 65), a portable program or a
 driver disc whose shortcut lies in the same zip or ISO (`High` 60 with the points of the archive), and
-a loose shortcut to a script beside it (`Low` 15).
+a loose shortcut to a script beside it (`Low` 15). CR-55 below removes the first, the third and the
+fifth of them.
 
 **The limits.** A loose shortcut to a program beside it is not told from a portable program. An icon
 on a named server outside, without a port, is no finding. A target that is written in an unknown form
@@ -3245,3 +3246,49 @@ For the tricks:
 [four ways to hide a target](https://www.wietzebeukema.nl/blog/trust-me-im-a-shortcut),
 [blanks before a command, CVE-2025-9491](https://www.helpnetsecurity.com/2025/10/31/zdi-can-25373-cve-2025-9491-exploited-again/)
 and [LNK stomping, CVE-2024-38217](https://asec.ahnlab.com/en/90299/).
+
+### CR-55: where a shortcut came from
+
+The owner asked for the removal of three false alarms that CR-54 had stated as its price. The same
+places mean something else in a shortcut that somebody made on their own computer than in one that
+was sent to them, so the scan asks first: does it lie in an archive, a disk image or a mail; has it the
+mark that Windows gives to files from the internet (`Zone.Identifier`); does it lie in `Downloads`
+or in the Startup folder; was it sent to the upload service. If none of that is true, a program in a
+folder for temporary files or on a server with a public number is a remark ("Nothing found", with one
+sentence) and no points.
+
+73 imitations, made for this change: 29 ordinary ones and 44 attacks. This Mac, the whole program:
+
+| | Before (`1e8b13d`) | With this change |
+|---|---|---|
+| 13 ordinary loose shortcuts to such places | `High` 13 | `Clean` 13, each with a remark |
+| 14 archives and disk images with a portable program and its shortcut | `Critical` 2, `High` 12 | `Medium` 14: the 35 points that every archive with a program has; the shortcut adds nothing |
+| 2 other ordinary ones | `Medium` 1, `Clean` 1 | the same |
+| 26 attacks in an archive or a mail | `High` or `Critical` 23, `Medium` 3 | `High` or `Critical` 24, `Medium` 2 |
+| 18 loose attacks | `High` 18 | `High` 16, `Clean` 2 |
+
+The three missed before were an ISO, a RAR and a 7z that show a shortcut and hide the program beside it.
+That is a finding of its own now (`archive_hidden_program`, 40 points), because attackers do it:
+[a BumbleBee disk image](https://www.cynet.com/orion-threat-alert-flight-of-the-bumblebee/) had its
+library marked as hidden, and [one of Qakbot](https://cyble.com/blog/qakbot-resurfaces-with-new-playbook/)
+showed nothing but the shortcut. Of the 687 ordinary ZIP files on this Mac (107,674 entries) none hides
+anything.
+
+| Check | Result |
+|---|---|
+| the 171 shortcuts of CR-54 | three changed, as intended: `High` 60 or 65 became `Clean` with a remark (a program on a numbered server, in Temp, in `C:\Users\Public`; there they had counted as attacks) |
+| the 405 other imitation files | none changed |
+| the 15,932 ordinary files and the 2,884 ordinary scripts | none changed |
+| the origin in a scan process of its own | a file sent to the service `High`, the same file on the own computer `Clean`, in `Downloads` `High` |
+
+**The price.** Four of the 44 attacks are not `High` now. A loose shortcut without the mark, outside
+`Downloads`, that starts a plain program on a numbered server or in `C:\Users\Public` is `Clean` with
+a remark; that is also true of a USB stick and of a disk image that Windows has opened, and of folders
+on a Mac or on Linux, where the mark does not exist. An archive that shows its program openly beside
+the shortcut is rated like the same archive without the shortcut (`Medium` 35).
+
+**The limits.** Programs that unpack archives often lose the mark; the source of
+[unrar 7.1.8](https://sources.debian.org/src/unrar-nonfree/1%3A7.1.8-1/motw.cpp) gives it only to files that
+match a list. Not looked at: the marks that macOS and some Linux programs give, the name of the computer
+that a shortcut can hold, a visible program with a hidden library but no shortcut. Not checked:
+archives written by WinRAR.

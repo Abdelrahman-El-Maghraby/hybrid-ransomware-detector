@@ -6,6 +6,30 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed (2026-12-23, detection: false alarms on shortcuts, CR-55)
+
+- Three kinds of ordinary shortcuts were `High`: to a program in a folder for temporary or shared
+  files, to a program on a server with a public number, as whole universities have them, and the
+  one that comes with a portable program in the same archive. Now it counts where a shortcut came
+  from. One that was made on this computer gets a remark for such a place, without points. It
+  still counts in an archive or a mail, with the mark of a download, in a `Downloads` or the
+  Startup folder, and in a file sent to the upload service.
+- A shortcut to a program that came along in the same archive adds no points. One that starts a
+  script that came along still does, and one that has the icon of a document counts as a deception.
+
+### Added (2026-12-23, CR-55)
+
+- A program that an archive or a disk image marks as hidden, beside a shortcut that everybody
+  sees, is a finding (`archive_hidden_program`, 40 points): zip, 7z, RAR and ISO. The folder
+  looks as if it held one harmless file. Before, such an ISO, RAR or 7z was `Medium` like any
+  archive with a program.
+
+### Changed (2026-12-23)
+
+- `pyproject.toml` and `requirements.txt` ask for pypdf 7.2.0 or later, so an update of an older
+  installation brings the correction of CVE-2026-150312 too. Python 3.9 has no such release and
+  keeps 6.x; there the memory limit of the scan process stops such a file.
+
 ### Added (2026-12-22, detection: Windows shortcuts, CR-54)
 
 - A `.lnk` file is read field by field (`detectors/shortcut_file.py`) and judged by what it

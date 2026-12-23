@@ -73,7 +73,7 @@ import zipfile
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import BinaryIO, Dict, FrozenSet, Iterator, List, Optional, Union, cast
+from typing import Any, BinaryIO, Dict, FrozenSet, Iterable, Iterator, List, Optional, Set, Union, cast
 
 from core.tools import trusted_which
 from engine import own_temp
@@ -151,6 +151,7 @@ _DEVELOPER_FILES = frozenset({".txt", ".html", ".csv", ".zip"})
 _EXEC_MAGIC = ((b"MZ", "pe"), (b"\x7fELF", "elf"), (b"\x4c\x00\x00\x00\x01\x14\x02\x00", "lnk"),
                (b"\xcf\xfa\xed\xfe", "macho"), (b"\xce\xfa\xed\xfe", "macho"))
 RTLO = "\u202e"   # right-to-left override (escaped: never put the raw character in source)
+_HIDDEN = 0x2     # FILE_ATTRIBUTE_HIDDEN
 _STREAM_CHUNK = 64 * 1024
 _CONTAINER_SUFFIXES = frozenset({".zip", ".7z", ".rar", ".tar", ".gz", ".tgz", ".cab", ".docm",
                                  ".xlsm", ".pptm", ".doc", ".xls", ".eml", ".msg"})
@@ -290,12 +291,13 @@ class ArchiveMember:
     skipped_reason: str = ""
     path: Optional[str] = None      # sandbox path while the context is open
     nested: bool = False            # a container itself (its members are listed too)
+    hidden: bool = False            # Windows does not show it, or the folder that it is in
 
     def as_dict(self) -> Dict:
         return {"name": self.name, "size": self.size,
                 "compressed_size": self.compressed_size, "encrypted": self.encrypted,
                 "extracted": self.extracted, "executable": self.executable,
-                "skipped_reason": self.skipped_reason}
+                "hidden": self.hidden, "skipped_reason": self.skipped_reason}
 
 
 @dataclass
@@ -317,6 +319,8 @@ class ContainerResult:
     double_extension_members: List[str] = field(default_factory=list)
     rtlo_members: List[str] = field(default_factory=list)
     installer_executables: List[str] = field(default_factory=list)  # pkg/dmg contents
+    hidden_names: Set[str] = field(default_factory=set)            # files and folders with that mark
+    hidden_programs: List[str] = field(default_factory=list)       # ... beside a shortcut that is shown
     detail: str = ""
     missing_support: List[str] = field(default_factory=list)   # libraries to install
 
@@ -324,6 +328,10 @@ class ContainerResult:
     def encrypted_unreadable(self) -> bool:
         return self.unreadable_members > 0 and any(m.encrypted and not m.extracted
                                                    for m in self.members)
+
+    def hide(self, display: str, names: Iterable[str]) -> None:
+        """Files and folders of the archive `display` that carry Windows' mark for hidden ones."""
+        self.hidden_names.update(_plain_path(f"{display}!/{visible_name(name)}") for name in names)
 
     def as_dict(self) -> Dict:
         return {
@@ -346,6 +354,7 @@ class ContainerResult:
             "double_extension_members": self.double_extension_members[:50],
             "rtlo_members": self.rtlo_members[:50],
             "installer_executables": self.installer_executables[:50],
+            "hidden_programs": self.hidden_programs[:50],
             "detail": self.detail,
         }
 
@@ -354,6 +363,16 @@ def visible_name(name: str) -> str:
     """Render a member name safely for reports (control chars + RTLO shown)."""
     out = name.replace(RTLO, "[RTLO]")
     return re.sub(r"[\x00-\x1f\x7f]", "?", out)
+
+
+def _plain_path(name: str) -> str:
+    """A name for comparing: Windows knows no difference between a and A, or \\ and /."""
+    return name.replace("\\", "/").rstrip("/").lower()
+
+
+def _folders(path: str) -> List[str]:
+    """The folders around a file, from the archive down. Windows shows no longer paths."""
+    return [path[:slash.start()] for slash in re.finditer("/", path[:1024])]
 
 
 # M20: on Windows these names (any case, with any extension, before trailing
@@ -565,6 +584,7 @@ class ContainerExtractor:
                 result.members.append(ArchiveMember(
                     f"{path.name}!/(rest of archive)",
                     skipped_reason=f"could not be parsed completely ({type(e).__name__})"))
+            self._find_hidden(result)
             result.detail = self._summary(result)
             yield result
         finally:
@@ -737,6 +757,20 @@ class ContainerExtractor:
         res.total_uncompressed += written
         return "ok"
 
+    @staticmethod
+    def _find_hidden(res: ContainerResult) -> None:
+        """CR-55: the person sees a shortcut and nothing else; the program that it starts lies
+        beside it, or in a folder there, and is marked as hidden."""
+        if not res.hidden_names:
+            return
+        paths = [(member, _plain_path(member.name)) for member in res.members]
+        for member, path in paths:
+            member.hidden = path in res.hidden_names or not res.hidden_names.isdisjoint(_folders(path))
+        shown = {path.rpartition("/")[0] for member, path in paths
+                 if not member.hidden and windows_name(path).endswith(".lnk")}
+        res.hidden_programs = [member.name for member, path in paths if member.hidden and member.executable
+                               and not shown.isdisjoint(_folders(path))]
+
     # ---------- ZIP (stdlib; AES through pyzipper)
     def _walk_zip(self, archive: Path, display: str, sandbox: Path, depth: int,
                   res: ContainerResult) -> None:
@@ -747,6 +781,7 @@ class ContainerExtractor:
             logger.debug("Unreadable archive %s: %s", display, e)
             return
         with zf:
+            res.hide(display, (i.filename for i in zf.infolist() if i.external_attr & _HIDDEN))
             infos = self._cap([i for i in zf.infolist() if not i.is_dir()],
                               lambda i: i.filename, display, res)
             if not self._limits_ok(len(infos), sum(i.file_size for i in infos), res):
@@ -804,6 +839,11 @@ class ContainerExtractor:
             return "failed"
 
     # ---------- 7z (py7zr)
+    @staticmethod
+    def _list_7z(z: Any, display: str, res: ContainerResult) -> Any:
+        res.hide(display, (f.filename for f in z.files if (f.file_properties().get("attributes") or 0) & _HIDDEN))
+        return z.list()
+
     def _walk_7z(self, archive: Path, display: str, sandbox: Path, depth: int,
                  res: ContainerResult) -> None:
         if not SEVENZIP_AVAILABLE:
@@ -812,14 +852,14 @@ class ContainerExtractor:
         listing_pwd: Optional[str] = None
         try:
             with _py7zr.SevenZipFile(archive) as z:
-                infos, needs_pwd = z.list(), z.needs_password()
+                infos, needs_pwd = self._list_7z(z, display, res), z.needs_password()
         except _py7zr.exceptions.PasswordRequired:
             # The file NAMES are encrypted too: nothing is listed until a password opens it.
             infos, needs_pwd = None, True
             for pwd in self._candidates(archive):
                 try:
                     with _py7zr.SevenZipFile(archive, password=pwd) as z:
-                        infos = z.list()
+                        infos = self._list_7z(z, display, res)
                     listing_pwd = pwd
                     break
                 except Exception:
@@ -889,6 +929,13 @@ class ContainerExtractor:
         shutil.rmtree(raw, ignore_errors=True)
 
     # ---------- RAR (rarfile + an external decompressor)
+    @staticmethod
+    def _list_rar(rf: Any, display: str, res: ContainerResult) -> List[Any]:
+        """The files; Windows' marks are in the mode only if the archive was made there."""
+        res.hide(display, (i.filename for i in rf.infolist() if int(i.mode or 0) & _HIDDEN
+                           and i.host_os in (_rarfile.RAR_OS_WIN32, _rarfile.RAR_OS_MSDOS)))
+        return [i for i in rf.infolist() if not i.is_dir()]
+
     def _walk_rar(self, archive: Path, display: str, sandbox: Path, depth: int,
                   res: ContainerResult) -> None:
         if not RAR_AVAILABLE:
@@ -914,7 +961,7 @@ class ContainerExtractor:
                                                      encrypted=True,
                                                      skipped_reason="encrypted - password unknown"))
                     return
-            infos = [i for i in rf.infolist() if not i.is_dir()]
+            infos = self._list_rar(rf, display, res)
         except Exception as e:                   # corrupt, or a volume without its set
             if not self._rar_volume_alone(archive, display, sandbox, depth, e, res):
                 res.unreadable_members += 1
@@ -940,7 +987,7 @@ class ContainerExtractor:
         file that started in an earlier volume. False = not a volume problem."""
         try:
             rf = _rarfile.RarFile(str(archive), errors="strict", part_only=True)
-            infos = [i for i in rf.infolist() if not i.is_dir()]
+            infos = self._list_rar(rf, display, res)
         except Exception:
             return False
         split = _rarfile.RAR_FILE_SPLIT_BEFORE | _rarfile.RAR_FILE_SPLIT_AFTER
@@ -1030,6 +1077,15 @@ class ContainerExtractor:
         self._finish(member, target, sandbox, depth, res)
 
     # ---------- ISO 9660 (pycdlib)
+    @staticmethod
+    def _iso_hides(iso: Any, tree: str, path: str) -> bool:
+        """The mark is in each tree of names; Windows reads the one of Joliet."""
+        for one in (tree, "joliet_path"):
+            with contextlib.suppress(Exception):         # no such tree, or a name that it shortens
+                if getattr(iso.get_record(**{one: path}), "file_flags", 0) & 1:
+                    return True
+        return False
+
     def _walk_iso(self, archive: Path, display: str, sandbox: Path, depth: int,
                   res: ContainerResult) -> None:
         if not ISO_AVAILABLE:
@@ -1051,6 +1107,8 @@ class ContainerExtractor:
                 for fn in files:
                     p = dirname.rstrip("/") + "/" + fn
                     entries.append((p, iso.get_record(**{key: p})))
+                if dirname != "/" and self._iso_hides(iso, key, dirname):
+                    res.hide(display, [dirname[1:]])
             entries = self._cap(entries, lambda e: e[0], display, res)
             if not self._limits_ok(len(entries),
                                    sum(r.get_data_length() for _, r in entries), res):
@@ -1068,6 +1126,8 @@ class ContainerExtractor:
                 shown = f"{display}!/{visible_name(name)}"
                 if not self._admit(name, size, size, is_link, shown, res):
                     continue
+                if self._iso_hides(iso, key, p):
+                    res.hide(display, [name])
                 member = self._new_member(name, size, size, False, shown, res)
                 target = self._target(name, sandbox, res)
                 budget = self.max_total_bytes - res.total_uncompressed
@@ -1489,6 +1549,8 @@ class ContainerExtractor:
             bits.append("double-extension lure name(s)")
         if res.rtlo_members:
             bits.append("right-to-left-override filename spoofing")
+        if res.hidden_programs:
+            bits.append(f"{len(res.hidden_programs)} program(s) hidden from view beside a shortcut")
         if res.encrypted_unreadable:
             bits.append("encrypted member(s) could not be opened")
         elif res.password_used:

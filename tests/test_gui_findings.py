@@ -13,6 +13,7 @@ from aegis_gui import findings as F
 from aegis_gui.formatting import CHECK_NAMES
 from engine.workers import failure_result
 from tests.helpers import make_pdf
+from tests.lnk_examples import ODD_FROM_OUTSIDE
 from tests.test_file_integrity import _pe_bytes
 from tests.test_mail_analyzer import make_eml
 from tests.test_scanner_integration import _config
@@ -115,6 +116,21 @@ def test_what_was_found_is_shown_even_when_the_check_did_not_finish():
                               "detail": "1 executable member"},
                   layers_failed=[{"layer": "archive", "reason": "too many files"}])
     assert (partly.state, partly.text) == (F.FOUND, "1 executable member")
+
+
+def test_a_remark_about_an_ordinary_shortcut_is_shown_and_is_no_finding(scanner, tmp_path):
+    """CR-55: a program in a folder for temporary files, started by the user's own shortcut."""
+    link = tmp_path / "Tool.lnk"
+    link.write_bytes(ODD_FROM_OUTSIDE["odd_place"]["shared folder"])
+    result = scanner.scan_file(str(link))
+    [shown] = [f for f in F.findings(result) if f.check == "Shortcuts"]
+    assert shown.state == F.CLEAN and F.reasons(result) == []
+    assert "it starts C:\\Users\\Public\\a.exe, from a folder for temporary or shared files" in shown.evidence
+
+
+def test_a_program_that_an_archive_hides_is_a_finding():
+    shown = _one("archive", {"hidden_programs": ["a.zip!/data/setup.exe"], "detail": "1 program(s) hidden from view"})
+    assert (shown.state, shown.text) == (F.FOUND, "1 program(s) hidden from view")
 
 
 def test_a_scan_that_failed_shows_what_was_found_before_it_did(scanner, tmp_path):

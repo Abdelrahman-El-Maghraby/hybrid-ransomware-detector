@@ -93,6 +93,7 @@ indicator alone proves the technique.
 | `mail_double_extension`, `archive_double_extension`, `file_double_extension` | T1036.007 Double File Extension | | main |
 | `mail_rtlo_spoof`, `archive_rtlo_spoof`, `file_rtlo_spoof` | T1036.002 Right-to-Left Override | | main |
 | `archive_executable` | T1204.002 | Program inside an archive | main |
+| `archive_hidden_program` | T1564.001 Hidden Files and Directories, T1204.002 | The archive or disk image shows a shortcut and marks the program beside it as hidden | main |
 | `qr_code_suspicious_url`, `qr_code_url` | T1566.002 | QR-code phishing | main |
 | `web_credential_capture` | T1056.003 Web Portal Capture | A password form in a local HTML file | main |
 | `web_redirect` | T1566.002 | Page that sends the reader elsewhere | main |

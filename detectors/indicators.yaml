@@ -6,7 +6,7 @@
 # Change a weight here, run the test suite and the regression corpus, and bump
 # `version` - reports record which registry version scored a file.
 
-version: "2026.12.22-5"
+version: "2026.12.23-1"
 
 caps:            # each category's total is capped, then the total is clamped to max_raw
   technical: 100.0
@@ -58,6 +58,7 @@ weights:         # points when an indicator fires fully
   W_ARCHIVE_BOMB: 60.0   # decompression bomb
   W_ARCHIVE_DOUBLE_EXT: 60.0   # invoice.pdf.exe
   W_ARCHIVE_RTLO: 60.0   # right-to-left-override filename spoof
+  W_ARCHIVE_HIDDEN: 40.0   # a program marked as hidden, beside a shortcut that everybody sees (CR-55)
   W_FILE_RTLO: 60.0   # the same in the scanned file's own name (M30)
   W_FILE_DOUBLE_EXT: 60.0   # invoice.pdf.exe alone in a folder (CR-41)
   W_ARCHIVE_EXECUTABLE: 35.0   # executable/script/shortcut inside an archive
@@ -187,6 +188,7 @@ indicators:      # name -> category, the weight it uses, label in the app
   archive_rtlo_spoof: {category: technical, weight: W_ARCHIVE_RTLO, label: "spoofed file name"}
   file_rtlo_spoof: {category: technical, weight: W_FILE_RTLO, label: "spoofed file name"}
   file_double_extension: {category: technical, weight: W_FILE_DOUBLE_EXT, label: "double extension"}
+  archive_hidden_program: {category: technical, weight: W_ARCHIVE_HIDDEN, label: "hidden program in archive"}
   archive_executable: {category: technical, weight: W_ARCHIVE_EXECUTABLE, label: "program inside archive"}
   archive_encrypted: {category: technical, weight: W_ARCHIVE_ENCRYPTED, label: "locked archive"}
   archive_partially_scanned: {category: technical, weight: W_ARCHIVE_PARTIAL, label: "archive only partly unpacked"}

@@ -11,11 +11,11 @@ from __future__ import annotations
 import struct
 import zlib
 from pathlib import Path
-from typing import Iterable, Tuple
+from typing import Container, Iterable, Tuple
 
 MARKER = b"Rar!\x1a\x07\x00"
 _HOST_WIN, _HOST_UNIX = 2, 3
-_LONG_BLOCK, _UNICODE = 0x8000, 0x0200
+_LONG_BLOCK, _UNICODE, _FOLDER = 0x8000, 0x0200, 0x00E0
 
 
 def _block(head_type: int, flags: int, body: bytes) -> bytes:
@@ -24,9 +24,11 @@ def _block(head_type: int, flags: int, body: bytes) -> bytes:
     return struct.pack("<H", zlib.crc32(after_crc) & 0xFFFF) + after_crc
 
 
-def _file(name: str, data: bytes, mode: int) -> bytes:
+def _file(name: str, data: bytes, mode: int, hidden: bool = False) -> bytes:
+    folder = name.endswith("/")
+    name = name.rstrip("/")
     raw = name.encode("utf-8")
-    flags = _LONG_BLOCK
+    flags = _LONG_BLOCK | (_FOLDER if folder else 0)
     try:
         raw.decode("ascii")
     except UnicodeDecodeError:
@@ -35,7 +37,7 @@ def _file(name: str, data: bytes, mode: int) -> bytes:
         flags |= _UNICODE
         raw = name.encode("utf-8") + b"\x00" + _rar_unicode(name)
     host = _HOST_UNIX if mode else _HOST_WIN
-    attr = mode if mode else 0x20                     # FILE_ATTRIBUTE_ARCHIVE
+    attr = mode or (0x10 if folder else 0x20) | (2 if hidden else 0)     # as Windows numbers them
     body = struct.pack("<IIBIIBBHI", len(data), len(data), host, zlib.crc32(data),
                        0x5A210000, 20, 0x30, len(raw), attr) + raw
     return _block(0x74, flags, body) + data
@@ -58,14 +60,15 @@ def _rar_unicode(name: str) -> bytes:
 
 
 def build_rar(path: Path, members: Iterable[Tuple[str, bytes]] = (),
-              unix_modes: dict = None) -> Path:
-    """`members` are (name, data); `unix_modes` maps a name to its st_mode (e.g.
-    0o120777 makes the entry a symbolic link whose data is the link target)."""
+              unix_modes: dict = None, hidden: Container[str] = ()) -> Path:
+    """`members` are (name, data), a folder ends in a slash; `unix_modes` maps a name to
+    its st_mode (e.g. 0o120777 makes the entry a symbolic link whose data is the link
+    target); Windows does not show the `hidden` ones."""
     unix_modes = unix_modes or {}
     out = bytearray(MARKER)
     out += _block(0x73, 0, b"\x00" * 6)                # main archive header
     for name, data in members:
-        out += _file(name, data, unix_modes.get(name, 0))
+        out += _file(name, data, unix_modes.get(name, 0), name in hidden)
     out += _block(0x7B, 0x4000, b"")                   # end of archive
     path = Path(path)
     path.write_bytes(bytes(out))

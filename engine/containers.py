@@ -173,7 +173,8 @@ class ArchiveHandler(ContainerHandler):
     worst_default_name = "member"
     error_label = "archive member"
     FLAG_SOURCES = (("double_extension", "double_extension_members"),
-                    ("rtlo_spoof", "rtlo_members"), ("executable", "executable_members"))
+                    ("rtlo_spoof", "rtlo_members"), ("hidden_program", "hidden_programs"),
+                    ("executable", "executable_members"))
 
     def applies(self, ctx: ScanContext) -> bool:
         return ctx.is_archive
@@ -215,7 +216,7 @@ class ArchiveHandler(ContainerHandler):
             skipped_members=d.get("skipped_members", 0),
             executable_members=d["executable_members"],
             double_extension_members=d["double_extension_members"],
-            rtlo_members=d["rtlo_members"],
+            rtlo_members=d["rtlo_members"], hidden_programs=d["hidden_programs"],
             reasons={"zip_slip": d["zip_slip_reason"], "zip_bomb": d["zip_bomb_reason"]})
 
 

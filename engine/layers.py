@@ -23,6 +23,7 @@ never raises for a hostile file (each detector degrades to "not checked").
 from __future__ import annotations
 
 import os
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -38,6 +39,8 @@ from detectors.file_integrity import IMAGE_EXTENSIONS
 from detectors.pe_analysis import is_pe
 from detectors.relationship_scanner import defang
 from detectors.script_analysis import SHELL, ScriptResult, is_script
+from detectors.shortcut_file import MAGIC as SHORTCUT_MAGIC
+from detectors.shortcuts import INTERNET, PACKED, STARTUP
 from detectors.signals import (
     ElfSignal,
     EmulationSignal,
@@ -61,6 +64,7 @@ from detectors.yara_engine import SEVERITY_ORDER
 
 from .containers import ArchiveHandler, EmbeddedHandler, MailHandler, WebHandler, scan_container
 from .file_types import content_extension
+from .fsutil import from_internet
 from .text import extract_suspicious_strings
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -344,6 +348,23 @@ class ScriptLayer(Layer):
         ctx.signals.script = _script_signal(res)
 
 
+_STARTS_WITH_WINDOWS = re.compile(r"[\\/]start menu[\\/]programs[\\/]startup[\\/]", re.I)
+_DOWNLOADS = re.compile(r"[\\/]downloads[\\/]", re.I)
+
+
+def _origin(scanner: RansomwareScanner, ctx: ScanContext) -> str:
+    """CR-55: where a shortcut came from, as far as its place and Windows' own note say it."""
+    if ctx.depth:
+        return PACKED
+    path = os.path.abspath(ctx.path)
+    if _STARTS_WITH_WINDOWS.search(path):
+        return STARTUP
+    # several unpacking programs lose the note, so the folder of the browser counts as well
+    if scanner.config.get("_uploads") or _DOWNLOADS.search(path) or from_internet(path):
+        return INTERNET
+    return ""
+
+
 class ShortcutLayer(Layer):
     """CR-54: Windows shortcuts under any name: what they start, and what they hide. Their
     command line is judged like a script. Not only for files that are no archive: a shortcut
@@ -351,9 +372,11 @@ class ShortcutLayer(Layer):
     name = "shortcut"
 
     def run(self, scanner: RansomwareScanner, ctx: ScanContext) -> None:
-        packed = ctx.depth > 0
+        data = ctx.data()
+        if data is not None and not data.startswith(SHORTCUT_MAGIC):
+            return
         res = scanner.shortcut_analyzer.analyze_file(
-            ctx.path, data=ctx.data(), name="" if packed else ctx.result["file_name"], packed=packed)
+            ctx.path, data=data, name="" if ctx.depth else ctx.result["file_name"], origin=_origin(scanner, ctx))
         if res is None:
             return
         ctx.scan_results["shortcut"] = res.as_dict()

@@ -140,6 +140,7 @@ class ArchiveSignal:
     executable_members: List[str] = _list()
     double_extension_members: List[str] = _list()
     rtlo_members: List[str] = _list()
+    hidden_programs: List[str] = _list()
     reasons: Dict[str, str] = field(default_factory=dict)
     worst: Optional[WorstMember] = None
 
