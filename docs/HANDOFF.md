@@ -12,7 +12,7 @@
   (`548403f`, CR-55 to CR-58: false alarms on shortcuts, on software in archives, on large archives
   and links, and on macros).
 - **Branch:** `fix/macro-actions`, from `548403f`, for what the owner asked for with the merge of
-  #163. Its pull request is a draft; merging it needs the owner's word. Agent: Claude Code; nobody
+  #163. Its pull request, #165, is a draft; merging it needs the owner's word. Agent: Claude Code; nobody
   else works on it.
 - **Method:** a failing test first; each finding has a CR number in the
   [register](FINDINGS_REGISTER.md), section 8; the runs are in the
@@ -41,7 +41,8 @@
   of them passed there for `548403f`, with CR-49 and CR-50. For `548403f` on Windows with Python 3.9:
   `test_marker_in_memory_is_found`, for the second time on a Windows machine. The memory check found
   the region but not the marker in it. The cause is not known: a scan that fails is only written to
-  the debug log. The test shows that log now when it fails.
+  the debug log. The test shows that log now when it fails. The repeated job passed: all checks of
+  `548403f` are green.
 - **CR-49 to CR-51 were not planned.** They came from two tests that failed on Windows for
   `240c6c1`, both times. The live protection without administrator rights disturbed other
   programs, blamed an editor instead of the encryptor, and never copied ordinary saves for
