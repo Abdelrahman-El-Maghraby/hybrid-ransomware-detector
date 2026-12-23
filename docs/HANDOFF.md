@@ -31,6 +31,9 @@
 - **Ordinary files, all four together:** of 15,890 the ones at `Medium` or more went from 21 to 16,
   the `Low` ones from 519 to 417; none rose. Of 2,884 ordinary Windows scripts three rose from
   `Clean` to `Low`. No weight changed. The prices are in the matrix.
+- **Checks of CR-59 to CR-62** (`ef1e604`, this Mac, Python 3.14): the whole safe suite 5,867 passed,
+  60 skipped, 4 deselected, in five parallel parts; the tests with a real window 30 passed; ruff,
+  bandit and mypy 2.5.0 clean for Linux and macOS, strict count 621 (baseline 643).
 - **Checks of CR-55 to CR-58:** in the text of #163. All checks of its last commit (`5597228`)
   passed on GitHub, on Windows too.
 - **`main` was red twice on 2026-12-23.** For `7c393c7` on Ubuntu 24.04 with Python 3.9: a mistake in
