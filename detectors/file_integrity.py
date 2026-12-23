@@ -431,6 +431,12 @@ def _is_bmp(h: _Head) -> bool:
             and int.from_bytes(r[14:18], "little") in (12, 40, 52, 56, 64, 108, 124))
 
 
+def _is_gzip(h: _Head) -> bool:
+    """The mark is two bytes long, and 1 in 65,536 encrypted files begins with them. A gzip file
+    also names packing method 8, and the three upper flag bits are zero (RFC 1952)."""
+    return h.raw.startswith(b"\x1f\x8b\x08") and h.raw[3:4] < b"\x20"
+
+
 def _is_zlib(h: _Head) -> bool:
     r = h.raw
     return len(r) >= 2 and r[0] == 0x78 and r[1] in (0x01, 0x5E, 0x9C, 0xDA) and _inflates(r)
@@ -516,7 +522,7 @@ FORMAT_RULES: Tuple[Tuple[str, Callable[[_Head], bool]], ...] = (
     ("ole", _starts(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")),
     ("pdf", lambda h: b"%PDF-" in h.raw[:1024]),
     ("rtf", lambda h: h.stripped.startswith(b"{\\rt")),
-    ("gzip", _starts(b"\x1f\x8b")),
+    ("gzip", _is_gzip),
     ("bzip2", _starts(b"BZh")),
     ("xz", _starts(b"\xfd7zXZ\x00")),
     ("7z", _starts(b"7z\xbc\xaf\x27\x1c")),

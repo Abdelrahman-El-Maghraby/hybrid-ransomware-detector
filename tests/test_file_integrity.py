@@ -6,6 +6,7 @@ import zlib
 import pytest
 
 from detectors.file_integrity import (
+    HEAD_BYTES,
     FileIntegrityAnalyzer,
     detect_format,
     looks_encrypted,
@@ -92,7 +93,7 @@ def _pe_bytes(size=512):
     (b"\x4c\x00\x00\x00\x01\x14\x02\x00", "lnk"), (b"#!/bin/sh\n", "script"),
     (b"<!DOCTYPE html><html>", "html"), (b"\xef\xbb\xbf<html>", "html"),
     (b"MIME-Version: 1.0\r\n", "mht"), (b"plain words only\n", "text"),
-    (b"\x1f\x8b\x08", "gzip"), (b"", "empty"),
+    (b"\x1f\x8b\x08", "gzip"), (b"\x1f\x8b\x08\x1f", "gzip"), (b"", "empty"),
 ])
 def test_detect_format(head, fmt):
     assert detect_format(head) == fmt
@@ -120,6 +121,20 @@ def test_random_header_never_looks_like_an_executable():
         assert detect_format(b"MZ" + noise) == "unknown"
         assert detect_format(b"#!" + noise) == "unknown"
         assert detect_format(b"\x78\x9c" + noise) == "unknown"
+
+
+@pytest.mark.parametrize("start", [
+    b"\x1f\x8b\xa4\x63",                         # random bytes of a test on a Windows machine
+    b"\x1f\x8b\x00\x00", b"\x1f\x8b\x09\x00",   # packing methods that do not exist
+    b"\x1f\x8b\x08\x20", b"\x1f\x8b\x08\xff",   # flags that are always zero
+])
+def test_an_encrypted_file_that_begins_like_gzip_is_encrypted(tmp_path, start):
+    # One encrypted file in 65,536 begins with the two bytes that mark a gzip file.
+    data = start + random.Random(63).randbytes(HEAD_BYTES)
+    assert detect_format(data) == "unknown"
+    p = tmp_path / "report.docx"
+    p.write_bytes(data)
+    assert A.analyze_file(p).encrypted_likely
 
 
 @pytest.mark.parametrize("head", [

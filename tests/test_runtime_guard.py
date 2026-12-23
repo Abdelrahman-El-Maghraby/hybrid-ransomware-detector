@@ -37,6 +37,7 @@ RANDOM = os.urandom(64 * 1024)
 # ------------------------------------------------------------------ content
 def test_encrypted_looking_content():
     assert encrypted_looking(RANDOM)
+    assert encrypted_looking(b"\x1f\x8b\xa4\x63" + RANDOM)        # begins like gzip by chance
     assert not encrypted_looking(b"")
     assert not encrypted_looking(b"hello world " * 5000)                 # text
     buf = io.BytesIO()

@@ -6,6 +6,12 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed (2026-12-23, detection: encrypted files that begin like gzip, CR-63)
+
+- One encrypted file in 65,536 begins by chance with the two bytes that mark a gzip file. Such a
+  document was `Low` (wrong format) or `Clean` instead of `High`, live protection did not count it,
+  and the recovery store kept it as a good copy. A gzip file is recognised by four bytes now.
+
 ### Fixed (2026-12-23, detection: ordinary scripts and pictures, CR-61 and CR-62)
 
 - A script that gets a well-known program from its maker (`irm https://get.scoop.sh | iex`, the

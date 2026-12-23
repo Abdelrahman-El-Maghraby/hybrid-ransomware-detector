@@ -28,12 +28,19 @@
   run at once, written without `http://` or piped into a shell by a Node.js program.
 - **Done on this branch:** CR-62, pictures in PDF files that Apple's old software wrote are not
   called encrypted, and letters in a packed picture are no action of the PDF.
-- **Ordinary files, all four together:** of 15,890 the ones at `Medium` or more went from 21 to 16,
+- **Done on this branch:** CR-63, an encrypted file whose first two bytes happen to be those of gzip
+  is called encrypted. It came from GitHub's first run for #165: six tests of
+  `tests/test_recovery.py` failed on Windows with Python 3.9, because their random bytes began so.
+- **Ordinary files, CR-59 to CR-62 together:** of 15,890 the ones at `Medium` or more went from 21 to 16,
   the `Low` ones from 519 to 417; none rose. Of 2,884 ordinary Windows scripts three rose from
   `Clean` to `Low`. No weight changed. The prices are in the matrix.
 - **Checks of CR-59 to CR-62** (`ef1e604`, this Mac, Python 3.14): the whole safe suite 5,867 passed,
   60 skipped, 4 deselected, in five parallel parts; the tests with a real window 30 passed; ruff,
   bandit and mypy 2.5.0 clean for Linux and macOS, strict count 621 (baseline 643).
+- **Checks of CR-63** (this Mac, Python 3.14): the whole safe suite 5,871 passed, 60 skipped,
+  4 deselected, 2 failed, because the new test loaded a part of the live protection that a scan must
+  never load. Corrected in the test; then the 131 test files that use the changed ones: 3,993 passed,
+  34 skipped. ruff, bandit and mypy 2.5.0 clean; the 866 imitations gave the same results.
 - **Checks of CR-55 to CR-58:** in the text of #163. All checks of its last commit (`5597228`)
   passed on GitHub, on Windows too.
 - **`main` was red twice on 2026-12-23.** For `7c393c7` on Ubuntu 24.04 with Python 3.9: a mistake in

@@ -3488,3 +3488,16 @@ of them that name curl, wget or a download command of PowerShell were scanned ag
 of 100 cases for 16 bytes, in 2 to 11 for 64 bytes, in less than 1 for 256 bytes (1,500 tries each). An
 encryptor that takes small pieces takes them all over the file; that is seen as often as before, which is
 seldom in pictures as small as these (1,875 bytes: 26 of 60 with every second 64 bytes, none with 16 or 256).
+
+### CR-63: encrypted files that begin like gzip
+
+| | Before (`a93c1c3`) | With this change |
+|---|---|---|
+| random bytes behind `1f 8b`, named `.docx`, `.xlsx`, `.pdf`, `.jpg`, `.zip` | `Low` 15, wrong format | `High` 70, encrypted |
+| the same named `.txt` | `Clean` 0 | `High` 70, encrypted |
+| random beginnings of files taken for a known format | 574 of 36.2 million (566 as gzip) | 3 of 36.0 million (1 as gzip) |
+| 4,171 ordinary files that begin with `1f 8b` | gzip | gzip |
+
+**The price.** None was found: every gzip file has these bits (RFC 1952). An encryptor that writes a whole
+gzip header in front of its data is still taken for one, as with any other format; that limit is in
+[RUNTIME_PROTECTION.md](RUNTIME_PROTECTION.md) (`gap-forged-media-header`).
