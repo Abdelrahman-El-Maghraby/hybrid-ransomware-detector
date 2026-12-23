@@ -8,51 +8,37 @@
   code and YARA rules (in work)**; 3. the security of the program itself; 4. code
   structure. For part 2 the owner also said: add what is missing and correct any mistake.
 - **Merged on 2026-12-23 with the owner's word:** #162 (`7c393c7`) and then #160 (`f4b5312`,
-  CR-40 to CR-54; `main` has exactly the tree of `1e8b13d`, whose 21 checks were green).
-- **Branch:** `fix/false-alarms`, from `1e8b13d`, for the false alarms. Its pull request is a
-  draft; merging it needs the owner's word. Agent: Claude Code; nobody else works on it.
+  CR-40 to CR-54; `main` has exactly the tree of `1e8b13d`, whose 21 checks were green), then #163
+  (`548403f`, CR-55 to CR-58: false alarms on shortcuts, on software in archives, on large archives
+  and links, and on macros).
+- **Branch:** `fix/macro-actions`, from `548403f`, for what the owner asked for with the merge of
+  #163. Its pull request is a draft; merging it needs the owner's word. Agent: Claude Code; nobody
+  else works on it.
 - **Method:** a failing test first; each finding has a CR number in the
   [register](FINDINGS_REGISTER.md), section 8; the runs are in the
   [verification matrix](VERIFICATION_MATRIX.md), section 41. After each item the same
   15,932 ordinary files are scanned again: no new alarm may appear without a reason.
-- **Done on this branch:** CR-55, the three false alarms on shortcuts that CR-54 stated as its
-  price: a program in a folder for temporary files, one on a server with a public number, a
-  portable program that comes with its shortcut in one archive.
-- **Done on this branch:** CR-56, ordinary software in archives. Every archive with a program in
-  it was `Medium` 35; now only one whose program comes alone or among documents. 390 of 867
-  ordinary archives of this Mac had the finding, 5 have it now; no imitation of an attack fell.
-  The price is in the verification matrix: an attack that comes as a package reads `Clean`
-  unless one of its files shows something.
-- **Done on this branch:** CR-57, large archives and links. An archive with more than 100 MB of
-  content was called a ZIP bomb and not opened, and a link an escape. 20 of 867 ordinary archives
-  fell, none rose. `detectors/container_extractor.py` has one way through the checks for all formats
-  now (`_chosen`) and opens archives inside level by level. The price is in the verification
-  matrix: a program filled up with random data over the limit is `Medium`, not `High`.
-- **Done on this branch:** CR-58, macros in Office files. `detectors/macro_code.py` reads the source
-  before olevba looks for its words, and adds signs that olevba has no word for. Microsoft's 150
-  Excel add-ins are `Clean` or `Low` now instead of up to `Critical` 100; 68 of 72 imitations of
-  attacks are `Critical`, 46 before. No weight changed. The price is in the verification matrix:
-  a macro that copies, deletes or mails one thing is `Low` or `Clean` now, not `Critical` or `Medium`.
-- **Checks of CR-58** (this Mac): the whole safe suite 5,651 passed, 60 skipped, 4 deselected, in
-  four parallel parts; the tests with a real window 30 passed; ruff, bandit and mypy 2.5.0 clean for
-  Linux and macOS, strict count 621 (baseline 643).
-- **Checks of CR-57** (this Mac): the whole safe suite 5,413 passed, 60 skipped, 4 deselected, in
-  four parallel parts; the tests with a real window 30 passed; ruff, bandit and mypy 2.5.0 clean for
-  Linux and macOS, strict count 621 (baseline 643).
-- **Checks of CR-56** (`3fac570`, this Mac): the whole safe suite 5,270 passed, 59 skipped, 4
-  deselected, and 8 tests about shortcuts that still expected the old points; they were corrected
-  and pass; the tests with a real window 30 passed; ruff, bandit and mypy 2.5.0 clean for Linux and macOS.
-- **Checks of CR-55** (`f91b8f9`, this Mac): the whole safe suite 5,213 passed, 59 skipped, 4
-  deselected, run in three parallel parts; the tests with a real window 30 passed; ruff, bandit
-  and mypy 2.5.0 clean for Linux and macOS.
-  Nothing of it has run on Windows yet: `test_what_7_zip_writes_on_windows` and the mark that a
-  browser writes (`Zone.Identifier`) wait for the checks of the pull request.
-- **`main` was red on 2026-12-23** for `7c393c7`, on Ubuntu 24.04 with Python 3.9 only: three
-  tests. `test_a_password_protected_member_is_random_by_design` was a mistake in the test (random
-  data can hold the mark that it looks for, about once in 21,000 runs), corrected here in
-  `f91b8f9`. `test_the_demo_stops_the_encryptor_and_restores_the_files` failed twice with
-  "the encryptor was NOT stopped"; CR-49 and CR-50 rewrote that lookup and came to `main` later,
-  with #160. That this ends the failure is expected, not verified.
+- **Done on this branch:** CR-59, macros that delete, copy or send something by themselves without
+  asking are `Medium` again (`detectors/macro_deeds.py`), and one list of Office endings for all
+  checks (`engine/office_types.py`): macros in ten old endings were never read.
+- **Done on this branch:** CR-60, `Low` is no alarm in the desktop app any more, and Microsoft's 90
+  Excel add-ins that were `Low` are `Clean`.
+- **Done on this branch:** CR-61, the official installers of well-known programs are no attack
+  (`detectors/known_installers.py`, 17 addresses). Found on the way and closed: a download that is
+  run at once, written without `http://` or piped into a shell by a Node.js program.
+- **Done on this branch:** CR-62, pictures in PDF files that Apple's old software wrote are not
+  called encrypted, and letters in a packed picture are no action of the PDF.
+- **Ordinary files, all four together:** of 15,890 the ones at `Medium` or more went from 21 to 16,
+  the `Low` ones from 519 to 417; none rose. Of 2,884 ordinary Windows scripts three rose from
+  `Clean` to `Low`. No weight changed. The prices are in the matrix.
+- **Checks of CR-55 to CR-58:** in the text of #163. All checks of its last commit (`5597228`)
+  passed on GitHub, on Windows too.
+- **`main` was red twice on 2026-12-23.** For `7c393c7` on Ubuntu 24.04 with Python 3.9: a mistake in
+  a test, corrected in `f91b8f9`, and `test_the_demo_stops_the_encryptor_and_restores_the_files`; all
+  of them passed there for `548403f`, with CR-49 and CR-50. For `548403f` on Windows with Python 3.9:
+  `test_marker_in_memory_is_found`, for the second time on a Windows machine. The memory check found
+  the region but not the marker in it. The cause is not known: a scan that fails is only written to
+  the debug log. The test shows that log now when it fails.
 - **CR-49 to CR-51 were not planned.** They came from two tests that failed on Windows for
   `240c6c1`, both times. The live protection without administrator rights disturbed other
   programs, blamed an editor instead of the encryptor, and never copied ordinary saves for
@@ -73,9 +59,10 @@
   made a library write 47 MB of its content into the log of a server.
 - **CR-52** used 2,884 ordinary Windows scripts of six public collections, downloaded with the
   owner's word on 2026-12-22 and scanned as text. They are not in the repository.
-- **Next:** a report to the owner. After the owner's word, on this branch: the other false alarms
-  on ordinary files. A script of the npm package `claude-mem` is `Critical`, some Apple PDF
-  pictures are `Medium` or `High`, and the desktop app calls a `Low` file suspicious.
+- **Next:** a report to the owner, who decides about the merge. Then the false alarms that are left
+  on ordinary files (16 of 15,890 at `Medium` or more): the YARA rule for payment addresses (4),
+  Playwright's scripts that reinstall a browser (5, probably right), three icons with a script,
+  and four archives with a program in them.
 - **After that, each with the owner's word:** settings and location files; web pages; ransom
   notes in other languages; encryption with ordinary tools (BitLocker, RAR;
   `detectors/script_commands.py` has the table for it); archive types that are not opened;

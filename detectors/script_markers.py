@@ -78,7 +78,11 @@ UNPACKS = "unpack"                       # a file or a command that it writes fr
 BRINGS = ("download", CARRIES, UNPACKS)  # with "execute", any of these makes a dropper
 
 OBFUSCATION = [
-    ("eval / Execute of built strings", re.compile(r"\beval\s*\(|\bexecute(?:global)?\s*[\(\s]", _I)),
+    # not `redis.eval(...)`, `connection.Execute(...)` or "to execute the command" (CR-61)
+    ("eval / Execute of built strings", re.compile(
+        r"(?:(?<![\w$.])|\b(?:window|parentwindow|self|this|top|parent|globalthis)\.)eval\s*\("
+        r"|(?:\A|[:\n>])[ \t]*execute(?:global)?(?:[ \t]*[(\"]|[ \t]+\w)"
+        r"|\b(?:then|else)[ \t]+execute(?:global)?[ \t]*[(\"]", _I)),
     ("long Chr() chain", re.compile(r"(?:chrw?\s*\(\s*\d+\s*\)\s*[&+]\s*){20,}", _I)),
     ("long String.fromCharCode", re.compile(r"fromcharcode\s*\((?:\s*\d+\s*,){20,}", _I)),
     ("string reversal", re.compile(r"strreverse\s*\(|\.split\(\s*['\"]['\"]\s*\)\.reverse\(\)", _I)),

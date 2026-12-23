@@ -193,7 +193,7 @@ fails, and what it cannot see. "Partial" means the layer's gap makes the file's
 |---|---|
 | Code | `ScriptLayer`; `detectors/script_analysis.py` |
 | Applies to | script extensions (`.js .jse .vbs .vbe .wsf .wsh .hta .ps1 .psm1 .bat .cmd`), not archives or mail |
-| Mechanism | static de-obfuscation (concatenation, escapes, base64, character codes, reversal, PowerShell back-ticks; at most 5 passes and 4 MiB decoded), Script Encoder (`#@~^`) decoding, then categories: download, execute, recovery tampering, ransom note, defence evasion, persistence; obfuscation markers |
+| Mechanism | static de-obfuscation (concatenation, escapes, base64, character codes, reversal, PowerShell back-ticks; at most 5 passes and 4 MiB decoded), Script Encoder (`#@~^`) decoding, then categories: download, execute, recovery tampering, ransom note, defence evasion, persistence; obfuscation markers. A command that runs the official installer of a well-known program from its fixed https address is left out first (`detectors/known_installers.py`) |
 | Produces | `script_analysis`; `ScriptSignal(language, categories, encoded, obfuscation)` |
 | Scoring | `script_behaviour` by category (recovery 70, dropper 65, ransom note 60, defence evasion 40, persistence 25, download 20, execute 20; +8 per extra), `script_encoded` 30, `script_obfuscation` 20 |
 | Limits | 5 MiB read; every pattern is bounded, and a guard test times each one against crafted input (finding H5) |

@@ -26,6 +26,8 @@ comes from the format's own structure at that place:
   structure, never by randomness alone. Every member (not only the sampled
   ones) must still decompress (stored, deflate, bzip2, LZMA) to the size and
   CRC-32 its directory entry records, and its local header must still name it.
+  The CRC may also be the one in the local header: some packagers leave it out
+  of the directory.
   A compressed member that no longer inflates or fails its CRC counts at any
   size (so a chunk inside a member under 1 KiB is found); a stored member
   counts where its bytes are random, or under 1 KiB unless one flipped bit or a
@@ -35,7 +37,8 @@ comes from the format's own structure at that place:
   member up to it is intact and the bytes where it breaks are random.
 * PDF: random bytes outside every stream are impossible; inside a stream whose
   only filter is FlateDecode the stream must still inflate (skipped when the PDF
-  is itself password-encrypted). Files up to MAX_FULL_READ are checked whole:
+  is itself password-encrypted; a colour profile that is whole may have a wrong
+  checksum behind it). Files up to MAX_FULL_READ are checked whole:
   every such stream is inflated (within PDF_INFLATE_BUDGET), the object syntax
   between streams is looked at for random 1 KiB windows, and random bytes where
   a stream's direct /Length says it ends (over `endstream`) count too.
@@ -82,6 +85,7 @@ MAX_FULL_READ = 64 * 1024 * 1024  # text / PDF / PNG / JPEG / OLE are read whole
 ZIP_CHECK_BUDGET = 64 * 1024 * 1024  # compressed bytes of ZIP members checked per file
 ZIP_OUTPUT_BUDGET = 256 * 1024 * 1024  # decompressed bytes of ZIP members checked per file
 PDF_INFLATE_BUDGET = 256 * 1024 * 1024  # decompressed bytes of PDF Flate streams per file
+PROFILE_MAX = 8 * 1024                  # a colour profile whose checksum may be wrong; the known one has 1,300
 SMALL_WINDOW = 1024               # bytes tested for randomness where a structure broke
 RANDOM_SCAN_WINDOWS = 1024        # 1 KiB windows tested inside one failing member or PNG chunk
 TEXT_CLUSTER_GAP = 48             # control bytes this close belong to one cluster in a text file
@@ -210,9 +214,10 @@ def _finish(dec: Any, method: int, flags: int, take: Callable[[bytes], None]) ->
 
 
 def _check_data(fh: BinaryIO, start: int, csize: int, method: int, crc: int,
-                usize: int, flags: int = 0) -> bool:
+                usize: int, flags: int = 0, local_crc: Optional[int] = None) -> bool:
     """True when the member's data still decompresses to exactly `usize` bytes
-    with CRC `crc`; False for a compression method this check cannot verify.
+    with CRC `crc` (the directory's) or `local_crc` (the local header's); False
+    for a compression method this check cannot verify.
     Raises _Broken. Output is produced at most _CHUNK bytes at a time and never
     beyond `usize` + 1, so a member that expands far past its recorded size (a
     ZIP bomb) stops at once."""
@@ -249,7 +254,7 @@ def _check_data(fh: BinaryIO, start: int, csize: int, method: int, crc: int,
         raise _Broken(f"its {_METHODS[method]} data is corrupt") from None
     if state[0] != usize:
         raise _Broken(f"it holds {state[0]:,} bytes, the directory says {usize:,}")
-    if state[1] & 0xFFFFFFFF != crc:
+    if state[1] & 0xFFFFFFFF not in (crc, local_crc):
         raise _Broken("its CRC-32 does not match")
     return True
 
@@ -303,7 +308,7 @@ def _member_verdict(z: _Zip, name: str, raw_name: bytes, header: int, csize: int
                                    and _bits_changed(raw[:4], _LOCAL_SIG) > 1):
             return f"the local header of ZIP member '{name}' is garbled"
         return None
-    n_len, e_len = _LOCAL.unpack(raw)[9:11]
+    local_crc, _csize, _usize, n_len, e_len = _LOCAL.unpack(raw)[6:]
     found = fh.read(n_len)
     if found != raw_name:
         if z.random_at(header) or (n_len == len(raw_name) and _bits_changed(found, raw_name) > 1
@@ -320,7 +325,7 @@ def _member_verdict(z: _Zip, name: str, raw_name: bytes, header: int, csize: int
     z.read_left -= csize
     z.out_left -= usize
     try:
-        _check_data(fh, start, csize, method, crc, usize, flags)
+        _check_data(fh, start, csize, method, crc, usize, flags, local_crc)
     except _Broken as e:
         if not _member_damage_counts(z, start, csize, method, crc, str(e)):
             return None
@@ -543,6 +548,25 @@ _LENGTH = re.compile(rb"/Length\s+(\d{1,10})(?!\d)(?!\s+\d+\s+R)")
 _FLATE_ONLY = re.compile(rb"/Filter\s*(?:/FlateDecode|\[\s*/FlateDecode\s*\])")
 
 
+def _whole_profile(packed: bytes) -> int:
+    """The length of a colour profile that is whole although the checksum behind it is wrong, or 0.
+    The PDF writer of Mac OS X 10.6 left such streams. Any other stream with a wrong checksum stays
+    damaged: a small encrypted chunk can leave data that read to their end."""
+    inner = zlib.decompressobj(-15)
+    try:
+        out = inner.decompress(packed[2:], PROFILE_MAX)
+    except zlib.error:
+        return 0
+    if not inner.eof or len(inner.unused_data) < 4 or out[36:40] != b"acsp" or len(out) < 132:
+        return 0
+    size, parts = struct.unpack(">I", out[:4])[0], struct.unpack(">I", out[128:132])[0]
+    table = out[132:132 + 12 * parts]
+    whole = (size <= len(out) <= size + 4 and 0 < parts <= 100 and len(table) == 12 * parts
+             and all(132 + len(table) <= at and at + length <= size
+                     for _name, at, length in struct.iter_unpack(">4sII", table)))
+    return len(out) if whole else 0
+
+
 class _Inflate:
     """Inflates PDF FlateDecode streams within one output budget per file
     (PDF_INFLATE_BUDGET), so a deflate bomb costs bounded time."""
@@ -565,7 +589,9 @@ class _Inflate:
                 self.left -= len(out)
                 tail = d.unconsumed_tail
         except zlib.error:
-            return False, end
+            profile = _whole_profile(data[start:end])
+            self.left -= profile
+            return profile > 0, end
         return True, (end - len(d.unused_data) if d.eof else end)
 
 

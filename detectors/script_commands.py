@@ -132,6 +132,13 @@ _DELETED = (
     _Rule("recovery", "backup files deleted",
           after=rf"\A(?=.* -r)(?!.*(?:adddays|lastwritetime|creationtime| -skip\b)).*?{_BACKUPS}"))
 
+# What runs the text that a pipe brings on macOS and Linux.
+_INTERPRETER = r"(?:(?:ba|z|da|k)?sh|python3?|perl|ruby|osascript)\b"
+_SUDO = r"(?:sudo (?:-\w+ (?:\w+ )?)?)?"
+_PIPED = (rf"\| ?{_SUDO}(?:/bin/|/usr/bin/)?(?:(?:env|exec|nohup|busybox) )?(?:"
+          rf"(?:ba|z|da|k)?sh\b(?! -\w{{0,6}}c\b| [\w./$~])|{_PYTHON}"
+          r"|(?:perl|ruby|osascript)\b(?! -\w{0,6}[enp]\b| [\w./$~]))")
+
 _WINDOWS: Dict[str, Sequence[_Rule]] = {
     # ------------------------------------------------ restore points, backups, start-up repair
     "vssadmin": (
@@ -207,7 +214,9 @@ _WINDOWS: Dict[str, Sequence[_Rule]] = {
     "curl wget": (
         _Rule("download", "curl / wget to a URL", (_FETCHES,), saves="download"),
         _Rule("download execute", _ANSWER, (rf"{_WEB}.{{0,300}}\| ?(?:{_CONSOLE}|{_PYTHON})",), line=True),
-        _Rule("download execute", _ANSWER, (rf"{_WEB}.{{0,300}}{_DONE}",), after=r"\bfor /f\b", line=True)),
+        _Rule("download execute", _ANSWER, (rf"{_WEB}.{{0,300}}{_DONE}",), after=r"\bfor /f\b", line=True),
+        # programs for Node.js run commands of macOS and Linux too
+        _Rule("download execute", _ANSWER, (rf"{UNNAMED}.{{0,300}}{_PIPED}",), line=True)),
     "iwr irm": (
         _Rule("download", _FETCH, (_FETCHES,), saves="download"),
         _Rule("download execute", _ANSWER, (r"\A (?:-\w+ )*\$[\w:]+ ?\| ?iex\b",), line=True),
@@ -270,11 +279,6 @@ _WINDOWS: Dict[str, Sequence[_Rule]] = {
     "installutil": (_Rule("execute", _DETOUR, ("/logtoconsole=false", r"/u\b")),),
 }
 
-_INTERPRETER = r"(?:(?:ba|z|da|k)?sh|python3?|perl|ruby|osascript)\b"
-_SUDO = r"(?:sudo (?:-\w+ (?:\w+ )?)?)?"
-_PIPED = (rf"\| ?{_SUDO}(?:/bin/|/usr/bin/)?(?:(?:env|exec|nohup|busybox) )?(?:"
-          rf"(?:ba|z|da|k)?sh\b(?! -\w{{0,6}}c\b| [\w./$~])|{_PYTHON}"
-          r"|(?:perl|ruby|osascript)\b(?! -\w{0,6}[enp]\b| [\w./$~]))")
 _UNKNOWN = "download from an unnamed server"
 # Does curl write the answer into a file, and wget not?
 _NOWHERE = r"(?! ?(?:-(?: |\Z)|/dev/null))"
@@ -452,10 +456,19 @@ def _in_row(low: str, row: _Row) -> bool:
     return bool(ends)
 
 
+# `irm example.test/a`, `curl -s 203.0.113.9/a`: the program puts http:// in front itself. Only
+# switches that take no value may stand between: in `curl -o install.sh` it is the name of a file.
+_WITHOUT_HTTP = re.compile(
+    r"\b(?:curl|wget|iwr|irm|invoke-(?:webrequest|restmethod))(?:\.exe)?"
+    r"(?:[ \t]{1,9}(?:-[fslkgqnvi]{1,9}|-q?o[ \t]?-|-useb(?:asicparsing)?|-uri"
+    r"|--(?:fail|silent|show-error|location|insecure|quiet|no-check-certificate))){0,8}[ \t]{1,9}[\"']?"
+    r"(?=(?:[\w-]{1,63}\.){1,9}(?:[a-z]{2,24}|\d{1,3})(?::\d{1,5})?(?:[/?\s\"'`|)]|\Z))")
+
+
 def commands_in(low: str, shell: bool = False) -> Tuple[List[Use], bool]:
     """What the commands in the lower-case text do, and did a limit stop the search?
     `shell`: a script for the shell of macOS or Linux."""
-    low = _BRACED.sub(r"$\1", _CONTINUED[shell].sub(" ", low))
+    low = _WITHOUT_HTTP.sub(r"\g<0>http://", _BRACED.sub(r"$\1", _CONTINUED[shell].sub(" ", low)))
     if shell:
         low = low.replace("`", "$(")             # the older way to write it
     uses: Dict[Use, None] = {}                   # each once, in the order found

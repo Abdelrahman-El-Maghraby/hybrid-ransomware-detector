@@ -964,6 +964,7 @@ hybrid-ransomware-detector/
 │   ├── script_markers.py        # the words that show what a script does and how it hides
 │   ├── script_commands.py       # what the programs that a script calls are told to do
 │   ├── saved_files.py           # a file that a script fetches or unpacks, followed to the command that starts it
+│   ├── known_installers.py      # the official installers of well-known programs that scripts fetch and run
 │   ├── script_spelling.py       # a script as Windows reads it, with its words put together
 │   ├── cmd_reader.py            # batch files and cmd lines: variables, carets, loops
 │   ├── constant_folding.py, constant_values.py  # PowerShell, JScript and VBScript texts built from pieces

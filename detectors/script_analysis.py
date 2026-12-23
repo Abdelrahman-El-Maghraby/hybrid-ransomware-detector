@@ -59,6 +59,7 @@ from heapq import heappop, heappush
 from pathlib import Path
 from typing import Deque, Dict, Iterable, Iterator, List, NamedTuple, Optional, Set, Tuple, Union
 
+from .known_installers import without_installers
 from .script_commands import Use, commands_in
 from .script_data import carried, text_in, unpacked
 from .script_markers import (
@@ -620,6 +621,7 @@ class ScriptAnalyzer:
     def _behaviour(res: ScriptResult, full: str, shell: bool) -> Tuple[Set[Tuple[str, ...]], bool]:
         """What the text does, into `res.categories`. Returns the words that this rests on, and
         whether a limit stopped the search."""
+        full = without_installers(full)
         low = lowered(full)
         uses, cut = commands_in(low, shell)
         uses += [Use(cat, label, (words_of(rx),)) for cat, pats in MARKERS if not shell or cat == "ransom_note"
