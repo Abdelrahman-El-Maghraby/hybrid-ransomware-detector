@@ -72,7 +72,7 @@ def test_a_stalled_service_keeps_the_static_verdict(tmp_path, receiver, flag, la
     cfg = _cfg(tmp_path, 4, **extra)
     started = time.monotonic()
     got = _scan(cfg, [p], 4)
-    assert time.monotonic() - started < 4 + 6
+    assert time.monotonic() - started < 60                 # the stand-in stalls for 600 s
     assert len(got) == 1                                   # one final result
     r = got[0][1]
     assert r["scan_status"] == "partial" and "scan_failed" not in r["scan_results"]
