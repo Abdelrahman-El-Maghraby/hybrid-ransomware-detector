@@ -995,6 +995,7 @@ hybrid-ransomware-detector/
 │   ├── demo_guard.py, guard_benchmark.py, installed_guard_check.py  # guard demo, benchmark, CI check
 │   ├── fileless_fp_check.py, make_replay_traces.py, replay_events.py  # false-positive check; guard traces
 │   ├── make_installer.py, refresh_locks.py, sbom_scan.py  # .deb / setup.exe; lock files; SBOM scan
+│   ├── audit_exceptions.py         # advisories the dependency audit passes over, each with a last day
 │   └── mypy_strict_ratchet.py, drop_damaged_coverage.py  # CI helpers
 ├── tests/                       # pytest suite (synthetic samples only), incl. fuzz + regression corpus
 ├── fuzz/                        # atheris harnesses for long coverage-guided fuzzing, seed corpus builder
