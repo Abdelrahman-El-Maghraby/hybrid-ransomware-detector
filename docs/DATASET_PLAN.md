@@ -11,7 +11,7 @@ VM.
 
 **Supported extensions** (`engine/config.py`, `SUPPORTED_EXTENSIONS`):
 `.pdf .docx .doc .docm .dotx .dotm .dot .rtf .xlsx .xlsm .xls .xlsb .xltx .xltm .xlt
-.xlam .xla .xlm .pptx .pptm .ppt .potx .potm .pot .ppsx .ppsm .pps .ppam .one .chm
+.xlam .xla .xlm .pptx .pptm .ppt .potx .potm .pot .ppsx .ppsm .pps .ppam .ppa .sldm .one .chm
 .eml .msg .html .htm .shtml .xhtml .svg .zip .7z .rar .tar .tgz .gz .iso .img .pkg
 .mpkg .dmg .js .jse .vbs .vbe .wsf .wsh .hta .ps1 .psm1 .bat .cmd .sh .command .lnk
 .url .msc .exe .dll .scr .cpl .sys .com .pif .msi .xll .elf .jpg .jpeg .png .gif .bmp
@@ -32,7 +32,7 @@ default but are scanned when uploaded, inside archives and e-mails, and by both 
 | integrity | every file; expected formats for documents, archives and images | magic bytes: pdf, rtf, zip (OOXML), ole, 7z, rar, jpeg / png / gif / bmp / webp; executables pe, elf, macho, lnk, shebang script | a disguised executable (format does not match the extension), payloads appended after an image, ransom extensions (`.locked`, `.lockbit`, `.djvu`, ...), encrypted content, legitimate vaults (kdbx, pgp, age, LUKS, openssl enc) |
 | pe | any extension | `MZ` + `PE\0\0` header | sections, entropy, packers, imports incl. delay-loaded (injection chain, encrypt + walk + write), recovery-inhibition commands, overlays, signature presence |
 | elf | any extension | `\x7fELF` | sections, packing, behaviour categories |
-| macro | `.doc .docm .dot .dotm .xls .xlsm .xlsb .xlm .xltm .xlam .ppt .pptm .potm .ppsm .ppam .docx .xlsx .pptx` | OLE / OOXML (oletools) | VBA auto-exec and suspicious keywords, VBA stomping, Excel 4.0 (XLM) macros, IOCs |
+| macro | every Office extension (`engine/office_types.py`) | OLE / OOXML (oletools) | VBA auto-exec and suspicious keywords, VBA stomping, Excel 4.0 (XLM) macros, IOCs |
 | relationships | OOXML (`.docx .docm .dotx .dotm .xlsx .xlsm .xltx .xltm .pptx .pptm ...`), `.rtf` (and RTF saved as `.doc` / `.dot`) | OOXML `.rels`, RTF | remote templates, external OLE links (CVE-2017-0199), Follina-style references |
 | prompt-guard | OOXML, `.xls`, `.pdf`, web files (text) | text extraction | hidden content and prompt-injection text |
 | qr | images, OOXML (embedded media), `.pdf` | image decoding (zbar) | QR codes, their URLs (shorteners, credential phishing) |

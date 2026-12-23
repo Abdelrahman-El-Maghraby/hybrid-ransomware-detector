@@ -185,6 +185,7 @@ SUPPORTED_EXTENSIONS = [
     ".pdf", ".docx", ".doc", ".docm", ".dotx", ".dotm", ".dot", ".rtf",
     ".xlsx", ".xlsm", ".xls", ".xlsb", ".xltx", ".xltm", ".xlt", ".xlam", ".xla", ".xlm",
     ".pptx", ".pptm", ".ppt", ".potx", ".potm", ".pot", ".ppsx", ".ppsm", ".pps", ".ppam",
+    ".ppa", ".sldm",
     ".one", ".chm",
     ".eml", ".msg", ".html", ".htm", ".shtml", ".xhtml", ".svg",
     ".zip", ".7z", ".rar", ".tar", ".tgz", ".gz", ".iso", ".img", ".pkg", ".mpkg", ".dmg",
@@ -201,7 +202,7 @@ DEFAULT_EXTENSIONS = [e for e in SUPPORTED_EXTENSIONS if e not in IMAGE_SCAN_EXT
 # What each version added to the default, the newest first: see current_extensions().
 _ADDED_LATER = (
     ".dotx .pot .potx .pps .ppsx .xla .xlt .xltx .psm1 .wsh .shtml .xhtml .sh .command "
-    ".lnk .url .msc .com .pif .elf",                                           # after 4.9
+    ".lnk .url .msc .com .pif .elf .ppa .sldm",                                # after 4.9
     ".tar .tgz .gz",                                                           # 4.9
     ".dot .xlsb .xltm .xlam .xlm .potm .ppam .ppsm")                           # 4.8
 

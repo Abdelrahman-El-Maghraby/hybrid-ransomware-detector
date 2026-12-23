@@ -51,6 +51,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple, Union
 
+from engine.office_types import COMPOUND, ZIPPED
+
 from . import partial_encryption
 from .entropy import byte_counts, shannon_entropy
 
@@ -65,13 +67,10 @@ CHI_SQUARE_MAX_RANDOM = 400.0     # random data: mean 255, max ~350 in calibrati
 MIN_RANDOMNESS_SAMPLE = 1024      # below this, statistics are too noisy to judge
 
 # Document extensions -> acceptable primary formats.
-_OOXML = (".docx", ".docm", ".dotx", ".dotm", ".xlsx", ".xlsm", ".xltx", ".xltm",
-          ".xlsb", ".pptx", ".pptm", ".potx", ".potm", ".ppsx", ".ppsm")
-_OLE = (".doc", ".dot", ".xls", ".xlt", ".ppt", ".pot", ".pps", ".msg")
 EXPECTED_FORMATS: Dict[str, Sequence[str]] = {".pdf": ("pdf",), ".rtf": ("rtf",),
                                               ".zip": ("zip",), ".7z": ("7z",), ".rar": ("rar",)}
-EXPECTED_FORMATS.update({e: ("zip",) for e in _OOXML})
-EXPECTED_FORMATS.update({e: ("ole",) for e in _OLE})
+EXPECTED_FORMATS.update({e: ("zip",) for e in ZIPPED})
+EXPECTED_FORMATS.update({e: ("ole",) for e in (*COMPOUND, ".msg")})
 # Images: an executable renamed photo.jpg is a disguise, a photo ransomware has
 # encrypted loses its signature, and a payload can be appended after the image.
 _IMAGES: Dict[str, Sequence[str]] = {".jpg": ("jpeg",), ".jpeg": ("jpeg",), ".png": ("png",),
@@ -91,9 +90,12 @@ BENIGN_ALTERNATES: Dict[str, Sequence[str]] = {
     ".dot": ("rtf", "html", "mht", "xml", "text"),
     ".xls": ("html", "mht", "xml", "text"),
     ".xlt": ("html", "mht", "xml", "text"),
+    ".xla": ("html", "mht", "xml", "text"),
+    ".xlm": ("html", "mht", "xml", "text"),
+    ".pot": ("text",),         # gettext gives its translation templates the same ending
 }
 # A password-protected .docx/.xlsx is stored as an OLE "EncryptedPackage".
-BENIGN_ALTERNATES.update({e: ("ole",) for e in _OOXML})
+BENIGN_ALTERNATES.update({e: ("ole",) for e in ZIPPED})
 # A PNG saved as .jpg (and the like) is harmless: every viewer sniffs the format.
 BENIGN_ALTERNATES.update({e: tuple(IMAGE_FORMATS) for e in _IMAGES})
 
@@ -821,7 +823,7 @@ class FileIntegrityAnalyzer:
 
         if fmt in expected:
             res.magic_ok = True
-            if fmt == "zip" and ext in _OOXML and not self._is_ooxml(path):
+            if fmt == "zip" and ext in ZIPPED and not self._is_ooxml(path):
                 res.format_mismatch = True
                 res.notes.append("ZIP archive without [Content_Types].xml - not a real "
                                  "Office document despite its extension.")
@@ -834,13 +836,15 @@ class FileIntegrityAnalyzer:
 
         res.magic_ok = False
         if fmt in BENIGN_ALTERNATES.get(ext, ()):
-            if fmt == "ole" and ext in _OOXML:
+            if fmt == "ole" and ext in ZIPPED:
                 res.notes.append("OLE container under an OOXML extension - usually a "
                                  "password-protected Office file (EncryptedPackage).")
             elif ext in IMAGE_EXTENSIONS:
                 res.notes.append(f"{fmt.upper()} image saved as '{ext}' - harmless, viewers "
                                  f"detect the real format.")
                 self._check_image_tail(path, fmt, size, res)
+            elif ext == ".pot":
+                res.notes.append("Text under '.pot' - a translation template (gettext).")
             else:
                 res.notes.append(f"{fmt.upper()} content under '{ext}' - Office opens this "
                                  f"format natively (common for web exports).")

@@ -34,6 +34,8 @@ from pathlib import Path, PurePosixPath
 from typing import Dict, List, Optional, Tuple, Union
 from urllib.parse import urlsplit
 
+from engine.office_types import ZIPPED
+
 from .prompt_guard import release_decoded_streams
 
 logger = logging.getLogger("RansomwareScanner")
@@ -65,8 +67,6 @@ QR_AVAILABLE = PIL_AVAILABLE and bool(QR_BACKEND)
 QR_INSTALL_HINT = "pip install pyzbar (plus the zbar library) or opencv-python-headless"
 
 IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp"})
-OOXML_EXTENSIONS = frozenset({".docx", ".docm", ".dotx", ".dotm", ".xlsx", ".xlsm", ".xltx",
-                              ".xltm", ".pptx", ".pptm", ".potx", ".potm", ".ppsx", ".ppsm"})
 _OOXML_MEDIA = ("word/media/", "xl/media/", "ppt/media/")
 
 SHORTENERS = frozenset({
@@ -182,7 +182,7 @@ class QRScanner:
     @staticmethod
     def applies(path: PathLike) -> bool:
         ext = Path(path).suffix.lower()
-        return ext in IMAGE_EXTENSIONS or ext in OOXML_EXTENSIONS or ext == ".pdf"
+        return ext in IMAGE_EXTENSIONS or ext in ZIPPED or ext == ".pdf"
 
     def analyze_file(self, path: PathLike) -> QRResult:
         res = QRResult(available=QR_AVAILABLE, backend=QR_BACKEND)
@@ -230,7 +230,7 @@ class QRScanner:
                 return [(path.name, path.read_bytes())]
             notes.append(self._over_size(1))
             return []
-        if ext in OOXML_EXTENSIONS:
+        if ext in ZIPPED:
             return self._ooxml_images(path, notes)
         if ext == ".pdf":
             return self._pdf_images(path, notes)

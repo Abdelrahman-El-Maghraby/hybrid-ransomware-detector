@@ -65,6 +65,7 @@ from detectors.yara_engine import SEVERITY_ORDER
 from .containers import ArchiveHandler, EmbeddedHandler, MailHandler, WebHandler, scan_container
 from .file_types import content_extension
 from .fsutil import from_internet
+from .office_types import OFFICE, ZIPPED
 from .text import extract_suspicious_strings
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -259,9 +260,7 @@ class YaraLayer(Layer):
 
 # CR-6: content read as a document (its TLSH digest measures text shape)
 DOCUMENT_FORMATS = frozenset({"text", "html", "xml", "rtf", "mht", "pdf"})
-OFFICE_EXTENSIONS = (".doc", ".dot", ".docx", ".docm", ".dotx", ".dotm", ".xls", ".xlt",
-                     ".xlsx", ".xlsm", ".xltx", ".xltm", ".ppt", ".pot", ".pps", ".pptx",
-                     ".pptm", ".potx", ".potm", ".ppsx", ".ppsm", ".odt", ".ods", ".odp")
+OFFICE_EXTENSIONS = (*OFFICE, ".odt", ".ods", ".odp")
 
 
 class IntegrityLayer(Layer):
@@ -437,8 +436,7 @@ class PromptGuardLayer(Layer):
 
 # Documents whose text YARA cannot see in the file's own bytes (compressed PDF
 # streams, zipped Office XML, OCR of page images).
-TEXT_YARA_EXTENSIONS = (".pdf", ".docx", ".docm", ".dotx", ".dotm", ".xlsx", ".xlsm",
-                        ".pptx", ".pptm")
+TEXT_YARA_EXTENSIONS = (".pdf", *ZIPPED)
 TEXT_YARA_MAX_BYTES = 4 * 1024 * 1024
 
 

@@ -3398,3 +3398,49 @@ changes nothing but names in the source is not called a stomper. A macro that op
 **The limits.** Names are followed through six steps and without regard to the procedure they belong
 to. What a macro reads from a cell, or puts together with functions of its own, is not known. No real
 malicious document was tried; the imitations follow published techniques.
+
+### CR-59: macros that delete, copy or send without asking
+
+The price of CR-58, taken back where the macro starts by itself and does not ask
+(`detectors/macro_deeds.py`). The source is read a second time with its constant values worked out.
+
+| | Before (`548403f`) | With this change |
+|---|---|---|
+| deletes a document, copies documents to a share, deletes or mails its own workbook: by itself | `Low` 22 | `Medium` 32 |
+| the same behind a button | `Clean` 0 | `Clean` 0 |
+| the ending of a program put together: by itself / behind a button | `Low` 22 / `Clean` 0 | `Critical` 82 / `Medium` 40 |
+| 52 everyday macros (`tests/macro_examples.py`, 10 of them new) | | `Low` 33, `Clean` 19 |
+| 88 imitations of attacks (the same file, 16 of them new) | | `Critical` 76, `Medium` 12 |
+| a macro that runs `Shell` on opening, in `.xla .xlt .pot .pps .ppa .sldm .dotx .xltx .potx .ppsx` | `Clean` 0 | `Critical` 82 |
+| a program, a remote template, encrypted content under `.xlam .ppam .sldm .xla .xlm .ppa` | `Clean` 0, `Clean` 0, `Low` 11 | `Critical` 90, `High` 70, `High` 70 |
+| 726 other imitations | | none changed |
+| 15,890 ordinary files (of 15,932; 42 logs and system files are gone since) | `Clean` 15,350, `Low` 519, `Medium` 13, `High` 8 | `Clean` 15,452, `Low` 417, `Medium` 13, `High` 8; none rose |
+
+`tests/test_office_types.py` holds the rows about the endings: the same content gives the same verdict
+under all 28 Office endings. 102 ordinary files fell: 90 add-ins (CR-60) and 12 translation templates
+(`.pot`), which are text: olevba takes every text for the source of a macro.
+
+**The price.** A report that mails itself on opening or closing, a workbook that deletes itself after a
+date, and a macro that copies the user's documents to a server of the company, all without asking, are
+`Medium` 32. A company server that is named by a public number is `Medium` 40 behind a button.
+
+**The limits.** Not followed: a file object that is kept in a name and deleted later (`f.Delete`),
+attachments that are added through a second name, the workbook handed to another procedure. A macro that
+asks anything in the same procedure, or shows the mail before it is sent, is believed. A mail without a
+file is no finding.
+
+**Time.** Solver.xlam, the largest ordinary source (288,580 characters), is read in 0.5 s, its whole
+macro check takes 1.4 s. On hostile sources the time still grows evenly: 6.4 s for the slowest of 45
+shapes with 1.2 million characters, where it was 2.3 s. The time limit of a scan holds what is larger.
+
+### CR-60: `Low` is no alarm
+
+| | Before (`548403f`) | With this change |
+|---|---|---|
+| the headline over a scan with one `Low` file | "1 suspicious file found", warning | "No threats found, 1 file is low risk" |
+| the sign of a `Low` file | the one of a warning | a grey dash |
+| a `Low` file that was not checked completely | warning | warning |
+| Microsoft's `Solver.xlam` (60) and `ATPVBAEN.XLAM` (30) | `Low` 22 | `Clean` 0 |
+
+Alerts do not change: none was sent for `Low` before. The result schema is the same, and `is_malicious`
+is still true for every verdict above `Clean`. A document that starts a macro by itself stays `Low`.

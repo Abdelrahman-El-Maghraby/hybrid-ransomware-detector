@@ -53,6 +53,7 @@ from pathlib import Path
 from typing import Dict, List, Tuple
 
 from detectors import macro_code
+from engine.office_types import ADD_INS, OFFICE
 
 logger = logging.getLogger("RansomwareScanner.macro")
 
@@ -90,6 +91,7 @@ OLEVBA_AVAILABLE = VBA_Parser is not None
 TYPE_AUTOEXEC = "AutoExec"
 TYPE_SUSPICIOUS = "Suspicious"
 TYPE_IOC = "IOC"
+TYPE_TEXT = "Text"             # olevba: neither a compound file, a zip nor XML
 
 # A subset of SUSPICIOUS keywords we consider *critical* execution/download
 # primitives. A hit on any of these is the single strongest macro signal: it
@@ -146,10 +148,7 @@ class MacroAnalyzer:
 
     # File types worth even attempting. olevba happily rejects others, but
     # short-circuiting avoids spurious warnings on PDFs etc.
-    SUPPORTED_EXTS = {".doc", ".docm", ".dot", ".dotm",
-                      ".xls", ".xlsm", ".xlsb", ".xlm", ".xltm", ".xlam",
-                      ".ppt", ".pptm", ".potm", ".ppsm", ".ppam",
-                      ".docx", ".xlsx", ".pptx"}  # OOXML can still embed a vbaProject.bin
+    SUPPORTED_EXTS = OFFICE        # a .docx can still hold a vbaProject.bin
 
     def analyze_file(self, file_path: str) -> MacroResult:
         if not OLEVBA_AVAILABLE:
@@ -173,6 +172,10 @@ class MacroAnalyzer:
         parser = None
         try:
             parser = VBA_Parser(file_path)
+            if getattr(parser, "type", None) == TYPE_TEXT:
+                # olevba takes every text for the source of a macro; Office only shows it.
+                return MacroResult(available=True, has_macros=False,
+                                   detail="A plain text file; Office runs nothing in it.")
             has_vba = bool(parser.detect_vba_macros())
             xlm_evidence = self._detect_xlm(parser, file_path)
             if not has_vba and not xlm_evidence:
@@ -211,6 +214,9 @@ class MacroAnalyzer:
             stomping = macro_code.stomped(parser.extract_pcode(), source)
         except Exception as e:  # pcodedmp can choke on damaged projects
             logger.debug("VBA stomping check failed for %s: %s", file_path, e)
+        if not (suspicious or critical or stomping or xlm_evidence) \
+                and Path(file_path).suffix.lower() in ADD_INS:
+            autoexec = []        # an add-in is there to start by itself: no finding (CR-60)
         detail = _summarise(autoexec, suspicious, critical)
         if stomping:
             detail += "; VBA STOMPING (P-code differs from the visible source)"
@@ -259,8 +265,10 @@ class MacroAnalyzer:
                 found["critical"].append(kw)
         found["suspicious"].extend(code.signs)
         found["critical"].extend(code.signs)
-        starts = [trigger for trigger in found["autoexec"]
-                  if found["critical"] or not macro_code.by_event(trigger)]
+        by_itself = [trigger for trigger in found["autoexec"] if not macro_code.by_event(trigger)]
+        for trigger in by_itself:
+            found["suspicious"].extend(code.doubts.get(trigger.lower(), ()))
+        starts = found["autoexec"] if found["critical"] else by_itself
         return (_dedup(starts), _dedup(found["suspicious"]),
                 _dedup(found["critical"]), _dedup(found["iocs"]))
 

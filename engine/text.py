@@ -23,6 +23,8 @@ from detectors import DEFUSEDXML_AVAILABLE
 from detectors.web_content import MAX_READ as WEB_MAX_READ
 from detectors.web_content import WEB_EXTENSIONS, visible_text
 
+from .office_types import ZIPPED
+
 logger = logging.getLogger("RansomwareScanner")
 
 _PRINTABLE_RUN = re.compile(rb"[\x20-\x7e]{5,}")
@@ -224,7 +226,7 @@ class TextExtractionMixin:
             elif file_ext == ".docx":
                 return self._extract_text_from_word(file_path, cut) or \
                     self._extract_text_from_ooxml(file_path, errors=errors, omitted=cut)
-            elif file_ext in (".docm", ".dotx", ".dotm", ".xlsx", ".xlsm", ".pptx", ".pptm"):
+            elif file_ext in ZIPPED:
                 return self._extract_text_from_ooxml(file_path, errors=errors, omitted=cut)
             else:
                 return ""     # legacy binary formats: the strings pass covers them
