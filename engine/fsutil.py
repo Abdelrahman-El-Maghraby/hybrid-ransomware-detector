@@ -11,6 +11,7 @@ therefore only ever read regular files.
 from __future__ import annotations
 
 import os
+import re
 import stat
 import sys
 import tempfile
@@ -81,6 +82,23 @@ def open_regular(path: str) -> Optional[BinaryIO]:
         except OSError:
             pass
         raise
+
+
+_ZONE = re.compile(rb"^[ \t]{0,9}ZoneId[ \t]{0,9}=[ \t]{0,9}[34]\b", re.I | re.M)
+
+
+def from_internet(path: str) -> bool:
+    """Whether Windows noted that the file came from the internet (zone 3) or from a site that is
+    blocked (4). Browsers, mail programs and Explorer's own unpacking write this note into a second
+    stream of the file. Elsewhere, a file of that name beside it is read as the note (CR-55)."""
+    try:
+        note = open_regular(f"{path}:Zone.Identifier")
+        if note is None:
+            return False
+        with note:
+            return bool(_ZONE.search(note.read(4096).replace(b"\0", b"")))
+    except (OSError, ValueError):
+        return False
 
 
 def write_atomic(path: Union[str, Path], data: bytes, mode: int = 0o600,

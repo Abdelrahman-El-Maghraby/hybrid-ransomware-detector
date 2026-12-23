@@ -489,7 +489,8 @@ def _archive(sr: Dict[str, Any]) -> Lines:
     out = [f"  [Archive]   {arc.get('detail', '')}"]
     shown: Set[str] = set()
     for label, key in (("double extension", "double_extension_members"),
-                       ("RTLO spoof", "rtlo_members"), ("executable", "executable_members")):
+                       ("RTLO spoof", "rtlo_members"), ("hidden program", "hidden_programs"),
+                       ("executable", "executable_members")):
         for name in [n for n in (arc.get(key) or []) if n not in shown][:3]:
             shown.add(name)
             out.append(f"              ! {label}: {name}")

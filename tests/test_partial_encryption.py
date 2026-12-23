@@ -398,9 +398,9 @@ def test_a_password_protected_member_is_random_by_design(tmp_path: Path):
     with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as zf:
         zf.writestr("secret.bin", os.urandom(200_000))
     data = bytearray(path.read_bytes())
-    for sig, flag_at in ((b"PK\x03\x04", 6), (b"PK\x01\x02", 8)):
-        at = data.find(sig)
-        data[at + flag_at] |= 0x1
+    # the last of the second marks: random data has one of its own once in 21,000 runs
+    for flags in (data.find(b"PK\x03\x04") + 6, data.rfind(b"PK\x01\x02") + 8):
+        data[flags] |= 0x1
     # the data no longer matches its CRC, as with real ZipCrypto
     data[200:4296] = os.urandom(4096)
     path.write_bytes(bytes(data))

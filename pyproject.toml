@@ -17,7 +17,8 @@ dependencies = [
     "schedule>=1.2",
     "python-dotenv>=1.0",
     "PyYAML>=6.0",
-    "pypdf>=4.0",
+    "pypdf>=7.2.0; python_version >= '3.10'",      # before: a small PDF takes gigabytes (CVE-2026-150312)
+    "pypdf>=4.0; python_version < '3.10'",         # no later release for 3.9; the scan process has a limit
     "python-docx>=1.1",
     "Pillow>=10.0",
     "defusedxml>=0.7",

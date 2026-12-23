@@ -127,14 +127,14 @@ fails, and what it cannot see. "Partial" means the layer's gap makes the file's
 
 | | |
 |---|---|
-| Code | `MacroLayer`; `detectors/macro_analysis.py` (`MacroAnalyzer`) |
+| Code | `MacroLayer`; `detectors/macro_analysis.py` (`MacroAnalyzer`), `detectors/macro_code.py` |
 | Applies to | Office extensions in `SUPPORTED_EXTS` (`.doc .docm .xls .xlsm .xlsb .ppt .pptm ...`) |
-| Mechanism | `olevba` triage: auto-execution triggers, suspicious keywords, "critical" execution or download primitives (`Shell`, `WScript.Shell`, `PowerShell`, `URLDownloadToFile`, `CreateObject` ...), VBA stomping (p-code that differs from the source, via `pcodedmp`), Excel 4.0 (XLM) macro sheets |
+| Mechanism | the source is read as code: remarks, words in messages and the objects that offices use every day are left out, signs that `olevba` has no word for are added (a program written to the disk, a start with Windows, an encrypted folder); then `olevba` triage: auto-execution triggers, suspicious keywords, "critical" execution or download primitives (`Shell`, `WScript.Shell`, `PowerShell`, `URLDownloadToFile`, `CreateObject` ...); VBA stomping (texts or calls of the p-code that the source does not show, via `pcodedmp`), Excel 4.0 (XLM) macro sheets |
 | Produces | `macro_analysis`; `MacroSignal(has_macros, autoexec, critical, suspicious, vba_stomping, xlm_macros)` |
 | Scoring | `macro_autoexec` {{fact:w_macro_autoexec}}; `macro_exec_primitive` {{fact:w_macro_critical}} (+8 per extra); `macro_suspicious` {{fact:w_macro_suspicious}}; `macro_dropper_synergy` {{fact:w_macro_synergy}} when auto-run and a primitive co-occur; `vba_stomping` 90; `xlm_macros` 55 |
 | Limits and failure | parser exceptions become an `error` field (`partial`); without `oletools` the layer is `down` |
 | Executes? | never; purely static |
-| Limitation | heavily obfuscated macros can hide primitives from keyword matching; benign automation macros can score `macro_suspicious` |
+| Limitation | heavily obfuscated macros can hide primitives from keyword matching; a macro that only copies or deletes single files, or mails itself to one address, adds no points; one that opens Explorer with `Shell` still does |
 | Example | a workbook whose `Workbook_Open` calls `Shell` |
 
 ### yara
@@ -258,12 +258,12 @@ fails, and what it cannot see. "Partial" means the layer's gap makes the file's
 |---|---|
 | Code | `ContainerLayer(ArchiveHandler)`; `detectors/container_extractor.py`, `detectors/macos_packages.py` |
 | Applies to | ZIP, 7z, RAR, ISO 9660, tar (`.tar`, `.tgz`, `.tar.gz`), single-file gzip (`.gz`), macOS `.pkg` and `.dmg` (extension and magic) |
-| Mechanism | opens into a private temp folder; refuses and flags path traversal, absolute paths, drive letters, links and Windows device names; detects decompression bombs (ratio, entries, total size, depth); tries passwords (from the message, common ones, the file stem); external tools stream one member at a time (`7z e -so`, `unrar p`) and never write files; risky members get the scan budget first |
+| Mechanism | opens into a private temp folder; refuses and flags path traversal, absolute paths, drive letters, files stored through a link, links to another computer or to secrets; detects decompression bombs (more than the byte limit and 100x its own size, programs filled up with zeros, depth); tries passwords (from the message, common ones, the file stem); external tools stream one member at a time (`7z e -so`, `unrar p`) and never write files; risky members get the scan budget first |
 | Produces | `archive` (members, flags, member summaries); `ArchiveSignal` with `.worst` |
 | Scoring | `archive_zip_slip` 80, `archive_zip_bomb` 60, `archive_double_extension` 60, `archive_rtlo_spoof` 60, `archive_executable` 35, `archive_encrypted` 20, `archive_partially_scanned` 10; plus `archive_member:` + the worst member's contributions |
 | Limits | chapter 2 (depth {{fact:archive_max_depth}}, {{fact:archive_max_total_mb}} MB, {{fact:archive_max_members}} entries, ratio 100x, {{fact:archive_scan_members}} members scanned) |
 | Failure | an exception adds a "(rest of archive)" entry, "could not be parsed completely" (`partial`); an encrypted member not opened is `locked` |
-| Limitation | `.bz2`, `.xz`, `.zst` and cab files are not unpacked (`unsupported`); tar links are never followed, and only a link pointing outside the archive is flagged |
+| Limitation | `.bz2`, `.xz`, `.zst` and cab files are not unpacked (`unsupported`); links are never followed; an ordinary one out of the archive is only counted |
 | Example | a ZIP containing `../../startup/run.bat` (zip-slip) and `invoice.pdf.exe` |
 
 ### web (container)

@@ -158,7 +158,7 @@ def _shortcut(d: Data) -> Answer:
     signs = [text for texts in (d.get("signs") or {}).values() for text in texts]
     target = d.get("target")
     return bool(signs), f"It starts {target}." if target else "It names no file or program.", [
-        *signs, *_listed("It also names", d.get("other_targets")),
+        *signs, *(d.get("notes") or []), *_listed("It also names", d.get("other_targets")),
         *([f"What it passes on: {d['arguments'][:300]}"] if d.get("arguments") else [])]
 
 
@@ -201,7 +201,7 @@ def _qr(d: Data) -> Answer:
 
 def _archive(d: Data) -> Answer:
     found = any(d.get(k) for k in ("zip_bomb", "zip_slip", "executable_members", "rtlo_members",
-                                   "double_extension_members", "encrypted_unreadable")) \
+                                   "double_extension_members", "hidden_programs", "encrypted_unreadable")) \
         or _marked(d.get("member_results"))
     evidence = _members(d.get("member_results"))
     if d.get("not_scanned_budget"):

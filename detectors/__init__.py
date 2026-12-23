@@ -15,7 +15,7 @@ third-party dependency is not installed:
     prompt_guard          hidden-content + prompt-injection detection
     relationship_scanner  Office external relationships (remote template
                           injection, Follina-style OLE, UNC/NTLM leaks)
-    container_extractor   safe ZIP inspection (zip bomb / zip slip / lures)
+    container_extractor   safe archive inspection (bombs / path escapes / lures)
     mail_analyzer         MailGuard: .eml/.msg SPF/DKIM/DMARC, spoofing,
                           deceptive links, attachment extraction
     ml_classifier         static byte/PE features + RandomForest (or a

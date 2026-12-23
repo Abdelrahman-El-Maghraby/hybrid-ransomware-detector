@@ -166,7 +166,7 @@ def _archive_gaps(sr: Dict, ctx: ScanContext, out: List[Reason]) -> None:
                           "(password unknown; past the listed members)"))
     if arc.get("skipped_members"):
         out.append(reason(PARTIAL, ctx.display, "archive",
-                          f"{arc['skipped_members']} member(s) over the member limit: names "
+                          f"{arc['skipped_members']} member(s) over the limits: names "
                           "checked, content not unpacked"))
     if arc.get("zip_bomb"):
         # CR-13: the limit that stopped it (depth, size, entries), not always "size"

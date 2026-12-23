@@ -95,8 +95,10 @@ to the time limit.
 *Archive members named `../../.bashrc`, absolute paths, symlinks, device files.*
 
 - Members are written under generated names inside a fresh temporary folder;
-  traversal, absolute paths and links are reported (`archive_zip_slip`) and never
-  written. External tools (7-Zip, unrar) only stream one member to stdout: RAR
+  traversal, absolute paths and files stored through a link are reported
+  (`archive_zip_slip`) and never written. No link is ever made or followed, in any
+  format; one is reported when it asks another computer or shows secrets (CR-57).
+  External tools (7-Zip, unrar) only stream one member to stdout: RAR
   members, and since 4.8 the files of macOS disk images (DMG) and CHM help files,
   which are listed first and then read one at a time with
   `7z e -so -spd -- <image> <name>` through the byte budget. 7-Zip never writes a
@@ -110,7 +112,9 @@ to the time limit.
   handling is never used. 7z members are extracted into a private folder, then
   only names that passed the checks and resolve inside it are moved, never links.
 - Unpacked data has a budget (100 MB in total, fixed in `engine/config.py` as
-  `archive_max_total_mb`; member count; nesting); in
+  `archive_max_total_mb`; member count; nesting). What is decompressed only to look
+  at it has its own limit (about twice that for the whole scan), and a header of a tar over
+  8 MB is not read: 600 MB of zeros in one cost 2.2 GB of memory in a `.tgz` of 0.6 MB. In
   Docker it lands on a size-limited `noexec,nosuid,nodev` tmpfs.
 - A worker killed for a timeout or the memory limit cannot run its own clean-up;
   each worker has its own temporary folder, which the parent deletes when it kills

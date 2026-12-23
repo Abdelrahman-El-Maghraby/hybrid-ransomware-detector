@@ -144,7 +144,8 @@ class _ScanService:
 
     def __init__(self, config: Dict, isolate: bool = True, spares: int = 0):
         from engine.scanner import RansomwareScanner
-        self.config = dict(config)
+        # CR-55: whatever is sent here came from another computer, and nothing at its path says so
+        self.config = dict(config, _uploads=True)
         self.scanner = RansomwareScanner(self.config)
         self.isolate = isolate
         self._lock = threading.Lock()

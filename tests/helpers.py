@@ -154,8 +154,8 @@ class _ZipCryptoKeys:
         return bytes(out)
 
 
-def make_zipcrypto_zip(path: Path, name: str, data: bytes, password: str) -> Path:
-    """Single STORED member encrypted with ZipCrypto."""
+def make_zipcrypto_zip(path: Path, name: str, data: bytes, password: str, mode: int = 0) -> Path:
+    """Single STORED member encrypted with ZipCrypto; with the `mode` 0o120777 it is a link."""
     crc = zlib.crc32(data) & 0xFFFFFFFF
     header = bytearray(os.urandom(11)) + bytes([(crc >> 24) & 0xFF])
     payload = _ZipCryptoKeys(password.encode()).encrypt(bytes(header) + data)
@@ -164,7 +164,7 @@ def make_zipcrypto_zip(path: Path, name: str, data: bytes, password: str) -> Pat
     local = struct.pack("<IHHHHHIIIHH", 0x04034B50, 20, 0x1, 0, dos_time, dos_date, crc,
                         len(payload), len(data), len(fname), 0) + fname
     central = struct.pack("<IHHHHHHIIIHHHHHII", 0x02014B50, 20, 20, 0x1, 0, dos_time, dos_date,
-                          crc, len(payload), len(data), len(fname), 0, 0, 0, 0, 0, 0) + fname
+                          crc, len(payload), len(data), len(fname), 0, 0, 0, 0, mode << 16, 0) + fname
     cd_offset = len(local) + len(payload)
     eocd = struct.pack("<IHHHHIIH", 0x06054B50, 0, 0, 1, 1, len(central), cd_offset, 0)
     path.write_bytes(local + payload + central + eocd)

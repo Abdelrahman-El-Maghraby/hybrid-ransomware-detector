@@ -3230,7 +3230,8 @@ What came out of it; the first three were mistakes in the reader, and are correc
 folder and starts from there (`High` 65), a program started from Temp or directly from
 `C:\Users\Public` (`High` 60), `irm https://name | iex` (`High` 65), a portable program or a
 driver disc whose shortcut lies in the same zip or ISO (`High` 60 with the points of the archive), and
-a loose shortcut to a script beside it (`Low` 15).
+a loose shortcut to a script beside it (`Low` 15). CR-55 below removes the first, the third and the
+fifth of them.
 
 **The limits.** A loose shortcut to a program beside it is not told from a portable program. An icon
 on a named server outside, without a port, is no finding. A target that is written in an unknown form
@@ -3245,3 +3246,155 @@ For the tricks:
 [four ways to hide a target](https://www.wietzebeukema.nl/blog/trust-me-im-a-shortcut),
 [blanks before a command, CVE-2025-9491](https://www.helpnetsecurity.com/2025/10/31/zdi-can-25373-cve-2025-9491-exploited-again/)
 and [LNK stomping, CVE-2024-38217](https://asec.ahnlab.com/en/90299/).
+
+### CR-55: where a shortcut came from
+
+The owner asked for the removal of three false alarms that CR-54 had stated as its price. The same
+places mean something else in a shortcut that somebody made on their own computer than in one that
+was sent to them, so the scan asks first: does it lie in an archive, a disk image or a mail; has it the
+mark that Windows gives to files from the internet (`Zone.Identifier`); does it lie in `Downloads`
+or in the Startup folder; was it sent to the upload service. If none of that is true, a program in a
+folder for temporary files or on a server with a public number is a remark ("Nothing found", with one
+sentence) and no points.
+
+73 imitations, made for this change: 29 ordinary ones and 44 attacks. This Mac, the whole program:
+
+| | Before (`1e8b13d`) | With this change |
+|---|---|---|
+| 13 ordinary loose shortcuts to such places | `High` 13 | `Clean` 13, each with a remark |
+| 14 archives and disk images with a portable program and its shortcut | `Critical` 2, `High` 12 | `Medium` 14: the 35 points that every archive with a program has; the shortcut adds nothing |
+| 2 other ordinary ones | `Medium` 1, `Clean` 1 | the same |
+| 26 attacks in an archive or a mail | `High` or `Critical` 23, `Medium` 3 | `High` or `Critical` 24, `Medium` 2 |
+| 18 loose attacks | `High` 18 | `High` 16, `Clean` 2 |
+
+The three missed before were an ISO, a RAR and a 7z that show a shortcut and hide the program beside it.
+That is a finding of its own now (`archive_hidden_program`, 40 points), because attackers do it:
+[a BumbleBee disk image](https://www.cynet.com/orion-threat-alert-flight-of-the-bumblebee/) had its
+library marked as hidden, and [one of Qakbot](https://cyble.com/blog/qakbot-resurfaces-with-new-playbook/)
+showed nothing but the shortcut. Of the 687 ordinary ZIP files on this Mac (107,674 entries) none hides
+anything.
+
+| Check | Result |
+|---|---|
+| the 171 shortcuts of CR-54 | three changed, as intended: `High` 60 or 65 became `Clean` with a remark (a program on a numbered server, in Temp, in `C:\Users\Public`; there they had counted as attacks) |
+| the 405 other imitation files | none changed |
+| the 15,932 ordinary files and the 2,884 ordinary scripts | none changed |
+| the origin in a scan process of its own | a file sent to the service `High`, the same file on the own computer `Clean`, in `Downloads` `High` |
+
+**The price.** Four of the 44 attacks are not `High` now. A loose shortcut without the mark, outside
+`Downloads`, that starts a plain program on a numbered server or in `C:\Users\Public` is `Clean` with
+a remark; that is also true of a USB stick and of a disk image that Windows has opened, and of folders
+on a Mac or on Linux, where the mark does not exist. An archive that shows its program openly beside
+the shortcut is rated like the same archive without the shortcut (`Medium` 35).
+
+**The limits.** Programs that unpack archives often lose the mark; the source of
+[unrar 7.1.8](https://sources.debian.org/src/unrar-nonfree/1%3A7.1.8-1/motw.cpp) gives it only to files that
+match a list. Not looked at: the marks that macOS and some Linux programs give, the name of the computer
+that a shortcut can hold, a visible program with a hidden library but no shortcut. Not checked:
+archives written by WinRAR.
+
+### CR-56: ordinary software in archives
+
+An archive with a program in it was `Medium` 35, always. An attack is most often the program alone, or
+a program among somebody's documents; ordinary software brings files that belong to it. So the scan
+looks at what lies around the program: in its folder at the top of the archive, and beside that folder.
+
+| | Before (`d6422ba`) | With this change |
+|---|---|---|
+| 40 imitations of ordinary software (25 with programs, 10 for the web, 5 with scripts) | `Medium` 40 | `Clean` 38, `Low` 1, `Medium` 1 |
+| 34 imitations of attacks: a program alone, with a password, a manual or a false licence, among documents or photos, with a planted library, by mail, a screen saver or a disk image in a package | `Medium` 31, `High` or `Critical` 3 | the same, none fell |
+| 14 portable programs with their shortcut (CR-55) | `Medium` 14 | `Clean` 14 |
+| 867 archives from the caches of Homebrew, npm and pip and of the programs on this Mac | 390 with this finding | 5 with it: one program alone in its archive, a disc with drivers and no papers, and three tiny examples from Homebrew's own tests |
+| the 15,932 ordinary files | 26 with it | 4 with it; 22 files fell, none rose |
+| the 2,884 ordinary scripts, the 171 shortcuts and the 405 other imitations | | one changed: a small npm package, `Medium` to `Clean` |
+
+An archive with 150,000 names, made to be slow for this check, takes up to one second more than before.
+
+**The price.** The files around a program are no proof. An attack that comes as a package was `Medium`,
+like all software, and is `Clean` with a remark now, unless one of its files shows something: a clean
+program with a planted library and a licence, a false installer with settings and pictures, a tool for
+remote control. Whoever knows the rule can add a licence.
+
+**The limits.** Licences in other languages than English are not known as such. A program with nothing
+but settings and a manual stays `Medium`, because fake installers look the same. An archive that holds
+an encrypted file counts as before.
+
+### CR-57: large archives and links
+
+An archive that holds more than the scan can unpack was called a bomb, and a link was called an
+escape. Both are ordinary. Now the scan unpacks what fits, programs and scripts first, checks the names
+of the rest and says so; and it judges a link by what it does to the person who unpacks the archive.
+
+| | Before (`3fac570`) | With this change |
+|---|---|---|
+| 40 photos, 120 MB (`.zip`) | `High` 60, nothing opened | `Low` 10, partial |
+| the same with a program | `High` 60, the program not named | `Medium` 45, the program scanned |
+| the same with a harmful script (`.zip`, `.tar.gz`) | `High` 60, the script not seen | `Critical` 100 |
+| a program filled up to 110 MB with zeros | `High` 60 | `Critical` 95 |
+| software with the usual links (`.zip`, `.tar.gz`) | `Critical` 80 | `Clean` 0 |
+| a file stored through a link, a link to `/etc/passwd` or to a network share | `Critical` 80 | the same |
+| `../../evil.txt` as entry 501 | `Low` 10, not seen | `Critical` 90 |
+| 867 archives from the caches of Homebrew, npm and pip and of the programs on this Mac | `High` or `Critical` 28, 17 of them for a wrong bomb or escape | 12; 20 fell, none rose |
+| the 15,932 ordinary files | | 2 fell (test files of Python), none rose |
+| the 171 shortcuts, 150 packed samples and 405 other imitations | | none changed |
+
+In the 867 ordinary archives there are 12,499 symbolic and 254 hard links. None of them meets one of the
+new rules.
+
+**Time and memory.** A large archive takes longer, because it is opened now: the 40 photos 31 s instead of 16
+(most of it in the YARA rules), iTerm2's own archive 16 s instead of 15; the limit for one scan is 300 s. An archive with
+60,000 links and 60,000 files takes 2.3 s to open, one with 150,000 names 2 to 3 s. 100 archives of
+90 MB each, 900 times smaller, inside one of 11 to 20 MB (`.gz`, `.tar.gz`, `.zip`, `.7z`) stop at the
+limits after 0.2 to 0.4 s; the report says "past the limits", not "bomb". A `.tgz` of 0.6 MB with a
+header of 600 MB took 2,253 MB of memory and takes none now.
+
+**The price.** The blanket alarm for everything large is gone. A program made larger than 100 MB with
+random data is `Medium` 45 instead of `High` 60, as it is named but not unpacked. An attack behind
+more than 200 MB of other files in a compressed tar is not reached: `Low` 10, partial, instead of `High` 60. A
+document made larger than the limit is only named.
+
+**The limits.** A link is judged by its words: whether the folder that it leads to exists is not
+asked. Links in macOS disk images are never requested, so they are not judged. The rules follow
+published attacks on programs that unpack (7-Zip's CVE-2025-11001, the network shares of macOS);
+none of those archives was tried.
+
+### CR-58: macros in Office files
+
+olevba looks for words. The scan took each of them for a call, also in a remark or a message, and took
+olevba's word for "stomping" from one odd name. Now the source is read as code
+(`detectors/macro_code.py`), and what olevba has no word for is a sign of its own.
+
+| | Before (`a2b4cc3`) | With this change |
+|---|---|---|
+| Microsoft's `Solver.xlam`, 60 language versions | `Critical` 100 (56), 82 (4) | `Low` 22 |
+| Microsoft's `ATPVBAEN.XLAM`, 30 versions | `Critical` 82 | `Low` 22 |
+| Microsoft's `FUNCRES.XLAM`, 30 versions | `Medium` 40 | `Clean` 0 |
+| Microsoft's `PROCDB.XLAM`, 30 versions | `Low` 10 | `Clean` 0 |
+| 42 everyday macros (`tests/macro_examples.py`) | `Critical` 13, `High` 1, `Medium` 16, `Low` 12 | `Low` 23, `Clean` 19 |
+| 72 imitations of attacks (the same file) | `Critical` 46, `Medium` 24, `Low` 2 | `Critical` 68, `Medium` 4 |
+| the 15,932 ordinary files | | the 150 add-ins above fell, none rose |
+| 867 ordinary archives; 726 other imitations | | none changed |
+
+The four imitations that stay `Medium` 32 do what offices do too: a workbook saved to where Excel
+starts, one opened from a server, keys that open the Start menu, a library function beside a decoy.
+Three attacks keep their verdict with 8 points less, because one word less counts.
+
+**Stomping** was checked with forged copies of `Solver.xlam` and `ATPVBAEN.XLAM`: with all sources
+exchanged, with all sources emptied, or with only the largest module exchanged, both are found; with
+their own source written again they are not. The forged copies are not in the repository.
+
+**Time and memory.** 52 hostile shapes with 300,000 and 1.2 million characters (chains of names,
+open quotes, procedures that call each other): the time grows evenly, 2.3 s for the slowest with
+1.2 million characters and 0.7 s for the comparison with the P-code. An earlier state of this change
+kept whole texts for each name and took 1.3 GB for 300,000 characters; a test holds that now.
+
+**The price.** What a macro does with one file or one address is no finding any more. A macro that
+copies documents to a network share, deletes one file, mails itself to one address, or hides the
+ending of a program (`Chr(46) & "bat"`) was `Critical` 82 when it started by itself and `Medium` 40
+behind a button, like every macro with such words; it is `Low` 22 and `Clean` 0 now. Somebody who
+changes nothing but names in the source is not called a stomper. A macro that opens Explorer with
+`Shell`, and one with a class that is not in the list, stay as they were.
+
+**The limits.** Names are followed through six steps and without regard to the procedure they belong
+to. What a macro reads from a cell, or puts together with functions of its own, is not known. No real
+malicious document was tried; the imitations follow published techniques.

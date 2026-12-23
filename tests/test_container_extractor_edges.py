@@ -80,7 +80,7 @@ def _tar_bytes():
 def test_open_tar_stream_decompresses_each_kind(tmp_path, name, pack):
     path = tmp_path / name
     path.write_bytes(pack(_tar_bytes()))
-    with ce._open_tar_stream(path) as fh:
+    with open(path, "rb") as raw, ce._open_tar_stream(raw) as fh:
         assert fh.read() == _tar_bytes()
 
 
@@ -203,19 +203,6 @@ def test_an_archive_that_cannot_be_walked_is_reported_not_raised(tmp_path, monke
         assert "could not be parsed completely (RuntimeError)" in member.skipped_reason
 
 
-# ------------------------------------------------------------- shared limits
-
-def test_member_and_size_limits_mark_a_bomb():
-    extractor = ContainerExtractor(max_members=3, max_total_bytes=100)
-    res = ce.ContainerResult(is_container=True)
-    assert extractor._limits_ok(3, 100, res) and not res.zip_bomb
-    assert not extractor._limits_ok(4, 0, res)
-    assert res.zip_bomb and "4 entries exceed the 3-member limit" in res.zip_bomb_reason
-    res = ce.ContainerResult(is_container=True)
-    assert not extractor._limits_ok(1, 101, res)
-    assert res.zip_bomb and "exceeds the 100-byte limit" in res.zip_bomb_reason
-
-
 # --------------------------------------------------- ZIP member error outcomes
 
 class _Zip:
@@ -271,9 +258,10 @@ def rar_stand_in(monkeypatch):
         res = ce.ContainerResult(is_container=True, container_type="rar")
         sandbox = tmp_path / "sandbox"
         sandbox.mkdir()
+        member = ce.ArchiveMember("a.rar!/docs/a.txt")
         ContainerExtractor(passwords=("infected", "malware"))._rar_member(
-            rf, info, tmp_path / "a.rar", "a.rar", sandbox, 1, None, res)
-        (member,) = res.members
+            rf, info, member, tmp_path / "a.rar", sandbox, 1, None, res)
+        assert res.members == [member]
         return res, member
     return run
 

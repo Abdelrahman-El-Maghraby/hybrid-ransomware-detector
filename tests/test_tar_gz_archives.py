@@ -117,10 +117,12 @@ def test_tar_path_escape_is_blocked(tmp_path):
     assert not (tmp_path.parent / "escape.sh").exists()
 
 
-def test_tar_over_the_byte_budget_is_a_bomb(tmp_path):
+def test_tar_over_the_byte_budget_is_only_listed(tmp_path):
+    # CR-57: before, large was a bomb
     p = tar_file(tmp_path / "big.tar", {"a.bin": b"A" * 5000})
     with ContainerExtractor(max_total_bytes=1000).open(p) as res:
-        assert res.zip_bomb and not any(m.extracted for m in res.members)
+        assert not res.zip_bomb and not res.members
+        assert res.skipped_members == 1 and res.total_uncompressed == 0
 
 
 def test_tar_with_many_entries_checks_names_of_the_rest(tmp_path):
@@ -149,14 +151,21 @@ def test_oversized_tar_header_is_not_read_into_memory(tmp_path, monkeypatch):
         assert not any(m.extracted for m in res.members)
 
 
-def test_entry_of_unknown_type_counts_against_the_budget(tmp_path):
+@pytest.mark.parametrize("data, bomb", [(b"\0" * 200_000, True), (os.urandom(200_000), False)],
+                         ids=["zeros", "noise"])
+def test_entry_of_unknown_type_is_not_read_without_a_limit(tmp_path, monkeypatch, data, bomb):
+    # nothing is unpacked of it, but to find the entry behind it all of it is decompressed
+    import detectors.container_extractor as ce
+    monkeypatch.setattr(ce, "_TAR_LIST_LIMIT", 20)
     info = tarfile.TarInfo("odd")
-    info.type, info.size = b"Z", 5000
-    p = tmp_path / "odd.tar"
-    with tarfile.open(p, "w") as tf:
-        tf.addfile(info, io.BytesIO(b"z" * 5000))
+    info.type, info.size = b"Z", len(data)
+    p = tmp_path / "odd.tar.gz"
+    with tarfile.open(p, "w:gz") as tf:
+        tf.addfile(info, io.BytesIO(data))
+        tf.addfile(tarfile.TarInfo("behind.txt"))
     with ContainerExtractor(max_total_bytes=1000).open(p) as res:
-        assert res.zip_bomb
+        assert res.zip_bomb is bomb and res.unrolled <= 100_000
+        assert not any(m.extracted for m in res.members)
 
 
 def test_zip_inside_tar_gz_is_expanded(tmp_path):
@@ -188,7 +197,7 @@ def test_gzip_member_is_named_after_the_file(tmp_path):
 
 def test_gzip_ratio_bomb_is_stopped(tmp_path):
     p = gz_file(tmp_path / "zeros.bin.gz", b"\0" * (8 * 1024 * 1024))
-    with ContainerExtractor().open(p) as res:
+    with ContainerExtractor(max_total_bytes=4 * 1024 * 1024).open(p) as res:
         assert res.zip_bomb and "expands" in res.zip_bomb_reason
         assert not any(m.extracted for m in res.members)
 
@@ -196,7 +205,8 @@ def test_gzip_ratio_bomb_is_stopped(tmp_path):
 def test_gzip_over_the_byte_budget_is_stopped(tmp_path):
     p = gz_file(tmp_path / "noise.bin.gz", bytes(range(256)) * 40)
     with ContainerExtractor(max_total_bytes=4096).open(p) as res:
-        assert res.zip_bomb and not any(m.extracted for m in res.members)
+        # CR-57: larger than the limit, but no hundred times larger than the .gz
+        assert not res.zip_bomb and not res.members and res.skipped_members == 1
 
 
 def test_damaged_gzip_is_reported_not_raised(tmp_path):

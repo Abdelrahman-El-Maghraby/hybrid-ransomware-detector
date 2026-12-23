@@ -6,6 +6,69 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed (2026-12-23, detection: macros in Office files, CR-58)
+
+- Microsoft's own Excel add-ins were `Critical` (Solver, Analysis ToolPak), and so was nearly every
+  macro that starts by itself and says "run" in a remark or keeps a list of names. The source is
+  read as code now (`detectors/macro_code.py`): remarks, words in messages, another macro started
+  with `Application.Run` and the objects that offices use every day add no points, as long as
+  nothing dangerous is done with them.
+- "VBA stomping" was reported for a single odd name in the compiled macro. It takes a text, a call
+  or half of the names now that the source does not show.
+
+### Added (2026-12-23, CR-58)
+
+- Signs of an attack that the word list of olevba does not know: a macro that writes a program or a
+  script to the disk or opens one from the internet, starts something with Windows, encrypts the
+  files of a folder, starts a process through WMI, sends a DDE command, loads a library from a
+  folder for temporary files or from the internet, or switches the macro protection off. Texts in
+  the macro's own windows and texts spelled in numbers are read as well.
+
+### Fixed (2026-12-23, detection: large archives and links, CR-57)
+
+- An archive with more than 100 MB of content was called a ZIP bomb (`High`) and not opened at
+  all: 40 photos, and a program among them was not even named. Now what fits into the limits is
+  unpacked, programs and scripts first, and the rest is checked by name. A bomb is what holds
+  more than the limit and more than 100 times its own size, or a program filled up with zeros.
+- Every link in a ZIP, 7z, RAR or ISO was called an escape (`Critical`), and in a tar every link
+  with `..` in it, as in the packages of git, Python or coreutils. A link counts now when a file
+  is stored through it, when it asks another computer, or when it shows secrets.
+- An unsafe path was only looked for in the first 500 names of an archive, and a tar header that
+  claims hundreds of megabytes was read into memory to find out the type of the file.
+
+### Fixed (2026-12-23, detection: ordinary software in archives, CR-56)
+
+- Every archive with a program or a script in it was `Medium`: portable programs, drivers, web
+  pages, source code, packages of Node and Homebrew. A program that comes with the files that
+  belong to software is no finding by itself any more (`detectors/software_package.py`): a licence
+  that was read, a shortcut or a help file with its name, or three kinds of files that only
+  software needs. It is listed (`packaged_programs`) and scanned like every member. A program
+  that comes alone or among documents still counts, and so does every program that came in a mail.
+
+### Fixed (2026-12-23, detection: false alarms on shortcuts, CR-55)
+
+- Three kinds of ordinary shortcuts were `High`: to a program in a folder for temporary or shared
+  files, to a program on a server with a public number, as whole universities have them, and the
+  one that comes with a portable program in the same archive. Now it counts where a shortcut came
+  from. One that was made on this computer gets a remark for such a place, without points. It
+  still counts in an archive or a mail, with the mark of a download, in a `Downloads` or the
+  Startup folder, and in a file sent to the upload service.
+- A shortcut to a program that came along in the same archive adds no points. One that starts a
+  script that came along still does, and one that has the icon of a document counts as a deception.
+
+### Added (2026-12-23, CR-55)
+
+- A program that an archive or a disk image marks as hidden, beside a shortcut that everybody
+  sees, is a finding (`archive_hidden_program`, 40 points): zip, 7z, RAR and ISO. The folder
+  looks as if it held one harmless file. Before, such an ISO, RAR or 7z was `Medium` like any
+  archive with a program.
+
+### Changed (2026-12-23)
+
+- `pyproject.toml` and `requirements.txt` ask for pypdf 7.2.0 or later, so an update of an older
+  installation brings the correction of CVE-2026-150312 too. Python 3.9 has no such release and
+  keeps 6.x; there the memory limit of the scan process stops such a file.
+
 ### Added (2026-12-22, detection: Windows shortcuts, CR-54)
 
 - A `.lnk` file is read field by field (`detectors/shortcut_file.py`) and judged by what it

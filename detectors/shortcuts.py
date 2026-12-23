@@ -9,6 +9,9 @@ Shortcuts are ordinary: Windows makes one for every program and for every docume
 opened. So a program, a folder or a command line alone says nothing here. The command line goes
 to the script check (script_analysis.py), which knows what commands do; the signs below are
 those of the shortcut itself. shortcut_file.py reads the parts. Nothing is looked up or started.
+
+Whose shortcut it is counts as well: people point their own to a program in a folder for temporary
+files or on a server with a public number, and nobody sends such a one to others (CR-55).
 """
 
 from __future__ import annotations
@@ -41,11 +44,18 @@ HIDDEN_PAYLOAD, REMOTE, DECEIVES, ODD_PLACE, CARRIES, CAME_ALONG, REMOTE_FOLDER,
     "hidden_payload", "remote", "deceives", "odd_place", "carries_data", "came_along", "remote_folder",
     "script_beside")
 
+# Where a shortcut came from (engine/layers.py says so); "" for one of this computer.
+PACKED = "packed"                        # together with other files: an archive, a disk image, a mail
+INTERNET = "internet"
+STARTUP = "startup"                      # it lies where Windows starts everything at each login
+
 _WINDOWS = {"comspec": r"C:\Windows\System32\cmd.exe", "windir": r"C:\Windows",
             "systemroot": r"C:\Windows", "systemdrive": "C:"}
 _VARIABLE = re.compile("%(" + "|".join(_WINDOWS) + ")%", re.I)
 _RUNNABLE = r"\.(?:exe|scr|com|pif|bat|cmd|ps1|vbs|vbe|js|jse|wsf|hta|msi|dll|cpl|ocx)"
 _RUNS, _RUNS_IN = re.compile(_RUNNABLE + r"\Z", re.I), re.compile(_RUNNABLE + r"\b", re.I)
+_PROGRAM = re.compile(r"\.(?:exe|msi)\Z", re.I)                   # what people make shortcuts to
+_STARTER = re.compile(r"\.(?:exe|msi|bat|cmd)\Z", re.I)           # what portable programs are started with
 _WAY = re.compile(r"\A(?:\.{1,2}\\)+")               # from the folder of the shortcut to somewhere else
 _MOVABLE = frozenset(map(str.lower, FOLDERS.values()))
 _BLANKS = re.compile(r"[ \t\r\n\v\f]+")
@@ -62,6 +72,8 @@ _REST = re.compile(r"(?:(?![\s=][\\/]{2})[^\n\"'<>|&;]){0,1000}")
 _NUMBER = re.compile(r"\d{1,3}(?:\.\d{1,3}){3}|\d{8,10}|0x[\da-f]{8}|[\da-f-]{2,39}\.ipv6-literal\.net", re.I)
 _PRIVATE = re.compile(r"\A(?:(?:10|127)\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|fe80|f[cd][\da-f]{2}|0*-*1\."
                       r"|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)", re.I)
+# A file server by its number, as Windows writes it; not a web server that is used as one.
+_FILE_SERVER = re.compile(r"\A\\\\(?:\d{1,3}(?:\.\d{1,3}){3}|[\da-f-]{2,39}\.ipv6-literal\.net)\\(?!davwwwroot\b)", re.I)
 _WEB = re.compile(rf"https?://(?!{NEAR})([^\s/?#:]{{1,255}})", re.I)
 _PACKAGE = re.compile(r"\bmsiexec\b[^\n&|]{0,300}?" + _WEB.pattern, re.I)
 
@@ -136,6 +148,13 @@ class _View(NamedTuple):
     line: str                            # the command lines, as written and as cmd reads them, in lower case
     words: List[str]                     # of these lines, without the program
     name: str                            # of the file, as the person sees it
+    origin: str
+    companion: str                       # a program or script beside or below it that it starts itself, "" for others
+
+    @property
+    def homemade(self) -> bool:
+        """Of this computer, and it starts its target without a program of Windows between."""
+        return not self.origin and not self.command
 
 
 @dataclass
@@ -144,18 +163,21 @@ class ShortcutResult:
     others: List[str] = field(default_factory=list)      # other targets that it names
     arguments: str = ""
     signs: Dict[str, List[str]] = field(default_factory=dict)
+    notes: List[str] = field(default_factory=list)       # worth a sentence, and no sign of anything
     script: Optional[ScriptResult] = None                # what its command line does
     unread: str = ""
     detail: str = ""
 
-    def add(self, sign: str, text: str) -> None:
-        found, text = self.signs.setdefault(sign, []), plain(text)
+    def add(self, sign: str, text: str, ordinary: bool = False) -> None:
+        """`ordinary`: here it is only a note."""
+        found, text = self.notes if ordinary else self.signs.setdefault(sign, []), plain(text)
         if text not in found and len(found) < MAX_TEXTS:
             found.append(text)
 
     def as_dict(self) -> Dict[str, Any]:
         out: Dict[str, Any] = {"target": plain(self.target), "other_targets": [plain(one) for one in self.others],
-               "arguments": plain(self.arguments[:MAX_SHOWN]), "signs": self.signs, "detail": self.detail}
+               "arguments": plain(self.arguments[:MAX_SHOWN]), "signs": self.signs, "notes": self.notes,
+               "detail": self.detail}
         if self.unread:
             out["not_checked"] = self.unread
         return out
@@ -240,13 +262,16 @@ def _relative(word: str) -> str:
     return "" if re.match(r"[a-z]:|[\\/%$'-]|\w+:", word, re.I) else word
 
 
-def _beside(words: Iterable[str]) -> str:
-    """The first program or script that a command line looks for next to the shortcut."""
-    for word in filter(None, map(_relative, words)):
-        if _RUNS.search(word) and ("\\" in word or "/" in word
-                                   or not word.lower().endswith((".exe", ".com", ".dll", ".cpl"))):
-            return word
-    return ""
+def _beside(words: Iterable[str]) -> List[str]:
+    """The programs and scripts that a command line looks for next to the shortcut."""
+    return [word for word in filter(None, map(_relative, words)) if _RUNS.search(word)
+            and ("\\" in word or "/" in word or not word.lower().endswith((".exe", ".com", ".dll", ".cpl")))]
+
+
+def _companion(parts: ShortcutParts, command: str) -> str:
+    """Windows looks there when the target is not where it was: for one from another computer."""
+    path = _relative(parts.relative)
+    return path if path and not command and not path.startswith("..") and _RUNS.search(path) else ""
 
 
 def _first(part: str) -> str:
@@ -259,15 +284,15 @@ class ShortcutAnalyzer:
         self.scripts = scripts
 
     def analyze_file(self, path: Union[str, Path], data: Optional[bytes] = None, name: str = "",
-                     packed: bool = False) -> Optional[ShortcutResult]:
+                     origin: str = "") -> Optional[ShortcutResult]:
         """None: not a shortcut. `name`: the one that the person sees, where it counts.
-        `packed`: it came in an archive or a disk image, together with other files."""
+        `origin`: where it came from, as far as that is known."""
         if data is not None:
-            return self.analyze_stream(io.BytesIO(data), name, packed)
+            return self.analyze_stream(io.BytesIO(data), name, origin)
         with open(path, "rb") as stream:
-            return self.analyze_stream(stream, name, packed)
+            return self.analyze_stream(stream, name, origin)
 
-    def analyze_stream(self, stream: BinaryIO, name: str = "", packed: bool = False) -> Optional[ShortcutResult]:
+    def analyze_stream(self, stream: BinaryIO, name: str = "", origin: str = "") -> Optional[ShortcutResult]:
         parts = read_shortcut(stream)
         if parts is None:
             return None
@@ -282,14 +307,17 @@ class ShortcutAnalyzer:
             res.unread = "the target of the shortcut is written in a way that is not known"
 
         lines = self._command(res, targets)
-        view = _View(parts, targets, next((one.name for one in targets if _stem(one.name) in COMMANDS), ""),
-                     "\n".join(lines), list(dict.fromkeys(word for one in lines for word in list(_words(one))[1:])), name)
+        command = next((one.name for one in targets if _stem(one.name) in COMMANDS), "")
+        view = _View(parts, targets, command, "\n".join(lines),
+                     list(dict.fromkeys(word for one in lines for word in list(_words(one))[1:])), name, origin,
+                     _companion(parts, command))
         _deceives(res, view)
-        _neighbours(res, view, packed)
+        _neighbours(res, view)
         _libraries(res, view)
         _places(res, view)
         _strangers(res, view)
         _payload(res, view)
+        _disguised(res, view)
         res.detail = _summary(res)
         return res
 
@@ -393,7 +421,8 @@ def _deceives(res: ShortcutResult, view: _View) -> None:
         res.add(DECEIVES, "it names different targets: " + ", ".join(sure[:3]))
     if _DETAILS.search(parts.name) and parts.name.count(":") > 1:
         res.add(DECEIVES, "its description imitates the details of a document")
-    icon, beside = next(filter(_DOCUMENT_ICON.search, parts.icons), ""), _beside(view.words) if view.command else ""
+    icon = next(filter(_DOCUMENT_ICON.search, parts.icons), "")
+    beside = next(iter(_beside(view.words)), "") if view.command else ""
     if beside and icon:
         res.add(DECEIVES, f"it has the icon of a document ({_name(icon)}) and starts {beside}")
     if beside:
@@ -417,43 +446,71 @@ def _false_name(res: ShortcutResult, view: _View) -> str:
     return f"it is named like a {kind} file and starts {started}"
 
 
-def _neighbours(res: ShortcutResult, view: _View, packed: bool) -> None:
-    """Programs and scripts that lie beside the shortcut. Portable programs are started so, too."""
-    # Windows looks there when the target is not where it was: for one from another computer
-    relative = view.parts.relative if packed or all(one.where == "relative" for one in view.targets) else ""
-    beside = _beside([*view.words, "" if relative.startswith("..") else relative])
-    if beside and packed:
-        res.add(CAME_ALONG, f"it starts {beside}, which came along with it")
-    elif _SCRIPT.search(beside):
-        res.add(SCRIPT_BESIDE, f"it starts the script {beside} beside it")
+def _disguised(res: ShortcutResult, view: _View) -> None:
+    """The icon of a document on a program that lies in an odd place, or that came along. Programs
+    that open documents have such icons, too: their own, or they are installed."""
+    started = view.companion if view.origin in (PACKED, INTERNET) else ""
+    if not started and (res.notes or {ODD_PLACE, REMOTE} & set(res.signs)):
+        started = next((one.name for one in view.targets if _RUNS.search(one.path)), "")
+    icon = next((one for one in view.parts.icons if _DOCUMENT_ICON.search(one)
+                 and (_INSTALLED.match(one) or _DOCUMENT.search(one))), "")
+    if started and icon and not view.command and _name(icon) != _name(started):
+        res.add(DECEIVES, f"it has the icon of a document ({_name(icon)}) and starts {started}")
+
+
+def _neighbours(res: ShortcutResult, view: _View) -> None:
+    """Programs and scripts that lie beside the shortcut. Portable programs are started so, too:
+    themselves, by a batch file of theirs, or by `start` and explorer."""
+    if view.origin == PACKED:
+        if view.companion:                   # what stands in its arguments is for the program that came along
+            odd = "" if _STARTER.search(view.companion) else view.companion
+        else:
+            beside = _beside(view.words)
+            helped = _stem(view.command) not in ("cmd", "explorer") or any(_stem(_name(word)) in COMMANDS for word in view.words)
+            odd = next((one for one in beside if helped or not _PROGRAM.search(one)), "")
+        if odd:
+            res.add(CAME_ALONG, f"it starts {odd}, which came along with it")
+        return
+    relative = view.parts.relative if all(one.where == "relative" for one in view.targets) else ""
+    script = next(iter(_beside([*view.words, "" if relative.startswith("..") else relative])), "")
+    if _SCRIPT.search(script):
+        res.add(SCRIPT_BESIDE, f"it starts the script {script} beside it")
 
 
 def _places(res: ShortcutResult, view: _View) -> None:
     """Folders where no program belongs."""
+    # A portable program was put together in a folder for temporary files; now it lies beside its shortcut.
+    moved = view.origin in (PACKED, INTERNET) and _STARTER.search(view.companion)
+    beside = "\\" + view.companion.lower() if moved else "\n"
     for target in view.targets:
         if target.name.endswith(".cpl") and "\\" in target.path and not _INSTALLED.match(target.path):
             res.add(ODD_PLACE, f"it is an item of the control panel from {target.path}")
         if _UNSEEN.search(target.path):
             res.add(ODD_PLACE, f"its target is in a folder that nobody sees: {target.path}")
-        elif _LEFT_BEHIND.search(target.path) and _RUNS.search(target.path):
-            res.add(ODD_PLACE, f"it starts {target.path}, from a folder for temporary or shared files")
+        elif _LEFT_BEHIND.search(target.path) and _RUNS.search(target.path) and not target.path.lower().endswith(beside):
+            res.add(ODD_PLACE, f"it starts {target.path}, from a folder for temporary or shared files",
+                    view.homemade and bool(_PROGRAM.search(target.path)))
     for word in view.words:
         if _UNSEEN.search(word):
             res.add(ODD_PLACE, f"its command uses {word}, in a folder that nobody sees")
         elif _LEFT_BEHIND.search(word) and _RUNS.search(word):
-            res.add(ODD_PLACE, f"its command uses {word}, from a folder for temporary or shared files")
+            res.add(ODD_PLACE, f"its command uses {word}, from a folder for temporary or shared files",
+                    view.homemade and bool(_PROGRAM.search(word)))
     for one in view.parts.lists:
         if one.library and not (_INSTALLED.match(one.library) and one.library.lower().endswith(".cpl")):
             res.add(ODD_PLACE, f"Windows loads {one.library} as soon as it shows the shortcut")
 
 
 def _strangers(res: ShortcutResult, view: _View) -> None:
-    """Servers of strangers."""
+    """Servers of strangers. The computers of many universities and companies have public numbers:
+    there, people have shortcuts to their own servers."""
     known = set()
     for target in view.targets:
+        own = view.homemade and _FILE_SERVER.match(target.path) and (_PROGRAM.search(target.path)
+                                                                     or not _RUNS_IN.search(target.path))
         for host, sure in servers(target.path):
             known.add(host.lower())
-            res.add(REMOTE if sure else REMOTE_FOLDER, f"its target is on {host}")
+            res.add(REMOTE if sure else REMOTE_FOLDER, f"its target is on {host}", bool(own))
         known |= {found.group(1).lower() + (found.group(2) or "").lower() for found in _SERVER.finditer(target.path)}
     # Windows fetches the icon as soon as the folder is opened, and signs in there. A program of
     # Windows takes its libraries and helpers from the working folder.
@@ -467,7 +524,9 @@ def _strangers(res: ShortcutResult, view: _View) -> None:
     opens = view.command in ("", "explorer.exe") or "net use" in view.line or "net.exe use" in view.line
     starts = any(_RUNS.search(word) for word in view.words)
     for host, sure in servers(view.line):
-        res.add(REMOTE if sure or starts or not opens else REMOTE_FOLDER, f"its command reaches for {host}")
+        folder = opens and not sure and not starts
+        res.add(REMOTE_FOLDER if folder else REMOTE, f"its command reaches for {host}",
+                folder and not view.origin and "." in host)          # nobody writes 3405803785 without a reason
     for one in view.parts.lists:
         web = _WEB.match(one.address)
         if web and (_RUNS.search(one.address.split("?")[0]) or _NUMBER.fullmatch(web.group(1)) and not _PRIVATE.match(web.group(1))):
@@ -492,7 +551,7 @@ def _payload(res: ShortcutResult, view: _View) -> None:
 
 def _summary(res: ShortcutResult) -> str:
     bits = [f"starts {plain(res.target)}" + (" with arguments" if res.arguments else "") if res.target else "names no target"]
-    bits += [text for texts in res.signs.values() for text in texts]
+    bits += [text for texts in (*res.signs.values(), res.notes) for text in texts]
     if res.script and res.script.categories:
         bits.append("its command: " + ", ".join(sorted(res.script.categories)))
     return "; ".join(bits)[:600] + "."

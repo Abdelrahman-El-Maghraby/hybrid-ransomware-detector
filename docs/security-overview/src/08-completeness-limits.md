@@ -30,7 +30,7 @@ scan was partial reads "Clean (partial scan)".
 | Source (`assess` helper) | Typical reason | Status |
 |---|---|---|
 | Layer gaps (`_layer_gaps`) | "layer error: ...", "layer skipped: file larger than fuzzy_max_bytes", "layer unavailable (needs pyzbar)", "yara could not analyse the file", "virustotal timeout" | partial |
-| Archive gaps (`_archive_gaps`) | "needs py7zr", "encrypted member not opened", "N member(s) over the member limit", "unpacking stopped at the size limits", "N archive(s) could not be opened" | partial or locked |
+| Archive gaps (`_archive_gaps`) | "needs py7zr", "encrypted member not opened", "N member(s) over the limits", "unpacking stopped at the size limits", "N archive(s) could not be opened" | partial or locked |
 | Embedded gaps | "password-protected document not decrypted", "not unpacked: ..." | locked or partial |
 | Web gaps (RV-S1, RV-13) | "page longer than the analysis limit", payloads over the count or size limit listed in `skipped` | partial |
 | Budget gaps | "N member(s) over the scan budget", "nesting limit (2) reached: members listed, not scanned", mail attachments skipped or the message not analysed, text or strings a limit left unread ("page text after the first 2 MiB not read", "strings after the first 200,000 characters not checked", "file bytes after the first 64 MiB not inspected for strings") | partial |

@@ -17,20 +17,23 @@ It uses `oletools.olevba` (the industry-standard, pure-Python triage tool) to:
        - AUTOEXEC triggers  (AutoOpen, Document_Open, Workbook_Open, AutoExec ...)
          => the macro runs without further user action,
        - SUSPICIOUS calls   (Shell, ShellExecute, CreateObject, powershell,
-         WScript, URLDownloadToFile, environ ...)
+         WScript, URLDownloadToFile ...)
          => process execution / payload download primitives,
        - IOCs               (URLs, IPv4s, executable names) pulled from the code.
+     olevba finds words, not calls: what is no code, and the objects every office uses, are
+     left out first, and signs it has no word for are added (`macro_code.read`).
 
 `olevba` is optional. If it is not installed, the module degrades gracefully and
 reports that the layer was skipped, so the rest of the scanner still runs.
 
 v4 additions
 ------------
-* **VBA stomping** (`detect_vba_stomping`, via pcodedmp): the readable VBA
-  *source* is replaced with something harmless while the compiled *P-code* that
-  Office actually runs keeps the malicious logic. Source-only scanners see a
-  clean macro; the mismatch between source and P-code is itself a strong
-  indicator of deliberate evasion.
+* **VBA stomping** (`macro_code.stomped`, on the disassembly of pcodedmp): the
+  readable VBA *source* is replaced with something harmless while the compiled
+  *P-code* that Office actually runs keeps the malicious logic. Source-only
+  scanners see a clean macro; texts or calls that only the P-code has are a
+  strong indicator of deliberate evasion. olevba's own test takes one odd name
+  as proof, which Microsoft's Solver add-in has.
 * **Excel 4.0 (XLM) macros**: legacy macro sheets (`EXEC`, `CALL`, `REGISTER`)
   that never touch VBA and were a favourite of Emotet/Qakbot loaders. Detected
   in BIFF .xls files via olevba and in OOXML workbooks by the presence of
@@ -48,6 +51,8 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Tuple
+
+from detectors import macro_code
 
 logger = logging.getLogger("RansomwareScanner.macro")
 
@@ -91,10 +96,15 @@ TYPE_IOC = "IOC"
 # means the document can spawn a process or pull a remote payload. The scoring
 # matrix weights these far above any text-based phishing cue.
 CRITICAL_KEYWORDS = {
-    "shell", "shellexecute", "wscript.shell", "wscript shell",
-    "powershell", "cmd", "createobject", "urldownloadtofile",
-    "winhttp", "msxml2.xmlhttp", "xmlhttp", "createprocess",
-    "vba shell", "run", "exec",
+    "shell", "shellexecute", "shellexecutea", "wscript.shell", "wscript shell",
+    "powershell", "cmd", "createobject", "urldownloadtofile", "urldownloadtofilea",
+    "winhttp", "msxml2.xmlhttp", "msxml2.serverxmlhttp", "microsoft.xmlhttp", "xmlhttp",
+    "createprocess", "vba shell", "run", "exec",
+    "controlpanelitem", "doit", "invokeverb", "invokeverbex",      # the double click of Explorer
+    "macscript", "libc.dylib",                                      # commands on a Mac
+    "createthread", "createuserthread", "queueapcthread", "setcontextthread",
+    "virtualalloc", "virtualallocex", "virtualprotect",             # code put into memory
+    "writeprocessmemory", "writevirtualmemory",
 }
 
 
@@ -188,14 +198,17 @@ class MacroAnalyzer:
                 except Exception:  # pragma: no cover
                     pass
 
-
     def _vba_result(self, parser, file_path: str, xlm_evidence: List[str]) -> MacroResult:
         """Classify the VBA keywords olevba reports and check for VBA stomping."""
-        code_size = self._extract(parser, file_path)
-        autoexec, suspicious, critical, iocs = self._classify(parser)
+        source, excel4, forms = self._extract(parser, file_path)
+        code = macro_code.read(source, forms)
+        # This is what analyze_macros() searches. The lines of Excel 4 macros all look like
+        # remarks (olevba writes them so) and are left as they are.
+        parser.vba_code_all_modules = f"{code.text}\n{excel4}"
+        autoexec, suspicious, critical, iocs = self._classify(parser, code)
         stomping = False
         try:
-            stomping = bool(parser.detect_vba_stomping())
+            stomping = macro_code.stomped(parser.extract_pcode(), source)
         except Exception as e:  # pcodedmp can choke on damaged projects
             logger.debug("VBA stomping check failed for %s: %s", file_path, e)
         detail = _summarise(autoexec, suspicious, critical)
@@ -206,38 +219,49 @@ class MacroAnalyzer:
         return MacroResult(
             available=True, has_macros=True,
             autoexec=autoexec, suspicious=suspicious, critical=critical,
-            iocs=iocs, vba_code_size=code_size, vba_stomping=stomping,
+            iocs=iocs, vba_code_size=len(source) + len(excel4), vba_stomping=stomping,
             xlm_macros=bool(xlm_evidence), xlm_evidence=xlm_evidence,
             detail=detail,
         )
 
     @staticmethod
-    def _extract(parser, file_path: str) -> int:
-        """Force extraction (analyze_macros() needs the source); returns its size."""
-        code_size = 0
+    def _extract(parser, file_path: str) -> Tuple[str, str, List[str]]:
+        """(source of the VBA modules, lines of the Excel 4 macros, texts of the forms)."""
+        source: List[str] = []
+        excel4: List[str] = []
+        forms: List[str] = []
         try:
-            for (_fname, _stream, _vba_name, vba_code) in parser.extract_all_macros():
+            for (_fname, stream, _vba_name, vba_code) in parser.extract_all_macros():
                 if vba_code:
-                    code_size += len(vba_code)
+                    (excel4 if stream == "xlm_macro" else source).append(vba_code)
+            forms.extend(text for (_fname, _stream, text) in parser.extract_form_strings())
         except Exception as e:  # extraction can fail on damaged streams
             logger.debug("Macro extraction issue for %s: %s", file_path, e)
-        return code_size
+        return "\n".join(source), "\n".join(excel4), forms
 
     @staticmethod
-    def _classify(parser) -> Tuple[List[str], List[str], List[str], List[str]]:
+    def _classify(parser, code: macro_code.MacroCode
+                  ) -> Tuple[List[str], List[str], List[str], List[str]]:
         """(autoexec, suspicious, critical, iocs) from analyze_macros()'s
-        (type, keyword, description) tuples, de-duplicated in order."""
+        (type, keyword, description) tuples and the signs of the code, de-duplicated in order."""
         found: Dict[str, List[str]] = {"autoexec": [], "suspicious": [], "critical": [],
                                        "iocs": []}
         kinds = {TYPE_AUTOEXEC: "autoexec", TYPE_SUSPICIOUS: "suspicious", TYPE_IOC: "iocs"}
-        for kind, keyword, _description in parser.analyze_macros():
+        for kind, keyword, description in parser.analyze_macros():
             kw = (keyword or "").strip()
             if not kw or kind not in kinds:
+                continue
+            # A word of every day tells something only where it was hidden in hex or base64.
+            if kind == TYPE_SUSPICIOUS and kw.lower() in code.everyday and "(obfuscation:" not in description:
                 continue
             found[kinds[kind]].append(kw)
             if kind == TYPE_SUSPICIOUS and kw.lower() in CRITICAL_KEYWORDS:
                 found["critical"].append(kw)
-        return (_dedup(found["autoexec"]), _dedup(found["suspicious"]),
+        found["suspicious"].extend(code.signs)
+        found["critical"].extend(code.signs)
+        starts = [trigger for trigger in found["autoexec"]
+                  if found["critical"] or not macro_code.by_event(trigger)]
+        return (_dedup(starts), _dedup(found["suspicious"]),
                 _dedup(found["critical"]), _dedup(found["iocs"]))
 
     @staticmethod

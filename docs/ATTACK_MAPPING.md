@@ -33,10 +33,10 @@ indicator alone proves the technique.
 | Indicator | Technique | Notes | PR |
 |---|---|---|---|
 | `macro_autoexec` | T1204.002 Malicious File, T1059.005 Visual Basic | Auto-run trigger (AutoOpen, Document_Open) | main |
-| `macro_exec_primitive` | T1059.005, T1105 Ingress Tool Transfer | Shell, CreateObject, download calls | main |
-| `macro_suspicious` | T1059.005 | Other suspicious calls | main |
+| `macro_exec_primitive` | T1059.005, T1105 Ingress Tool Transfer, T1047 Windows Management Instrumentation, T1559.002 Dynamic Data Exchange, T1547.001 Registry Run Keys / Startup Folder, T1562.001, T1486 | Shell, a download, an object that is not one of every day, a program written to the disk, a process started through WMI, a DDE command, a start with Windows, macro protection switched off, the files of a folder encrypted | main |
+| `macro_suspicious` | T1059.005 | Other suspicious calls; the words that every macro has are left out | main |
 | `macro_dropper_synergy` | T1204.002, T1059.005, T1105 | Auto-run plus an exec or download call | main |
-| `vba_stomping` | T1564.007 VBA Stomping | P-code and source disagree | main |
+| `vba_stomping` | T1564.007 VBA Stomping | The P-code has texts or calls that the source does not show | main |
 | `xlm_macros` | T1059 Command and Scripting Interpreter | Excel 4.0 macro sheets (no sub-technique exists) | main |
 | `xll_addin` | T1137.006 Office Application Startup: Add-ins | Excel add-in code | main |
 | `onenote_embedded_file` | T1204.002, T1566.001 Spearphishing Attachment | Runnable file inside a OneNote page | main |
@@ -92,7 +92,8 @@ indicator alone proves the technique.
 | `mail_archive_password_in_body` | T1566.001, T1027.013 | The archive password is in the mail, to get past scanners | main |
 | `mail_double_extension`, `archive_double_extension`, `file_double_extension` | T1036.007 Double File Extension | | main |
 | `mail_rtlo_spoof`, `archive_rtlo_spoof`, `file_rtlo_spoof` | T1036.002 Right-to-Left Override | | main |
-| `archive_executable` | T1204.002 | Program inside an archive | main |
+| `archive_executable` | T1204.002 | Program inside an archive, without the files that ordinary software brings with it | main |
+| `archive_hidden_program` | T1564.001 Hidden Files and Directories, T1204.002 | The archive or disk image shows a shortcut and marks the program beside it as hidden | main |
 | `qr_code_suspicious_url`, `qr_code_url` | T1566.002 | QR-code phishing | main |
 | `web_credential_capture` | T1056.003 Web Portal Capture | A password form in a local HTML file | main |
 | `web_redirect` | T1566.002 | Page that sends the reader elsewhere | main |
@@ -102,8 +103,8 @@ indicator alone proves the technique.
 | Indicator | Why | PR |
 |---|---|---|
 | `prompt_injection`, `prompt_injection_phrasing` | Attacks an AI reader, not the host. MITRE ATLAS AML.T0051 LLM Prompt Injection | main |
-| `archive_zip_slip` | Path traversal against the extractor (CWE-22) | main |
-| `archive_zip_bomb` | Resource exhaustion against the scanner (CWE-409) | main |
+| `archive_zip_slip` | Path traversal against the extractor (CWE-22), also through a link (CWE-59) | main |
+| `archive_zip_bomb` | Resource exhaustion against the scanner (CWE-409); for a program filled up with zeros T1027.001 Binary Padding | main |
 | `archive_partially_scanned` | Coverage signal, not an attack | main |
 | `scan_failed` | The file broke the scanner; a signal, not a technique | main |
 | `local_db_hit`, `yara_match`, `fuzzy_family_match`, `virustotal`, `ml_classifier`, `llm_semantic`, `allowlisted` | Reputation and model signals: the technique is whatever the matched rule or family does (YARA rules are mapped in section 2) | main |
