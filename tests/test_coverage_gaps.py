@@ -33,13 +33,16 @@ class FakeParser:
             raise RuntimeError("damaged stream")
         return [("f", "s", "Module1", "Sub X()\nEnd Sub")]
 
+    def extract_form_strings(self):
+        return []
+
     def analyze_macros(self):
         return self.findings
 
-    def detect_vba_stomping(self):
+    def extract_pcode(self):
         if self.fail == "stomp":
             raise RuntimeError("pcodedmp error")
-        return self.stomping
+        return "\tArgsCall Shell 0x0001\n" if self.stomping else "\tFuncDefn (Sub X())\n"
 
     def close(self):
         self.closed = True
@@ -68,20 +71,20 @@ def _doc(tmp_path, name="a.docm"):
 def test_dropper_findings_are_classified_and_deduplicated(tmp_path, fake_parser):
     holder = fake_parser(findings=[
         ("AutoExec", "AutoOpen", ""), ("AutoExec", "autoopen", ""),
-        ("Suspicious", "Shell", ""), ("Suspicious", "Environ", ""), ("Suspicious", "shell", ""),
+        ("Suspicious", "Shell", ""), ("Suspicious", "StrReverse", ""), ("Suspicious", "shell", ""),
         ("IOC", "http://203.0.113.5/a", ""), ("Suspicious", "", ""), ("Other", "x", "")])
     r = ma.MacroAnalyzer().analyze_file(_doc(tmp_path))
     assert r.has_macros and r.autoexec == ["AutoOpen"]
-    assert r.suspicious == ["Shell", "Environ"] and r.critical == ["Shell"]
+    assert r.suspicious == ["Shell", "StrReverse"] and r.critical == ["Shell"]
     assert r.iocs == ["http://203.0.113.5/a"] and r.vba_code_size > 0
     assert "classic auto-executing dropper pattern" in r.detail
     assert holder["p"].closed
 
 
 def test_suspicious_without_critical_and_benign_macros(tmp_path, fake_parser):
-    fake_parser(findings=[("Suspicious", "Environ", "")])
+    fake_parser(findings=[("Suspicious", "StrReverse", "")])
     r = ma.MacroAnalyzer().analyze_file(_doc(tmp_path))
-    assert "suspicious call(s): Environ" in r.detail and not r.critical
+    assert "suspicious call(s): StrReverse" in r.detail and not r.critical
     fake_parser(findings=[])
     assert "no high-risk keywords" in ma.MacroAnalyzer().analyze_file(_doc(tmp_path)).detail
 

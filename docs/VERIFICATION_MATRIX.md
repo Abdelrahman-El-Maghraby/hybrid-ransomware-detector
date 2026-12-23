@@ -3357,3 +3357,44 @@ document made larger than the limit is only named.
 asked. Links in macOS disk images are never requested, so they are not judged. The rules follow
 published attacks on programs that unpack (7-Zip's CVE-2025-11001, the network shares of macOS);
 none of those archives was tried.
+
+### CR-58: macros in Office files
+
+olevba looks for words. The scan took each of them for a call, also in a remark or a message, and took
+olevba's word for "stomping" from one odd name. Now the source is read as code
+(`detectors/macro_code.py`), and what olevba has no word for is a sign of its own.
+
+| | Before (`a2b4cc3`) | With this change |
+|---|---|---|
+| Microsoft's `Solver.xlam`, 60 language versions | `Critical` 100 (56), 82 (4) | `Low` 22 |
+| Microsoft's `ATPVBAEN.XLAM`, 30 versions | `Critical` 82 | `Low` 22 |
+| Microsoft's `FUNCRES.XLAM`, 30 versions | `Medium` 40 | `Clean` 0 |
+| Microsoft's `PROCDB.XLAM`, 30 versions | `Low` 10 | `Clean` 0 |
+| 42 everyday macros (`tests/macro_examples.py`) | `Critical` 13, `High` 1, `Medium` 16, `Low` 12 | `Low` 23, `Clean` 19 |
+| 72 imitations of attacks (the same file) | `Critical` 46, `Medium` 24, `Low` 2 | `Critical` 68, `Medium` 4 |
+| the 15,932 ordinary files | | the 150 add-ins above fell, none rose |
+| 867 ordinary archives; 726 other imitations | | none changed |
+
+The four imitations that stay `Medium` 32 do what offices do too: a workbook saved to where Excel
+starts, one opened from a server, keys that open the Start menu, a library function beside a decoy.
+Three attacks keep their verdict with 8 points less, because one word less counts.
+
+**Stomping** was checked with forged copies of `Solver.xlam` and `ATPVBAEN.XLAM`: with all sources
+exchanged, with all sources emptied, or with only the largest module exchanged, both are found; with
+their own source written again they are not. The forged copies are not in the repository.
+
+**Time and memory.** 52 hostile shapes with 300,000 and 1.2 million characters (chains of names,
+open quotes, procedures that call each other): the time grows evenly, 2.3 s for the slowest with
+1.2 million characters and 0.7 s for the comparison with the P-code. An earlier state of this change
+kept whole texts for each name and took 1.3 GB for 300,000 characters; a test holds that now.
+
+**The price.** What a macro does with one file or one address is no finding any more. A macro that
+copies documents to a network share, deletes one file, mails itself to one address, or hides the
+ending of a program (`Chr(46) & "bat"`) was `Critical` 82 when it started by itself and `Medium` 40
+behind a button, like every macro with such words; it is `Low` 22 and `Clean` 0 now. Somebody who
+changes nothing but names in the source is not called a stomper. A macro that opens Explorer with
+`Shell`, and one with a class that is not in the list, stay as they were.
+
+**The limits.** Names are followed through six steps and without regard to the procedure they belong
+to. What a macro reads from a cell, or puts together with functions of its own, is not known. No real
+malicious document was tried; the imitations follow published techniques.

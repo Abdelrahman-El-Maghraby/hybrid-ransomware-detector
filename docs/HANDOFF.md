@@ -28,6 +28,14 @@
   fell, none rose. `detectors/container_extractor.py` has one way through the checks for all formats
   now (`_chosen`) and opens archives inside level by level. The price is in the verification
   matrix: a program filled up with random data over the limit is `Medium`, not `High`.
+- **Done on this branch:** CR-58, macros in Office files. `detectors/macro_code.py` reads the source
+  before olevba looks for its words, and adds signs that olevba has no word for. Microsoft's 150
+  Excel add-ins are `Clean` or `Low` now instead of up to `Critical` 100; 68 of 72 imitations of
+  attacks are `Critical`, 46 before. No weight changed. The price is in the verification matrix:
+  a macro that copies, deletes or mails one thing is `Low` or `Clean` now, not `Critical` or `Medium`.
+- **Checks of CR-58** (this Mac): the whole safe suite 5,651 passed, 60 skipped, 4 deselected, in
+  four parallel parts; the tests with a real window 30 passed; ruff, bandit and mypy 2.5.0 clean for
+  Linux and macOS, strict count 621 (baseline 643).
 - **Checks of CR-57** (this Mac): the whole safe suite 5,413 passed, 60 skipped, 4 deselected, in
   four parallel parts; the tests with a real window 30 passed; ruff, bandit and mypy 2.5.0 clean for
   Linux and macOS, strict count 621 (baseline 643).
@@ -65,10 +73,9 @@
   made a library write 47 MB of its content into the log of a server.
 - **CR-52** used 2,884 ordinary Windows scripts of six public collections, downloaded with the
   owner's word on 2026-12-22 and scanned as text. They are not in the repository.
-- **Next, asked for on 2026-12-23** (this branch): the other false alarms on ordinary files.
-  First Microsoft's own Excel add-ins (`Critical`), then a report to the owner. After the
-  owner's word: a script of the npm package `claude-mem` that is `Critical`, and some Apple PDF
-  pictures (`Medium` or `High`).
+- **Next:** a report to the owner. After the owner's word, on this branch: the other false alarms
+  on ordinary files. A script of the npm package `claude-mem` is `Critical`, some Apple PDF
+  pictures are `Medium` or `High`, and the desktop app calls a `Low` file suspicious.
 - **After that, each with the owner's word:** settings and location files; web pages; ransom
   notes in other languages; encryption with ordinary tools (BitLocker, RAR;
   `detectors/script_commands.py` has the table for it); archive types that are not opened;

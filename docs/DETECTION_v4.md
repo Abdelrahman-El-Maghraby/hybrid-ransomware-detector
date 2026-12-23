@@ -204,13 +204,30 @@ members get the full pipeline; the rest are listed.
 
 ---
 
-## 6. Macro upgrades — `detectors/macro_analysis.py`
+## 6. Macro upgrades — `detectors/macro_analysis.py`, `detectors/macro_code.py`
+
+**A macro is read as code.** olevba looks for words, wherever they stand, and
+nearly every macro of an office has one: "run" in a remark, `Application.Run`
+for another macro, `CreateObject` for a list of names. So the source is read
+first. What is no code (remarks), what is only prose (words in the texts for the
+user) and the objects of every day (a dictionary, the file system, Outlook,
+Word, XML) are left out, the objects only as long as nothing dangerous is done
+with them. What olevba has no word for is added and counts like a critical
+word: a program written to the disk, a start with Windows, a folder whose files
+are encrypted, a process started through WMI, a DDE command, a library loaded
+from a folder for temporary files, macro protection switched off. Such a sign
+belongs to the statement that does it: the name of a program elsewhere in the
+macro is none. What cannot be judged counts: a class whose name is put together
+at run time, an object that is handed on, a class that is not in the list.
 
 **VBA stomping (90).** A VBA project stores both the source and compiled
 P-code; Office runs the P-code when versions match. Stomping replaces the
 source with something harmless, so source-based triage (including plain olevba)
-sees a clean macro. `oletools` decompiles the P-code (via `pcodedmp`) and
-compares keywords; a mismatch has no benign explanation.
+sees a clean macro. `oletools` decompiles the P-code (via `pcodedmp`), and its
+texts and names are looked for in the source. A text that is missing, a missing
+word that starts something, or a source without half of the names is stomping.
+A single odd name is not: Microsoft's Solver add-in has one in 56 of its 60
+language versions, which olevba's own test takes for proof.
 
 **XLM macro sheets (55).** Excel 4.0 macros predate VBA, never touch a VBA
 project, and were heavily used by Emotet/Qakbot loaders. Detected in BIFF

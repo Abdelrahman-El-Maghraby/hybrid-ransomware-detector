@@ -6,6 +6,24 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed (2026-12-23, detection: macros in Office files, CR-58)
+
+- Microsoft's own Excel add-ins were `Critical` (Solver, Analysis ToolPak), and so was nearly every
+  macro that starts by itself and says "run" in a remark or keeps a list of names. The source is
+  read as code now (`detectors/macro_code.py`): remarks, words in messages, another macro started
+  with `Application.Run` and the objects that offices use every day add no points, as long as
+  nothing dangerous is done with them.
+- "VBA stomping" was reported for a single odd name in the compiled macro. It takes a text, a call
+  or half of the names now that the source does not show.
+
+### Added (2026-12-23, CR-58)
+
+- Signs of an attack that the word list of olevba does not know: a macro that writes a program or a
+  script to the disk or opens one from the internet, starts something with Windows, encrypts the
+  files of a folder, starts a process through WMI, sends a DDE command, loads a library from a
+  folder for temporary files or from the internet, or switches the macro protection off. Texts in
+  the macro's own windows and texts spelled in numbers are read as well.
+
 ### Fixed (2026-12-23, detection: large archives and links, CR-57)
 
 - An archive with more than 100 MB of content was called a ZIP bomb (`High`) and not opened at

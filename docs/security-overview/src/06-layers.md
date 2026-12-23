@@ -127,14 +127,14 @@ fails, and what it cannot see. "Partial" means the layer's gap makes the file's
 
 | | |
 |---|---|
-| Code | `MacroLayer`; `detectors/macro_analysis.py` (`MacroAnalyzer`) |
+| Code | `MacroLayer`; `detectors/macro_analysis.py` (`MacroAnalyzer`), `detectors/macro_code.py` |
 | Applies to | Office extensions in `SUPPORTED_EXTS` (`.doc .docm .xls .xlsm .xlsb .ppt .pptm ...`) |
-| Mechanism | `olevba` triage: auto-execution triggers, suspicious keywords, "critical" execution or download primitives (`Shell`, `WScript.Shell`, `PowerShell`, `URLDownloadToFile`, `CreateObject` ...), VBA stomping (p-code that differs from the source, via `pcodedmp`), Excel 4.0 (XLM) macro sheets |
+| Mechanism | the source is read as code: remarks, words in messages and the objects that offices use every day are left out, signs that `olevba` has no word for are added (a program written to the disk, a start with Windows, an encrypted folder); then `olevba` triage: auto-execution triggers, suspicious keywords, "critical" execution or download primitives (`Shell`, `WScript.Shell`, `PowerShell`, `URLDownloadToFile`, `CreateObject` ...); VBA stomping (texts or calls of the p-code that the source does not show, via `pcodedmp`), Excel 4.0 (XLM) macro sheets |
 | Produces | `macro_analysis`; `MacroSignal(has_macros, autoexec, critical, suspicious, vba_stomping, xlm_macros)` |
 | Scoring | `macro_autoexec` {{fact:w_macro_autoexec}}; `macro_exec_primitive` {{fact:w_macro_critical}} (+8 per extra); `macro_suspicious` {{fact:w_macro_suspicious}}; `macro_dropper_synergy` {{fact:w_macro_synergy}} when auto-run and a primitive co-occur; `vba_stomping` 90; `xlm_macros` 55 |
 | Limits and failure | parser exceptions become an `error` field (`partial`); without `oletools` the layer is `down` |
 | Executes? | never; purely static |
-| Limitation | heavily obfuscated macros can hide primitives from keyword matching; benign automation macros can score `macro_suspicious` |
+| Limitation | heavily obfuscated macros can hide primitives from keyword matching; a macro that only copies or deletes single files, or mails itself to one address, adds no points; one that opens Explorer with `Shell` still does |
 | Example | a workbook whose `Workbook_Open` calls `Shell` |
 
 ### yara
