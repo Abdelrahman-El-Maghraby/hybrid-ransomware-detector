@@ -3501,3 +3501,31 @@ seldom in pictures as small as these (1,875 bytes: 26 of 60 with every second 64
 **The price.** None was found: every gzip file has these bits (RFC 1952). An encryptor that writes a whole
 gzip header in front of its data is still taken for one, as with any other format; that limit is in
 [RUNTIME_PROTECTION.md](RUNTIME_PROTECTION.md) (`gap-forged-media-header`).
+
+### Ordinary files that were never used before (2026-12-23, `365dd26`)
+
+The files above were looked at while the detection was corrected, so they say little about others. For
+this run 6,342 files of the supported types were drawn by a fixed seed, before any result was known, from
+103,928 files of installed programs and packages. None had been scanned before, also not as a copy under
+another name.
+
+| Supported types only | Files | `Clean` | `Low` | `Medium` | `High` | `Critical` | `Medium` or more |
+|---|---|---|---|---|---|---|---|
+| used while correcting | 5,010 | 4,845 | 151 | 9 | 5 | 0 | 14 (0.28 %) |
+| never used before | 6,342 | 6,213 | 110 | 13 | 4 | 2 | 19 (0.30 %) |
+
+Three of the 19 hold an attack or the text of one: two logs of this project's own tests, whose names spell
+out imitated attacks, and an archive that was made to write outside its folder (`invalid.tar` of tar-fs).
+16 are false alarms:
+
+- six icons of OneDrive and HP, `svg_active_content` 40: a `foreignObject` that Adobe Illustrator or a
+  blur effect left behind, without a script; and one test picture of live-server, which has a script;
+- Apple's `EnterFullscreen.pdf` (QTKit), `encrypted_content` 70: CR-62 does not cover every such picture;
+- two more logs of the tests, `Bitcoin_Address_With_Payment_Context` 40: the rule takes the 40 hexadecimal
+  digits of a Git commit for a payment address, next to its own name in the message of a failed test;
+- botocore's description of Amazon RDS (`service-2.json.gz`), a YARA rule, 65;
+- five archives with a program in them (`archive_executable` 35): PyCharm, Anghami, Homebrew's
+  `test.dmg.gz` and two test packages of thread-stream.
+
+This says nothing about missed attacks: only imitations were used for those. No real ransomware was tried.
+Once these files are used to correct something, the next measurement needs new ones.

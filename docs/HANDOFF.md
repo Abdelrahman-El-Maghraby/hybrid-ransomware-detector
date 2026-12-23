@@ -70,10 +70,13 @@
   made a library write 47 MB of its content into the log of a server.
 - **CR-52** used 2,884 ordinary Windows scripts of six public collections, downloaded with the
   owner's word on 2026-12-22 and scanned as text. They are not in the repository.
-- **Next:** a report to the owner, who decides about the merge. Then the false alarms that are left
-  on ordinary files (16 of 15,890 at `Medium` or more): the YARA rule for payment addresses (4),
-  Playwright's scripts that reinstall a browser (5, probably right), three icons with a script,
-  and four archives with a program in them.
+- **Next:** a report to the owner, who decides about the merge. Then the 16 false alarms that a run
+  over 6,342 files never used before found (matrix, end of section 41; six are icons with a
+  `foreignObject`, one an Apple PDF that CR-62 does not cover, two come from a Git commit that the
+  rule for payment addresses takes for an address). Then those that are left on the known ordinary
+  files (16 of 15,890 at `Medium` or more): the rule for payment addresses (4), Playwright's scripts
+  that reinstall a browser (5, probably right), three icons with a `foreignObject`, and four archives
+  with a program in them.
 - **After that, each with the owner's word:** settings and location files; web pages; ransom
   notes in other languages; encryption with ordinary tools (BitLocker, RAR;
   `detectors/script_commands.py` has the table for it); archive types that are not opened;
