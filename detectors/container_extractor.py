@@ -306,6 +306,7 @@ class ContainerResult:
     is_container: bool = False
     container_type: str = ""
     members: List[ArchiveMember] = field(default_factory=list)
+    names_only: List[ArchiveMember] = field(default_factory=list)   # past the member limit
     total_uncompressed: int = 0
     max_depth_reached: int = 0
     zip_bomb: bool = False
@@ -319,6 +320,7 @@ class ContainerResult:
     double_extension_members: List[str] = field(default_factory=list)
     rtlo_members: List[str] = field(default_factory=list)
     installer_executables: List[str] = field(default_factory=list)  # pkg/dmg contents
+    packaged_programs: List[str] = field(default_factory=list)     # came with the files that belong to them
     hidden_names: Set[str] = field(default_factory=set)            # files and folders with that mark
     hidden_programs: List[str] = field(default_factory=list)       # ... beside a shortcut that is shown
     detail: str = ""
@@ -332,6 +334,14 @@ class ContainerResult:
     def hide(self, display: str, names: Iterable[str]) -> None:
         """Files and folders of the archive `display` that carry Windows' mark for hidden ones."""
         self.hidden_names.update(_plain_path(f"{display}!/{visible_name(name)}") for name in names)
+
+    def set_apart(self, names: Iterable[str]) -> None:
+        """Programs that came the way software comes (software_package.py): listed and scanned, and
+        no finding by themselves."""
+        ordinary = set(names)
+        self.packaged_programs = [name for name in self.executable_members if name in ordinary]
+        self.executable_members = [name for name in self.executable_members if name not in ordinary]
+        self.detail = ContainerExtractor._summary(self)
 
     def as_dict(self) -> Dict:
         return {
@@ -354,6 +364,7 @@ class ContainerResult:
             "double_extension_members": self.double_extension_members[:50],
             "rtlo_members": self.rtlo_members[:50],
             "installer_executables": self.installer_executables[:50],
+            "packaged_programs": self.packaged_programs[:50],
             "hidden_programs": self.hidden_programs[:50],
             "detail": self.detail,
         }
@@ -682,9 +693,7 @@ class ContainerExtractor:
         keep, rest = ordered[:room], ordered[room:]
         for it in rest:
             name = name_of(it)
-            base = PurePosixPath(name.replace("\\", "/")).name or "member"
-            self._classify_name(base, f"{display}!/{visible_name(name)}",
-                                ArchiveMember(name), res)
+            res.names_only.append(self._new_member(name, 0, 0, False, f"{display}!/{visible_name(name)}", res))
         res.skipped_members += len(rest)
         return keep
 
@@ -1545,6 +1554,9 @@ class ContainerExtractor:
         if res.installer_executables:
             bits.append(f"{len(res.installer_executables)} program/script file(s) in the "
                         f"installer (expected in an installer; each one scanned)")
+        if res.packaged_programs:
+            bits.append(f"{len(res.packaged_programs)} program/script file(s) with the files that belong to "
+                        "software")
         if res.double_extension_members:
             bits.append("double-extension lure name(s)")
         if res.rtlo_members:

@@ -6,6 +6,15 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed (2026-12-23, detection: ordinary software in archives, CR-56)
+
+- Every archive with a program or a script in it was `Medium`: portable programs, drivers, web
+  pages, source code, packages of Node and Homebrew. A program that comes with the files that
+  belong to software is no finding by itself any more (`detectors/software_package.py`): a licence
+  that was read, a shortcut or a help file with its name, or three kinds of files that only
+  software needs. It is listed (`packaged_programs`) and scanned like every member. A program
+  that comes alone or among documents still counts, and so does every program that came in a mail.
+
 ### Fixed (2026-12-23, detection: false alarms on shortcuts, CR-55)
 
 - Three kinds of ordinary shortcuts were `High`: to a program in a folder for temporary or shared

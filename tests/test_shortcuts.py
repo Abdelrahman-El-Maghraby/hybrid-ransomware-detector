@@ -206,9 +206,9 @@ APP = {"App/App.exe": make_pe(), "App/run.bat": b"@echo off\r\nApp.exe\r\n", "Ap
     shortcut("C:\\Users\\Public\\App.exe", relative=".\\App.exe"),
 ], ids=["program", "with a script for it", "own icon", "batch file", "cmd", "explorer", "built in Temp", "built in Public"])
 def test_a_portable_program_with_its_shortcut_in_one_archive(scan, link):
-    """The shortcut adds nothing to what the archive says without it."""
-    alone, both = scan(packed_in_zip(APP), "App.zip"), scan(packed_in_zip({"App.lnk": link, **APP}), "App.zip")
-    assert points(both) == points(alone) and both["verdict"] == alone["verdict"]
+    """The shortcut is no finding, and it tells that the program belongs to it (CR-56)."""
+    both = scan(packed_in_zip({"App.lnk": link, **APP}), "App.zip")
+    assert points(both) == {} and both["verdict"] == "Clean"
     assert judge(link, origin=PACKED).signs == {}
 
 

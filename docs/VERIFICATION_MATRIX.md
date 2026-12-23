@@ -3292,3 +3292,29 @@ the shortcut is rated like the same archive without the shortcut (`Medium` 35).
 match a list. Not looked at: the marks that macOS and some Linux programs give, the name of the computer
 that a shortcut can hold, a visible program with a hidden library but no shortcut. Not checked:
 archives written by WinRAR.
+
+### CR-56: ordinary software in archives
+
+An archive with a program in it was `Medium` 35, always. An attack is most often the program alone, or
+a program among somebody's documents; ordinary software brings files that belong to it. So the scan
+looks at what lies around the program: in its folder at the top of the archive, and beside that folder.
+
+| | Before (`d6422ba`) | With this change |
+|---|---|---|
+| 40 imitations of ordinary software (25 with programs, 10 for the web, 5 with scripts) | `Medium` 40 | `Clean` 38, `Low` 1, `Medium` 1 |
+| 34 imitations of attacks: a program alone, with a password, a manual or a false licence, among documents or photos, with a planted library, by mail, a screen saver or a disk image in a package | `Medium` 31, `High` or `Critical` 3 | the same, none fell |
+| 14 portable programs with their shortcut (CR-55) | `Medium` 14 | `Clean` 14 |
+| 867 archives from the caches of Homebrew, npm and pip and of the programs on this Mac | 390 with this finding | 5 with it: one program alone in its archive, a disc with drivers and no papers, and three tiny examples from Homebrew's own tests |
+| the 15,932 ordinary files | 26 with it | 4 with it; 22 files fell, none rose |
+| the 2,884 ordinary scripts, the 171 shortcuts and the 405 other imitations | | one changed: a small npm package, `Medium` to `Clean` |
+
+An archive with 150,000 names, made to be slow for this check, takes up to one second more than before.
+
+**The price.** The files around a program are no proof. An attack that comes as a package was `Medium`,
+like all software, and is `Clean` with a remark now, unless one of its files shows something: a clean
+program with a planted library and a licence, a false installer with settings and pictures, a tool for
+remote control. Whoever knows the rule can add a licence.
+
+**The limits.** Licences in other languages than English are not known as such. A program with nothing
+but settings and a manual stays `Medium`, because fake installers look the same. An archive that holds
+an encrypted file counts as before.

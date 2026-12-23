@@ -17,10 +17,15 @@
   15,932 ordinary files are scanned again: no new alarm may appear without a reason.
 - **Done on this branch:** CR-55, the three false alarms on shortcuts that CR-54 stated as its
   price: a program in a folder for temporary files, one on a server with a public number, a
-  portable program that comes with its shortcut in one archive. The third one still reads
-  `Medium` 35, because every archive with a program in it does: that is CR-56.
+  portable program that comes with its shortcut in one archive.
+- **Done on this branch:** CR-56, ordinary software in archives. Every archive with a program in
+  it was `Medium` 35; now only one whose program comes alone or among documents. 390 of 867
+  ordinary archives of this Mac had the finding, 5 have it now; no imitation of an attack fell.
+  The price is in the verification matrix: an attack that comes as a package reads `Clean`
+  unless one of its files shows something.
 - **Checks of CR-55** (`f91b8f9`, this Mac): the whole safe suite 5,213 passed, 59 skipped, 4
-  deselected, run in three parallel parts; ruff, bandit and mypy 2.5.0 clean for Linux and macOS.
+  deselected, run in three parallel parts; the tests with a real window 30 passed; ruff, bandit
+  and mypy 2.5.0 clean for Linux and macOS.
   Nothing of it has run on Windows yet: `test_what_7_zip_writes_on_windows` and the mark that a
   browser writes (`Zone.Identifier`) wait for the checks of the pull request.
 - **`main` was red on 2026-12-23** for `7c393c7`, on Ubuntu 24.04 with Python 3.9 only: three
@@ -49,9 +54,11 @@
   made a library write 47 MB of its content into the log of a server.
 - **CR-52** used 2,884 ordinary Windows scripts of six public collections, downloaded with the
   owner's word on 2026-12-22 and scanned as text. They are not in the repository.
-- **Next, asked for on 2026-12-23** (this branch): archives with ordinary software (CR-56), then
-  the other false alarms on ordinary files (Microsoft's own Excel add-ins are `Critical`, some
-  Apple PDF pictures are `Medium` or `High`).
+- **Next, asked for on 2026-12-23** (this branch): the other false alarms on ordinary files.
+  First CR-57, found with the 867 archives: an archive with more than 100 MB of content is called
+  a ZIP bomb (`High`) and not opened at all, and a link inside an archive is called an escape
+  (`Critical`). Then CR-58, a script of the npm package `claude-mem` that is `Critical`; then
+  Microsoft's own Excel add-ins (`Critical`) and some Apple PDF pictures (`Medium` or `High`).
 - **After that, each with the owner's word:** settings and location files; web pages; ransom
   notes in other languages; encryption with ordinary tools (BitLocker, RAR;
   `detectors/script_commands.py` has the table for it); archive types that are not opened;

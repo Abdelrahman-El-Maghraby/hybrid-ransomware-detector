@@ -19,11 +19,13 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Tuple
 
 from detectors.container_extractor import _priority_name
 from detectors.embedded_content import DOCUMENTS
 from detectors.signals import ArchiveSignal, EmbeddedSignal, MailSignal, WebSignal, WorstMember
+from detectors.software_package import packaged
 
 from .completeness import PARTIAL
 from .completeness import reason as incomplete_reason
@@ -66,6 +68,9 @@ class ContainerHandler:
     def open(self, scanner: RansomwareScanner, path: str) -> Any:
         """Context manager yielding a view with `.as_dict()`; sandbox lives inside it."""
         raise NotImplementedError
+
+    def opened(self, view: Any, ctx: ScanContext) -> None:
+        """Before anything is reported: what a finding means can depend on where the container is."""
 
     def budget(self, scanner: RansomwareScanner) -> int:
         raise NotImplementedError
@@ -110,6 +115,7 @@ def scan_container(scanner: RansomwareScanner, handler: ContainerHandler,
     with handler.open(scanner, ctx.path) as view:
         if handler.empty(view):
             return
+        handler.opened(view, ctx)
         if listener is not None:
             try:
                 listener("container", handler.signal_key, handler.signals(view.as_dict()))
@@ -181,6 +187,10 @@ class ArchiveHandler(ContainerHandler):
 
     def open(self, scanner: RansomwareScanner, path: str) -> Any:
         return scanner.container_extractor.open(path)
+
+    def opened(self, view: Any, ctx: ScanContext) -> None:
+        if ctx.depth == 0:       # software does not come by mail, or in a page or a document
+            view.set_apart(packaged(view, Path(ctx.path)))
 
     def budget(self, scanner: RansomwareScanner) -> int:
         return scanner.archive_scan_members

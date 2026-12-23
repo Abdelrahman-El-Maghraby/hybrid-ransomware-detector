@@ -165,7 +165,9 @@ separators) and symlink entries are never written; their presence scores 80.
 
 **Lures:** executables/scripts/shortcuts by extension *and* by magic bytes (an
 `MZ` file named `readme.txt` is still an executable), double extensions
-(`receipt.pdf.exe`, 60) and the right-to-left-override character (60).
+(`receipt.pdf.exe`, 60) and the right-to-left-override character (60). A program that has the
+files of ordinary software around it is listed and scanned, and is no lure by itself
+(CR-56, `detectors/software_package.py`).
 
 **Passwords:** a short list used in real campaigns ("infected", "malware",
 "123", …) plus the archive's own name. If none works the archive scores 20:

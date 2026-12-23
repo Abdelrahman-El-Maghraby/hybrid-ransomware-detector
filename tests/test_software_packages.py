@@ -1,0 +1,200 @@
+"""CR-56: a program in an archive. Ordinary software comes with the files that belong to it: a licence,
+settings, code. An attack is most often the program alone, or a program among somebody's documents."""
+
+import gzip
+import io
+import tarfile
+import zipfile
+from email.message import EmailMessage
+
+import pytest
+
+import RansomwareScanner as RS
+from aegis_gui.findings import CLEAN, findings
+from detectors.software_package import MAX_READ
+from tests.helpers import make_pe
+from tests.lnk_builder import shortcut
+from tests.test_hidden_members import disk, rar, seven
+from tests.test_scanner_integration import _config
+
+PROGRAM = make_pe()
+LICENCE = (b"Example Licence\r\n\r\nPermission is granted to use this program. It is provided as it is,\r\n"
+           b"without warranty of any kind. The authors are not liable for damages.\r\n")
+XML, INI, JSON, PDF = b"<a/>\n", b"[Main]\r\nLanguage=en\r\n", b"{\"name\": \"example\"}\n", b"%PDF-1.4\n%%EOF\n"
+FILM = b"\0\0\0\x14ftypqt  " + bytes(8)
+SCRIPT = b"document.title = 'Hello';\n"
+PAGE = b"<html><head><title>a</title></head><body><script src=\"js/script.js\"></script></body></html>"
+EDITOR = {"editor.exe": PROGRAM, "license.txt": LICENCE, "readme.txt": b"Start editor.exe.\r\n", "plugins/a.dll": PROGRAM}
+SIDE_LOADED = {"Meeting.exe": PROGRAM, "wwlib.dll": PROGRAM}
+
+SOFTWARE = {
+    "a licence beside it": EDITOR,
+    "a licence above it": {"tool/bin/tool.exe": PROGRAM, "tool/COPYING": LICENCE},
+    "a licence in a folder below": {"tool.exe": PROGRAM, "docs/licenses/LICENSE.zlib": LICENCE},
+    "a licence with the name of a part": {"app/app.exe": PROGRAM, "app/LICENSES.chromium.html": LICENCE},
+    "terms": {"procexp.exe": PROGRAM, "Eula.txt": LICENCE},
+    "notices": {"driver/driver.exe": PROGRAM, "driver/THIRD_PARTY_NOTICES.driver": LICENCE},
+    "two programs with a licence each": {"t/one/one.exe": PROGRAM, "t/one/LICENSE": LICENCE,
+                                         "t/two/two.exe": PROGRAM, "t/two/LICENSE": LICENCE},
+    "settings, a manual and code": {"cpu.exe": PROGRAM, "cpu.ini": INI, "cpu_readme.txt": b"a", "cpu.cs": b"class A { }"},
+    "a project": {"hw/Program.cs": b"class A { }", "hw/hw.sln": b"a", "hw/hw.csproj": XML, "hw/bin/hw.exe": PROGRAM},
+    "a printer": {"Setup.exe": PROGRAM, "x64/p.inf": INI, "x64/p.cat": b"0", "x64/p.sys": PROGRAM, "setup.ini": INI},
+    "an application of a Mac": {"X.app/Contents/Info.plist": XML, "X.app/Contents/MacOS/X": b"\xcf\xfa\xed\xfe" + bytes(99),
+                                "X.app/Contents/Resources/X.icns": b"icns", "X.app/Contents/Resources/en.lproj/a.strings": b"a"},
+    "scripts of a project": {"p-main/LICENSE": LICENCE, "p-main/gradlew.bat": b"@echo off\r\n", "p-main/src/A.java": b"class A { }"},
+    "a shortcut of its own": {"App.lnk": shortcut("D:\\x\\App\\App.exe", relative=".\\App\\App.exe"), "App/App.exe": PROGRAM},
+    "a help file of its own": {"tool64.exe": PROGRAM, "tool.chm": b"ITSF", "readme.txt": b"a"},
+    "a console of its own": {**EDITOR, "editor.com": PROGRAM},
+    "a page and its script": {"index.html": PAGE, "js/script.js": SCRIPT},
+    "a page with a style": {"site/index.html": b"<html></html>", "site/a.css": b"b{}", "site/a.js": SCRIPT},
+    "a page that a Mac packed": {"a/index.html": PAGE, "a/js/script.js": SCRIPT, "__MACOSX/a/js/._script.js": b"\0\5\x16\7",
+                                 "__MACOSX/a/._index.html": b"\0\5\x16\7"},
+    "a page with folders of its own": {"index.html": b"<html></html>", "css/a.css": b"b{}", "lang/it.js": SCRIPT},
+    "a Node project": {"package.json": JSON, "index.js": b"module.exports = 1;\n"},
+    "a part of a Node project": {"package/package.json": JSON, "package/README.md": b"a", "package/a.node": b"\xcf\xfa\xed\xfe" + bytes(99)},
+    "an extension of a browser": {"manifest.json": JSON, "background.js": SCRIPT, "icon.png": b"\x89PNG"},
+}
+ALONE = {
+    "a program alone": {"Invoice.exe": PROGRAM},
+    "a script alone": {"Invoice.js": SCRIPT},
+    "a password": {"Setup.exe": PROGRAM, "password.txt": b"1234"},
+    "a manual": {"Setup.exe": PROGRAM, "readme.txt": b"Run it."},
+    "a key named licence": {"Setup.exe": PROGRAM, "License.txt": b"Key: AAAA-BBBB-CCCC-DDDD"},
+    "a contract named licence": {"Setup.exe": PROGRAM, "Business License.pdf": b"%PDF-1.4\n" + LICENCE + b"%%EOF\n"},
+    "documents": {"Offer.pdf": PDF, "List.csv": b"a;b", "Letter.odt": b"PK", "Contract.exe": PROGRAM},
+    "photos and films": {"D/1.jpg": b"\xff\xd8\xff\xe0", "D/2.heic": FILM, "D/3.mov": FILM, "D/4.mkv": FILM, "D/5.exe": PROGRAM},
+    "a manual and settings": {"Setup.exe": PROGRAM, "readme.md": b"Run it.", "install.txt": b"a", "a.ini": INI},
+    "a planted library": SIDE_LOADED,
+    "a planted library with data": {**SIDE_LOADED, "a.dat": b"a", "b.bin": b"b", "c.tmp": b"c", "d.x7q": b"d", "thumbs": b"e"},
+    "a planted library with data and settings": {**SIDE_LOADED, "a.dat": b"a", "a.ini": INI},
+    "another folder has the licence": {"docs/tool/LICENSE": LICENCE, "Invoice/Invoice.exe": PROGRAM},
+    "a page that does not know the script": {"Invoice.html": b"<html></html>", "Invoice.js": SCRIPT},
+    "a shortcut with another name": {"Invoice.lnk": shortcut("D:\\x\\data\\setup.exe", relative=".\\data\\setup.exe"),
+                                     "data/setup.exe": PROGRAM},
+    "a program beside a page": {"index.html": PAGE, "a.css": b"b{}", "js/script.js": SCRIPT, "Player.exe": PROGRAM},
+}
+# What nobody needs in a package counts there as well.
+ODD = {name: {**EDITOR, name: data} for name, data in {
+    "Photo.scr": PROGRAM, "Photo.pif": PROGRAM, "a.com": PROGRAM, "a.cpl": PROGRAM, "a.xll": PROGRAM,
+    "a.hta": b"<html></html>", "a.wsf": b"<job/>", "a.jse": b"a", "a.vbe": b"a", "a.scf": b"[Shell]\r\n",
+    "a.vhd": b"a", "a.vhdx": b"a", "a.iso": b"a", "a.img": b"a", "a.one": b"a", "Invoice.pdf.exe": PROGRAM}.items()}
+
+
+def zipped(files):
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+    return out.getvalue()
+
+
+@pytest.fixture(scope="module")
+def scan(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("software")
+    scanner = RS.RansomwareScanner(_config(folder))
+
+    def run(path, data=None):
+        if data is not None:
+            path.write_bytes(data)
+        return scanner.scan_file(str(path))
+    return run
+
+
+def points(result):
+    return {c["indicator"]: c["points"] for c in result["score_breakdown"]["contributions"]}
+
+
+@pytest.mark.parametrize("files", SOFTWARE.values(), ids=SOFTWARE)
+def test_software_with_its_files_is_no_finding(scan, tmp_path, files):
+    result = scan(tmp_path / "tool.zip", zipped(files))
+    assert (result["verdict"], points(result)) == ("Clean", {})
+    archive = result["scan_results"]["archive"]
+    assert not archive["executable_members"] and archive["packaged_programs"]
+    assert "with the files that belong to" in archive["detail"]
+    assert not any(member["archive_flags"] for member in archive["member_results"])
+
+
+@pytest.mark.parametrize("files", ALONE.values(), ids=ALONE)
+def test_a_program_without_such_files_counts(scan, tmp_path, files):
+    result = scan(tmp_path / "tool.zip", zipped(files))
+    assert points(result)["archive_executable"] == 35 and result["verdict"] == "Medium"
+
+
+@pytest.mark.parametrize("name", ODD)
+def test_what_nobody_needs_in_a_package_counts(scan, tmp_path, name):
+    result = scan(tmp_path / "tool.zip", zipped(ODD[name]))
+    assert points(result)["archive_executable"] == 35
+    assert result["scan_results"]["archive"]["executable_members"] == ["tool.zip!/" + name]
+
+
+@pytest.mark.parametrize("make", [rar, seven, disk], ids=["rar", "7z", "iso"])
+def test_other_kinds_of_archives(scan, tmp_path, make):
+    make(tmp_path / f"tool.{make.__name__}", EDITOR)
+    name = {"rar": "tool.rar", "seven": "tool.7z", "disk": "tool.iso"}[make.__name__]
+    (tmp_path / f"tool.{make.__name__}").rename(tmp_path / name)
+    assert scan(tmp_path / name)["verdict"] == "Clean"
+
+
+def test_a_compressed_tar(scan, tmp_path):
+    with tarfile.open(tmp_path / "tool.tar.gz", "w:gz") as t:
+        for name, data in {"tool-1.0/bin/tool": b"\xcf\xfa\xed\xfe" + bytes(99), "tool-1.0/LICENSE": LICENCE}.items():
+            entry = tarfile.TarInfo(name)
+            entry.size = len(data)
+            t.addfile(entry, io.BytesIO(data))
+    assert scan(tmp_path / "tool.tar.gz")["verdict"] == "Clean"
+
+
+def test_the_names_past_the_member_limit_are_evidence_too(scan, tmp_path):
+    """Scripts are unpacked first, so that package.json is only a name in a large project."""
+    project = {f"package/lib/{n}.js": b"1;\n" for n in range(520)}
+    result = scan(tmp_path / "a.zip", zipped({**project, "package/package.json": JSON}))
+    assert points(result) == {"archive_partially_scanned": 10}
+    result = scan(tmp_path / "b.zip", zipped(project))
+    assert points(result) == {"archive_executable": 35, "archive_partially_scanned": 10}
+
+
+def test_each_archive_answers_for_itself(scan, tmp_path):
+    """The licence outside says nothing about the program in the archive inside."""
+    result = scan(tmp_path / "a.zip", zipped({"LICENSE": LICENCE, "a.md": b"a", "Invoice.zip": zipped(ALONE["a program alone"])}))
+    assert result["scan_results"]["archive"]["executable_members"] == ["a.zip!/Invoice.zip!/Invoice.exe"]
+    result = scan(tmp_path / "b.zip", zipped({"tool.zip": zipped(EDITOR)}))
+    assert result["verdict"] == "Clean"
+
+
+def test_software_that_comes_by_mail_counts(scan, tmp_path):
+    mail = EmailMessage()
+    mail["From"], mail["To"], mail["Subject"] = "a@example.com", "b@example.com", "Files"
+    mail.set_content("See the file.")
+    mail.add_attachment(zipped(EDITOR), maintype="application", subtype="zip", filename="tool.zip")
+    result = scan(tmp_path / "a.eml", mail.as_bytes())
+    assert points(result) == {"mail_attachment:archive_executable": 35}
+
+
+def test_what_a_file_of_the_package_does_still_counts(scan, tmp_path):
+    script = b"@echo off\r\nvssadmin delete shadows /all /quiet\r\n"
+    assert scan(tmp_path / "tool.zip", zipped({**EDITOR, "clean.bat": script}))["verdict"] == "Critical"
+
+
+def test_the_licence_is_read_not_only_named(scan, tmp_path):
+    late = {**ALONE["a program alone"], "LICENSE": b" " * MAX_READ + LICENCE}
+    assert "archive_executable" in points(scan(tmp_path / "a.zip", zipped(late)))
+    wide = {**ALONE["a program alone"], "LICENSE.txt": b"\xff\xfe" + LICENCE.decode().encode("utf-16-le")}
+    assert scan(tmp_path / "b.zip", zipped(wide))["verdict"] == "Clean"
+
+
+def test_a_compressed_script_among_others_of_a_web_application(scan, tmp_path):
+    folder = tmp_path / "assets"
+    folder.mkdir()
+    for n in range(4):
+        (folder / f"part{n}.js.gz").write_bytes(gzip.compress(SCRIPT))
+    assert scan(folder / "part0.js.gz")["verdict"] == "Clean"
+    (folder / "part3.js.gz").unlink()                       # two others are no application
+    assert points(scan(folder / "part0.js.gz")) == {"archive_executable": 35}
+    (folder / "part3.js.gz").write_bytes(gzip.compress(SCRIPT))
+    (folder / "Invoice.vbs.gz").write_bytes(gzip.compress(b"' nothing"))
+    assert points(scan(folder / "Invoice.vbs.gz")) == {"archive_executable": 35}
+
+
+def test_the_window_says_what_it_is(scan, tmp_path):
+    [shown] = [f for f in findings(scan(tmp_path / "tool.zip", zipped(EDITOR))) if f.check == "Files inside archives"]
+    assert shown.state == CLEAN and "2 program/script file(s) with the files that belong to software" in shown.text
