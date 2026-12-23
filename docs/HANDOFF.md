@@ -13,8 +13,8 @@
   [register](FINDINGS_REGISTER.md), section 8; the runs are in the
   [verification matrix](VERIFICATION_MATRIX.md), section 41. After each item the same
   15,932 ordinary files are scanned again: no new alarm may appear without a reason.
-- **Done:** CR-40 to CR-54. Draft pull request: #160. With the report on CR-54 (shortcuts) the
-  owner is asked whether #162 and then this branch are merged, before anything new is started.
+- **Done:** CR-40 to CR-54, pull request #160. On 2026-12-23 the owner asked for the merge of #162
+  (done, `7c393c7`) and then of this branch, once its checks pass.
 - **CR-49 to CR-51 were not planned.** They came from two tests that failed on Windows for
   `240c6c1`, both times. The live protection without administrator rights disturbed other
   programs, blamed an editor instead of the encryptor, and never copied ordinary saves for
@@ -22,7 +22,9 @@
   workflow, whose branch is deleted again; the figures are in the verification matrix.
 - **Checks of CR-54:** the whole safe suite on this Mac 5,148 passed, 57 skipped, 4 deselected;
   the tests with a real window 30 passed; mypy 2.5.0 clean for Linux and macOS, strict count 631
-  (baseline 643). The state on GitHub is on the pull request.
+  (baseline 643). On GitHub both Windows jobs failed first: the names of 16 tests with long
+  arguments were longer than Windows allows for an environment variable, where pytest puts them.
+  They have short names now; 5,021 other tests passed there.
 - **CR-54 was compared with Windows itself** on GitHub's Windows Server 2022 and 2025 and
   Windows 11, with a temporary workflow, whose branch is deleted again: 615 shortcuts of these
   machines are `Clean`. `tests/test_shortcut_windows.py` repeats the comparison for the examples
@@ -33,21 +35,23 @@
   made a library write 47 MB of its content into the log of a server.
 - **CR-52** used 2,884 ordinary Windows scripts of six public collections, downloaded with the
   owner's word on 2026-12-22 and scanned as text. They are not in the repository.
-- **Next, in this order, each after the owner's word:** false alarms (Microsoft's own Excel
-  add-ins are `Critical`, `.js.gz` web files and some Apple PDF pictures are `Medium` or `High`);
-  settings and location files; web pages; ransom notes in other languages; encryption with
-  ordinary tools (BitLocker, RAR; `detectors/script_commands.py` has the table for it); archive
-  types that are not opened; links in PDF and Office files.
-- **Dependency audit:** two findings, both dealt with in #162 (for `main`; issue #161) and merged
-  into this branch. CVE-2026-137940 in Pillow 13.0.0 (ImageMath, which nothing here uses) has no
-  fixed release yet: with the owner's word there is an exception until 2027-01-10
+- **Next, asked for on 2026-12-23** (branch `fix/false-alarms`): the three false alarms on
+  shortcuts that CR-54 states as its price (a program in a folder for temporary files, one on a
+  server with a public number, a portable program that comes with its shortcut in one archive),
+  then the false alarms on ordinary files (Microsoft's own Excel add-ins are `Critical`, `.js.gz`
+  web files and some Apple PDF pictures are `Medium` or `High`).
+- **After that, each with the owner's word:** settings and location files; web pages; ransom
+  notes in other languages; encryption with ordinary tools (BitLocker, RAR;
+  `detectors/script_commands.py` has the table for it); archive types that are not opened;
+  links in PDF and Office files.
+- **Dependency audit:** two findings, both dealt with in #162 (merged; issue #161 is closed).
+  CVE-2026-137940 in Pillow 13.0.0 (ImageMath, which nothing here uses) has no fixed release
+  yet: with the owner's word there is an exception until 2027-01-10
   (`tools/audit_exceptions.py`), after which the audit fails again by itself. When Pillow 13.1.0
   is out (planned for 2 January), start `lock-refresh` by hand and remove the entry.
   CVE-2026-150312 in pypdf 6.21.4 was published on 2026-12-22 and does reach the program (a small
   PDF that uses much memory, held by the limit of the scan process): the lock files are at
-  pypdf 7.4.2. The owner agreed to the merge of #162 before the second one was added, so the
-  merge needs a new word. Its checks passed, except one macOS job that never got a machine. The
-  `.venv` on this Mac still has pypdf 6.21.4; the newer one is downloaded with the owner's word.
+  pypdf 7.4.2, and so is the `.venv` on this Mac since 2026-12-23.
 - **For the part on the security of the program:** the decoy files' answer `stop_writers` stops
   every program that has a file open in the folder (on Windows also one that only reads); a burst
   of encrypted-looking files whose writer is not known raises no alert; a helper that runs `exec`

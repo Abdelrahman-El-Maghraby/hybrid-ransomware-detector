@@ -309,10 +309,12 @@ def test_the_points_of_the_signs():
 
 
 # ------------------------------------------------------- hostile files
+# pytest puts the name of a test in the environment, where Windows allows 32,767 characters
 @pytest.mark.parametrize("arguments", [
     " " * 65_535, "\"" * 65_535, "a.lnk " * 10_000, "\\\\a@" * 16_000, "%temp%\\" * 9000, "/x " * 21_000,
     "_\\" * 32_000, "rundll32 " * 7000, "findstr " * 8000, "copy %temp%\\a.exe&" * 3500, "msiexec http:" * 5000,
-    "/s:" * 21_000, "for /f (" * 8000, "\\\\1.1.1.1 " * 6500, ".lnk\"" * 13_000, "x:1 kb " * 9000])
+    "/s:" * 21_000, "for /f (" * 8000, "\\\\1.1.1.1 " * 6500, ".lnk\"" * 13_000, "x:1 kb " * 9000],
+    ids=lambda text: ascii(text[:9]))
 def test_long_arguments_take_little_time(arguments):
     started = time.monotonic()
     judge(shortcut(CMD, arguments, variable=("C:\\a.exe", "C:\\b.exe"), name=arguments, relative=arguments,
