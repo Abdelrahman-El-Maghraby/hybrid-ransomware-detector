@@ -23,6 +23,17 @@
   ordinary archives of this Mac had the finding, 5 have it now; no imitation of an attack fell.
   The price is in the verification matrix: an attack that comes as a package reads `Clean`
   unless one of its files shows something.
+- **Done on this branch:** CR-57, large archives and links. An archive with more than 100 MB of
+  content was called a ZIP bomb and not opened, and a link an escape. 20 of 867 ordinary archives
+  fell, none rose. `detectors/container_extractor.py` has one way through the checks for all formats
+  now (`_chosen`) and opens archives inside level by level. The price is in the verification
+  matrix: a program filled up with random data over the limit is `Medium`, not `High`.
+- **Checks of CR-57** (this Mac): the whole safe suite 5,413 passed, 60 skipped, 4 deselected, in
+  four parallel parts; the tests with a real window 30 passed; ruff, bandit and mypy 2.5.0 clean for
+  Linux and macOS, strict count 621 (baseline 643).
+- **Checks of CR-56** (`3fac570`, this Mac): the whole safe suite 5,270 passed, 59 skipped, 4
+  deselected, and 8 tests about shortcuts that still expected the old points; they were corrected
+  and pass; the tests with a real window 30 passed; ruff, bandit and mypy 2.5.0 clean for Linux and macOS.
 - **Checks of CR-55** (`f91b8f9`, this Mac): the whole safe suite 5,213 passed, 59 skipped, 4
   deselected, run in three parallel parts; the tests with a real window 30 passed; ruff, bandit
   and mypy 2.5.0 clean for Linux and macOS.
@@ -55,10 +66,9 @@
 - **CR-52** used 2,884 ordinary Windows scripts of six public collections, downloaded with the
   owner's word on 2026-12-22 and scanned as text. They are not in the repository.
 - **Next, asked for on 2026-12-23** (this branch): the other false alarms on ordinary files.
-  First CR-57, found with the 867 archives: an archive with more than 100 MB of content is called
-  a ZIP bomb (`High`) and not opened at all, and a link inside an archive is called an escape
-  (`Critical`). Then CR-58, a script of the npm package `claude-mem` that is `Critical`; then
-  Microsoft's own Excel add-ins (`Critical`) and some Apple PDF pictures (`Medium` or `High`).
+  First Microsoft's own Excel add-ins (`Critical`), then a report to the owner. After the
+  owner's word: a script of the npm package `claude-mem` that is `Critical`, and some Apple PDF
+  pictures (`Medium` or `High`).
 - **After that, each with the owner's word:** settings and location files; web pages; ransom
   notes in other languages; encryption with ordinary tools (BitLocker, RAR;
   `detectors/script_commands.py` has the table for it); archive types that are not opened;

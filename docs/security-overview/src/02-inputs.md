@@ -34,9 +34,9 @@ Containers send their members back through the *whole* pipeline at depth + 1
 |---|---|---|---|
 | Container nesting through the pipeline | {{fact:max_nesting}} | `max_nesting` | members of a container at that depth are listed, not scanned: `partial` |
 | Archive nesting expanded by the extractor | {{fact:archive_max_depth}} | `archive_max_depth` | flagged as a decompression bomb |
-| Unpacked bytes per container (archive and mail) | {{fact:archive_max_total_mb}} MB | `archive_max_total_mb` | unpacking stops: bomb flag, `partial` |
+| Unpacked bytes per container (archive and mail) | {{fact:archive_max_total_mb}} MB | `archive_max_total_mb` | programs first, the rest by name: `partial`; bomb flag when it is also over 100x its own size |
 | Entries per archive | {{fact:archive_max_members}} | `archive_max_members` | names checked, content not unpacked: `partial` |
-| Compression ratio | 100x (members over 1 MiB) | constructor argument | bomb flag |
+| Compression ratio | 100x (programs over 1 MiB) | constructor argument | bomb flag |
 | Members given the full pipeline | archive {{fact:archive_scan_members}}, mail {{fact:mail_scan_attachments}}, web 5, embedded 25 | `archive_scan_members`, `mail_scan_attachments`; web and embedded fixed | listed, not scanned: `partial`; risky members (programs, scripts, containers, RTLO names) take the budget first |
 | Attachments per message | {{fact:mail_max_attachments}} | `mail_max_attachments` | `attachments_skipped`, `partial` |
 | Message size | 60 MiB | fixed | not analysed, `partial` |

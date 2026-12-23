@@ -6,6 +6,18 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed (2026-12-23, detection: large archives and links, CR-57)
+
+- An archive with more than 100 MB of content was called a ZIP bomb (`High`) and not opened at
+  all: 40 photos, and a program among them was not even named. Now what fits into the limits is
+  unpacked, programs and scripts first, and the rest is checked by name. A bomb is what holds
+  more than the limit and more than 100 times its own size, or a program filled up with zeros.
+- Every link in a ZIP, 7z, RAR or ISO was called an escape (`Critical`), and in a tar every link
+  with `..` in it, as in the packages of git, Python or coreutils. A link counts now when a file
+  is stored through it, when it asks another computer, or when it shows secrets.
+- An unsafe path was only looked for in the first 500 names of an archive, and a tar header that
+  claims hundreds of megabytes was read into memory to find out the type of the file.
+
 ### Fixed (2026-12-23, detection: ordinary software in archives, CR-56)
 
 - Every archive with a program or a script in it was `Medium`: portable programs, drivers, web

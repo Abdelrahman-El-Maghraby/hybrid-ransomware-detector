@@ -155,13 +155,34 @@ everywhere. URLs are never contacted and are defanged in reports.
 with the password in the email body, precisely because gateways don't look
 inside.
 
-**Limits** (all configurable): nesting depth 3, 500 members, 100 MB total,
-compression ratio 100:1 for members over 1 MB. Declared sizes are checked
-first, and actual bytes are counted again while streaming, because a crafted
-header can under-declare.
+**Limits** (all configurable): nesting depth 3, 500 members, 100 MB total. What
+fits is unpacked: programs, scripts and archives first, and small files before
+large ones when the bytes run out. The rest is checked by name and the scan is
+`partial`. Declared sizes are checked first, and actual bytes are counted again
+while streaming, because a crafted header can under-declare. What is decompressed
+only to look at it (the list of a compressed tar, a `.gz` that turns out too large
+or damaged) has a limit of its own for the whole scan.
 
-**Zip slip:** absolute paths, drive letters, `..` components (POSIX and Windows
-separators) and symlink entries are never written; their presence scores 80.
+**Bombs** (CR-57): a large archive is not one. A bomb holds more than the byte
+limit *and* more than 100 times its own size, holds a program that zeros made more
+than 100 times larger (T1027.001), has a tar header over 8 MB, says less than it
+holds, or is nested deeper than the limit. Nothing of it is unpacked, but its
+names are still checked. 60 points.
+
+**Path escapes** ("zip slip"): absolute paths, drive letters and `..` components
+(POSIX and Windows separators) are never written, wherever they are in the list; 80
+points. **Links** are never made or followed. Software is full of them, so a
+link is a finding only for what it does to whoever unpacks the archive:
+
+- a file is stored beneath a link, or under its name (`cfg -> /Users/x` and then
+  `cfg/run.sh`): a program that follows links writes it to that folder. Names that
+  Windows or macOS cannot keep apart count as one.
+- it asks another computer when it is opened (`\\server\share`, `//10.0.0.5/x`, `/net/…`)
+- it leaves the archive for a place with secrets (`/etc/passwd`, `.ssh`, `.aws`)
+- a tar's hard link leaves the archive: writing to it changes the other file
+
+Any other link out of the archive is a remark without points, as in the Python
+packages of Homebrew.
 
 **Lures:** executables/scripts/shortcuts by extension *and* by magic bytes (an
 `MZ` file named `readme.txt` is still an executable), double extensions
@@ -446,9 +467,10 @@ optional library the feature says what to install instead of failing.
 - **ISO / IMG** with `pycdlib`. Names come from Rock Ridge, then Joliet, then
   plain ISO 9660. Every copy goes through a bounded writer, so a lying directory
   record cannot exceed the per-member or total limits.
-- All formats share `_admit`, `_limits_ok` and `_finish`: the same bomb, slip,
-  executable-magic and nesting rules, and each nested archive (of any format) is
-  recursed into, so `iso → 7z → zip → docm` is followed to the document.
+- All formats share `_chosen` (paths, links, bombs and limits) and `_finish`
+  (executable magic): the same rules everywhere. Archives inside wait until the files
+  beside them are unpacked and are opened level by level, so `iso → 7z → zip → docm` is
+  followed to the document.
 
 ### 15. Excel and PowerPoint hidden content — `detectors/prompt_guard.py`
 
@@ -529,7 +551,7 @@ as small as possible:
 * `rarfile` parses the headers in Python (`errors="strict"`: a header that fails
   its CRC makes the archive unreadable rather than silently shorter). Names,
   symlinks (Unix mode bits), declared sizes and encryption flags feed the same
-  `_admit` / `_limits_ok` / name checks as ZIP, before any program runs, and
+  path, link, limit and name checks as ZIP, before any program runs, and
   even when none is installed.
 * Each admitted member is opened with `rf.open()`, which streams it from the
   decompressor's stdout (`7z e -so`, `unrar p`) into the bounded writer and the

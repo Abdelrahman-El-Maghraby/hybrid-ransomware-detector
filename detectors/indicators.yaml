@@ -54,7 +54,7 @@ weights:         # points when an indicator fires fully
     external_subdocument: 40.0
     rtf_ole_autoupdate: 40.0
   W_RTI_EXTRA: 8.0   # each additional distinct relationship kind
-  W_ARCHIVE_SLIP: 80.0   # path traversal / symlink entries
+  W_ARCHIVE_SLIP: 80.0   # path traversal, files through a link, links to secrets or another computer
   W_ARCHIVE_BOMB: 60.0   # decompression bomb
   W_ARCHIVE_DOUBLE_EXT: 60.0   # invoice.pdf.exe
   W_ARCHIVE_RTLO: 60.0   # right-to-left-override filename spoof

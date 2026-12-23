@@ -66,7 +66,8 @@ def test_symlink_member_is_blocked(tmp_path):
 
 
 def test_compression_ratio_bomb(tmp_path):
-    arc = _zip(tmp_path / "bomb.zip", [("zeros.bin", b"\x00" * (5 * 1024 * 1024))])
+    # CR-57: of a program; other files that shrink this well are ordinary while they fit
+    arc = _zip(tmp_path / "bomb.zip", [("setup.exe", b"MZ" + b"\x00" * (5 * 1024 * 1024))])
     with X.open(arc) as res:
         assert res.zip_bomb and "expands" in res.zip_bomb_reason
 
@@ -86,9 +87,11 @@ def test_member_count_and_size_limits(tmp_path):
         assert res.skipped_members == 11
         assert any(n.endswith("b.pdf.scr") for n in res.double_extension_members)
         assert len(res.executable_members) == 2
-    big = _zip(tmp_path / "big.zip", [("r.bin", os.urandom(300_000))])
+    # CR-57: nor is more content than the limit
+    big = _zip(tmp_path / "big.zip", [("r.bin", os.urandom(300_000)), ("a.txt", b"x")])
     with ContainerExtractor(max_total_bytes=100_000).open(big) as res:
-        assert res.zip_bomb
+        assert not res.zip_bomb and res.skipped_members == 1
+        assert [(m.name, m.extracted) for m in res.members] == [("big.zip!/a.txt", True)]
 
 
 def test_nesting_depth_limit(tmp_path):

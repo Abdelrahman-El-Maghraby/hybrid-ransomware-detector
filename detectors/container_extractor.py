@@ -14,14 +14,19 @@ macros and SmartScreen warnings were bypassed.
 
 All formats go through the same checks:
 
-* **Bombs** - absurd compression ratios, too many entries, too much
-  decompressed data, or excessive nesting. Limits are checked against the
-  declared sizes before anything is written; ZIP and ISO members are also
-  limited while streaming (declared sizes can lie), 7z members are checked
-  right after extraction.
+* **Limits** - what fits into the member and byte limits is unpacked, programs,
+  scripts and archives first; the rest is checked by name only and the scan is
+  reported as partial. Limits are checked against the declared sizes before
+  anything is written; ZIP and ISO members are also limited while streaming
+  (declared sizes can lie), 7z members are checked right after extraction.
+* **Bombs** - a large archive is not one (CR-57). A bomb holds more than the byte
+  limit and more than 100 times its own size, is a program filled up with zeros
+  until scanners leave it out, has an enormous tar header, or is nested too deep.
 * **Path escapes ("zip slip")** - members whose names escape the extraction
-  directory (`../../.bashrc`, absolute paths, drive letters) or are symlinks.
-  Such members are never written; their presence is itself evidence of an attack.
+  directory (`../../.bashrc`, absolute paths, drive letters) or that would be
+  written through a link of the same archive, and links that ask another computer
+  or show secrets (`/etc/passwd`). Such members are never written; their presence is
+  itself evidence of an attack. Any other link is ordinary, and left out.
 * **Executables and lure names** - scripts/executables/shortcuts inside the
   archive (by extension *and* by magic bytes), double extensions like
   `invoice.pdf.exe`, and the right-to-left-override trick (`invoice\\u202Efdp.exe`
@@ -59,6 +64,7 @@ from __future__ import annotations
 
 import contextlib
 import gzip
+import itertools
 import logging
 import os
 import posixpath
@@ -66,14 +72,32 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
+import unicodedata
 import zipfile
 import zlib
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Any, BinaryIO, Dict, FrozenSet, Iterable, Iterator, List, Optional, Set, Union, cast
+from typing import (
+    Any,
+    BinaryIO,
+    Deque,
+    Dict,
+    FrozenSet,
+    Iterable,
+    Iterator,
+    List,
+    NamedTuple,
+    Optional,
+    Set,
+    Tuple,
+    Union,
+    cast,
+)
 
 from core.tools import trusted_which
 from engine import own_temp
@@ -150,6 +174,14 @@ _DEVELOPER_SCRIPTS = frozenset({".js", ".jar", ".ps1", ".psm1", ".bat", ".cmd", 
 _DEVELOPER_FILES = frozenset({".txt", ".html", ".csv", ".zip"})
 _EXEC_MAGIC = ((b"MZ", "pe"), (b"\x7fELF", "elf"), (b"\x4c\x00\x00\x00\x01\x14\x02\x00", "lnk"),
                (b"\xcf\xfa\xed\xfe", "macho"), (b"\xce\xfa\xed\xfe", "macho"))
+# CR-57: a disk is largely empty, so one that shrinks well is no program filled up with zeros.
+_DISKS = frozenset({".iso", ".img", ".vhd", ".vhdx", ".dmg", ".pkg", ".mpkg"})
+_LINK_LIMIT = 4096                  # no system follows a longer path
+# A link that opens a folder of another computer: a Windows share, or macOS' own /net.
+_FAR_LINK = re.compile(r"\A(?:\\\\|\\\?\?\\UNC\\|//[^/]*\w[.@]\w|/net/[^/])", re.I)
+_SECRET_LINK = re.compile(r"/(?:etc/(?:passwd|shadow|sudoers|master\.passwd)|win\.ini|"
+                          r"\.(?:ssh|aws|gnupg)(?:/.*)?)\Z", re.I | re.S)
+_ODD_PATH = re.compile(r"\A\Z|\A[/\\]|\.\.|[:\x00]")        # all that can be an unsafe name
 RTLO = "\u202e"   # right-to-left override (escaped: never put the raw character in source)
 _HIDDEN = 0x2     # FILE_ATTRIBUTE_HIDDEN
 _STREAM_CHUNK = 64 * 1024
@@ -161,6 +193,7 @@ _ISO_DESCRIPTOR_OFFSETS = (0x8001, 0x8801, 0x9001)
 _GZIP_MAGIC = b"\x1f\x8b"
 # Listing a compressed tar decompresses everything before the last header read, so
 # the listing itself stops after this many entries (names past it are not checked).
+# CR-57: and after twice the byte limit, for all archives of one scan together.
 _TAR_LIST_LIMIT = 10_000
 # tarfile reads a PAX or GNU long-name header whole, at the size the archive
 # declares: no single read may be larger than this (real ones are a few KB).
@@ -306,7 +339,7 @@ class ContainerResult:
     is_container: bool = False
     container_type: str = ""
     members: List[ArchiveMember] = field(default_factory=list)
-    names_only: List[ArchiveMember] = field(default_factory=list)   # past the member limit
+    names_only: List[ArchiveMember] = field(default_factory=list)   # past the limits
     total_uncompressed: int = 0
     max_depth_reached: int = 0
     zip_bomb: bool = False
@@ -314,7 +347,12 @@ class ContainerResult:
     zip_slip: bool = False
     zip_slip_reason: str = ""
     unreadable_members: int = 0
-    skipped_members: int = 0        # past the member limit: names checked, not unpacked
+    skipped_members: int = 0        # past the limits: names checked, not unpacked
+    links_out: int = 0              # links to somewhere on the computer: never followed
+    on_disk: int = 0                # the size of the file that was given
+    unrolled: int = 0               # bytes that were decompressed only to look at them
+    waiting: Deque[Tuple[Path, str, int]] = field(default_factory=deque)   # archives to look into
+    installers: List[str] = field(default_factory=list)            # the .pkg and .dmg among them
     password_used: Optional[str] = None
     executable_members: List[str] = field(default_factory=list)
     double_extension_members: List[str] = field(default_factory=list)
@@ -420,13 +458,15 @@ def not_a_device(name: str) -> str:
 
 
 def _priority_name(name: str) -> bool:
-    """Unpack these first when an archive has more entries than the member limit."""
+    """Unpack these first when an archive holds more than the limits allow."""
     suffix = PurePosixPath(windows_name(name.replace("\\", "/").replace(RTLO, ""))).suffix.lower()
     return RTLO in name or suffix in EXECUTABLE_EXTENSIONS or suffix in _CONTAINER_SUFFIXES
 
 
 def _unsafe_member_path(name: str) -> Optional[str]:
     """Return a reason if extracting `name` could escape the sandbox."""
+    if not _ODD_PATH.search(name):
+        return None
     if not name or "\x00" in name:
         return "empty or NUL-containing member name"
     for flavour in (PurePosixPath(name), PureWindowsPath(name)):
@@ -437,10 +477,88 @@ def _unsafe_member_path(name: str) -> Optional[str]:
     return None
 
 
+class _Entry(NamedTuple):
+    """One file or link, as the list of an archive names it (the same for every format)."""
+    name: str
+    size: int = 0
+    packed: int = 0                 # its size in the archive; 0: not known
+    info: Any = None                # what the library of the format knows it by
+    link: Optional[str] = None      # where a link points; "": that could not be read
+    hard: str = ""                  # tar: only one more name for this file of the archive
+    block: Any = None               # a solid block is decompressed from its start ...
+    end: int = 0                    # ... so much of it up to the end of this file
+
+
+def _affordable(entries: List[_Entry], order: Iterable[int], room: int, left: int) -> Set[int]:
+    """Which entries, tried in this order, fit into `room` places and `left` bytes."""
+    chosen: Set[int] = set()
+    unrolled: Dict[Any, int] = {}
+    for i in order:
+        if len(chosen) >= room:
+            break
+        entry = entries[i]
+        block = i if entry.block is None else (entry.block,)
+        further = max(0, (entry.end or entry.size) - unrolled.get(block, 0))
+        if further <= left:
+            chosen.add(i)
+            left -= further
+            unrolled[block] = unrolled.get(block, 0) + further
+    return chosen
+
+
+def _leads_to(name: str, target: str) -> str:
+    """Where in the archive the link `name` leads, going by its words; "" if that is outside."""
+    target = target.replace("\\", "/")
+    at = posixpath.normpath(posixpath.join(posixpath.dirname(name.replace("\\", "/")), target))
+    return "" if at == ".." or at.startswith(("../", "/")) or PureWindowsPath(target).drive else at
+
+
+def _same_name(name: str) -> str:
+    """Equal for two paths that Windows or macOS cannot keep apart (case, accents, final dots)."""
+    parts = unicodedata.normalize("NFC", name.replace("\\", "/")).casefold().split("/")
+    return "\0".join(part for part in map(windows_name, parts) if part)
+
+
+def _through_links(entries: List[_Entry]) -> Set[int]:
+    """What would be written through a link of the same archive: stored beneath it, or a file under
+    its name. No program that packs a folder makes this; it is how an archive reaches other folders,
+    also with links that seem to stay inside (a -> ., a/b -> ..)."""
+    if all(entry.link is None for entry in entries):
+        return set()
+    names = [(_same_name(e.name), 0 if e.link is not None else 1, i) for i, e in enumerate(entries)]
+    names += [(_same_name(e.hard), 2, i) for i, e in enumerate(entries) if e.hard]
+    found: Set[int] = set()
+    link = None
+    for name, kind, i in sorted(names):
+        # nothing sorts between a name and what is beneath it: NUL is the lowest character
+        if link is not None and (name.startswith(link + "\0") or (kind == 1 and name == link)):
+            found.add(i)
+        elif kind == 0 and name != _same_name(_leads_to(entries[i].name, entries[i].link or "")):
+            link = name                      # "Doc -> doc" is only another spelling
+    return found
+
+
+def _harmful_link(entry: _Entry) -> Optional[str]:
+    """A link that does harm when it is opened: it asks another computer, or shows secrets.
+    A hard link outside the archive is always one: what is written to it changes that file."""
+    if entry.hard and not _leads_to("", entry.hard):
+        return f"hard link '{visible_name(entry.name)}' to '{visible_name(entry.hard[:200])}'"
+    target = entry.link or ""
+    if not (_FAR_LINK.match(target) or (_SECRET_LINK.search(target.replace("\\", "/"))
+                                        and not _leads_to(entry.name, target))):
+        return None
+    return f"symbolic link '{visible_name(entry.name)}' to '{visible_name(target[:200])}'"
+
+
 def _is_tar(path: Path) -> bool:
     try:
-        return tarfile.is_tarfile(str(path))
-    except Exception:              # damaged compression stream, unreadable file
+        with open(path, "rb") as raw, _open_tar_stream(raw) as stream:
+            bounded = _BoundedTarStream(stream, 4 * _TAR_HEADER_LIMIT)
+            tarfile.open(fileobj=cast(BinaryIO, bounded), mode="r:").close()
+        return True
+    except (_TarHeaderTooLarge, _BudgetExceeded):
+        return True                # refused when it is listed
+    except Exception:              # no tar, a damaged compression stream, an unreadable file
         return False
 
 
@@ -476,32 +594,21 @@ class _BoundedTarStream:
         self.fileobj.close()
 
 
-def _open_tar_stream(path: Path):
-    """The tar content of `path`, decompressed as `tarfile` mode "r:*" would."""
-    with open(path, "rb") as fh:
-        head = fh.read(6)
+def _open_tar_stream(raw: BinaryIO) -> Any:
+    """The tar in an open file, decompressed as `tarfile` mode "r:*" would; `raw` itself if
+    it is not compressed."""
+    head = raw.read(6)
+    raw.seek(0)
     kind = next((k for magic, k in _TAR_COMPRESSORS if head.startswith(magic)), None)
     if kind == "gzip":
-        return gzip.GzipFile(path, "rb")
+        return gzip.GzipFile(fileobj=raw, mode="rb")
     if kind == "bz2":
         import bz2
-        return bz2.BZ2File(path, "rb")
+        return bz2.BZ2File(raw, "rb")
     if kind == "lzma":
         import lzma
-        return lzma.LZMAFile(path, "rb")
-    return open(path, "rb")
-
-
-def _tar_link_escapes(info) -> bool:
-    """True for a tar link that points outside the archive (absolute, a drive, or up
-    past its root). Links between members are common in software archives and are
-    never followed here, so only an escaping one is evidence of an attack."""
-    target = info.linkname.replace("\\", "/")
-    if _unsafe_member_path(target) or target.startswith("/"):
-        return True
-    base = posixpath.dirname(info.name) if info.issym() else ""
-    joined = posixpath.normpath(posixpath.join(base, target))
-    return joined == ".." or joined.startswith("../") or _unsafe_member_path(info.name) is not None
+        return lzma.LZMAFile(raw, "rb")
+    return raw
 
 
 def detect_container(file_path: PathLike) -> Optional[str]:
@@ -585,16 +692,23 @@ class ContainerExtractor:
         path = Path(file_path)
         result = ContainerResult(is_container=True,
                                  container_type=detect_container(path) or "zip")
+        with contextlib.suppress(OSError):
+            result.on_disk = path.stat().st_size
         sandbox = own_temp.make("hrd_unpack_")
         try:
-            try:
-                self._walk(path, path.name, sandbox, 1, result)
-            except Exception as e:             # a hostile archive must not end the scan
-                logger.debug("Archive %s could not be walked completely: %s", path, e)
-                result.unreadable_members += 1
-                result.members.append(ArchiveMember(
-                    f"{path.name}!/(rest of archive)",
-                    skipped_reason=f"could not be parsed completely ({type(e).__name__})"))
+            # CR-57: level by level. An archive inside takes neither the bytes nor the
+            # places that the files beside it need.
+            result.waiting.append((path, path.name, 1))
+            while result.waiting and not result.zip_bomb:
+                archive, display, depth = result.waiting.popleft()
+                try:
+                    self._walk(archive, display, sandbox, depth, result)
+                except Exception as e:             # a hostile archive must not end the scan
+                    logger.debug("Archive %s could not be walked completely: %s", display, e)
+                    self._rest(display, f"could not be parsed completely ({type(e).__name__})", result)
+            inside = tuple(f"{name}!/" for name in result.installers)
+            result.installer_executables = [m for m in result.executable_members if m.startswith(inside)]
+            result.executable_members = [m for m in result.executable_members if not m.startswith(inside)]
             self._find_hidden(result)
             result.detail = self._summary(result)
             yield result
@@ -604,34 +718,23 @@ class ContainerExtractor:
     # ------------------------------------------------------------- internals
     def _walk(self, archive: Path, display: str, sandbox: Path, depth: int,
               res: ContainerResult) -> None:
-        if res.zip_bomb:
-            return
         if depth > self.max_depth:
             res.zip_bomb = True
             res.zip_bomb_reason = f"Archives nested deeper than {self.max_depth} levels."
             return
         res.max_depth_reached = max(res.max_depth_reached, depth)
         fmt = detect_container(archive) or "zip"
-        if fmt == "7z":
-            self._walk_7z(archive, display, sandbox, depth, res)
-        elif fmt == "rar":
-            self._walk_rar(archive, display, sandbox, depth, res)
-        elif fmt == "iso":
-            self._walk_iso(archive, display, sandbox, depth, res)
-        elif fmt == "tar":
-            self._walk_tar(archive, display, sandbox, depth, res)
-        elif fmt == "gz":
-            self._walk_gz(archive, display, sandbox, depth, res)
-        elif fmt in _INSTALLER_FORMATS:
-            before = len(res.executable_members)
-            (self._walk_pkg if fmt == "pkg" else self._walk_dmg)(
-                archive, display, sandbox, depth, res)
-            inside = [m for m in res.executable_members[before:] if m.startswith(display + "!/")]
-            res.executable_members = [m for i, m in enumerate(res.executable_members)
-                                      if i < before or m not in inside]
-            res.installer_executables.extend(inside)
-        else:
-            self._walk_zip(archive, display, sandbox, depth, res)
+        if fmt in _INSTALLER_FORMATS:
+            res.installers.append(display)
+        walk = {"7z": self._walk_7z, "rar": self._walk_rar, "iso": self._walk_iso, "tar": self._walk_tar,
+                "gz": self._walk_gz, "pkg": self._walk_pkg, "dmg": self._walk_dmg}.get(fmt, self._walk_zip)
+        walk(archive, display, sandbox, depth, res)
+
+    @staticmethod
+    def _rest(display: str, why: str, res: ContainerResult) -> None:
+        """An archive of which only the beginning could be read."""
+        res.unreadable_members += 1
+        res.members.append(ArchiveMember(f"{display}!/(rest of archive)", skipped_reason=why))
 
     @contextlib.contextmanager
     def extra_passwords(self, passwords) -> Iterator[None]:
@@ -663,52 +766,102 @@ class ContainerExtractor:
                            "(its contents were NOT scanned).", fmt.split("-")[0], how)
 
     # ---------- shared member handling
-    def _admit(self, name: str, size: int, csize: int, is_link: bool, shown: str,
-               res: ContainerResult) -> bool:
-        """Path/symlink and ratio checks shared by every format. False = do not extract."""
-        reason = _unsafe_member_path(name)
-        if reason is None and is_link:
-            reason = f"symbolic link entry '{visible_name(name)}'"
-        if reason:
-            res.zip_slip = True
-            res.zip_slip_reason = res.zip_slip_reason or f"Blocked {reason}."
-            res.members.append(ArchiveMember(shown, size, csize,
-                                             skipped_reason="unsafe path (zip slip)"))
-            return False
-        if size > 1024 * 1024 and csize > 0 and size / csize > self.max_ratio:
-            res.zip_bomb = True
-            res.zip_bomb_reason = (f"'{visible_name(name)}' expands "
-                                   f"{size / csize:,.0f}x (limit {self.max_ratio:.0f}x).")
-            return False
-        return True
+    def _refuse(self, shown: str, size: int, packed: int, reason: str, res: ContainerResult) -> None:
+        """What would be written outside the folder, or a link that does harm: an attack by itself."""
+        res.zip_slip = True
+        res.zip_slip_reason = res.zip_slip_reason or f"Blocked {reason}."
+        if len(res.members) < self.max_members:
+            res.members.append(ArchiveMember(shown, size, packed, skipped_reason="unsafe path (zip slip)"))
 
-    def _cap(self, items: list, name_of, display: str, res: ContainerResult) -> list:
-        """More entries than the member limit (a timezone database, an icon set):
-        unpack the first ones - programs, scripts and nested archives first - and
-        check only the names of the rest. Many entries alone are not a bomb."""
-        room = max(0, self.max_members - len(res.members))
-        if len(items) <= room:
-            return items
-        ordered = sorted(items, key=lambda it: 0 if _priority_name(name_of(it)) else 1)
-        keep, rest = ordered[:room], ordered[room:]
-        for it in rest:
-            name = name_of(it)
-            res.names_only.append(self._new_member(name, 0, 0, False, f"{display}!/{visible_name(name)}", res))
-        res.skipped_members += len(rest)
-        return keep
+    def _safe(self, entries: List[_Entry], display: str, res: ContainerResult) -> List[_Entry]:
+        """The files that can be unpacked. A link is never made or followed here; it is judged by
+        where it leads whoever unpacks the archive."""
+        through = _through_links(entries)
+        files = []
+        for i, entry in enumerate(entries):
+            shown = f"{display}!/{visible_name(entry.name)}"
+            reason = _unsafe_member_path(entry.name) or _harmful_link(entry)
+            if not reason and i in through:
+                reason = f"'{visible_name(entry.name)}', written through a symbolic link"
+            if reason:
+                self._refuse(shown, entry.size, entry.packed, reason, res)
+            elif entry.link is None and not entry.hard:
+                files.append(entry)
+            else:
+                self._note_link(entry, shown, res)
+        return files
 
-    def _limits_ok(self, count: int, declared: int, res: ContainerResult) -> bool:
-        if len(res.members) + count > self.max_members:
-            res.zip_bomb = True
-            res.zip_bomb_reason = (f"{len(res.members) + count} entries exceed the "
-                                   f"{self.max_members}-member limit.")
+    def _note_link(self, entry: _Entry, shown: str, res: ContainerResult) -> None:
+        """A link that is no attack by itself: its name can still promise a document."""
+        target = entry.hard or entry.link or ""
+        base = PurePosixPath(entry.name.replace("\\", "/")).name
+        if RTLO in base:
+            res.rtlo_members.append(shown)
+        if double_extension(base) or double_extension(base + PurePosixPath(target.replace("\\", "/")).suffix):
+            res.double_extension_members.append(shown)
+        if not target:
+            res.unreadable_members += 1
+            if len(res.members) < self.max_members:
+                res.members.append(ArchiveMember(shown, skipped_reason="a link; where it leads could not be read"))
+        elif not entry.hard and not _leads_to(entry.name, target):
+            res.links_out += 1
+
+    def _far_more(self, size: int, on_disk: int, res: ContainerResult) -> bool:
+        """CR-57: are `size` more bytes, out of `on_disk`, a decompression bomb? Large archives and
+        files that shrink well are ordinary. A bomb is more than the limit and far more than the file
+        that was given, or that by itself."""
+        whole = res.total_uncompressed + size
+        return whole > self.max_total_bytes and (
+            whole > self.max_ratio * res.on_disk
+            or (size > self.max_total_bytes and size > self.max_ratio * on_disk))
+
+    def _bomb(self, entries: List[_Entry], on_disk: int, res: ContainerResult) -> str:
+        """Why an archive is a bomb by what it says about its files, or ""."""
+        declared = sum(entry.size for entry in entries)
+        if self._far_more(declared, on_disk, res):
+            return (f"Declared uncompressed size {declared:,} bytes is {declared / max(on_disk, 1):,.0f}x the "
+                    f"size on disk and exceeds the {self.max_total_bytes:,}-byte limit.")
+        for entry in entries:
+            if self._filled_up(entry.name, entry.size, entry.packed):
+                return (f"'{visible_name(entry.name)}' expands {entry.size / entry.packed:,.0f}x "
+                        f"(limit {self.max_ratio:.0f}x).")
+        return ""
+
+    def _filled_up(self, name: str, size: int, packed: int) -> bool:
+        """A program filled up with zeros until scanners leave it out (T1027.001)."""
+        if size <= 1024 * 1024 or not packed or size <= self.max_ratio * packed:
             return False
-        if res.total_uncompressed + declared > self.max_total_bytes:
-            res.zip_bomb = True
-            res.zip_bomb_reason = (f"Declared uncompressed size {declared:,} bytes exceeds "
-                                   f"the {self.max_total_bytes:,}-byte limit.")
-            return False
-        return True
+        suffix = PurePosixPath(windows_name(name.replace("\\", "/").replace(RTLO, ""))).suffix.lower()
+        return suffix in EXECUTABLE_EXTENSIONS and suffix not in _DISKS
+
+    def _fit(self, entries: List[_Entry], display: str, on_disk: int, res: ContainerResult) -> List[_Entry]:
+        """What is unpacked within the limits: programs, scripts and archives first and, when the
+        bytes run out, small files before large ones. The rest is only checked by name."""
+        room = self.max_members - len(res.members)
+        left = self.max_total_bytes - res.total_uncompressed
+        if not res.zip_bomb:
+            res.zip_bomb_reason = self._bomb(entries, on_disk, res)
+            res.zip_bomb = bool(res.zip_bomb_reason)
+        chosen: Set[int] = set()
+        if not res.zip_bomb:
+            tight = sum(entry.size for entry in entries) > left
+            if not tight and len(entries) <= room:
+                return entries
+            chosen = _affordable(entries, sorted(range(len(entries)), key=lambda i: (
+                not _priority_name(entries[i].name), entries[i].size if tight else 0)), room, left)
+            res.skipped_members += len(entries) - len(chosen)
+        for i, entry in enumerate(entries):
+            if i not in chosen:
+                res.names_only.append(self._new_member(entry, display, res))
+        return [entry for i, entry in enumerate(entries) if i in chosen]
+
+    def _chosen(self, entries: List[_Entry], display: str, on_disk: int,
+                res: ContainerResult) -> Iterator[Tuple[_Entry, ArchiveMember]]:
+        """The files to unpack, for every format: each with its line in the report."""
+        for entry in self._fit(self._safe(entries, display, res), display, on_disk, res):
+            if res.zip_bomb:
+                return
+            yield entry, self._new_member(entry, display, res)
 
     @staticmethod
     def _target(name: str, sandbox: Path, res: ContainerResult) -> Path:
@@ -722,16 +875,15 @@ class ContainerExtractor:
             safe = "member"
         return target_dir / not_a_device(safe)
 
-    def _new_member(self, name: str, size: int, csize: int, encrypted: bool, shown: str,
-                    res: ContainerResult) -> ArchiveMember:
-        member = ArchiveMember(shown, size, csize, encrypted=encrypted)
-        base = PurePosixPath(name.replace("\\", "/")).name or "member"
+    def _new_member(self, entry: _Entry, display: str, res: ContainerResult) -> ArchiveMember:
+        shown = f"{display}!/{visible_name(entry.name)}"
+        member = ArchiveMember(shown, entry.size, entry.packed)
+        base = PurePosixPath(entry.name.replace("\\", "/")).name or "member"
         self._classify_name(base, shown, member, res)
         return member
 
-    def _finish(self, member: ArchiveMember, target: Path, sandbox: Path, depth: int,
-                res: ContainerResult) -> None:
-        """Count unreadable members, check magic bytes, record, recurse into containers."""
+    def _finish(self, member: ArchiveMember, target: Path, depth: int, res: ContainerResult) -> None:
+        """Count unreadable members, check magic bytes, record, keep containers for later."""
         if not member.extracted:
             res.unreadable_members += 1
             member.skipped_reason = member.skipped_reason or (
@@ -746,7 +898,7 @@ class ContainerExtractor:
         res.members.append(member)
         if member.extracted and detect_container(target):
             member.nested = True
-            self._walk(target, member.name, sandbox, depth + 1, res)
+            res.waiting.append((target, member.name, depth + 1))
 
     def _stream_into(self, target: Path, read_chunks, res: ContainerResult) -> str:
         """Write chunks to `target` within the budget: 'ok' | 'bomb' | 'failed'."""
@@ -791,24 +943,30 @@ class ContainerExtractor:
             return
         with zf:
             res.hide(display, (i.filename for i in zf.infolist() if i.external_attr & _HIDDEN))
-            infos = self._cap([i for i in zf.infolist() if not i.is_dir()],
-                              lambda i: i.filename, display, res)
-            if not self._limits_ok(len(infos), sum(i.file_size for i in infos), res):
-                return
-            for info in infos:
-                if res.zip_bomb:
-                    return
-                self._zip_member(zf, info, archive, display, sandbox, depth, res)
+            entries = [_Entry(i.filename, i.file_size, i.compress_size, i) for i in zf.infolist() if not i.is_dir()]
+            self._read_zip_links(zf, entries, archive)
+            for entry, member in self._chosen(entries, display, archive.stat().st_size, res):
+                self._zip_member(zf, entry.info, member, archive, sandbox, depth, res)
 
-    def _zip_member(self, zf, info, archive: Path, display: str, sandbox: Path, depth: int,
+    def _read_zip_links(self, zf: Any, entries: List[_Entry], archive: Path) -> None:
+        """Where the links of a ZIP point is their content."""
+        passwords: List[Optional[str]] = list(self._candidates(archive))
+        for n, entry in enumerate(entries):
+            if not stat.S_ISLNK((entry.info.external_attr >> 16) & 0xFFFF):
+                continue
+            target = ""
+            encrypted = entry.info.flag_bits & 0x1
+            for pwd in passwords if encrypted else [None]:
+                with contextlib.suppress(Exception), zf.open(entry.info, pwd=pwd.encode() if pwd else None) as src:
+                    target = src.read(_LINK_LIMIT).decode("utf-8", "replace")
+                    break
+            if encrypted:                  # the one that opened it; none is tried twice
+                passwords = [pwd] if target else []
+            entries[n] = entry._replace(link=target)
+
+    def _zip_member(self, zf, info, member: ArchiveMember, archive: Path, sandbox: Path, depth: int,
                     res: ContainerResult) -> None:
-        shown = f"{display}!/{visible_name(info.filename)}"
-        mode = (info.external_attr >> 16) & 0xFFFF
-        if not self._admit(info.filename, info.file_size, info.compress_size,
-                           stat.S_ISLNK(mode), shown, res):
-            return
-        member = self._new_member(info.filename, info.file_size, info.compress_size,
-                                  bool(info.flag_bits & 0x1), shown, res)
+        member.encrypted = bool(info.flag_bits & 0x1)
         target = self._target(info.filename, sandbox, res)
         candidates: List[Optional[str]] = [None]
         if member.encrypted:
@@ -829,7 +987,7 @@ class ContainerExtractor:
                                          + ("" if AES_ZIP_AVAILABLE else
                                             " (AES needs: pip install pyzipper)"))
                 break
-        self._finish(member, target, sandbox, depth, res)
+        self._finish(member, target, depth, res)
 
     def _extract_zip_member(self, zf, info, target: Path, pwd: Optional[str],
                             res: ContainerResult) -> str:
@@ -849,31 +1007,60 @@ class ContainerExtractor:
 
     # ---------- 7z (py7zr)
     @staticmethod
-    def _list_7z(z: Any, display: str, res: ContainerResult) -> Any:
+    def _list_7z(z: Any, display: str, res: ContainerResult) -> List[_Entry]:
         res.hide(display, (f.filename for f in z.files if (f.file_properties().get("attributes") or 0) & _HIDDEN))
-        return z.list()
+        entries: List[_Entry] = []
+        ends: Dict[int, int] = {}
+        for f in z.files:
+            size, block = int(f.uncompressed or 0), id(f.folder)
+            ends[block] = ends.get(block, 0) + size
+            if not f.is_directory:
+                entries.append(_Entry(f.filename, size, int(f.compressed or 0),
+                                      link="" if f.is_symlink else None, block=block, end=ends[block]))
+        return entries
+
+    def _read_7z_links(self, archive: Path, entries: List[_Entry], candidates: List[Optional[str]],
+                       res: ContainerResult) -> None:
+        """Where the links point is their content. It is read into memory: py7zr would make a real
+        link when it unpacks one."""
+        links = [i for i, e in enumerate(entries) if e.link is not None and e.size <= _LINK_LIMIT]
+        links = sorted(_affordable(entries, links, len(links), self._look_ahead(res)))
+        res.unrolled += sum({entries[i].block: entries[i].end for i in links}.values())
+        for pwd in candidates if links else []:
+            with contextlib.suppress(Exception):
+                memory = _py7zr.io.BytesIOFactory(_LINK_LIMIT)
+                with _py7zr.SevenZipFile(archive, password=pwd) as z:
+                    z.extract(targets=[entries[i].name for i in links], factory=memory)
+                for i in links:
+                    content = memory.products.get(PurePosixPath(entries[i].name).as_posix())
+                    if content is not None:
+                        content.seek(0)
+                        entries[i] = entries[i]._replace(link=content.read().decode("utf-8", "replace"))
+                return
 
     def _walk_7z(self, archive: Path, display: str, sandbox: Path, depth: int,
                  res: ContainerResult) -> None:
         if not SEVENZIP_AVAILABLE:
             self._missing("7z", res)
             return
-        listing_pwd: Optional[str] = None
+        candidates: List[Optional[str]] = [None]
         try:
             with _py7zr.SevenZipFile(archive) as z:
-                infos, needs_pwd = self._list_7z(z, display, res), z.needs_password()
+                entries, needs_pwd = self._list_7z(z, display, res), z.needs_password()
+            if needs_pwd:
+                candidates = list(self._candidates(archive))
         except _py7zr.exceptions.PasswordRequired:
             # The file NAMES are encrypted too: nothing is listed until a password opens it.
-            infos, needs_pwd = None, True
+            entries, needs_pwd = [], True
             for pwd in self._candidates(archive):
                 try:
                     with _py7zr.SevenZipFile(archive, password=pwd) as z:
-                        infos = self._list_7z(z, display, res)
-                    listing_pwd = pwd
+                        entries = self._list_7z(z, display, res)
+                    candidates = [pwd]
                     break
                 except Exception:
                     continue
-            if infos is None:
+            else:
                 res.unreadable_members += 1
                 res.members.append(ArchiveMember(f"{display}!/(encrypted file names)",
                                                  encrypted=True,
@@ -884,40 +1071,27 @@ class ContainerExtractor:
             logger.debug("Unreadable 7z %s: %s", display, e)
             return
 
-        files = self._cap([i for i in infos if not i.is_directory],
-                          lambda i: i.filename, display, res)
-        if not self._limits_ok(len(files), sum(i.uncompressed or 0 for i in files), res):
-            return
-        admitted = []
-        for info in files:
-            shown = f"{display}!/{visible_name(info.filename)}"
-            size, csize = int(info.uncompressed or 0), int(info.compressed or 0)
-            if self._admit(info.filename, size, csize, bool(getattr(info, "is_symlink", False)),
-                           shown, res):
-                admitted.append((info, self._new_member(info.filename, size, csize,
-                                                        needs_pwd, shown, res)))
-            if res.zip_bomb:
-                return
-        if not admitted:
+        self._read_7z_links(archive, entries, candidates, res)
+        chosen = list(self._chosen(entries, display, archive.stat().st_size, res))
+        if not chosen:
             return
 
         raw = Path(tempfile.mkdtemp(prefix="raw7z_", dir=sandbox))
-        candidates = ([listing_pwd] if listing_pwd else
-                      self._candidates(archive) if needs_pwd else [None])
         used, extracted = None, False
         for pwd in candidates:
             shutil.rmtree(raw, ignore_errors=True)
             raw.mkdir()
             try:
                 with _py7zr.SevenZipFile(archive, password=pwd) as z:
-                    z.extract(path=raw, targets=[i.filename for i, _ in admitted])
+                    z.extract(path=raw, targets=[entry.name for entry, _ in chosen])
                 used, extracted = pwd, True
                 break
             except Exception:
                 continue
-        for info, member in admitted:
-            target = self._target(info.filename, sandbox, res)
-            src = (raw / info.filename).resolve()
+        for entry, member in chosen:
+            member.encrypted = needs_pwd
+            target = self._target(entry.name, sandbox, res)
+            src = (raw / entry.name).resolve()
             if extracted and raw.resolve() in src.parents and src.is_file() \
                     and not src.is_symlink():
                 size = src.stat().st_size
@@ -932,18 +1106,34 @@ class ContainerExtractor:
                 member.extracted, member.path = True, str(target)
                 if used:
                     res.password_used = used
-            self._finish(member, target, sandbox, depth, res)
-            if res.zip_bomb:
-                break
+            self._finish(member, target, depth, res)
         shutil.rmtree(raw, ignore_errors=True)
 
     # ---------- RAR (rarfile + an external decompressor)
     @staticmethod
-    def _list_rar(rf: Any, display: str, res: ContainerResult) -> List[Any]:
+    def _list_rar(rf: Any, display: str, res: ContainerResult) -> List[_Entry]:
         """The files; Windows' marks are in the mode only if the archive was made there."""
         res.hide(display, (i.filename for i in rf.infolist() if int(i.mode or 0) & _HIDDEN
                            and i.host_os in (_rarfile.RAR_OS_WIN32, _rarfile.RAR_OS_MSDOS)))
-        return [i for i in rf.infolist() if not i.is_dir()]
+        infos = [i for i in rf.infolist() if not i.is_dir()]
+        block = "all" if getattr(rf, "is_solid", bool)() else None
+        ends = itertools.accumulate(int(i.file_size or 0) for i in infos)
+        return [_Entry(i.filename, int(i.file_size or 0), int(i.compress_size or 0), i,
+                       ContainerExtractor._rar_link(rf, i) if i.is_symlink() else None,
+                       block=block, end=end if block else 0)
+                for i, end in zip(infos, ends)]
+
+    @staticmethod
+    def _rar_link(rf: Any, info: Any) -> str:
+        """Where a link points: said in the list (RAR 5), or its content (before), which is
+        read only where that needs no other program."""
+        redirect = getattr(info, "file_redir", None)
+        if redirect:
+            return str(redirect[2])
+        if info.compress_type == _rarfile.RAR_M0:
+            with contextlib.suppress(Exception), rf.open(info) as src:
+                return bytes(src.read(_LINK_LIMIT)).decode("utf-8", "replace")
+        return ""
 
     def _walk_rar(self, archive: Path, display: str, sandbox: Path, depth: int,
                   res: ContainerResult) -> None:
@@ -970,20 +1160,18 @@ class ContainerExtractor:
                                                      encrypted=True,
                                                      skipped_reason="encrypted - password unknown"))
                     return
-            infos = self._list_rar(rf, display, res)
+            entries = self._list_rar(rf, display, res)
         except Exception as e:                   # corrupt, or a volume without its set
             if not self._rar_volume_alone(archive, display, sandbox, depth, e, res):
                 res.unreadable_members += 1
                 logger.debug("Unreadable RAR %s: %s", display, e)
             return
         with contextlib.closing(rf):
-            infos = self._cap(infos, lambda i: i.filename, display, res)
-            if not self._limits_ok(len(infos), sum(int(i.file_size or 0) for i in infos), res):
-                return
-            for info in infos:
-                if res.zip_bomb:
-                    return
-                self._rar_member(rf, info, archive, display, sandbox, depth, listing_pwd, res)
+            on_disk = sum(os.path.getsize(volume) for volume in rf.volumelist())
+            if depth == 1:
+                res.on_disk = on_disk            # the other volumes belong to the file that was given
+            for entry, member in self._chosen(entries, display, on_disk, res):
+                self._rar_member(rf, entry.info, member, archive, sandbox, depth, listing_pwd, res)
 
     def _rar_volume_alone(self, archive: Path, display: str, sandbox: Path, depth: int,
                           error: Exception, res: ContainerResult) -> bool:
@@ -996,12 +1184,12 @@ class ContainerExtractor:
         file that started in an earlier volume. False = not a volume problem."""
         try:
             rf = _rarfile.RarFile(str(archive), errors="strict", part_only=True)
-            infos = self._list_rar(rf, display, res)
+            entries = self._list_rar(rf, display, res)
         except Exception:
             return False
         split = _rarfile.RAR_FILE_SPLIT_BEFORE | _rarfile.RAR_FILE_SPLIT_AFTER
         later = isinstance(error, _rarfile.NeedFirstVolume)
-        if not later and not any(int(i.flags) & split for i in infos):
+        if not later and not any(int(entry.info.flags) & split for entry in entries):
             rf.close()
             return False
         with contextlib.closing(rf):
@@ -1012,41 +1200,25 @@ class ContainerExtractor:
                 res.members.append(ArchiveMember(
                     f"{display}!/(continued from an earlier volume)",
                     skipped_reason=RAR_LATER_VOLUME))
-            infos = self._cap(infos, lambda i: i.filename, display, res)
-            whole = [i for i in infos if not int(i.flags) & split]
-            if not self._limits_ok(len(infos), sum(int(i.file_size or 0) for i in whole), res):
-                return True
-            for info in infos:
-                if res.zip_bomb:
-                    return True
-                if int(info.flags) & split:
-                    self._rar_split_member(info, display, res)
+            # what is not unpacked takes nothing of the limits
+            entries = [entry._replace(size=0, end=0) if int(entry.info.flags) & split else entry
+                       for entry in entries]
+            for entry, member in self._chosen(entries, display, archive.stat().st_size, res):
+                if int(entry.info.flags) & split:        # it continues in a volume that is not here
+                    member.size = int(entry.info.file_size or 0)
+                    member.encrypted = bool(entry.info.needs_password())
+                    member.skipped_reason = RAR_MISSING_VOLUME
+                    res.unreadable_members += 1
+                    res.members.append(member)
                 else:
-                    self._rar_member(rf, info, archive, display, sandbox, depth, None, res)
+                    self._rar_member(rf, entry.info, member, archive, sandbox, depth, None, res)
         logger.debug("RAR %s read as a single volume (%s)", display, error)
         return True
 
-    def _rar_split_member(self, info, display: str, res: ContainerResult) -> None:
-        """A file that continues in a volume this scan does not have."""
-        name = info.filename
-        shown = f"{display}!/{visible_name(name)}"
-        size, csize = int(info.file_size or 0), int(info.compress_size or 0)
-        if not self._admit(name, size, csize, info.is_symlink(), shown, res):
-            return
-        member = self._new_member(name, size, csize, bool(info.needs_password()), shown, res)
-        member.skipped_reason = RAR_MISSING_VOLUME
-        res.unreadable_members += 1
-        res.members.append(member)
-
-    def _rar_member(self, rf, info, archive: Path, display: str, sandbox: Path, depth: int,
+    def _rar_member(self, rf, info, member: ArchiveMember, archive: Path, sandbox: Path, depth: int,
                     listing_pwd: Optional[str], res: ContainerResult) -> None:
-        name = info.filename
-        shown = f"{display}!/{visible_name(name)}"
-        size, csize = int(info.file_size or 0), int(info.compress_size or 0)
-        if not self._admit(name, size, csize, info.is_symlink(), shown, res):
-            return
-        member = self._new_member(name, size, csize, bool(info.needs_password()), shown, res)
-        target = self._target(name, sandbox, res)
+        member.encrypted = bool(info.needs_password())
+        target = self._target(info.filename, sandbox, res)
         rar_tool_available()                     # also locates 7-Zip / WinRAR on Windows
         candidates: List[Optional[str]] = [None]
         if member.encrypted:
@@ -1068,7 +1240,7 @@ class ContainerExtractor:
                 break
             except Exception as e:               # wrong password, CRC error, tool failure
                 target.unlink(missing_ok=True)
-                logger.debug("RAR member %s failed: %s", shown, e)
+                logger.debug("RAR member %s failed: %s", member.name, e)
                 if rar_codec_problem():
                     # The tool cannot decompress RAR at all: say so instead of
                     # blaming a password, and stop trying passwords.
@@ -1083,7 +1255,7 @@ class ContainerExtractor:
             if pwd:
                 res.password_used = pwd
             break
-        self._finish(member, target, sandbox, depth, res)
+        self._finish(member, target, depth, res)
 
     # ---------- ISO 9660 (pycdlib)
     @staticmethod
@@ -1094,6 +1266,17 @@ class ContainerExtractor:
                 if getattr(iso.get_record(**{one: path}), "file_flags", 0) & 1:
                     return True
         return False
+
+    @staticmethod
+    def _iso_link(record: Any) -> Optional[str]:
+        """Where a link points, None for a file. Only Rock Ridge has links (not UDF entries)."""
+        names = getattr(record, "rock_ridge", None)
+        if names is None or not names.is_symlink():
+            return None
+        try:
+            return bytes(names.symlink_path()).decode("utf-8", "replace")
+        except Exception:
+            return ""
 
     def _walk_iso(self, archive: Path, display: str, sandbox: Path, depth: int,
                   res: ContainerResult) -> None:
@@ -1115,35 +1298,21 @@ class ContainerExtractor:
             for dirname, _dirs, files in iso.walk(**{key: "/"}):
                 for fn in files:
                     p = dirname.rstrip("/") + "/" + fn
-                    entries.append((p, iso.get_record(**{key: p})))
+                    rec = iso.get_record(**{key: p})
+                    name = re.sub(r";\d+$", "", p[1:]) if key == "iso_path" else p[1:]
+                    size = rec.get_data_length()
+                    entries.append(_Entry(name, size, size, p, self._iso_link(rec) if key == "rr_path" else None))
                 if dirname != "/" and self._iso_hides(iso, key, dirname):
                     res.hide(display, [dirname[1:]])
-            entries = self._cap(entries, lambda e: e[0], display, res)
-            if not self._limits_ok(len(entries),
-                                   sum(r.get_data_length() for _, r in entries), res):
-                return
-            for p, rec in entries:
-                if res.zip_bomb:
-                    return
-                name = p.lstrip("/")
-                if key == "iso_path":
-                    name = re.sub(r";\d+$", "", name)
-                size = rec.get_data_length()
-                rock_ridge = getattr(rec, "rock_ridge", None)     # absent on UDF entries
-                is_link = bool(key == "rr_path" and rock_ridge is not None
-                               and rock_ridge.is_symlink())
-                shown = f"{display}!/{visible_name(name)}"
-                if not self._admit(name, size, size, is_link, shown, res):
-                    continue
-                if self._iso_hides(iso, key, p):
-                    res.hide(display, [name])
-                member = self._new_member(name, size, size, False, shown, res)
-                target = self._target(name, sandbox, res)
+            for entry, member in self._chosen(entries, display, archive.stat().st_size, res):
+                if self._iso_hides(iso, key, entry.info):
+                    res.hide(display, [entry.name])
+                target = self._target(entry.name, sandbox, res)
                 budget = self.max_total_bytes - res.total_uncompressed
                 try:
                     with open(target, "wb") as fh:
                         sink = _BoundedWriter(fh, budget)
-                        iso.get_file_from_iso_fp(cast(BinaryIO, sink), **{key: p})
+                        iso.get_file_from_iso_fp(cast(BinaryIO, sink), **{key: entry.info})
                     res.total_uncompressed += sink.written
                     member.extracted, member.path = True, str(target)
                 except _BudgetExceeded:
@@ -1155,8 +1324,8 @@ class ContainerExtractor:
                     return
                 except Exception as e:
                     target.unlink(missing_ok=True)
-                    logger.debug("ISO member %s failed: %s", shown, e)
-                self._finish(member, target, sandbox, depth, res)
+                    logger.debug("ISO member %s failed: %s", member.name, e)
+                self._finish(member, target, depth, res)
         finally:
             with contextlib.suppress(Exception):
                 iso.close()
@@ -1164,89 +1333,57 @@ class ContainerExtractor:
     # ---------- tar (stdlib tarfile; plain or compressed)
     def _walk_tar(self, archive: Path, display: str, sandbox: Path, depth: int,
                   res: ContainerResult) -> None:
-        # headers and padding on top of the data budget: 3 blocks per entry at most
-        limit = self.max_total_bytes + 3 * 512 * _TAR_LIST_LIMIT
-        try:
-            stream = _open_tar_stream(archive)
-        except Exception as e:
-            res.unreadable_members += 1
-            logger.debug("Unreadable tar %s: %s", display, e)
-            return
-        try:
-            tf = tarfile.open(fileobj=cast(BinaryIO, _BoundedTarStream(stream, limit)),
-                              mode="r:")
-        except (_TarHeaderTooLarge, _BudgetExceeded):
-            stream.close()
-            self._tar_header_bomb(res)
-            return
-        except Exception as e:
-            stream.close()
-            res.unreadable_members += 1
-            logger.debug("Unreadable tar %s: %s", display, e)
-            return
-        with tf, stream:
-            entries, _declared, complete = self._list_tar(tf, display, res)
-            entries = self._cap(entries, lambda i: i.name, display, res)
-            if not complete:
-                res.unreadable_members += 1
-                res.members.append(ArchiveMember(
-                    f"{display}!/(rest of archive)",
-                    skipped_reason="could not be listed completely (damaged, or more "
-                                   f"than {_TAR_LIST_LIMIT:,} entries)"))
-            if res.zip_bomb or not self._limits_ok(
-                    len(entries), sum(i.size for i in entries if i.isreg()), res):
-                return
-            for info in entries:
-                if res.zip_bomb:
-                    return
-                self._tar_member(tf, info, display, sandbox, depth, res)
-
-    def _list_tar(self, tf, display: str, res: ContainerResult):
-        """Read the headers one at a time, so a compressed tar is decompressed only as
-        far as the declared sizes allow. Returns (entries, declared bytes, complete)."""
-        entries: list = []
-        declared = 0
-        while True:
-            if len(entries) >= _TAR_LIST_LIMIT:
-                return entries, declared, False
+        entries: List[_Entry] = []
+        why, tf = "", None
+        with open(archive, "rb") as raw:
+            stream = _open_tar_stream(raw)
+            plain = stream is raw                # its list is read without what is between the headers
+            bounded = _BoundedTarStream(stream, sys.maxsize if plain else self._look_ahead(res))
             try:
-                info = tf.next()
-            except (_TarHeaderTooLarge, _BudgetExceeded):
-                self._tar_header_bomb(res)
-                return entries, declared, True
-            except Exception as e:                 # damaged or truncated stream
-                logger.debug("tar %s listing stopped: %s", display, e)
-                return entries, declared, False
-            if info is None:
-                return entries, declared, True
-            if info.isdir():
-                continue
-            if not (info.issym() or info.islnk()):       # unknown types are skipped by size
-                declared += info.size
-                if declared > self.max_total_bytes:
+                tf = tarfile.open(fileobj=cast(BinaryIO, bounded), mode="r:")
+                why = self._list_tar(tf, entries)
+            except _TarHeaderTooLarge:
+                res.zip_bomb = True
+                res.zip_bomb_reason = f"A tar header exceeds the {_TAR_HEADER_LIMIT:,}-byte limit."
+            except _BudgetExceeded:
+                why = "the rest is past the limits"
+                if self._far_more(stream.tell(), raw.tell(), res):
                     res.zip_bomb = True
-                    res.zip_bomb_reason = (f"Declared uncompressed size {declared:,} bytes "
-                                           f"exceeds the {self.max_total_bytes:,}-byte limit.")
-                    return entries, declared, True
-            entries.append(info)
+                    res.zip_bomb_reason = f"The archive expands more than {self.max_ratio:.0f}x."
+            except Exception as e:                 # damaged or truncated stream
+                why = "damaged"
+                logger.debug("tar %s listing stopped: %s", display, e)
+            if not plain:
+                res.unrolled += stream.tell()
+                bounded.limit += self.max_total_bytes        # what is in the list may be read to its end
+            for entry, member in self._chosen(entries, display, archive.stat().st_size, res):
+                self._tar_member(tf, entry.info, member, sandbox, depth, res)
+            if why and not res.zip_bomb:
+                self._rest(display, f"could not be listed completely ({why})", res)
 
-    def _tar_header_bomb(self, res: ContainerResult) -> None:
-        res.zip_bomb = True
-        res.zip_bomb_reason = (f"A tar header or the archive's headers in all exceed the "
-                               f"limits ({_TAR_HEADER_LIMIT:,} bytes for one header).")
+    def _look_ahead(self, res: ContainerResult) -> int:
+        """CR-57: how much may still be decompressed only to look at it, in all archives of the scan:
+        twice the byte limit, and the headers (3 blocks for each entry at most)."""
+        return 2 * self.max_total_bytes + 3 * 512 * _TAR_LIST_LIMIT - res.unrolled
 
-    def _tar_member(self, tf, info, display: str, sandbox: Path, depth: int,
+    @staticmethod
+    def _list_tar(tf: tarfile.TarFile, entries: List[_Entry]) -> str:
+        """Read the headers one at a time into `entries`; returns why it stopped before the end."""
+        while len(entries) < _TAR_LIST_LIMIT:
+            info = tf.next()
+            if info is None:
+                return ""
+            if not info.isdir():
+                entries.append(_Entry(info.name, info.size, 0, info, info.linkname if info.issym() else None,
+                                      info.linkname if info.islnk() else ""))
+        return f"more than {_TAR_LIST_LIMIT:,} entries"
+
+    def _tar_member(self, tf, info, member: ArchiveMember, sandbox: Path, depth: int,
                     res: ContainerResult) -> None:
-        shown = f"{display}!/{visible_name(info.name)}"
-        is_link = info.issym() or info.islnk()
-        if is_link and not _tar_link_escapes(info):
-            return       # points at another member, which is scanned itself; never followed
-        if not self._admit(info.name, info.size, info.size, is_link, shown, res):
-            return
         if not info.isreg():                       # device, FIFO: nothing to read
-            res.members.append(ArchiveMember(shown, skipped_reason="not a regular file"))
+            member.skipped_reason = "not a regular file"
+            res.members.append(member)
             return
-        member = self._new_member(info.name, info.size, info.size, False, shown, res)
         target = self._target(info.name, sandbox, res)
         try:
             src = tf.extractfile(info)             # read only: tarfile writes nothing
@@ -1257,58 +1394,61 @@ class ContainerExtractor:
                     target, iter(lambda: src.read(_STREAM_CHUNK), b""), res)
         except Exception as e:
             target.unlink(missing_ok=True)
-            logger.debug("tar member %s failed: %s", shown, e)
+            logger.debug("tar member %s failed: %s", member.name, e)
             outcome = "failed"
         if outcome == "bomb":
             res.members.append(member)
             return
         if outcome == "ok":
             member.extracted, member.path = True, str(target)
-        self._finish(member, target, sandbox, depth, res)
+        self._finish(member, target, depth, res)
 
     # ---------- gzip (one compressed file)
     def _walk_gz(self, archive: Path, display: str, sandbox: Path, depth: int,
                  res: ContainerResult) -> None:
         name = archive.name[:-3] if archive.name.lower().endswith(".gz") else archive.name
-        name = name or "member"
-        csize = archive.stat().st_size
-        shown = f"{display}!/{visible_name(name)}"
-        member = self._new_member(name, 0, csize, False, shown, res)
-        target = self._target(name, sandbox, res)
-        if not self._limits_ok(1, 0, res):
-            return
-        try:
-            with gzip.open(archive, "rb") as src:
-                outcome = self._stream_into(target, self._ratio_checked(src, name, csize, res),
-                                            res)
-        except _BudgetExceeded:                    # ratio limit, reason already set
-            target.unlink(missing_ok=True)
-            res.members.append(member)
-            return
-        except Exception as e:                     # damaged or truncated stream
-            target.unlink(missing_ok=True)
-            logger.debug("gzip %s failed: %s", display, e)
-            outcome = "failed"
-        if outcome == "bomb":
-            res.members.append(member)
-            return
-        if outcome == "ok":
-            member.size = target.stat().st_size
-            member.extracted, member.path = True, str(target)
-        self._finish(member, target, sandbox, depth, res)
+        packed = archive.stat().st_size
+        for entry, member in self._chosen([_Entry(name or "member", packed=packed)], display, packed, res):
+            target = self._target(entry.name, sandbox, res)
+            try:
+                with open(archive, "rb") as raw, gzip.GzipFile(fileobj=raw, mode="rb") as src:
+                    outcome = self._stream_into(target, self._gz_chunks(raw, src, entry, res), res)
+            except _BudgetExceeded:                    # stopped there: a bomb, or too large
+                target.unlink(missing_ok=True)
+                res.names_only.append(member)
+                res.skipped_members += not res.zip_bomb
+                return
+            except Exception as e:                     # damaged or truncated stream
+                target.unlink(missing_ok=True)
+                logger.debug("gzip %s failed: %s", display, e)
+                outcome = "failed"
+            if outcome == "ok":
+                member.size = target.stat().st_size
+                member.extracted, member.path = True, str(target)
+            self._finish(member, target, depth, res)
 
-    def _ratio_checked(self, src, name: str, csize: int, res: ContainerResult):
-        """Chunks of `src`; stops (raises) once the output passes the ratio limit, as
-        the declared-size check does for the other formats (gzip declares no size)."""
-        total = 0
-        for chunk in iter(lambda: src.read(_STREAM_CHUNK), b""):
-            total += len(chunk)
-            if total > 1024 * 1024 and csize > 0 and total / csize > self.max_ratio:
-                res.zip_bomb = True
-                res.zip_bomb_reason = (f"'{visible_name(name)}' expands more than "
-                                       f"{self.max_ratio:.0f}x (limit {self.max_ratio:.0f}x).")
-                raise _BudgetExceeded()
-            yield chunk
+    def _gz_chunks(self, raw: BinaryIO, src: Any, entry: _Entry, res: ContainerResult) -> Iterator[bytes]:
+        """The content of a .gz, which does not say how large it is. Stops (raises) at the limits.
+        It is a bomb if what was read of the file until then became far more, whatever is behind it."""
+        left = min(self.max_total_bytes - res.total_uncompressed, self._look_ahead(res))
+        if left < 0:
+            raise _BudgetExceeded()            # nothing more is read only to look at it
+        total, complete = 0, False
+        try:
+            for chunk in iter(lambda: src.read(_STREAM_CHUNK), b""):
+                total += len(chunk)
+                filled_up = self._filled_up(entry.name, total, entry.packed)
+                if filled_up or total > left:
+                    if filled_up or self._far_more(total, raw.tell(), res):
+                        res.zip_bomb = True
+                        res.zip_bomb_reason = (f"'{visible_name(entry.name)}' expands more than "
+                                               f"{self.max_ratio:.0f}x (limit {self.max_ratio:.0f}x).")
+                    raise _BudgetExceeded()
+                yield chunk
+            complete = True
+        finally:
+            if not complete:                   # too large or damaged: read for nothing
+                res.unrolled += total
 
     # ---------- macOS installer package (.pkg: XAR + cpio, pure Python)
     def _walk_pkg(self, archive: Path, display: str, sandbox: Path, depth: int,
@@ -1330,11 +1470,10 @@ class ContainerExtractor:
             self._too_many(f"{display}!/", len(files), res)
             return
         for entry in files:
-            if res.zip_bomb:
-                return
             shown = f"{display}!/{visible_name(entry.name)}"
-            if _unsafe_member_path(entry.name):
-                self._admit(entry.name, entry.size, entry.length, False, shown, res)
+            reason = _unsafe_member_path(entry.name)
+            if reason:
+                self._refuse(shown, entry.size, entry.length, reason, res)
                 continue
             budget = self.max_total_bytes - res.total_uncompressed
             try:
@@ -1357,12 +1496,12 @@ class ContainerExtractor:
                 self._pkg_stream(data, entry.name, display, sandbox, depth, res,
                                  scripts=(leaf == "Scripts"))
                 continue
-            member = self._new_member(entry.name, len(data), entry.length, False, shown, res)
+            member = self._new_member(_Entry(entry.name, len(data), entry.length), display, res)
             target = self._target(entry.name, sandbox, res)
             target.write_bytes(data)
             res.total_uncompressed += len(data)
             member.extracted, member.path = True, str(target)
-            self._finish(member, target, sandbox, depth, res)
+            self._finish(member, target, depth, res)
 
     def _pkg_stream(self, data: bytes, stream: str, display: str, sandbox: Path, depth: int,
                     res: ContainerResult, scripts: bool) -> None:
@@ -1402,20 +1541,20 @@ class ContainerExtractor:
             self._too_many(f"{display}!/{visible_name(stream)}", len(items), res)
             return
         for item in items:
-            if res.zip_bomb:
-                return
             name = f"{stream}/{item.name}"
             shown = f"{display}!/{visible_name(name)}"
-            if not self._admit(item.name, len(item.data), len(item.data), False, shown, res):
+            reason = _unsafe_member_path(item.name)
+            if reason:
+                self._refuse(shown, len(item.data), len(item.data), reason, res)
                 continue
-            member = self._new_member(name, len(item.data), len(item.data), False, shown, res)
+            member = self._new_member(_Entry(name, len(item.data), len(item.data)), display, res)
             if (scripts or item.is_executable) and not member.executable:
                 member.executable = True                 # install scripts run as root
                 res.executable_members.append(shown)
             target = self._target(name, sandbox, res)
             target.write_bytes(item.data)
             member.extracted, member.path = True, str(target)
-            self._finish(member, target, sandbox, depth, res)
+            self._finish(member, target, depth, res)
 
     @staticmethod
     def _cut_short(shown: str, kept: str, res: ContainerResult) -> None:
@@ -1479,12 +1618,12 @@ class ContainerExtractor:
                 self._sevenzip_image(tool, target, shown, sandbox, depth, res, level + 1)
                 target.unlink(missing_ok=True)
                 continue
-            member = self._new_member(rel, item.size, item.size, False, shown, res)
+            member = self._new_member(_Entry(rel, item.size, item.size), display, res)
             if outcome == "ok":
                 member.extracted, member.path = True, str(target)
             else:
                 member.skipped_reason = "7-Zip could not extract this file"
-            self._finish(member, target, sandbox, depth, res)
+            self._finish(member, target, depth, res)
 
     def _stream_image_member(self, tool: str, image: Path, name: str, target: Path,
                              work: Path, res: ContainerResult) -> str:
@@ -1547,8 +1686,10 @@ class ContainerExtractor:
         if res.zip_slip:
             bits.append(f"ZIP SLIP: {res.zip_slip_reason}")
         if res.skipped_members:
-            bits.append(f"{res.skipped_members} member(s) past the member limit: "
+            bits.append(f"{res.skipped_members} member(s) past the limits: "
                         "names checked, contents not scanned")
+        if res.links_out:
+            bits.append(f"{res.links_out} link(s) lead out of the archive (never followed)")
         if res.executable_members:
             bits.append(f"{len(res.executable_members)} executable/script member(s)")
         if res.installer_executables:

@@ -394,7 +394,7 @@ def _archive(m: ScoringMatrix, s: Signals) -> List[Contribution]:
     reasons = a.reasons or {}
     if a.zip_slip:
         out.append(C("archive_zip_slip", "technical", m.W_ARCHIVE_SLIP,
-                     f"Archive path traversal / symlink entry. "
+                     f"Archive entry that reaches outside its folder. "
                      f"{reasons.get('zip_slip', '')}".strip()))
     if a.zip_bomb:
         out.append(C("archive_zip_bomb", "technical", m.W_ARCHIVE_BOMB,
@@ -417,7 +417,7 @@ def _archive(m: ScoringMatrix, s: Signals) -> List[Contribution]:
                      + ", ".join(a.executable_members[:3]) + "."))
     if a.skipped_members:
         out.append(C("archive_partially_scanned", "technical", m.W_ARCHIVE_PARTIAL,
-                     f"{a.skipped_members} archive member(s) past the member limit were not "
+                     f"{a.skipped_members} archive member(s) past the limits were not "
                      "unpacked (their names were checked)."))
     if a.encrypted_unreadable:
         out.append(C("archive_encrypted", "technical", m.W_ARCHIVE_ENCRYPTED,

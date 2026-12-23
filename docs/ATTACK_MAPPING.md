@@ -103,8 +103,8 @@ indicator alone proves the technique.
 | Indicator | Why | PR |
 |---|---|---|
 | `prompt_injection`, `prompt_injection_phrasing` | Attacks an AI reader, not the host. MITRE ATLAS AML.T0051 LLM Prompt Injection | main |
-| `archive_zip_slip` | Path traversal against the extractor (CWE-22) | main |
-| `archive_zip_bomb` | Resource exhaustion against the scanner (CWE-409) | main |
+| `archive_zip_slip` | Path traversal against the extractor (CWE-22), also through a link (CWE-59) | main |
+| `archive_zip_bomb` | Resource exhaustion against the scanner (CWE-409); for a program filled up with zeros T1027.001 Binary Padding | main |
 | `archive_partially_scanned` | Coverage signal, not an attack | main |
 | `scan_failed` | The file broke the scanner; a signal, not a technique | main |
 | `local_db_hit`, `yara_match`, `fuzzy_family_match`, `virustotal`, `ml_classifier`, `llm_semantic`, `allowlisted` | Reputation and model signals: the technique is whatever the matched rule or family does (YARA rules are mapped in section 2) | main |

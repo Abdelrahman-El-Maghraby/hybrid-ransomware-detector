@@ -3318,3 +3318,42 @@ remote control. Whoever knows the rule can add a licence.
 **The limits.** Licences in other languages than English are not known as such. A program with nothing
 but settings and a manual stays `Medium`, because fake installers look the same. An archive that holds
 an encrypted file counts as before.
+
+### CR-57: large archives and links
+
+An archive that holds more than the scan can unpack was called a bomb, and a link was called an
+escape. Both are ordinary. Now the scan unpacks what fits, programs and scripts first, checks the names
+of the rest and says so; and it judges a link by what it does to the person who unpacks the archive.
+
+| | Before (`3fac570`) | With this change |
+|---|---|---|
+| 40 photos, 120 MB (`.zip`) | `High` 60, nothing opened | `Low` 10, partial |
+| the same with a program | `High` 60, the program not named | `Medium` 45, the program scanned |
+| the same with a harmful script (`.zip`, `.tar.gz`) | `High` 60, the script not seen | `Critical` 100 |
+| a program filled up to 110 MB with zeros | `High` 60 | `Critical` 95 |
+| software with the usual links (`.zip`, `.tar.gz`) | `Critical` 80 | `Clean` 0 |
+| a file stored through a link, a link to `/etc/passwd` or to a network share | `Critical` 80 | the same |
+| `../../evil.txt` as entry 501 | `Low` 10, not seen | `Critical` 90 |
+| 867 archives from the caches of Homebrew, npm and pip and of the programs on this Mac | `High` or `Critical` 28, 17 of them for a wrong bomb or escape | 12; 20 fell, none rose |
+| the 15,932 ordinary files | | 2 fell (test files of Python), none rose |
+| the 171 shortcuts, 150 packed samples and 405 other imitations | | none changed |
+
+In the 867 ordinary archives there are 12,499 symbolic and 254 hard links. None of them meets one of the
+new rules.
+
+**Time and memory.** A large archive takes longer, because it is opened now: the 40 photos 31 s instead of 16
+(most of it in the YARA rules), iTerm2's own archive 16 s instead of 15; the limit for one scan is 300 s. An archive with
+60,000 links and 60,000 files takes 2.3 s to open, one with 150,000 names 2 to 3 s. 100 archives of
+90 MB each, 900 times smaller, inside one of 11 to 20 MB (`.gz`, `.tar.gz`, `.zip`, `.7z`) stop at the
+limits after 0.2 to 0.4 s; the report says "past the limits", not "bomb". A `.tgz` of 0.6 MB with a
+header of 600 MB took 2,253 MB of memory and takes none now.
+
+**The price.** The blanket alarm for everything large is gone. A program made larger than 100 MB with
+random data is `Medium` 45 instead of `High` 60, as it is named but not unpacked. An attack behind
+more than 200 MB of other files in a compressed tar is not reached: `Low` 10, partial, instead of `High` 60. A
+document made larger than the limit is only named.
+
+**The limits.** A link is judged by its words: whether the folder that it leads to exists is not
+asked. Links in macOS disk images are never requested, so they are not judged. The rules follow
+published attacks on programs that unpack (7-Zip's CVE-2025-11001, the network shares of macOS);
+none of those archives was tried.

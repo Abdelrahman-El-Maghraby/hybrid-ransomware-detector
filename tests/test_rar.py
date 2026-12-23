@@ -91,7 +91,8 @@ def test_limits_apply(tmp_path):
         assert len(res.members) == 10 and res.skipped_members == 20
     big = build_rar(tmp_path / "big.rar", [("a.bin", b"\0" * 5000), ("b.bin", b"\0" * 5000)])
     with ContainerExtractor(max_total_bytes=6000).open(big) as res:
-        assert res.zip_bomb
+        assert not res.zip_bomb                  # CR-57: nor is one with much content
+        assert [m.extracted for m in res.members] == [True] and res.skipped_members == 1
 
 
 def test_nesting_across_formats(tmp_path):

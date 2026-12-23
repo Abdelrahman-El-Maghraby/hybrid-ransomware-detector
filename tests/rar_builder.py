@@ -24,7 +24,7 @@ def _block(head_type: int, flags: int, body: bytes) -> bytes:
     return struct.pack("<H", zlib.crc32(after_crc) & 0xFFFF) + after_crc
 
 
-def _file(name: str, data: bytes, mode: int, hidden: bool = False) -> bytes:
+def _file(name: str, data: bytes, mode: int, hidden: bool = False, packed: bool = False) -> bytes:
     folder = name.endswith("/")
     name = name.rstrip("/")
     raw = name.encode("utf-8")
@@ -39,7 +39,7 @@ def _file(name: str, data: bytes, mode: int, hidden: bool = False) -> bytes:
     host = _HOST_UNIX if mode else _HOST_WIN
     attr = mode or (0x10 if folder else 0x20) | (2 if hidden else 0)     # as Windows numbers them
     body = struct.pack("<IIBIIBBHI", len(data), len(data), host, zlib.crc32(data),
-                       0x5A210000, 20, 0x30, len(raw), attr) + raw
+                       0x5A210000, 20, 0x33 if packed else 0x30, len(raw), attr) + raw
     return _block(0x74, flags, body) + data
 
 
@@ -60,15 +60,16 @@ def _rar_unicode(name: str) -> bytes:
 
 
 def build_rar(path: Path, members: Iterable[Tuple[str, bytes]] = (),
-              unix_modes: dict = None, hidden: Container[str] = ()) -> Path:
+              unix_modes: dict = None, hidden: Container[str] = (), packed: Container[str] = ()) -> Path:
     """`members` are (name, data), a folder ends in a slash; `unix_modes` maps a name to
     its st_mode (e.g. 0o120777 makes the entry a symbolic link whose data is the link
-    target); Windows does not show the `hidden` ones."""
+    target); Windows does not show the `hidden` ones; the `packed` ones are said to be
+    compressed (they are not, so nothing can read them)."""
     unix_modes = unix_modes or {}
     out = bytearray(MARKER)
     out += _block(0x73, 0, b"\x00" * 6)                # main archive header
     for name, data in members:
-        out += _file(name, data, unix_modes.get(name, 0), name in hidden)
+        out += _file(name, data, unix_modes.get(name, 0), name in hidden, name in packed)
     out += _block(0x7B, 0x4000, b"")                   # end of archive
     path = Path(path)
     path.write_bytes(bytes(out))

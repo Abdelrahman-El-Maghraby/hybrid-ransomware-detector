@@ -181,16 +181,18 @@ def test_iso_members_use_readable_names(tmp_path, rock_ridge):
 
 @needs_iso
 def test_iso_declared_size_limit(tmp_path):
+    # CR-57: before, large was a bomb
     p = iso_image(tmp_path / "big.iso", {"a.bin": b"A" * 300_000, "b.bin": b"B" * 300_000})
     with ContainerExtractor(max_total_bytes=400_000).open(p) as res:
-        assert res.zip_bomb and "Declared" in res.zip_bomb_reason
+        assert not res.zip_bomb and res.skipped_members == 1
+        assert [m.size for m in res.members if m.extracted] == [300_000]
 
 
 @needs_iso
 def test_iso_limit_is_also_enforced_while_copying(tmp_path, monkeypatch):
     # Declared sizes can lie; skip the up-front check to exercise the copy-time one.
     p = iso_image(tmp_path / "big.iso", {"a.bin": b"A" * 300_000, "b.bin": b"B" * 300_000})
-    monkeypatch.setattr(ContainerExtractor, "_limits_ok", lambda self, n, d, r: True)
+    monkeypatch.setattr(ContainerExtractor, "_fit", lambda self, entries, *_: entries)
     with ContainerExtractor(max_total_bytes=400_000).open(p) as res:
         assert res.zip_bomb and "Actual decompressed data" in res.zip_bomb_reason
         assert res.total_uncompressed <= 400_000
