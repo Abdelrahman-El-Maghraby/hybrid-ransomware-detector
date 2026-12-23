@@ -30,6 +30,7 @@ with atheris.instrument_imports():
     from detectors.prompt_guard import PromptGuard
     from detectors.relationship_scanner import RelationshipScanner
     from detectors.script_analysis import ScriptAnalyzer
+    from detectors.shortcuts import ShortcutAnalyzer
     from detectors.web_content import WebContentAnalyzer
 
 # Malformed-input warnings are expected; uncaught exceptions still fail fuzzing.
@@ -57,6 +58,7 @@ TARGETS = [
     ("f.bin", FileIntegrityAnalyzer().analyze_file),
     ("f.dmg", _archive),
     ("f.pkg", _archive),
+    ("f.lnk", ShortcutAnalyzer(ScriptAnalyzer()).analyze_file),
 ]
 
 

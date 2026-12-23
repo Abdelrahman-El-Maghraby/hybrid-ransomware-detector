@@ -15,6 +15,7 @@ RICH = {
     "sandbox": {"detail": "sb", "network_hosts": ["http://a.example"]},
     "allowlist": {"allowlisted": True, "note": "n"},
     "script_analysis": {"behaviour": ["x"], "detail": "sd", "urls": ["http://u.example"]},
+    "shortcut": {"signs": {"remote": ["r"]}, "detail": "starts http://s.example/a.hta"},
     "embedded": {"detail": "ed", "member_results": [{"name": "a", "verdict": "High", "risk_score": 60}]},
     "qr_codes": {"available": False, "detail": "qd",
                  "codes": [{"is_url": True, "payload": "http://q.example", "suspicious_reasons": ["ip"]}]},
@@ -34,8 +35,8 @@ RICH = {
     "skipped_layers": {"layers": ["ml"]},
 }
 TAGS = ["[Local DB]", "[Fuzzy]", "[Macro]", "[YARA]", "[Integrity]", "[Hidden]", "[ELF]",
-        "[Sandbox]", "[Allowlist]", "[Script]", "[Embedded]", "[QR]", "[External]", "[Archive]",
-        "[Mail]", "[Web]", "[ML]", "[VT]", "[Semantic]", "[Emulation]", "[Skipped]"]
+        "[Sandbox]", "[Allowlist]", "[Script]", "[Shortcut]", "[Embedded]", "[QR]", "[External]",
+        "[Archive]", "[Mail]", "[Web]", "[ML]", "[VT]", "[Semantic]", "[Emulation]", "[Skipped]"]
 
 
 def test_every_section_is_silent_without_findings():

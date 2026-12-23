@@ -44,7 +44,7 @@ validation-only Atheris wheel is hash-pinned in `requirements-linux.txt`; shippe
 application locks are unchanged. See [Atheris](https://github.com/google/atheris)
 for instrumentation and native-extension limitations.
 
-- `fuzz_parsers.py`: the existing document/mail/web/script/ELF/OneNote/ZIP paths,
+- `fuzz_parsers.py`: the existing document/mail/web/script/ELF/OneNote/ZIP paths, Windows shortcuts,
   CPIO, plus generated DMG and PKG inputs exercising archive extraction.
 - `fuzz_b4.py`: document/PDF integrity, Office macro parsing, hidden content,
   DOCX/RTF relationships, bundled YARA rules, fuzzy hashing and Python TLSH.

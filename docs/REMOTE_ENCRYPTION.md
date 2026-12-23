@@ -42,10 +42,14 @@ killed, which ends that one connection, but no block is added.
    `SmbSessionSource`, watches the protected folders with file events and keeps
    a PowerShell loop (its own child process) printing `Get-SmbOpenFile` every
    `REMOTE_GUARD_POLL_SECONDS`.
-2. A finished write is attributed to the SMB session that had that file open,
-   or, if the file was not seen open, to the only session that had files open
-   in that folder in the last 3 seconds. Each session gets its own history in
-   the usual per-process tracker (a synthetic id, never a real pid).
+2. A finished write that looks encrypted waits up to 10 seconds for its writer. It
+   is shown to be a session's work when that session had the file open **for
+   writing** (`Permissions` in the answer) in the last 3 seconds, under this name or
+   the one it had before. A session that is shown with two such files is the writer
+   of all that waits. A colleague who reads files there, or has one document open, is
+   not cut off for the work of somebody else (CR-50): the writer may well be a
+   program on the server itself. Each session gets its own history in the usual
+   per-process tracker (a synthetic id, never a real pid).
 3. Cut-off: `Close-SmbSession -SessionId N -Force`, then a Windows Firewall
    inbound block rule for the client address on the SMB ports, in the rule
    group "Aegis Sentinel remote block". Recorded and removed the same way.
@@ -76,16 +80,16 @@ existing receivers keep working.
 | smbstatus / Get-SmbOpenFile parsing, attribution, cut-off commands, records, unblock, alert payload | unit tests, every platform |
 | Linux: a real `smbd` (own config, free port, temp folder) and an `smbclient` uploading random bytes | built and tested: the guard ends that client's `smbd` child after 5 files, the main `smbd` keeps running, the client cannot reconnect, `--unblock-remote` code restores access (CI: Linux, Python 3.12) |
 | Windows: a new temporary share written through `\\localhost` | built, tested in CI: the guard ends the session (the client is loopback there, so no rule, by design); a firewall rule for a documentation-range address (192.0.2.77) is added, checked and removed. Whether the rule stops real traffic from another machine is not proven in CI |
+| Windows: a session with a document open while files beside it are encrypted on the server itself | built, tested in CI: the session is left alone, and a file it only reads is told apart from one it writes |
 
 No real malware; the "encryptor" writes random bytes into a temporary folder.
 The tests stop only their own `smbd` children / SMB session.
 
 ## 4. Limits
 
-- **Windows attribution is by polling.** A client that opens, writes and closes
-  a small file faster than the poll can go unattributed when it has no other
-  file open in that folder. Real encryptors usually hold files long enough, but
-  a very fast one can finish some files first.
+- **Windows attribution is by polling.** A client is cut off once two of its
+  encrypted files were open at the moment of a poll. One that has each file open for
+  a small part of the poll interval finishes some files first, or is never named.
 - **The first files are lost.** Like the local guard, it reacts after the
   threshold; files written before that are already encrypted.
 - **Addresses, not machines.** A client behind NAT or a VPN concentrator shares

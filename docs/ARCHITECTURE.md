@@ -18,7 +18,7 @@ own and makes the order a single, visible list.
 
 ```
 hashes → allowlist → fuzzy → local-db → macro → yara → integrity → elf → pe → script
-→ mail⟲ → prompt-guard → relationships → qr → archive⟲ → web⟲ → embedded⟲
+→ shortcut → mail⟲ → prompt-guard → relationships → qr → archive⟲ → web⟲ → embedded⟲
 → [emulation · ml · llm · virustotal · sandbox]   (slow: skipped at 100, else concurrent)
 ```
 

@@ -69,17 +69,79 @@ def test_parse_windows_open_files_one_or_many():
     assert R.client_address("[::1]") == "::1"
 
 
-def test_open_file_memory_attributes_by_file_then_by_lone_session_in_folder(tmp_path):
-    m = R.OpenFileMemory(memory=3.0)
-    a, b = str(tmp_path / "d" / "a.docx"), str(tmp_path / "d" / "b.docx")
-    m.update([{"SessionId": 5, "ClientComputerName": "10.0.0.9", "ClientUserName": "x",
-               "Path": a}], now=100.0)
-    assert m.holder(a).session_id == "5"
-    assert m.holder(b).client == "10.0.0.9"          # the only session in that folder
-    m.update([{"SessionId": 6, "ClientComputerName": "10.0.0.8", "Path": b}], now=101.0)
-    assert m.holder(str(tmp_path / "d" / "c.docx")) is None   # two sessions: no guess
-    m.update([], now=200.0)                            # forgotten after the memory time
-    assert m.holder(a) is None
+READ, WRITE = 0x120089, 0x12019F           # access masks as Get-SmbOpenFile shows them
+
+
+def rows(*opened):
+    """(session, path, access mask) for each file that Windows calls open."""
+    return [{"SessionId": sid, "ClientComputerName": f"10.0.0.{sid}", "ClientUserName": "x",
+             "Path": str(path), "Permissions": access} for sid, path, access in opened]
+
+
+def share_with(tmp_path, n):
+    paths = [tmp_path / f"doc{i}.docx" for i in range(n)]
+    for path in paths:
+        path.write_bytes(b"minutes of the meeting\n" * 200)
+    return paths, R.SmbSessionSource([str(tmp_path)], poll=list, actors=R.SessionActors())
+
+
+def encrypt(paths, ending=""):
+    out = []
+    for path in paths:
+        path.write_bytes(os.urandom(8192))
+        out.append(str(path.rename(f"{path}{ending}")))
+    return out
+
+
+@pytest.mark.parametrize("ending", ["", ".locked"])
+def test_the_session_that_had_two_encrypted_files_open_is_the_writer(tmp_path, ending):
+    """The poll finds some of the files only; all that waited are that session's work."""
+    paths, src = share_with(tmp_path, 9)
+    src.seen(rows((5, paths[1], WRITE)), now=10.0)
+    assert src.attribute(encrypt(paths[:4], ending), now=10.2) == []      # one file: no proof yet
+    src.seen(rows((5, paths[5], WRITE), (6, paths[8], WRITE)), now=10.6)  # 6 has a document open
+    events = src.attribute(encrypt(paths[4:7], ending), now=10.8)
+    assert [os.path.basename(e.path) for e in events] == [p.name + ending for p in paths[:7]]
+    assert {(e.pid, e.process, e.encrypted) for e in events} == {
+        (R.REMOTE_ACTOR_BASE + 1, "SMB 10.0.0.5 x", True)}
+    assert src.unattributed == 0
+
+
+def test_a_file_renamed_before_windows_was_asked_is_known_by_its_old_name(tmp_path):
+    paths, src = share_with(tmp_path, 3)
+    renamed = encrypt(paths, ".id-1234.locked")
+    src.seen(rows(*((5, p, WRITE) for p in paths)), now=10.0)             # those names are gone
+    assert len(src.attribute(renamed, now=10.1)) == 3
+
+
+def test_a_colleague_is_not_cut_off_for_somebody_elses_work(tmp_path):
+    """CR-50: whoever had anything open in the folder was the writer. A document that is open and
+    files that were only read show nothing; the encryptor may run on the server itself."""
+    paths, src = share_with(tmp_path, 40)
+    for i in range(8):
+        batch = paths[4 * i:4 * i + 4]
+        src.seen(rows((5, paths[39], WRITE), *((5, p, READ) for p in batch)), now=10 + 0.2 * i)
+        assert src.attribute(encrypt(batch), now=10.1 + 0.2 * i) == []
+    assert src.unattributed == 32
+
+
+def test_after_one_session_was_cut_off_the_next_writer_is_somebody_else(tmp_path):
+    paths, src = share_with(tmp_path, 24)
+    cut = []
+    guard = RuntimeGuard(src, BehaviourTracker(encrypted_files=3), lambda v: (
+        cut.append(v.process) or {"stopped": [v.process], "pids": []}), may_stop=R.is_remote_actor)
+    for i in range(6):
+        batch, session = paths[4 * i:4 * i + 4], 5 if i < 3 else 6
+        src.seen(rows(*((session, p, WRITE) for p in batch[:2])), now=10 + 0.2 * i)
+        guard.handle(src.attribute(encrypt(batch), now=10.1 + 0.2 * i))
+    assert cut == ["SMB 10.0.0.5 x", "SMB 10.0.0.6 x"]
+
+
+def test_an_open_file_is_forgotten_after_three_seconds(tmp_path):
+    paths, src = share_with(tmp_path, 3)
+    src.seen(rows(*((5, p, WRITE) for p in paths)), now=10.0)
+    src.seen([], now=13.5)
+    assert src.attribute(encrypt(paths), now=13.6) == []
 
 
 def test_session_actors_are_stable_and_above_real_pids():
@@ -188,10 +250,14 @@ def test_smb_session_source_trips_on_one_remote_session(tmp_path):
     """Watchdog sees the writes; the injected open-file list names one session."""
     share = tmp_path / "share"
     share.mkdir()
-    rows = [{"SessionId": 42, "ClientComputerName": "10.1.2.3", "ClientUserName": "mallory",
-             "Path": str(share / "seed.docx")}]
+    written: List[str] = []
+
+    def poll():                                    # Windows closes a remote file late
+        return [{"SessionId": 42, "ClientComputerName": "10.1.2.3", "ClientUserName": "mallory",
+                 "Path": path, "Permissions": WRITE} for path in written[-3:]]
+
     actors = R.SessionActors()
-    src = R.SmbSessionSource([str(share)], poll_seconds=0.1, poll=lambda: rows, actors=actors)
+    src = R.SmbSessionSource([str(share)], poll_seconds=0.1, poll=poll, actors=actors)
     assert src.available()
     cut: List[Any] = []
     guard = RuntimeGuard(src, BehaviourTracker(window=30, encrypted_files=5),
@@ -201,6 +267,7 @@ def test_smb_session_source_trips_on_one_remote_session(tmp_path):
         time.sleep(0.5)
         for i in range(8):
             (share / f"doc{i}.docx.locked").write_bytes(os.urandom(65536))
+            written.append(str(share / f"doc{i}.docx.locked"))
             time.sleep(0.05)
         deadline = time.time() + 15
         while not cut and time.time() < deadline:

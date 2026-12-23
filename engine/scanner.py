@@ -48,6 +48,7 @@ from detectors.embedded_content import EmbeddedContentAnalyzer
 from detectors.pe_analysis import PeAnalyzer
 from detectors.qr_scanner import QRScanner
 from detectors.script_analysis import ScriptAnalyzer
+from detectors.shortcuts import ShortcutAnalyzer
 from detectors.web_content import WebContentAnalyzer
 
 from .capabilities import external_services, layer_states, summary_line
@@ -59,6 +60,7 @@ from .config import (
     ENGINE_VERSION,
 )
 from .external import ExternalLookupsMixin
+from .file_types import is_chosen
 from .fsutil import is_regular_file, open_regular
 from .layers import Layer, default_pipeline
 from .metrics import METRICS
@@ -238,6 +240,7 @@ class RansomwareScanner(StagedPipelineMixin, ProtectionMixin, ReportMixin, Exter
         self.elf_analyzer = ElfAnalyzer()
         self.pe_analyzer = PeAnalyzer()
         self.script_analyzer = ScriptAnalyzer()
+        self.shortcut_analyzer = ShortcutAnalyzer(self.script_analyzer)
         self.qr_scanner: Optional[QRScanner] = (
             QRScanner() if config.get("qr_scan_enabled", True) else None)
         self.ml: Optional[MLClassifier] = (
@@ -365,10 +368,11 @@ class RansomwareScanner(StagedPipelineMixin, ProtectionMixin, ReportMixin, Exter
                 "folders_not_read": []}
 
     def _collect_target_files(self, directory: str, impact: Optional[Dict] = None) -> List[str]:
-        """Walk a directory tree and return every file matching the configured extensions.
+        """Walk a directory tree and return every file of the chosen types: by its
+        extension, or a program whose first bytes show it under another name (CR-40).
 
         While walking, every file *name* is also checked for ransomware impact
-        indicators (ransom notes, ransomware extensions) - no content is read.
+        indicators (ransom notes, ransomware extensions).
         Canary files and Office lock files (~$*) are never returned as targets.
         """
         targets = []
@@ -395,7 +399,7 @@ class RansomwareScanner(StagedPipelineMixin, ProtectionMixin, ReportMixin, Exter
                                             else "ransom_extension_files"]
                             if len(bucket) < 50:
                                 bucket.append(full_path)
-                    if filename.startswith("~$") or not filename.lower().endswith(exts):
+                    if filename.startswith("~$") or not is_chosen(full_path, exts):
                         continue
                     if canary_norm(full_path) in canary_paths:
                         continue

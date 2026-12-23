@@ -12,7 +12,7 @@ Status (this pull request):
 |---|---|---|
 | Linux, root | fanotify (kernel names the writer) | **Built and tested** (CI runs it as root) |
 | Linux, not root | file events + open-files lookup (`/proc`) | Built and tested, best effort |
-| Windows | file events + Restart Manager lookup | Built and tested, best effort |
+| Windows | file events + open-files lookup (`core/open_files.py`) | Built and tested, best effort |
 | Windows, administrator | ETW kernel-file provider (kernel names the writer) | **Built and tested** (CI runs it on the Windows runner, as administrator) |
 | Windows | minifilter driver (blocks before the write) | **Designed only** (below) |
 | macOS | FSEvents + libproc sampling (`fsevents` source) | **Built and tested** in macOS CI with the simulator, best effort (3.5) |
@@ -118,27 +118,64 @@ Not used yet, and why:
   with CO-RE), kernel BTF, and the same root rights. fanotify needs nothing beyond
   the C library and is enough for a first version.
 
-### 3.2 Every platform: file events plus open-files lookup (built, best effort)
+### 3.2 Every platform: file events plus looks at open files (built, best effort)
 
 `WatchdogSource` takes file-system events from `watchdog` (inotify, FSEvents,
-ReadDirectoryChangesW), which do **not** say who wrote. Every 0.2 s it asks the
-operating system which processes hold files open for writing in the folders
-that changed, with the lookup the canary containment already has
-(`core/containment.find_holders`: `/proc` on Linux, `lsof` on macOS, the
-Restart Manager on Windows), and gives each changed file to:
+ReadDirectoryChangesW). They say what changed and not who did it, so the writer is
+worked out from the files that programs have open:
 
-1. the process that has that file open, else
-2. the only process writing in that folder, else
-3. the process seen writing in that folder in the last 2 s.
+1. An ordinary change goes to file recovery (section 7) at once, without a writer. No
+   open file is looked at.
+2. A file that looks encrypted, or has the name of a ransom note, waits up to 10 s for
+   its writer. While such files come in, the source looks which process has which file
+   open: every 0.2 s, and up to every 0.05 s once three of them wait. Looks take at most
+   half of the time.
+3. An open file alone shows nothing: Word has every document open that is on the screen
+   (CR-50). A **proof** is a file that a process had open for writing, has let go of, and
+   that waits here since then. Windows does not say whether a program reads or writes;
+   there the file must have been changed after it was seen open.
+4. The process with the most proofs, two at least, is the writer of all that waits.
+   Windows also tells how many bytes a process has written: when that cannot be all, only
+   the files of the proofs are its work. A look that failed is no proof against anybody.
 
-A process that opens, writes and closes each file between two polls, with no
-other file open, is **not seen**. On Windows the Restart Manager cannot tell
-reads from writes, and it names the processes holding files but not which
-files, so there the lookup is made once per changed folder (at most 16 per
-poll). Processes the guard would never stop (critical, system, indexing and
-antivirus processes running from their system folders) are left out of the lookup, so an antivirus scanning the
-same new files does not hide the writer. It needs no special rights and is the
-fallback everywhere.
+Who has a file open comes from `/proc` on Linux, `lsof` on macOS (3.5 replaces it) and
+`core/open_files.py` on Windows, through the lookup that the canary containment uses too
+(`core/containment.look_up_holders`). Processes the guard would never stop (critical, system,
+indexing and antivirus processes running from their system folders) are left out, so an
+antivirus scanning the same new files does not hide the writer. No special rights are
+needed, and it is the fallback everywhere.
+
+**On Windows the question must not get in anybody's way.** The documented way to ask, the
+Restart Manager, opens each file for itself alone for a moment, and a program that opens or
+saves the file in that moment fails: 11 of every 1,000 saves did where a program replaces the
+old file (CR-49). `core/open_files.py` opens a file for its attributes only, which no sharing mode
+refuses, and asks for a filter oplock, which is granted only when nobody else has the file
+open. Only for a file in use it asks which processes have it open
+(`NtQueryInformationFile`, class 47); Microsoft reserves that for the system, so an answer
+that does not come means "not known". The guard also reads changed files in a way that
+lets other programs rename and delete them meanwhile.
+
+**A busy computer.** An encryptor may keep every processor busy, and then holds the guard up,
+too. On Windows the guard's thread therefore comes one step before those of ordinary programs
+(`core/runtime_guard.go_first`): without that a look took five times as long, and in 5 of 210
+rounds the simulator was not found (0 of 210 with it). And whether a file was changed right after
+it was seen open is read from the times of the file, not only from when the guard came to look.
+
+What this source cannot see:
+
+- An encryptor that gives itself a higher priority than the guard, on a computer it keeps busy.
+- An encryptor that is never seen with an open file: one that has each file open for a
+  very short time, or that writes through memory mapping and closes the file first.
+- On Windows, a file that is open for less time than the answer takes (1 to 10 ms on
+  GitHub's machines) has no name, and one that was seen after its last write shows
+  nothing. The macOS source (3.5) has no such delay.
+- On Windows and with `lsof`, only the folders in which files changed are looked at.
+- FAT32 gives a renamed file another identity: there an encryptor that adds an ending is
+  known only by files that were seen between the last write and the renaming.
+- A program that writes encrypted-looking files of its own while an unseen encryptor
+  works beside it can be taken for the writer of both.
+- On Windows a program that saves by replacing the old file can still fail when a look is
+  at that very file, while encrypted-looking files wait for their writer.
 
 ### 3.3 Windows: ETW (built) and a minifilter (designed, not built)
 
@@ -286,16 +323,19 @@ gone before it was asked):
    its logical write counter (`ri_logical_writes`, `RUSAGE_INFO_V4`). Cheap; it
    only keeps a baseline.
 2. **Hot sampling.** For 3 s after FSEvents reports a change under a protected
-   folder, the pass repeats every 50 ms. Only processes whose counter grew are
+   folder, the pass repeats every 50 ms, and every 10 ms while several encrypted-looking
+   files wait for their writer. The pauses vary, because a steady beat could always fall
+   between two files of an encryptor. Only processes whose counter grew are
    looked at closely: their open files and folder handles
    (`PROC_PIDLISTFDS`, `PROC_PIDFDVNODEPATHINFO`, with the open-for-writing flag)
    and their working folder (`PROC_PIDVNODEPATHINFO`). A slow pass stretches the
    interval so sampling stays under a quarter of one core.
-3. **Attribution.** A changed file goes to the process seen holding it open for
-   writing in the last 5 s; else to the only process that was writing and had a
-   file, a folder handle or its working folder in that file's folder in the last
-   5 s. Then the shared rules of 3.2 apply (protected processes left out, one
-   writer per folder).
+3. **Attribution.** A changed file is shown to be the work of the process that had it
+   open for writing in the last 2 s and has let go of it. Failing that, it goes to the
+   only process that was writing and had a file in that folder in the last 5 s, if it
+   also works there (a folder handle, or its working folder) and has written at least as
+   much as was changed. An editor with an open document is neither. Then the shared rules
+   of 3.2 apply: protected processes left out, two proofs at least.
 
 Tested on the macOS CI runners (`tests/test_runtime_macos.py`): the libproc
 structure sizes against the running kernel, the simulator holding each file
@@ -307,11 +347,14 @@ Limits, plainly:
 
 - **Observe only.** Like fanotify notification mode and ETW, it acts after the
   writes; files encrypted before the trip come back through file recovery.
-- **Sampling can miss.** A writer is named only if a sample catches it with
-  something open in the folder (or working in it) while its counter grows. An
-  encryptor that lists the folder first, closes it, then opens, writes and
-  closes each file in under a millisecond from a working folder elsewhere can
-  slip between samples. The Endpoint Security client (3.4) has no such gap.
+- **Sampling can miss.** A writer is named only if samples catch it with two of the
+  files open, or working in the folder, while its counter grows. An encryptor that lists
+  the folder first, closes it, then opens, writes and closes each file in under a
+  millisecond from a working folder elsewhere can slip between samples. The Endpoint
+  Security client (3.4) has no such gap.
+- **The folder rule is a guess by place.** A program that has a protected folder open and
+  writes much, wherever, while an unseen encryptor works in that folder, is taken for the
+  writer.
 - **Rights.** Without root, libproc shows only the user's own processes; as a
   LaunchDaemon (root) it sees all. Encryptors usually run as the user, so the
   per-user mode still covers the common case.
@@ -384,20 +427,41 @@ text; they are not a sandbox.
 
 ## 4. Measured behaviour
 
-In a Linux container (kernel 6.18, Python 3.12), 300 to 400 throwaway 9 KiB text
-files, the harmless simulator (`tools/encryption_simulator.py`):
+**As root on Linux**, in a container (kernel 6.18, Python 3.12), 300 to 400 throwaway 9 KiB
+text files, the harmless simulator (`tools/encryption_simulator.py`):
 
-| Simulator speed | fanotify (root) | Best-effort source |
-|---|---|---|
-| holds each file 40 ms, 10 ms pause | stopped after 10 files | stopped after 10 to 14 files |
-| 2 ms pause (about 500 files/s) | stopped after 10 to 12 of 400 | **missed** (no file open at poll time) |
-| no pause (about 15,000 small files/s) | trip raised, but the simulator had already finished all 300 files (in about 20 ms) | **missed** |
+| Simulator speed | fanotify (root) |
+|---|---|
+| holds each file 40 ms, 10 ms pause | stopped after 10 files |
+| 2 ms pause (about 500 files/s) | stopped after 10 to 12 of 400 |
+| no pause (about 15,000 small files/s) | trip raised, but the simulator had already finished all 300 files (in about 20 ms) |
 
 So: fanotify stops an encryptor running at hundreds of files per second within
 the first dozen files. An encryptor that finishes the whole folder in tens of
 milliseconds finishes before any notification-mode monitor can act; only a
 blocking hook (fanotify permission events, a minifilter, Endpoint Security
 `AUTH` events) prevents that, which is why file recovery (section 7) exists.
+
+**Without special rights** (3.2, and 3.5 on macOS; measured on 2026-12-22, CR-49 to CR-51).
+300 text files of 8 KB. Files that were encrypted when the encryptor was named: the median of
+each group of five runs, and the most of any run.
+
+| The simulator has each file open for | Windows Server 2025 | Ubuntu 26.04 | macOS 27 |
+|---|---|---|---|
+| 40 ms, then pauses 10 ms | 11 to 14 (15) | 9 to 11 (11) | 11 (11) |
+| 10 ms, no pause | 33 to 37 (49) | 32 (35) | 13 to 14 (20) |
+| 4 ms, then pauses 20 ms | 20 to 24 (30) | 29 to 42 (61) | 12 to 13 (22) |
+| a moment (under 1 ms), then pauses 5 ms | **never named** | **never named** | in 23 of 25 runs, 103 to 227 (300) |
+| a moment, then pauses 10 ms; the folder stays open (`--walk`) | **never named** | **never named** | 13 to 14 (15) |
+
+It makes no difference whether the files get new names, or whether another program has two
+documents open in the folder: the figures cover both. No other program was named in any of
+the 295 runs. With every processor of the Windows machines busy it took no longer: 11 to 15, 24
+to 27 and 13 to 15 files, the most of any run 70.
+
+So an encryptor that has each file open for a few thousandths of a second is stopped after some
+tens of files, and a faster one is not seen on Windows and Linux. Where that matters, run the
+guard as administrator or root: ETW and fanotify name the writer of every file.
 
 ### 4.1 Benchmark: cost and detection time (`tools/guard_benchmark.py`)
 
@@ -472,7 +536,7 @@ replay builds a 64 KiB head from that. Results with the default settings
 
 Four traces record known gaps. They pass because they assert today's wrong
 result, so a fix shows up as a changed test, not a silent one (the video-copy
-false positive was such a gap until 2026-12-15; section 4.2):
+false positive was such a gap until 2026-12-15; section 4.3):
 
 | Trace | Today | Why |
 |---|---|---|
@@ -481,7 +545,7 @@ false positive was such a gap until 2026-12-15; section 4.2):
 | gap-fan-out | missed | counts are per process; 8 workers with 6 files each stay under 10 |
 | gap-header-kept | missed | intermittent encryption that keeps a known header; the file layer's partial-encryption check finds these at rest |
 
-### 4.2 Media containers (2026-12-15)
+### 4.3 Media containers (2026-12-15)
 
 A copy of short videos tripped the guard: MP4 and WebM were not known formats, so
 their compressed bodies counted as encrypted. `detect_format()` now knows
@@ -557,9 +621,9 @@ so the files encrypted before the stop can be restored (`core/recovery.py`).
   encrypted and files over `RECOVERY_MAX_FILE_MB` are skipped. A restart copies
   only what changed since the last copy.
 - **While running.** Every finished write that does not look encrypted is copied
-  again in a background thread (a bounded queue: under a flood, copies are
-  dropped and counted, the guard never waits). Encrypted-looking writes are
-  never stored.
+  again in a background thread, once the file has been quiet for a second (after 30 s at
+  the latest). The queue is bounded: under a flood, copies are dropped and counted, the
+  guard never waits. Encrypted-looking writes are never stored, nor are empty files.
 - **Half-encrypted files.** A file the encryptor was still writing can pass the
   randomness test (part random, part the old text). When the guard stops a
   process, every copy that process wrote is dropped, so the copy that is
@@ -597,7 +661,8 @@ Limits:
 - `RECOVERY_DIR` must be outside the protected folders (the configuration check
   refuses it inside).
 - A file created and encrypted before the guard ever saw a good version of it
-  (for example, during a burst that filled the queue) has no copy.
+  (for example, during a burst that filled the queue) has no copy. A version saved less
+  than about a second before the encryption is not in the store; the one before it is.
 - Files larger than `RECOVERY_MAX_FILE_MB` (32 MB) are not kept.
 
 | Setting | Default | Meaning |

@@ -31,13 +31,13 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 from api import SCHEMA_VERSION
 from core.sandbox import SandboxResult
 from detectors import FUZZY_AVAILABLE
-from detectors.container_extractor import RTLO, visible_name
+from detectors.container_extractor import RTLO, double_extension, visible_name
 from detectors.elf_analysis import is_elf
 from detectors.embedded_content import sniff as embedded_sniff
 from detectors.file_integrity import IMAGE_EXTENSIONS
 from detectors.pe_analysis import is_pe
 from detectors.relationship_scanner import defang
-from detectors.script_analysis import is_script
+from detectors.script_analysis import SHELL, ScriptResult, is_script
 from detectors.signals import (
     ElfSignal,
     EmulationSignal,
@@ -52,6 +52,7 @@ from detectors.signals import (
     RelationshipSignal,
     SandboxSignal,
     ScriptSignal,
+    ShortcutSignal,
     Signals,
     VirusTotalSignal,
     YaraSignal,
@@ -59,6 +60,7 @@ from detectors.signals import (
 from detectors.yara_engine import SEVERITY_ORDER
 
 from .containers import ArchiveHandler, EmbeddedHandler, MailHandler, WebHandler, scan_container
+from .file_types import content_extension
 from .text import extract_suspicious_strings
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -77,7 +79,7 @@ class ScanContext:
     is_archive: bool = False
     is_mail: bool = False
     is_web: bool = False
-    embedded_kind: str = ""      # onenote | chm | msi | office-encrypted | xll
+    embedded_kind: str = ""      # onenote | chm | msi | shortcut | office-encrypted | xll
     _data: Optional[bytes] = None
     _data_loaded: bool = False
 
@@ -272,6 +274,10 @@ class IntegrityLayer(Layer):
         rtlo_name = visible_name(name) if ctx.depth == 0 and RTLO in name else ""
         if rtlo_name:
             ctx.scan_results["file_integrity"]["rtlo_name"] = rtlo_name
+        two_types = (visible_name(name) if ctx.depth == 0 and double_extension(name, loose=True)
+                     else "")                                                       # CR-41
+        if two_types:
+            ctx.scan_results["file_integrity"]["double_extension"] = two_types
         fmt = res.detected_format
         document = (fmt in DOCUMENT_FORMATS
                     or (fmt in ("zip", "ole") and ctx.path.lower().endswith(OFFICE_EXTENSIONS)))
@@ -279,7 +285,7 @@ class IntegrityLayer(Layer):
         ctx.signals.integrity = IntegritySignal(
             disguised_executable=res.disguised_executable, encrypted_likely=res.encrypted_likely,
             format_mismatch=res.format_mismatch, appended_payload=res.appended_payload,
-            detail=res.detail, rtlo_name=rtlo_name, document=document)
+            detail=res.detail, rtlo_name=rtlo_name, double_extension=two_types, document=document)
 
 
 class ElfLayer(Layer):
@@ -317,18 +323,44 @@ class PeLayer(Layer):
             signature_problem=res.signature_problem, unpacking_signs=res.unpacking)
 
 
+def _script_signal(res: ScriptResult) -> ScriptSignal:
+    return ScriptSignal(language=res.language, categories=res.categories, encoded=res.encoded,
+                        obfuscation=res.obfuscation)
+
+
 class ScriptLayer(Layer):
-    """Windows script files (JS / VBS / HTA / WSF / PS1 / BAT): download, execute,
-    recovery tampering, defence evasion, persistence and obfuscation markers."""
+    """Script files (JS / VBS / HTA / WSF / PS1 / BAT, and shell scripts under any name):
+    download, execute, recovery tampering, defence evasion, persistence and obfuscation markers."""
     name = "script"
 
     def run(self, scanner: RansomwareScanner, ctx: ScanContext) -> None:
-        if ctx.is_archive or ctx.is_mail or not is_script(ctx.path):
+        if ctx.is_archive or ctx.is_mail:
             return
-        res = scanner.script_analyzer.analyze_file(ctx.path, data=ctx.data())
+        named = is_script(ctx.path)
+        if not named and content_extension(ctx.path) != ".sh":
+            return
+        res = scanner.script_analyzer.analyze_file(ctx.path, data=ctx.data(), language="" if named else SHELL)
         ctx.scan_results["script_analysis"] = res.as_dict()
-        ctx.signals.script = ScriptSignal(language=res.language, categories=res.categories,
-                                          encoded=res.encoded, obfuscation=res.obfuscation)
+        ctx.signals.script = _script_signal(res)
+
+
+class ShortcutLayer(Layer):
+    """CR-54: Windows shortcuts under any name: what they start, and what they hide. Their
+    command line is judged like a script. Not only for files that are no archive: a shortcut
+    with an archive behind it is both."""
+    name = "shortcut"
+
+    def run(self, scanner: RansomwareScanner, ctx: ScanContext) -> None:
+        packed = ctx.depth > 0
+        res = scanner.shortcut_analyzer.analyze_file(
+            ctx.path, data=ctx.data(), name="" if packed else ctx.result["file_name"], packed=packed)
+        if res is None:
+            return
+        ctx.scan_results["shortcut"] = res.as_dict()
+        ctx.signals.shortcut = ShortcutSignal(signs=res.signs)
+        if res.script is not None:
+            ctx.scan_results["script_analysis"] = res.script.as_dict()
+            ctx.signals.script = _script_signal(res.script)
 
 
 class ContainerLayer(Layer):
@@ -628,6 +660,7 @@ def default_pipeline() -> List[Layer]:
         ElfLayer(),
         PeLayer(),
         ScriptLayer(),
+        ShortcutLayer(),
         ContainerLayer(MailHandler()),       # before the prompt guard: it reads the body
         PromptGuardLayer(),
         RelationshipLayer(),

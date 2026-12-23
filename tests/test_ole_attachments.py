@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 
 import RansomwareScanner as RS
-from detectors.mail_analyzer import MSG_AVAILABLE, MailAnalyzer, parse_ole10native
+from detectors.mail_analyzer import MSG_AVAILABLE, MailAnalyzer
+from detectors.ole_objects import parse_ole10native
 from tests.helpers import make_pdf
 from tests.msg_builder import Ole, build_msg, compobj, msg_tree, ole10native
 from tests.test_file_integrity import _pe_bytes

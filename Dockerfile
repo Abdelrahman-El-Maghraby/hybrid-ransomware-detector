@@ -63,6 +63,7 @@ RUN groupadd -g 10001 analysis && groupadd -g 10002 intel \
 COPY --from=build /opt/aegis /opt/aegis
 COPY . /app
 RUN test ! -e /app/core/containment.py && test ! -e /app/core/response.py \
+ && test ! -e /app/core/open_files.py \
  && test ! -e /app/core/runtime_guard.py && test ! -e /app/core/runtime_sources.py \
  && test ! -e /app/core/runtime_etw.py && test ! -e /app/core/shadow_copies.py \
  && test ! -e /app/core/remote_sessions.py \

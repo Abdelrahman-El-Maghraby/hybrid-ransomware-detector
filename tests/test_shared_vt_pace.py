@@ -64,11 +64,12 @@ def test_without_the_file_the_process_is_paced_on_its_own(tmp_path):
 def test_two_real_processes_share_the_pace(tmp_path):
     pace = tmp_path / "virustotal.pace"
     code = ("import sys; from core.http import SharedRateLimiter as S; "
-            "print(S(20, sys.argv[1]).wait())")                   # one call every 3 s
-    run = [sys.executable, "-c", code, str(pace)]
-    waits = [float(subprocess.run(run, capture_output=True, text=True, check=True,
-                                  cwd=REPO).stdout) for _ in range(2)]
-    assert waits[0] == 0 and 0 < waits[1] <= 3.0          # before: 0 in every new process
+            "print(getattr(S(1, sys.argv[1]), sys.argv[2])())")   # one call a minute
+    # The second one only asks how long it would wait. With a pace of 3 s, a machine that
+    # needed longer to start it had no wait left to see.
+    first, second = (float(subprocess.run([sys.executable, "-c", code, str(pace), ask], capture_output=True,
+                                          text=True, check=True, cwd=REPO).stdout) for ask in ("wait", "delay"))
+    assert first == 0 and 0 < second <= 60                # before: 0 in every new process
 
 
 def test_the_scanner_shares_the_pace_next_to_its_cache(tmp_path):

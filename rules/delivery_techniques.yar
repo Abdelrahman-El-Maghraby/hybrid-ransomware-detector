@@ -13,34 +13,36 @@ rule LNK_Shortcut_Runs_Script_Host
 {
     meta:
         author      = "hybrid-ransomware-detector"
-        description = "Windows shortcut whose arguments start a script host or LOLBin"
+        description = "Windows shortcut whose arguments use a script host or LOLBin as attacks do"
         severity    = "high"
         mitre       = "T1204.002"
     strings:
-        $h1 = "powershell"  nocase wide ascii
-        $h2 = "cmd.exe"     nocase wide ascii
-        $h3 = "mshta"       nocase wide ascii
-        $h4 = "wscript"     nocase wide ascii
-        $h5 = "cscript"     nocase wide ascii
-        $h6 = "rundll32"    nocase wide ascii
-        $h7 = "regsvr32"    nocase wide ascii
-        $h8 = "certutil"    nocase wide ascii
-        $a1 = "http://"     nocase wide ascii
-        $a2 = "https://"    nocase wide ascii
-        $a3 = " -enc"       nocase wide ascii
-        $a4 = "hidden"      nocase wide ascii
-        $a5 = "/c "         nocase wide ascii
-        $a6 = "javascript:" nocase wide ascii
-        $a7 = "%temp%"      nocase wide ascii
-        $a8 = "\\Users\\Public" nocase wide ascii
+        $mshta      = "mshta"       nocase wide ascii
+        $powershell = "powershell"  nocase wide ascii
+        $certutil   = "certutil"    nocase wide ascii
+        $regsvr32   = "regsvr32"    nocase wide ascii
+        $rundll32   = "rundll32"    nocase wide ascii
+        $http       = "http://"     nocase wide ascii
+        $https      = "https://"    nocase wide ascii
+        $js         = "javascript:" nocase wide ascii
+        $vbs        = "vbscript:"   nocase wide ascii
+        $encoded    = " -enc"       nocase wide ascii
+        $iex        = "iex"         nocase wide ascii fullword
+        $hidden     = "hidden"      nocase wide ascii
+        $variable   = "$env:"       nocase wide ascii
+        $decode     = "-decode"     nocase wide ascii
+        $scriptlet  = "scrobj"      nocase wide ascii
+        $temp       = "%temp%"      nocase wide ascii
+        $public     = "\\Users\\Public" nocase wide ascii
     condition:
         uint32(0) == 0x0000004C and uint32(4) == 0x00021401   // shell link header + CLSID
-        and filesize < 2MB
-        and any of ($h*)
-        // S-Y3: "/c" alone is how every cmd.exe shortcut runs a command; it counts
-        // when the arguments also start another script host or LOLBin
-        and (any of ($a1, $a2, $a3, $a4, $a6, $a7, $a8)
-             or ($a5 and any of ($h1, $h3, $h4, $h5, $h6, $h7, $h8)))
+        // CR-54: one of these programs, a hidden window or "/c" alone is what administrators'
+        // own shortcuts have, too; detectors/shortcuts.py reads and judges the whole command
+        and (($mshta and any of ($http, $https, $js, $vbs))
+             or ($powershell and ($encoded or ($iex and any of ($http, $hidden, $variable))))
+             or ($certutil and any of ($http, $https, $decode))
+             or ($regsvr32 and $scriptlet)
+             or ($rundll32 and any of ($js, $temp, $public)))
 }
 
 rule HTA_Application_With_Script_Execution
@@ -134,6 +136,8 @@ rule PowerShell_Defender_Tampering
         $d2  = "DisableBehaviorMonitoring" nocase ascii wide
         $d3  = "DisableIOAVProtection"     nocase ascii wide
         $d4  = "DisableScriptScanning"     nocase ascii wide
+        // CR-48: "-DisableRealtimeMonitoring $false" switches the protection on
+        $on  = /Disable(RealtimeMonitoring|BehaviorMonitoring|IOAVProtection|ScriptScanning)[ \t:=]{1,4}(\$false|0)\b/ nocase ascii wide
         $x1  = "ExclusionPath"             nocase ascii wide
         $x2  = "ExclusionProcess"          nocase ascii wide
         $x3  = "ExclusionExtension"        nocase ascii wide
@@ -154,7 +158,7 @@ rule PowerShell_Defender_Tampering
         $dl3 = "DownloadString"        nocase ascii wide
         $dl4 = "Start-BitsTransfer"    nocase ascii wide
     condition:
-        ($mp1 and any of ($d*)) or ($mp2 and ($x2 or $x3)) or $reg
+        ($mp1 and #d1 + #d2 + #d3 + #d4 > #on) or ($mp2 and ($x2 or $x3)) or $reg
         or ($mp2 and $x1 and ($root or any of ($b*) or any of ($dl*)))
 }
 

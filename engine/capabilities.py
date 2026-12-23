@@ -27,7 +27,7 @@ PROFILES = ("standard", "production")
 # docs/RELEASE_SCOPE.md section 3: available AND enabled in the production profile.
 PRODUCTION_REQUIRED: Tuple[str, ...] = (
     "hashes", "allowlist", "local-db", "fuzzy", "macro", "yara", "integrity", "elf", "pe",
-    "script", "mail", "prompt-guard", "relationships", "qr", "archive", "web", "embedded",
+    "script", "shortcut", "mail", "prompt-guard", "relationships", "qr", "archive", "web", "embedded",
     "ml",
 )
 # Layers that send data to another system; off unless configured.

@@ -6,7 +6,7 @@
 # Change a weight here, run the test suite and the regression corpus, and bump
 # `version` - reports record which registry version scored a file.
 
-version: "2026.12.12-1"
+version: "2026.12.22-5"
 
 caps:            # each category's total is capped, then the total is clamped to max_raw
   technical: 100.0
@@ -59,6 +59,7 @@ weights:         # points when an indicator fires fully
   W_ARCHIVE_DOUBLE_EXT: 60.0   # invoice.pdf.exe
   W_ARCHIVE_RTLO: 60.0   # right-to-left-override filename spoof
   W_FILE_RTLO: 60.0   # the same in the scanned file's own name (M30)
+  W_FILE_DOUBLE_EXT: 60.0   # invoice.pdf.exe alone in a folder (CR-41)
   W_ARCHIVE_EXECUTABLE: 35.0   # executable/script/shortcut inside an archive
   W_ARCHIVE_ENCRYPTED: 20.0   # encrypted content the scanner could not open
   W_ARCHIVE_PARTIAL: 10.0   # more members than the limit: the rest not unpacked
@@ -103,18 +104,41 @@ weights:         # points when an indicator fires fully
   W_PE_UNPACKING_CORROBORATED: 5.0   # unpacking signs + independent evidence, no signature that vouches
   W_QR_SUSPICIOUS_URL: 35.0   # QR code leads to an IP / shortener / punycode / lure URL
   W_QR_URL: 8.0   # semantic: a QR code carries a web link (quishing pattern)
-  W_SCRIPT_BEHAVIOUR:   # script attachments (JS / VBS / HTA / PS1 / BAT), by category
+  W_SCRIPT_BEHAVIOUR:   # script attachments (JS / VBS / HTA / PS1 / BAT / shell), by category
     recovery: 70.0
-    dropper: 65.0
+    dropper: 65.0        # downloads or unpacks something, or carries a program, and starts one
+    shellcode: 65.0      # machine code in the data of the script
+    remote_shell: 65.0   # a command line for whoever answers on the other side
+    protection_off: 60.0   # the virus protection switched off, or its question for permission bypassed
     ransom_note: 60.0
+    carries_program: 45.0   # a Windows program in the data of the script
+    credential_theft: 45.0   # asks for the user's password, or copies those that Windows keeps
     defence_evasion: 40.0
     persistence: 25.0
     download: 20.0
     execute: 20.0
+    unpack: 20.0         # writes a file or a command from its own data
+    upload: 20.0         # sends data to a server that shows no name
   W_SCRIPT_BEHAVIOUR_EXTRA: 8.0   # each additional category
   W_SCRIPT_ENCODED: 30.0   # Script Encoder output (.vbe / .jse): hides the source
-  W_SCRIPT_OBFUSCATION: 20.0   # two or more obfuscation markers
+  W_SCRIPT_OBFUSCATION: 20.0   # two or more obfuscation markers, or a command hidden in pieces
+  W_SHORTCUT:   # CR-54: tricks of a Windows shortcut (detectors/shortcuts.py); its command counts as a script
+    hidden_payload: 65.0   # its command reads data that the shortcut itself carries
+    remote: 65.0           # a program on a stranger's server, or an icon that makes Windows sign in there
+    deceives: 60.0         # the name, the icon or the properties show something else than it starts
+    odd_place: 60.0        # starts or loads a file in a folder where no program belongs
+    carries_data: 45.0     # carries data that belongs to no shortcut
+    came_along: 25.0       # starts a program or a script from the same archive or disk image
+    remote_folder: 20.0    # opens a folder on a stranger's server
+    script_beside: 15.0    # starts a script in its own folder, as portable programs do, too
+  W_SHORTCUT_EXTRA: 8.0   # each additional sign
   W_ONENOTE_RISKY: 45.0   # OneNote page carrying a script / program / shortcut
+  W_DOCUMENT_PROGRAM: 60.0   # a program packed in an Office, RTF or PDF document
+  W_DOCUMENT_SCRIPT: 45.0   # a script for an administrator packed in one (manuals carry them)
+  W_DOCUMENT_EXPLOIT: 90.0   # an object made to attack Office (Equation Editor, script moniker)
+  W_DOCUMENT_REMOTE: 70.0   # loads an object or a file from a server, as external_ole
+  W_DOCUMENT_COMMAND: 70.0   # starts a program or a command (a PDF Launch action)
+  W_DOCUMENT_OPENS_FILE: 45.0   # a script in a PDF that saves its attachment and opens it
   W_CHM_SHORTCUT: 60.0   # help page that runs a command (HTML Help ShortCut object)
   W_MSI_SCRIPT_ACTION: 40.0   # VBScript / JScript custom action in an installer
   W_XLL_ADDIN: 40.0   # Excel add-in DLL: code that runs when Excel opens it
@@ -162,6 +186,7 @@ indicators:      # name -> category, the weight it uses, label in the app
   archive_double_extension: {category: technical, weight: W_ARCHIVE_DOUBLE_EXT, label: "double extension"}
   archive_rtlo_spoof: {category: technical, weight: W_ARCHIVE_RTLO, label: "spoofed file name"}
   file_rtlo_spoof: {category: technical, weight: W_FILE_RTLO, label: "spoofed file name"}
+  file_double_extension: {category: technical, weight: W_FILE_DOUBLE_EXT, label: "double extension"}
   archive_executable: {category: technical, weight: W_ARCHIVE_EXECUTABLE, label: "program inside archive"}
   archive_encrypted: {category: technical, weight: W_ARCHIVE_ENCRYPTED, label: "locked archive"}
   archive_partially_scanned: {category: technical, weight: W_ARCHIVE_PARTIAL, label: "archive only partly unpacked"}
@@ -192,6 +217,12 @@ indicators:      # name -> category, the weight it uses, label in the app
   qr_code_suspicious_url: {category: technical, weight: W_QR_SUSPICIOUS_URL, label: "QR code to a risky link"}
   qr_code_url: {category: semantic, weight: W_QR_URL, label: "QR code with a link"}
   onenote_embedded_file: {category: technical, weight: W_ONENOTE_RISKY, label: "OneNote with runnable file"}
+  document_program: {category: technical, weight: W_DOCUMENT_PROGRAM, label: "document with a program inside"}
+  document_script: {category: technical, weight: W_DOCUMENT_SCRIPT, label: "document with a script inside"}
+  document_exploit_object: {category: technical, weight: W_DOCUMENT_EXPLOIT, label: "object made to attack Office"}
+  document_remote_object: {category: technical, weight: W_DOCUMENT_REMOTE, label: "document loads from a server"}
+  document_command: {category: technical, weight: W_DOCUMENT_COMMAND, label: "document starts a command"}
+  document_opens_file: {category: technical, weight: W_DOCUMENT_OPENS_FILE, label: "document opens its attachment"}
   chm_shortcut_command: {category: technical, weight: W_CHM_SHORTCUT, label: "help file runs a command"}
   msi_script_custom_action: {category: technical, weight: W_MSI_SCRIPT_ACTION, label: "installer script action"}
   xll_addin: {category: technical, weight: W_XLL_ADDIN, label: "Excel add-in code"}
@@ -199,6 +230,7 @@ indicators:      # name -> category, the weight it uses, label in the app
   script_behaviour: {category: technical, label: "script downloads / runs code"}
   script_encoded: {category: technical, weight: W_SCRIPT_ENCODED, label: "encoded script"}
   script_obfuscation: {category: technical, weight: W_SCRIPT_OBFUSCATION, label: "obfuscated script"}
+  shortcut_trick: {category: technical, label: "shortcut that hides what it starts"}
   html_smuggling: {category: technical, weight: W_HTML_SMUGGLING, label: "HTML smuggling"}
   web_download_construct: {category: technical, weight: W_WEB_DOWNLOAD_CONSTRUCT, label: "page builds a download"}
   web_embedded_payload: {category: technical, weight: W_WEB_PAYLOAD, label: "file hidden in page"}

@@ -7,6 +7,7 @@ only that simulator."""
 
 import os
 import sys
+import time
 import zlib
 from pathlib import Path
 
@@ -101,7 +102,7 @@ def test_copies_written_by_a_stopped_process_are_dropped(tmp_path):
     rec = Recorder(s)
     rec.forget([77])
     rec.offer(p, None, pid=77)                              # refused at the door
-    assert rec._q.qsize() == 0
+    assert not rec._queue
 
 
 def test_damaged_copy_is_refused(tmp_path):
@@ -316,6 +317,86 @@ def test_recorder_queue_is_bounded(tmp_path, monkeypatch):
     assert rec.dropped == 3
 
 
+def versions_of(s, path):
+    return [s.read(R.StoredVersion(*row)) for row in s._db.execute(
+        "SELECT path, sha256, size, mtime, saved_at FROM versions WHERE path=? ORDER BY saved_at",
+        (str(path),))]
+
+
+def test_a_file_is_copied_when_it_has_settled(tmp_path, monkeypatch):
+    """A program saves in pieces, and each piece is an event. One copy, of the finished file: a
+    copy of every piece would push the good older versions out (CR-51)."""
+    monkeypatch.setattr(R, "SETTLE_SECONDS", 0.4)
+    s, path = store(tmp_path), tmp_path / "report.txt"
+    rec = Recorder(s)
+    rec.start()
+    try:
+        for size in (400, 4000, len(TEXT)):
+            path.write_bytes(TEXT[:size])
+            rec.offer(str(path), False)
+            time.sleep(0.1)
+        assert versions_of(s, path) == []                   # not settled yet
+        deadline = time.monotonic() + 10
+        while not versions_of(s, path) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert versions_of(s, path) == [TEXT]
+    finally:
+        rec.stop()
+    assert versions_of(s, path) == [TEXT]
+
+
+def test_a_file_that_never_rests_is_copied_too(tmp_path, monkeypatch):
+    monkeypatch.setattr(R, "SETTLE_SECONDS", 5.0)
+    monkeypatch.setattr(R, "LONGEST_WAIT", 0.3)
+    s, path = store(tmp_path), tmp_path / "events.log"
+    rec = Recorder(s)
+    rec.start()
+    try:
+        deadline = time.monotonic() + 10
+        while not versions_of(s, path) and time.monotonic() < deadline:
+            with open(path, "ab") as fh:
+                fh.write(b"one more line\n")
+            rec.offer(str(path), False)
+            time.sleep(0.02)
+        assert versions_of(s, path) != []
+    finally:
+        rec.stop()
+
+
+def test_what_still_waits_is_copied_at_the_end(tmp_path):
+    s, files = store(tmp_path), [tmp_path / f"{i}.txt" for i in range(3)]
+    rec = Recorder(s)
+    rec.start()
+    for path in files:
+        path.write_bytes(TEXT + path.name.encode())
+        rec.offer(str(path), False)
+    rec.stop()                                              # long before the quiet second is over
+    assert len(s.paths()) == 3 and not rec._queue
+
+
+def test_an_emptied_file_is_no_version(tmp_path):
+    """Many programs empty a file before they write it again; so does an encryptor."""
+    s, path = store(tmp_path, versions=1), tmp_path / "a.txt"
+    s.save_bytes(str(path), TEXT)
+    assert s.save_bytes(str(path), b"") is None
+    assert versions_of(s, path) == [TEXT]
+
+
+def test_a_partly_random_new_file_pushes_no_good_copy_out(tmp_path):
+    """An encryptor that encrypts each file in part and gives it a new name: there is no older
+    copy of that name to compare with. Its files must not use up the space of the good ones."""
+    good = [os.urandom(500).hex().encode() for _ in range(4)]
+    s = store(tmp_path, max_bytes=3500)
+    for i, data in enumerate(good):
+        assert s.save_bytes(str(tmp_path / f"{i}.txt"), data)
+    for i in range(6):
+        half = os.urandom(2048) + TEXT[2048:]
+        assert not R._looks_encrypted(half)
+        s.save_bytes(str(tmp_path / f"{i}.txt.locked"), half)
+    assert [versions_of(s, tmp_path / f"{i}.txt") for i in range(4)] == [[g] for g in good]
+    assert s.skipped_budget >= 5
+
+
 def test_validation(tmp_path):
     from engine.validation import validate_config
     docs = tmp_path / "docs"
@@ -359,7 +440,7 @@ def recover_after_attack(source_factory, n=60, sim_args=("--hold", "0.04", "--de
 
     from core.containment import ancestors, contain_pids, process_table
     from core.runtime_guard import BehaviourTracker, RuntimeGuard
-    from tests.test_runtime_guard import SIM, make_victims
+    from tests.test_runtime_guard import SIM, finish, make_victims
 
     with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as r:
         folder = Path(d)
@@ -385,7 +466,7 @@ def recover_after_attack(source_factory, n=60, sim_args=("--hold", "0.04", "--de
         time.sleep(0.5)
         try:
             sim = subprocess.Popen([sys.executable, str(SIM), d, *sim_args],
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
             deadline = time.monotonic() + 60
             while time.monotonic() < deadline and not stopped and sim.poll() is None:
                 time.sleep(0.02)
@@ -404,10 +485,7 @@ def recover_after_attack(source_factory, n=60, sim_args=("--hold", "0.04", "--de
             return encrypted, res["restored"]
         finally:
             guard.stop()
-            if sim is not None and sim.poll() is None:
-                sim.kill()
-            if sim is not None:
-                sim.wait(timeout=30)
+            finish(sim, guard.source)
 
 
 def test_files_encrypted_before_the_stop_are_recovered():

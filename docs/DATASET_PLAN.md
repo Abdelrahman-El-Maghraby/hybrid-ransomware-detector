@@ -9,16 +9,19 @@ VM.
 
 ## Part 1: what the scanner inspects, by layer
 
-**Supported extensions** (`engine/config.py`, `SUPPORTED_EXTENSIONS`; folder scans
-and `tools/evaluate.py` pick files by these; `evaluate.py` also takes, whatever
-their name, Windows shortcuts, ELF and PE files, and OneNote, CHM, MSI, XLL and
-encrypted Office files, which it recognises by content):
-`.pdf .docx .doc .docm .dotm .xlsx .xlsm .xls .pptx .pptm .ppt .rtf .dot .xlsb
-.xltm .xlam .xlm .potm .ppam .ppsm .zip .7z .rar
-.iso .img .pkg .mpkg .dmg .eml .msg .html .htm .svg .js .jse .vbs .vbe .wsf .hta
-.ps1 .bat .cmd .one .chm .msi .xll .exe .dll .scr .cpl .sys .jpg .jpeg .png .gif
-.bmp .webp`. Images are left out of folder scans by default but are scanned when
-uploaded, inside archives and e-mails, and by `evaluate.py`.
+**Supported extensions** (`engine/config.py`, `SUPPORTED_EXTENSIONS`):
+`.pdf .docx .doc .docm .dotx .dotm .dot .rtf .xlsx .xlsm .xls .xlsb .xltx .xltm .xlt
+.xlam .xla .xlm .pptx .pptm .ppt .potx .potm .pot .ppsx .ppsm .pps .ppam .one .chm
+.eml .msg .html .htm .shtml .xhtml .svg .zip .7z .rar .tar .tgz .gz .iso .img .pkg
+.mpkg .dmg .js .jse .vbs .vbe .wsf .wsh .hta .ps1 .psm1 .bat .cmd .sh .command .lnk
+.url .msc .exe .dll .scr .cpl .sys .com .pif .msi .xll .elf .jpg .jpeg .png .gif .bmp
+.webp`.
+
+Folder scans, the folder monitor, `tools/evaluate.py` and `tools/calibrate_weights.py`
+pick files by one rule (`engine/file_types.py`): the extension is in the list, or the
+first bytes show a Windows program or installer, a Linux program, a shortcut, a OneNote or
+CHM file or a shell script under another name. Images are left out of folder scans by
+default but are scanned when uploaded, inside archives and e-mails, and by both tools.
 
 **Every file** goes through `hashes`, `allowlist`, `local-db` (MD5 list), `fuzzy`
 (TLSH / ssdeep), `yara`, `integrity` and `ml` (except archives and mail), plus
@@ -35,15 +38,14 @@ uploaded, inside archives and e-mails, and by `evaluate.py`.
 | qr | images, OOXML (embedded media), `.pdf` | image decoding (zbar) | QR codes, their URLs (shorteners, credential phishing) |
 | embedded | content-detected: OneNote, CHM, MSI, encrypted Office, XLL; OLE objects in `.doc .xls .ppt` | magic / OLE CLSID / `xlAutoOpen` export | scripts and programs embedded in OneNote / CHM / MSI, encrypted documents, Excel add-ins |
 | script | `.js .jse .vbs .vbe .wsf .wsh .hta .ps1 .psm1 .bat .cmd` | extension | download, execution, obfuscation and recovery-inhibition markers |
+| shortcut | any extension | header of 76 bytes with the class number of shortcuts | what it starts and with which words, targets that contradict each other, hidden commands, data carried inside |
 | web | `.html .htm .shtml .xhtml .hta .svg` | extension | HTML / SVG smuggling, embedded payloads, phishing forms |
 | archive | `.zip`, `.7z`, `.rar`, `.iso .img`, `.pkg .mpkg`, `.dmg` | extension **and** magic must agree | members (scanned by every layer, nested to the limits), encrypted members (tries passwords from the delivery mail), zip slip, zip bombs, executables in archives |
 | mail | `.eml`, `.msg` (Outlook OLE or RFC 822) | MIME / OLE | SPF / DKIM / DMARC, spoofing, risky attachments (scanned as members), forwarded items |
 | emulation | `.js .jse` (off by default) | box-js | URLs fetched, files written, commands run |
 
-Not scanned by extension (skipped by folder scans and by `evaluate.py`), although
-some are recognised by content when they arrive inside an archive, an e-mail or an
-API upload: `.lnk`, `.jar`, `.sh`, `.so`, `.elf`, `.xlsb`, `.vhd(x)`, `.url`,
-`.tar`, `.gz`, `.cab`, extension-less files.
+Not picked up by folder scans or by the two tools: `.jar`, `.vhd(x)`, `.cab`, text files
+(`.txt`, `.csv`), and any other file whose name and first bytes show none of the above.
 
 ## Part 2: collection plan
 
@@ -88,10 +90,10 @@ free-form on MalwareBazaar; families are its `signature` field
 
 1. **Files recognised by content.** `tools/evaluate.py` measures a file when its
    extension is supported **or** its content is a format the engine analyses
-   whatever the name: PE, ELF, Windows shortcut (LNK), OneNote, CHM, MSI. So
-   `<sha256>.elf`, `.lnk` and extension-less samples are measured; the summary lists
-   them ("Recognised by content"). `.sh`, `.jar` and `.xlsb` still count as
-   unsupported (the engine has no layer for them by content).
+   whatever the name: PE, ELF, Windows shortcut (LNK), OneNote, CHM, MSI, shell
+   script. So `<sha256>.elf`, `.lnk` and extension-less samples are measured; the
+   summary lists them ("Recognised by content"). `.jar` still counts as unsupported
+   (the engine has no layer for it).
 2. **Unwrap MalwareBazaar downloads.** Each sample arrives in a ZIP with the
    password `infected`. Extract it in the VM; do not put the wrapper ZIPs in the
    malicious folder, or every "zip" result is the same password-protected wrapper.

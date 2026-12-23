@@ -105,14 +105,31 @@ rule PowerShell_Download_Cradle
         $ps   = "powershell" nocase wide ascii
         $enc  = /powershell(\.exe)?[^\r\n]{0,80}\s-(e|en|enc|encodedcommand)\s+[A-Za-z0-9+\/=]{20,}/ nocase ascii wide
         $enc2 = "-encodedcommand" nocase wide ascii
-        $dl1  = "downloadstring"  nocase wide ascii
-        $dl2  = "downloadfile"    nocase wide ascii
-        $dl3  = "invoke-webrequest" nocase wide ascii
-        $iex  = "iex"             nocase wide ascii fullword
-        $b64  = "frombase64string" nocase wide ascii
-        $hid  = "-windowstyle hidden" nocase wide ascii
+        $hid  = /\s-w(in|indowstyle)?\s{1,8}hidden/ nocase wide ascii
+        $get1 = "downloadstring"    nocase wide ascii
+        $get2 = "downloaddata"      nocase wide ascii
+        $get3 = "invoke-webrequest" nocase wide ascii
+        $get4 = "frombase64string"  nocase wide ascii
+        $file = "downloadfile"      nocase wide ascii
+        $iex  = "iex"               nocase wide ascii fullword
+        $run1 = "start-process"     nocase wide ascii
+        $run2 = "invoke-item"       nocase wide ascii
+        $run3 = "shellexecute"      nocase wide ascii
+        $run4 = /;\s{0,4}(start|saps|ii|cmd|&)\s/ nocase wide ascii
+        $prog = /\.(exe|scr|dll|ps1|bat|cmd|vbs|js|hta|msi)['"]/ nocase wide ascii
     condition:
         // 4.4.0-beta.2: "-enc" must be followed by an encoded blob and "iex" must be
         // a word (both appeared in shell documentation); an option alone is not a cradle.
-        $enc or ($ps and (any of ($dl1, $dl2, $dl3, $b64)) and (any of ($iex, $hid, $enc2, $dl1, $dl2)))
+        // CR-52: nor is a download that nothing runs. "powershell" and "DownloadFile" anywhere
+        // in a file were enough before; now it has to be run close by, or be a program that a
+        // PowerShell command line fetches. The first 30 places are looked at, which bounds the
+        // time that a file made for it can cost. "irm ... | iex" is left to the script and web
+        // layers: that is how much ordinary software says it is installed.
+        $enc or ($ps and (
+            (($hid or $enc2) and (any of ($get*) or $file))
+            or for any of ($get*) : (for any i in (1..30) : ($iex in (@[i]-300..@[i]+300)))
+            or for any i in (1..30) : (
+                $run1 in (@file[i]..@file[i]+300) or $run2 in (@file[i]..@file[i]+300)
+                or $run3 in (@file[i]..@file[i]+300) or $run4 in (@file[i]..@file[i]+300)
+                or ($prog in (@file[i]..@file[i]+250) and $ps in (@file[i]-250..@file[i])))))
 }

@@ -63,7 +63,7 @@ def test_vbs_dropper_is_download_plus_execute(tmp_path):
     ("off.ps1", "Set-MpPreference -DisableRealtimeMonitoring $true", "defence_evasion"),
     ("ex.ps1", "Add-MpPreference -ExclusionPath C:\\Users", "defence_evasion"),
     ("stay.bat", 'schtasks /create /tn upd /tr "c:\\x.exe" /sc onlogon', "persistence"),
-    ("run.vbs", 'r = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\upd"', "persistence"),
+    ("run.vbs", 'r = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\upd"\ns.RegWrite r, "a.exe"', "persistence"),
 ])
 def test_behaviour_categories(tmp_path, name, text, category):
     assert category in analyze(tmp_path, name, text).categories

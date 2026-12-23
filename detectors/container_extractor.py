@@ -73,7 +73,7 @@ import zipfile
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import BinaryIO, Dict, Iterator, List, Optional, Union, cast
+from typing import BinaryIO, Dict, FrozenSet, Iterator, List, Optional, Union, cast
 
 from core.tools import trusted_which
 from engine import own_temp
@@ -139,6 +139,15 @@ LURE_EXTENSIONS = frozenset({
     ".pdf", ".doc", ".docx", ".docm", ".xls", ".xlsx", ".xlsm", ".ppt", ".pptx", ".rtf",
     ".txt", ".jpg", ".jpeg", ".png", ".gif", ".csv", ".zip", ".mp3", ".mp4", ".html",
 })
+# CR-41: names that deceive nobody, so a document's extension before them is no lure.
+# A double click does not start a library: Aspose.Pdf.dll, Ionic.Zip.dll.
+_LIBRARIES = frozenset({".dll", ".sys"})
+# Ordinary for a file in a folder, though not in an archive or a message: Windows' own list
+# of recent documents (report.pdf.lnk), a saved link, and what a developer calls the
+# script that makes or holds such a file (page.html.js, export.csv.ps1).
+_NAMED_BY_WINDOWS = frozenset({".lnk", ".url"})
+_DEVELOPER_SCRIPTS = frozenset({".js", ".jar", ".ps1", ".psm1", ".bat", ".cmd", ".sh", ".command"})
+_DEVELOPER_FILES = frozenset({".txt", ".html", ".csv", ".zip"})
 _EXEC_MAGIC = ((b"MZ", "pe"), (b"\x7fELF", "elf"), (b"\x4c\x00\x00\x00\x01\x14\x02\x00", "lnk"),
                (b"\xcf\xfa\xed\xfe", "macho"), (b"\xce\xfa\xed\xfe", "macho"))
 RTLO = "\u202e"   # right-to-left override (escaped: never put the raw character in source)
@@ -358,6 +367,21 @@ def windows_name(name: str) -> str:
     """M24: the name Windows saves. Its file API drops trailing dots and spaces,
     so "invoice.pdf.exe." lands on disk as "invoice.pdf.exe"."""
     return name.rstrip(". ")
+
+
+def double_extension(name: str, runs: FrozenSet[str] = EXECUTABLE_EXTENSIONS,
+                     loose: bool = False) -> bool:
+    """"invoice.pdf.exe": a document's name on something that `runs` when it is opened.
+    Windows hides the last extension. `loose`: a file in a folder, not a member or an
+    attachment."""
+    clean = windows_name(name.replace(RTLO, ""))
+    suffixes = [s.strip().lower() for s in PurePosixPath(clean).suffixes]
+    if len(suffixes) < 2 or suffixes[-2] not in LURE_EXTENSIONS:
+        return False
+    if loose and (suffixes[-1] in _NAMED_BY_WINDOWS or (
+            suffixes[-1] in _DEVELOPER_SCRIPTS and suffixes[-2] in _DEVELOPER_FILES)):
+        return False
+    return suffixes[-1] in runs and suffixes[-1] not in _LIBRARIES
 
 
 def not_a_device(name: str) -> str:
@@ -1443,7 +1467,7 @@ class ContainerExtractor:
         if suffixes and suffixes[-1] in EXECUTABLE_EXTENSIONS:
             member.executable = True
             res.executable_members.append(shown)
-            if len(suffixes) >= 2 and suffixes[-2] in LURE_EXTENSIONS:
+            if double_extension(base):
                 res.double_extension_members.append(shown)
 
     @staticmethod

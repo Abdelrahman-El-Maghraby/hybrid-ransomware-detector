@@ -77,6 +77,11 @@ def _members(members: Any, limit: int = 30) -> List[str]:
     return out + ([f"and {len(members) - limit} more"] if len(members) > limit else [])
 
 
+def _marked(members: Any) -> bool:
+    """A file inside has points, so the file that holds it has them, too."""
+    return any(result_risk(m) > 0 for m in members or [])
+
+
 def _local_db(d: Data) -> Answer:
     hit = bool(d.get("is_malicious"))
     return hit, "Its fingerprint is on the list." if hit else "Its fingerprint is not on the list.", []
@@ -115,7 +120,7 @@ def _yara(d: Data) -> Answer:
 
 def _integrity(d: Data) -> Answer:
     found = any(d.get(k) for k in ("disguised_executable", "encrypted_likely", "format_mismatch",
-                                   "appended_payload", "rtlo_name"))
+                                   "appended_payload", "rtlo_name", "double_extension"))
     return found, d.get("detail") or "", [
         *map(str, d.get("notes") or []),
         f"Format {d.get('detected_format', '?')}, entropy "
@@ -149,11 +154,19 @@ def _script(d: Data) -> Answer:
         d.get("detail") or "", _listed("Addresses", d.get("urls"), 5)
 
 
+def _shortcut(d: Data) -> Answer:
+    signs = [text for texts in (d.get("signs") or {}).values() for text in texts]
+    target = d.get("target")
+    return bool(signs), f"It starts {target}." if target else "It names no file or program.", [
+        *signs, *_listed("It also names", d.get("other_targets")),
+        *([f"What it passes on: {d['arguments'][:300]}"] if d.get("arguments") else [])]
+
+
 def _mail(d: Data) -> Answer:
     auth = d.get("auth") or {}
     found = bool(auth.get("failures") or any(d.get(k) for k in (
         "display_name_spoof", "reply_to_mismatch", "deceptive_links", "executable_attachments",
-        "double_extension_attachments", "rtlo_attachments")))
+        "double_extension_attachments", "rtlo_attachments")) or _marked(d.get("attachment_results")))
     evidence = [f"Subject: {d['subject']}"] if d.get("subject") else []
     evidence += [f"Misleading link: {link}" for link in (d.get("deceptive_links") or [])[:4]]
     evidence += _members(d.get("attachment_results"))
@@ -188,7 +201,8 @@ def _qr(d: Data) -> Answer:
 
 def _archive(d: Data) -> Answer:
     found = any(d.get(k) for k in ("zip_bomb", "zip_slip", "executable_members", "rtlo_members",
-                                   "double_extension_members", "encrypted_unreadable"))
+                                   "double_extension_members", "encrypted_unreadable")) \
+        or _marked(d.get("member_results"))
     evidence = _members(d.get("member_results"))
     if d.get("not_scanned_budget"):
         evidence.append(f"{d['not_scanned_budget']} more were listed but not checked: an archive "
@@ -197,15 +211,18 @@ def _archive(d: Data) -> Answer:
 
 
 def _web(d: Data) -> Answer:
-    return any(d.get(k) for k in ("smuggling", "payloads", "svg_active", "credential_form")), \
+    return any(d.get(k) for k in ("smuggling", "payloads", "svg_active", "credential_form")) \
+        or _marked(d.get("payload_results")), \
         d.get("detail") or "", [f"Sends the visitor to {url}" for url in (d.get("redirects") or [])[:4]] \
         + _members(d.get("payload_results"), 5)
 
 
 def _embedded(d: Data) -> Answer:
     return any(d.get(k) for k in ("risky_members", "findings", "chm_shortcut", "msi_script_actions",
-                                  "xll_addin", "encrypted")), \
-        d.get("detail") or "", _members(d.get("member_results"), 5)
+                                  "xll_addin", "encrypted")) or _marked(d.get("member_results")), \
+        d.get("detail") or "", [
+            *_listed("Starts", d.get("commands")), *_listed("Loads", d.get("remote_objects")),
+            *_members(d.get("member_results"), 5)]
 
 
 def _emulation(d: Data) -> Answer:
@@ -246,7 +263,8 @@ READERS: Dict[str, Tuple[str, Callable[[Data], Answer]]] = {
     "local-db": ("local_database", _local_db), "fuzzy": ("fuzzy_hash", _fuzzy),
     "macro": ("macro_analysis", _macro), "yara": ("yara", _yara),
     "integrity": ("file_integrity", _integrity), "elf": ("elf_analysis", _elf),
-    "pe": ("pe_analysis", _pe), "script": ("script_analysis", _script), "mail": ("mail", _mail),
+    "pe": ("pe_analysis", _pe), "script": ("script_analysis", _script),
+    "shortcut": ("shortcut", _shortcut), "mail": ("mail", _mail),
     "prompt-guard": ("prompt_guard", _guard), "relationships": ("relationships", _relationships),
     "qr": ("qr_codes", _qr), "archive": ("archive", _archive), "web": ("web", _web),
     "embedded": ("embedded", _embedded), "emulation": ("emulation", _emulation),

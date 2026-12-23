@@ -88,17 +88,17 @@ def _row_of(scanner: Any, label: str, path: Path) -> Dict[str, Any]:
 
 def scan_folders(malicious: Sequence[Path], benign: Sequence[Path],
                  on_row: Optional[Callable[[Dict[str, Any]], None]] = None) -> List[Dict]:
-    """Scan every supported file; `on_row` gets each row as soon as its scan ends."""
+    """Scan the files tools/evaluate.py measures; `on_row` gets each row as soon as its
+    scan ends."""
+    from engine.config import SUPPORTED_EXTENSIONS
+    from engine.file_types import is_chosen
     scanner = _scanner()
-    supported = tuple(e.lower() for e in scanner.file_extensions) + (
-        ".exe", ".dll", ".scr", ".elf", ".bin")
+    supported = tuple(SUPPORTED_EXTENSIONS)
     rows: List[Dict[str, Any]] = []
     for label, roots in (("malicious", malicious), ("benign", benign)):
         for root in roots:
             for p in sorted(Path(root).expanduser().rglob("*")):
-                if not p.is_file() or p.is_symlink():
-                    continue
-                if p.suffix.lower() not in supported and p.suffix:
+                if not p.is_file() or p.is_symlink() or not is_chosen(str(p), supported):
                     continue
                 rows.append(_row_of(scanner, label, p))
                 if on_row:

@@ -15,9 +15,11 @@ HOW
 * When the guard starts, it takes a **baseline**: every regular file in the
   protected folders, newest first, until the size budget is used. Files that
   already look encrypted are skipped.
-* While it runs, every finished write that does **not** look encrypted is
-  copied again (the newest good version). Encrypted-looking writes are never
-  stored, so the copy that survives an attack is the last good one.
+* While it runs, every changed file that does **not** look encrypted is copied
+  again (the newest good version), once it has not changed for SETTLE_SECONDS: a
+  file that is being encrypted looks harmless for a moment. Encrypted-looking and
+  emptied files are never stored, so the copy that survives an attack is the last
+  good one.
 * Copies are content-addressed (SHA-256), zlib-compressed blobs in a private
   folder (0700), described in a SQLite index. Identical content is stored once.
 * Bounds: RECOVERY_MAX_MB in total, RECOVERY_MAX_FILE_MB per file,
@@ -31,9 +33,9 @@ LIMITS
 ------
 This is a copy on the same machine, not a backup. Ransomware that runs as the
 same user can delete or encrypt the store too, unless the guard runs as another
-user (fanotify mode runs as root, and the store is then root-owned). A file
-changed and encrypted between two polls of the best-effort source keeps only
-its baseline copy. Files larger than RECOVERY_MAX_FILE_MB are not kept.
+user (fanotify mode runs as root, and the store is then root-owned). A version
+that was encrypted before it could settle is not kept; the one before it is.
+Files larger than RECOVERY_MAX_FILE_MB are not kept.
 """
 
 from __future__ import annotations
@@ -41,7 +43,6 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
-import queue
 import sqlite3
 import stat
 import threading
@@ -51,6 +52,8 @@ from dataclasses import dataclass
 from pathlib import Path, PurePath
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Set, Tuple
 
+from engine.fsutil import open_shared
+
 logger = logging.getLogger("RansomwareScanner.recovery")
 
 # Documented config defaults of this new feature (engine/config.py).
@@ -58,6 +61,8 @@ DEFAULT_MAX_MB = 1024
 DEFAULT_MAX_FILE_MB = 32
 DEFAULT_VERSIONS = 3
 QUEUE_SIZE = 2048                  # pending copies; more are dropped and counted
+SETTLE_SECONDS = 1.0               # a file is copied when it has not changed for this long
+LONGEST_WAIT = 30.0                # or this often, when it never rests (a log)
 BLOB_MAGIC = b"AEGISREC1\n"        # so a blob is never mistaken for ciphertext
 
 
@@ -73,7 +78,7 @@ def _read_regular(path: str, limit: int, head: int = 0) -> Optional[bytes]:
     """Whole content of a regular file no larger than `limit` (or only its first
     `head` bytes), else None. Opened without following it into a FIFO or a device."""
     try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+        fd = open_shared(path)
     except OSError:
         return None
     try:
@@ -205,14 +210,21 @@ class RecoveryStore:
     def save_bytes(self, path: str, data: bytes, mtime: float = 0.0, pid: int = 0,
                    evict: bool = True) -> Optional[str]:
         """Store `data` as the newest version of `path`, written by `pid` (0: the
-        baseline). Returns the SHA-256, or None when it is not stored (too large,
-        encrypted-looking, or, with evict=False, over the budget)."""
+        baseline, or a writer that is not known). Returns the SHA-256, or None when
+        it is not stored (empty, too large, encrypted-looking, or, with
+        evict=False, over the budget)."""
+        if not data:                        # emptied, perhaps to be overwritten
+            return None
         if len(data) > self.max_file_bytes:
             self.skipped_large += 1
             return None
-        if _looks_encrypted(data) or self._newly_random_since_last_copy(path, data):
+        doubtful = _has_random_block(data)
+        version = self.latest(path) if doubtful else None
+        if _looks_encrypted(data) or (version and self._newly_random_since(version, data)):
             self.skipped_encrypted += 1
             return None
+        if doubtful and version is None:    # a file encrypted in part, under a new name?
+            evict = False                   # it is worth no other copy
         sha = hashlib.sha256(data).hexdigest()
         path = os.path.abspath(path)
         with self._lock:
@@ -238,16 +250,11 @@ class RecoveryStore:
             self._db.commit()
         return sha
 
-    def _newly_random_since_last_copy(self, path: str, data: bytes) -> bool:
+    def _newly_random_since(self, version: StoredVersion, data: bytes) -> bool:
         """The start of `data` turned random since the newest stored copy: a file
         encrypted in part, or a writer stopped after its first piece. Not kept,
         whoever wrote it: when the event source could not name the writer (pid
         0), forget_writer cannot drop the copy later."""
-        if not _has_random_block(data):
-            return False
-        version = self.latest(path)
-        if version is None:
-            return False
         try:
             before = self.read(version)
         except (OSError, ValueError, zlib.error):
@@ -479,19 +486,23 @@ def _unique(target: Path) -> Path:
 class Recorder:
     """Copies good writes in the background, so the guard never waits on disk.
 
-    The guard hands every finished write to `offer()`; a worker thread reads the
-    file and stores it unless it now looks encrypted. The queue is bounded: under
-    a flood the extra writes are dropped (and counted), never the guard."""
+    The guard hands every changed file to `offer()`; a worker thread copies it
+    once it has settled, unless it now looks encrypted. The queue is bounded:
+    under a flood the extra files are dropped (and counted), never the guard."""
 
     def __init__(self, store: RecoveryStore):
         self.store = store
         self.dropped = 0
         self.stopped_writers: Set[int] = set()
-        self._q: queue.Queue[Optional[Tuple[str, int]]] = queue.Queue(QUEUE_SIZE)
+        # path -> (first offered, when to copy it, its last known writer)
+        self._queue: Dict[str, Tuple[float, float, int]] = {}
+        self._changed = threading.Condition()
+        self._busy = self._hurry = self._ending = False
         self._thread: Optional[threading.Thread] = None
 
     def start(self) -> None:
         if self._thread is None:
+            self._ending = False
             self._thread = threading.Thread(target=self._run, name="aegis-recovery",
                                             daemon=True)
             self._thread.start()
@@ -499,10 +510,16 @@ class Recorder:
     def offer(self, path: str, encrypted: Optional[bool], pid: int = 0) -> None:
         if encrypted or pid in self.stopped_writers:
             return
-        try:
-            self._q.put_nowait((path, pid))
-        except queue.Full:
-            self.dropped += 1
+        now = time.monotonic()
+        with self._changed:
+            if path not in self._queue and len(self._queue) >= QUEUE_SIZE:
+                self.dropped += 1
+                return
+            if not self._queue:                 # else the worker waits for an earlier one
+                self._changed.notify_all()
+            first, _due, writer = self._queue.get(path, (now, 0.0, 0))
+            self._queue[path] = (first, min(now + SETTLE_SECONDS, first + LONGEST_WAIT),
+                                 pid or writer)
 
     def forget(self, pids: Iterable[int]) -> int:
         """The guard stopped these processes: keep nothing they wrote."""
@@ -510,33 +527,54 @@ class Recorder:
         return self.store.forget_writer(self.stopped_writers)
 
     def drain(self, timeout: float = 5.0) -> None:
-        """Wait until every offered path was handled (tests, shutdown)."""
-        end = time.monotonic() + timeout
-        while self._q.unfinished_tasks and time.monotonic() < end:
-            time.sleep(0.01)
+        """Copy every offered file now, settled or not (tests, shutdown)."""
+        with self._changed:
+            self._hurry = True
+            self._changed.notify_all()
+            self._changed.wait_for(lambda: not self._queue and not self._busy, timeout)
+            self._hurry = False
 
     def stop(self) -> None:
         if self._thread is not None:
-            self._q.put(None)
+            with self._changed:
+                self._ending = True
+                self._changed.notify_all()
             self._thread.join(timeout=5)
             self._thread = None
+            with self._changed:
+                self._queue.clear()             # no time left for these
+
+    def _next(self) -> Optional[Tuple[str, int]]:
+        """The next file to copy, when it is time for it; None when the recorder ends."""
+        with self._changed:
+            self._busy = False
+            self._changed.notify_all()               # for drain()
+            while True:
+                path = min(self._queue, key=lambda p: self._queue[p][1], default=None)
+                if path is None:
+                    if self._ending:
+                        return None
+                    self._changed.wait()
+                    continue
+                rest = self._queue[path][1] - time.monotonic()
+                if rest <= 0 or self._hurry or self._ending:
+                    self._busy = True
+                    return path, self._queue.pop(path)[2]
+                self._changed.wait(rest)
 
     def _run(self) -> None:
         while True:
-            item = self._q.get()
+            item = self._next()
+            if item is None:
+                return
+            path, pid = item
             try:
-                if item is None:
-                    return
-                path, pid = item
-                if pid in self.stopped_writers:
-                    continue
-                self.store.save_file(path, pid)
-                if pid in self.stopped_writers:          # stopped while we copied
-                    self.store.forget_writer([pid])
+                if pid not in self.stopped_writers:
+                    self.store.save_file(path, pid)
+                    if pid in self.stopped_writers:          # stopped while we copied
+                        self.store.forget_writer([pid])
             except Exception:
                 logger.exception("Recovery copy failed")
-            finally:
-                self._q.task_done()
 
 
 # ------------------------------------------------------------------ wiring

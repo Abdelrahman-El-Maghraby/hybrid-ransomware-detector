@@ -51,8 +51,9 @@ MAX_REASONS = 100
 ARCHIVE_FORMATS = frozenset({"zip", "7z", "rar"})
 UNSUPPORTED_FORMATS = frozenset({"unknown", "macho", "gzip", "bzip2", "xz", "zstd", "zlib",
                                  "cab", "lnk", "appledouble"})
-# content no Office parser can read: the macro parser's failure on it is not a gap
-_NOT_DOCUMENT = frozenset({"unknown", "pe", "elf", "macho"})
+# content that cannot hold a macro: no Office parser can read it, or (an RTF text, often
+# named .doc) the format has none. The macro parser's failure on it is not a gap
+_NO_MACROS = frozenset({"unknown", "pe", "elf", "macho", "rtf"})
 _OOXML = frozenset({".docx", ".docm", ".dotx", ".dotm", ".xlsx", ".xlsm", ".xltx", ".xltm",
                     ".xlam", ".pptx", ".pptm", ".potx", ".potm", ".ppsx", ".ppsm", ".ppam"})
 # result key of each external / opt-in layer, for failures reported as data
@@ -62,7 +63,7 @@ _CONTAINER_RESULTS = ("archive", "mail", "web", "embedded")
 # core layers that report "could not analyse" as data (an `error` field)
 _ANALYSIS_RESULTS = (("yara", "yara"), ("macro", "macro_analysis"),
                      ("relationships", "relationships"), ("qr", "qr_codes"),
-                     ("script", "script_analysis"))
+                     ("script", "script_analysis"), ("shortcut", "shortcut"))
 
 Reason = Dict[str, str]
 
@@ -118,11 +119,11 @@ def _layer_gaps(scanner: RansomwareScanner, ctx: ScanContext, out: List[Reason])
         if st["state"] == DOWN and test is not None and test(scanner, ctx):
             out.append(reason(PARTIAL, ctx.display, name, f"layer unavailable ({st['detail']})"))
     integrity = sr.get("file_integrity") or {}
-    not_a_document = (bool(integrity.get("encrypted_likely"))
-                      or str(integrity.get("detected_format") or "") in _NOT_DOCUMENT)
+    no_macros = (bool(integrity.get("encrypted_likely"))
+                 or str(integrity.get("detected_format") or "") in _NO_MACROS)
     for layer, key in _ANALYSIS_RESULTS:
         entry = sr.get(key)
-        if layer == "macro" and not_a_document:
+        if layer == "macro" and no_macros:
             # CR-7: ciphertext or a program behind an Office name: no Office parser
             # can open it (nor Office), and it is analysed as what it is
             entry = None
@@ -312,7 +313,9 @@ def _format_gaps(ctx: ScanContext, out: List[Reason]) -> None:
     encrypted = bool((sr.get("file_integrity") or {}).get("encrypted_likely"))
     # a `._name` AppleDouble file of Finder metadata: the integrity layer read it whole
     metadata = bool((sr.get("file_integrity") or {}).get("apple_metadata"))
-    if fmt in UNSUPPORTED_FORMATS and not opened and not encrypted and not metadata:
+    # CR-54: a shortcut has its own check; without a whole header it could not run
+    shortcut = fmt == "lnk" and isinstance(sr.get("shortcut"), dict)
+    if fmt in UNSUPPORTED_FORMATS and not opened and not encrypted and not metadata and not shortcut:
         # CR-7: content judged encrypted is ciphertext; no format analysis applies
         out.append(reason(UNSUPPORTED, ctx.display, "integrity",
                           f"no type-specific analysis for {fmt} content; only the generic "

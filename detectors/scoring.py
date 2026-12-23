@@ -65,6 +65,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple, Union
 
 from .registry import REGISTRY
+from .script_markers import BRINGS, HIDDEN, drops
 from .signals import PeSignal, PluginSignal, Signals, WorstMember, as_signals
 
 # ---- Category weight ceilings ---------------------------------------------
@@ -349,13 +350,18 @@ def _prompt_guard(m: ScoringMatrix, s: Signals) -> List[Contribution]:
 
 
 def _file_name(m: ScoringMatrix, s: Signals) -> List[Contribution]:
-    """M30: the scanned file's own name, scored as an archive member's is."""
+    """M30, CR-41: the scanned file's own name, scored as an archive member's is."""
     i = s.integrity
-    if i is None or not i.rtlo_name:
-        return []
-    return [C("file_rtlo_spoof", "technical", m.W_FILE_RTLO,
-              "Right-to-left override in the file name (the shown extension is "
-              f"reversed): {i.rtlo_name}.")]
+    out: List[Contribution] = []
+    if i is not None and i.rtlo_name:
+        out.append(C("file_rtlo_spoof", "technical", m.W_FILE_RTLO,
+                     "Right-to-left override in the file name (the shown extension is "
+                     f"reversed): {i.rtlo_name}."))
+    if i is not None and i.double_extension:
+        out.append(C("file_double_extension", "technical", m.W_FILE_DOUBLE_EXT,
+                     "A document's name on a file that runs (Windows hides the last "
+                     f"extension): {i.double_extension}."))
+    return out
 
 
 def _appended_payload(m: ScoringMatrix, s: Signals) -> List[Contribution]:
@@ -627,8 +633,8 @@ def _script(m: ScoringMatrix, s: Signals) -> List[Contribution]:
         return []
     out: List[Contribution] = []
     cats = dict(sc.categories or {})
-    if "download" in cats and "execute" in cats:      # the combination is the dropper
-        cats["dropper"] = cats.pop("download") + cats.pop("execute")
+    if drops(cats):                                   # the combination is the dropper
+        cats["dropper"] = [label for part in (*BRINGS, "execute") for label in cats.pop(part, [])]
     names = sorted((c for c in cats if c in m.W_SCRIPT_BEHAVIOUR),
                    key=lambda c: -m.W_SCRIPT_BEHAVIOUR[c])
     if names:
@@ -640,10 +646,20 @@ def _script(m: ScoringMatrix, s: Signals) -> List[Contribution]:
         out.append(C("script_encoded", "technical", m.W_SCRIPT_ENCODED,
                      "Script is encoded with the Windows Script Encoder (source hidden)."))
     obf = [o for o in (sc.obfuscation or []) if not o.startswith("Script Encoder")]
-    if len(obf) >= 2:
+    if len(obf) >= 2 or HIDDEN in obf:
         out.append(C("script_obfuscation", "technical", m.W_SCRIPT_OBFUSCATION,
                      "Obfuscated script: " + ", ".join(obf[:4]) + "."))
     return out
+
+
+def _shortcut(m: ScoringMatrix, s: Signals) -> List[Contribution]:
+    signs = s.shortcut.signs if s.shortcut else {}
+    found = sorted((one for one in signs if one in m.W_SHORTCUT), key=lambda one: -m.W_SHORTCUT[one])
+    if not found:
+        return []
+    points = m.W_SHORTCUT[found[0]] + (len(found) - 1) * m.W_SHORTCUT_EXTRA
+    return [C("shortcut_trick", "technical", points,
+              "Shortcut: " + "; ".join(signs[one][0] for one in found[:3]) + ".")]
 
 
 def _embedded(m: ScoringMatrix, s: Signals) -> List[Contribution]:
@@ -666,6 +682,26 @@ def _embedded(m: ScoringMatrix, s: Signals) -> List[Contribution]:
         out.append(C("xll_addin", "technical", m.W_XLL_ADDIN,
                      "Excel add-in DLL (xlAutoOpen): Excel runs its code when the file is "
                      "opened."))
+    if e.exploit_objects:
+        out.append(C("document_exploit_object", "technical", m.W_DOCUMENT_EXPLOIT,
+                     "The document holds an object made to attack Office: "
+                     + "; ".join(e.exploit_objects[:2]) + "."))
+    if e.commands:
+        out.append(C("document_command", "technical", m.W_DOCUMENT_COMMAND,
+                     "The document starts a program or a command: " + "; ".join(e.commands[:2]) + "."))
+    if e.remote_objects:
+        out.append(C("document_remote_object", "technical", m.W_DOCUMENT_REMOTE,
+                     "The document loads something from a server when it is opened: "
+                     + ", ".join(e.remote_objects[:2]) + "."))
+    if e.opens_file:
+        out.append(C("document_opens_file", "technical", m.W_DOCUMENT_OPENS_FILE,
+                     "A script in the document saves an attached file and opens it."))
+    if e.programs:
+        out.append(C("document_program", "technical", m.W_DOCUMENT_PROGRAM,
+                     "The document carries a program: " + ", ".join(e.programs[:3]) + "."))
+    elif e.scripts:
+        out.append(C("document_script", "technical", m.W_DOCUMENT_SCRIPT,
+                     "The document carries a script or link: " + ", ".join(e.scripts[:3]) + "."))
     if e.encrypted_unopened:
         out.append(C("office_encrypted_unopened", "technical", m.W_OFFICE_ENCRYPTED,
                      "Password-protected document: its content could not be checked."))
@@ -779,7 +815,7 @@ def _plugins(m: ScoringMatrix, s: Signals) -> List[Contribution]:
 SCORERS: Tuple[Scorer, ...] = (
     _local_db, _yara, _fuzzy, _macro,
     _integrity, _file_name, _prompt_guard, _appended_payload, _relationships, _archive,
-    _mail, _web, _elf, _qr, _pe, _script, _embedded, _scan_failed,
+    _mail, _web, _elf, _qr, _pe, _script, _shortcut, _embedded, _scan_failed,
     _ml, _emulation, _sandbox, _virustotal, _llm, _plugins,
 )
 

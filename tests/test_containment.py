@@ -202,8 +202,51 @@ def test_candidate_files_are_bounded(tmp_path, monkeypatch):
     for i in range(6):
         (tmp_path / f"f{i}").write_text("x")
     (tmp_path / "sub").mkdir()
-    files = C._candidate_files([str(tmp_path), str(tmp_path / "missing")], [str(tmp_path / "f5")])
-    assert len(files) <= 4 and str(tmp_path / "f5") in files
+    given, following, others = C._candidate_files([str(tmp_path), str(tmp_path / "missing")],
+                                                  [str(tmp_path / "f5")])
+    # three entries are read, in the order of the system: "f5" and "sub" may be two of them
+    assert given == [str(tmp_path / "f5")] and 1 <= len(following + others) <= 3
+    assert str(tmp_path / "sub") not in following + others
+
+
+def test_a_look_goes_on_after_the_last_changed_file(tmp_path, monkeypatch):
+    """An encryptor goes through a folder in the order of the names, and a look is short: the file
+    it has open now is one of the next ones, not one of the first (CR-49)."""
+    roots = [str(tmp_path / "1"), str(tmp_path / "2")]
+    for root in roots:
+        os.mkdir(root)
+        for name in ("a", "B", "c", "D", "e"):
+            Path(root, name).write_text("x")
+
+    def asked(*files, folders=1):
+        """(the given files, those next in line, the others), such as "1a 1B"."""
+        return tuple(" ".join(os.path.relpath(p, tmp_path).replace(os.sep, "") for p in part)
+                     for part in C._candidate_files(
+                         [os.path.normcase(root) for root in roots[:folders]],
+                         [os.path.join(tmp_path, f[0], f[1:]) for f in files]))
+
+    monkeypatch.setattr(C, "FOLLOWING_FILES", 2)
+    assert asked("1a", "1B") == ("1a 1B", "1c 1D", "1e")
+    assert asked("1e", "1c") == ("1e 1c", "1D", "1a 1B")         # then from the top
+    assert asked("1b2") == ("", "1c 1D", "1e 1a 1B")             # gone, or renamed since
+    assert asked() == ("", "", "1a 1B 1c 1D 1e")                 # nothing changed here
+    assert asked("1c", folders=2) == ("1c", "1D", "1e 1a 1B 2a 2B 2c 2D 2e")
+    assert asked("1a", "2c", folders=2) == ("1a 2c", "1B 2D", "1c 1D 1e 2e 2a 2B")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX links")
+def test_a_folder_reached_through_a_link_is_looked_at_too(tmp_path, monkeypatch):
+    """/proc and lsof name files by their real path. A protected folder that is a link, as /tmp is
+    on a Mac, matched nothing, and nobody was ever found there (CR-50)."""
+    real, link = tmp_path / "real", tmp_path / "link"
+    real.mkdir()
+    link.symlink_to(real)
+    asked = []
+    monkeypatch.setattr(C, "_linux_holders", lambda roots: asked.append(roots) or [])
+    monkeypatch.setattr(C, "_lsof_holders", lambda roots, runner: asked.append(roots) or [])
+    for system in ("Linux", "Darwin"):
+        assert C.find_holders([str(link)], system=system) == []
+    assert asked == [[os.path.realpath(real)]] * 2
 
 
 # ------------------------------------------------------------- contain()
@@ -297,13 +340,20 @@ def test_real_writer_is_suspended_and_reader_left_alone(tmp_path):
             p.stdout.close()
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Restart Manager")
+@pytest.mark.skipif(sys.platform != "win32", reason="core/open_files.py")
 def test_real_windows_holder_is_found_and_terminated(tmp_path):
     docs = tmp_path / "Documents"
     docs.mkdir()
     writer = _child(docs / "x.docx", "w")
     try:
-        assert writer.pid in [h.pid for h in C.find_holders([str(docs)])]
+        (holder,) = [h for h in C.find_holders([str(docs)]) if h.pid == writer.pid]
+        (path,) = holder.files
+        assert os.path.normcase(path) == os.path.normcase(docs / "x.docx")
+        assert holder.seen[path].pid == writer.pid and holder.seen[path].same
+        # the program file, which the protected list names; not a title such as "Python"
+        assert holder.name.lower().startswith("python") and holder.name.lower().endswith(".exe")
+        assert os.path.isfile(holder.exe) and not holder.critical
+        assert holder.started == C.process_start(writer.pid)
         res = contain([str(docs)])
         assert writer.pid in res.pids, res
         assert C.resume(writer.pid) == ""
@@ -660,18 +710,6 @@ def test_holders_carry_their_start_time(tmp_path, monkeypatch):
     monkeypatch.setattr(C, "_lsof_holders", lambda roots, runner: [Holder(9, "x")])
     monkeypatch.setattr(C, "process_start", lambda pid, system="", runner=None: "when")
     assert C.find_holders(["/d"], system="Darwin")[0].started == "when"
-
-
-def test_restart_manager_structures_match_the_windows_layout():
-    """RM_UNIQUE_PROCESS is a DWORD and a FILETIME (two DWORDs): 12 bytes, so the
-    application name starts at byte 12. A c_uint64 start time made it 16, read the
-    start time from the wrong place (every real holder looked reused, CR-36) and cut
-    the first two characters of every name ("python.exe" read "thon.exe")."""
-    assert C.ctypes.sizeof(C._RmUniqueProcess) == 12
-    assert C._RmProcessInfo.strAppName.offset == 12
-    p = C._RmUniqueProcess()
-    p.ProcessStartTime.low, p.ProcessStartTime.high = 5, 1
-    assert C._filetime(p.ProcessStartTime) == (1 << 32) | 5
 
 
 # ------------------------------------------- protected names are checked by location

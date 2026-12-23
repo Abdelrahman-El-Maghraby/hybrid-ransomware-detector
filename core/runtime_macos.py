@@ -19,9 +19,13 @@ the kernel directly, through libproc, *who* is writing:
    write counter grew are looked at more closely: their open files
    (proc_pidinfo PROC_PIDLISTFDS, proc_pidfdinfo PROC_PIDFDVNODEPATHINFO) and
    their working folder (PROC_PIDVNODEPATHINFO).
-3. A changed file is attributed to the process seen holding it open for
-   writing; failing that, to the one process that was writing at the time and
-   had a file, folder handle or its working folder in that file's folder.
+3. A changed file is the work of the process that had it open for writing and
+   has let go of it. An editor keeps its document open: that alone shows
+   nothing (CR-50). Failing that, it is the work of the one process that works
+   in the file's folder (a folder handle, or its working folder) and wrote at
+   least as much as was changed there.
+4. runtime_sources.WatchdogSource names a process once two files are shown to
+   be its work, and then gives it every change that still waits for a writer.
 
 What it still cannot do (stated in docs/RUNTIME_PROTECTION.md): it observes
 only (no blocking), it can miss a writer that is never sampled while it has
@@ -37,16 +41,31 @@ import ctypes
 import ctypes.util
 import logging
 import os
+import random
 import sys
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Callable,
+    Deque,
+    Dict,
+    Hashable,
+    List,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+)
 
 if TYPE_CHECKING:
     from core.containment import Holder
 
-from core.runtime_sources import WatchdogSource
+from core.open_files import least_written, state
+from core.runtime_sources import LOOK_SECONDS, WatchdogSource
 
 logger = logging.getLogger("RansomwareScanner.runtime")
 
@@ -70,6 +89,7 @@ LOGICAL_WRITES_OFFSET = 16 + 27 * 8                            # ri_logical_writ
 # Sampling (documented defaults; new layer, no existing threshold changed)
 IDLE_INTERVAL = 1.0       # baseline of write counters while nothing changes
 HOT_INTERVAL = 0.05       # while files change under the protected folders
+FAST_INTERVAL = 0.01      # while several encrypted-looking files wait for their writer
 HOT_SECONDS = 3.0         # how long after the last change sampling stays fast
 MEMORY_SECONDS = 5.0      # how long a sighting still explains a change
 MAX_CPU_SHARE = 0.25      # a slow sample stretches the interval to stay under this
@@ -169,9 +189,9 @@ def libproc_or_none() -> Optional[Libproc]:
 
 @dataclass
 class Sighting:
+    """A process had a file open for writing."""
     when: float
     pid: int
-    writing: bool
 
 
 @dataclass
@@ -180,7 +200,10 @@ class _Proc:
     exe: str = ""
     writes: Optional[int] = None
     grew_at: float = -1e9
-    folders: Dict[str, float] = field(default_factory=dict)   # folder -> last seen
+    grown: Deque[Tuple[float, int]] = field(default_factory=deque)   # (when, bytes written)
+    open: Dict[Hashable, str] = field(default_factory=dict)   # open now: file -> its folder
+    left: Dict[str, float] = field(default_factory=dict)      # folder of a file it let go
+    folders: Dict[str, float] = field(default_factory=dict)   # folder it works in -> last seen
 
 
 class WriterSampler:
@@ -191,7 +214,7 @@ class WriterSampler:
         self.roots = [_norm(r) for r in roots]
         self.clock = clock
         self.procs: Dict[int, _Proc] = {}
-        self.files: Dict[str, Sighting] = {}          # file -> last write-open sighting
+        self.files: Dict[Hashable, Sighting] = {}     # file -> last write-open sighting
         self.own = os.getpid()
         self.samples = 0
         self.last_cost = 0.0
@@ -217,6 +240,7 @@ class WriterSampler:
                 continue
             if w is not None and p.writes is not None and w > p.writes:
                 p.grew_at = now
+                p.grown.append((now, w - p.writes))
             p.writes = w
             if look and now - p.grew_at <= HOT_SECONDS:
                 self._look(pid, p, now)
@@ -229,45 +253,61 @@ class WriterSampler:
     def _look(self, pid: int, p: _Proc, now: float) -> None:
         if not p.name:
             p.name, p.exe = self.proc.name(pid)
+        opened: Dict[Hashable, str] = {}
+        written = []
         for path, writing in self.proc.files(pid):
             if not self._under(path):
                 continue
-            key = _norm(path)
+            if not writing and os.path.isdir(path):
+                p.folders[_norm(path)] = now             # an open folder handle (readdir)
+                continue
+            key = _file(path)
+            opened[key] = os.path.dirname(_norm(path))
             if writing:
-                self.files[key] = Sighting(now, pid, True)
-                p.folders[os.path.dirname(key)] = now
-            elif os.path.isdir(path):
-                p.folders[key] = now                 # an open folder handle (readdir)
-            else:
-                p.folders[os.path.dirname(key)] = now
+                written.append(key)
+        for key in set(p.open) - set(opened):
+            p.left[p.open[key]] = now
+        p.open = opened                      # before the sightings: writers() compares them
+        for key in written:
+            self.files[key] = Sighting(now, pid)
         cwd = self.proc.cwd(pid)
         if cwd and self._under(cwd):
             p.folders[_norm(cwd)] = now
 
     def _forget(self, now: float) -> None:
-        for k in [k for k, s in self.files.items() if now - s.when > MEMORY_SECONDS]:
+        for k in [k for k, s in self.files.items() if now - s.when > LOOK_SECONDS]:
             del self.files[k]
         for p in self.procs.values():
-            for d in [d for d, t in p.folders.items() if now - t > MEMORY_SECONDS]:
-                del p.folders[d]
+            for seen in (p.folders, p.left):
+                for d in [d for d, t in seen.items() if now - t > MEMORY_SECONDS]:
+                    del seen[d]
+            while p.grown and now - p.grown[0][0] > MEMORY_SECONDS:
+                p.grown.popleft()
 
     def writers(self, paths: Sequence[str]) -> Dict[int, List[str]]:
         """pid -> the given paths it is taken to have written."""
         now = self.clock()
+        procs = dict(self.procs)                 # the sampling thread changes it
         out: Dict[int, List[str]] = {}
+        rest: Dict[str, List[str]] = {}          # folder -> files nobody was seen with
         for path in paths:
-            key = _norm(os.path.realpath(path))     # FSEvents and libproc may differ
+            key = _file(path)
             seen = self.files.get(key)
-            if seen and now - seen.when <= MEMORY_SECONDS and seen.pid in self.procs:
+            if seen is None or now - seen.when > LOOK_SECONDS or seen.pid not in procs:
+                rest.setdefault(os.path.dirname(_norm(os.path.realpath(path))), []).append(path)
+            elif key not in procs[seen.pid].open:
                 out.setdefault(seen.pid, []).append(path)
-                continue
-            folder = os.path.dirname(key)
-            here = [pid for pid, p in self.procs.items()
-                    if now - p.grew_at <= MEMORY_SECONDS
-                    and now - p.folders.get(folder, -1e9) <= MEMORY_SECONDS]
-            if len(here) == 1:
-                out.setdefault(here[0], []).append(path)
+        for folder, mine in rest.items():
+            here = [pid for pid, p in procs.items() if now - p.grew_at <= MEMORY_SECONDS
+                    and (folder in p.folders or folder in p.left)]
+            if len(here) == 1 and folder in procs[here[0]].folders \
+                    and self._wrote_enough(procs[here[0]], mine):
+                out.setdefault(here[0], []).extend(mine)
         return out
+
+    @staticmethod
+    def _wrote_enough(p: _Proc, paths: Sequence[str]) -> bool:
+        return sum(size for _when, size in list(p.grown)) >= least_written(map(state, paths))
 
     def identity(self, pid: int) -> Tuple[str, str]:
         p = self.procs.get(pid)
@@ -282,6 +322,12 @@ def _norm(path: str) -> str:
     return os.path.normcase(os.path.abspath(path))
 
 
+def _file(path: str) -> Hashable:
+    """What names a file for the sampler: a renamed file stays the same one."""
+    seen = state(path)                      # FSEvents and libproc may spell a path differently
+    return seen.file if seen else _norm(os.path.realpath(path))
+
+
 class FsEventsSource(WatchdogSource):
     """FSEvents for what changed, libproc samples for who wrote it (macOS)."""
 
@@ -293,7 +339,7 @@ class FsEventsSource(WatchdogSource):
         # sample real paths: FSEvents reports /private/var/... for /var/...
         self.roots = [os.path.realpath(r) for r in self.roots]
         self.sampler = WriterSampler(self._proc, self.roots) if self._proc else None
-        self._hot_until = 0.0
+        self._sample_until = 0.0
         self._wake = threading.Event()
         self._halt = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -303,8 +349,10 @@ class FsEventsSource(WatchdogSource):
 
     def note(self, path: str) -> None:
         super().note(path)
-        self._hot_until = time.monotonic() + HOT_SECONDS
-        self._wake.set()
+        now = time.monotonic()
+        if now >= self._sample_until:
+            self._wake.set()                     # leave the slow pace at once
+        self._sample_until = now + HOT_SECONDS
 
     def _start(self) -> None:
         assert self.sampler is not None
@@ -318,15 +366,22 @@ class FsEventsSource(WatchdogSource):
     def _run(self) -> None:
         assert self.sampler is not None
         while not self._halt.is_set():
-            hot = time.monotonic() < self._hot_until
+            now = time.monotonic()
             try:
-                self.sampler.sample(look=hot)
+                self.sampler.sample(look=now < self._sample_until)
             except Exception:
                 logger.exception("Runtime protection: libproc sample failed")
-            base = HOT_INTERVAL if hot else IDLE_INTERVAL
-            wait = max(base, self.sampler.last_cost / MAX_CPU_SHARE - self.sampler.last_cost)
-            self._wake.wait(wait)
+            self._wake.wait(self._rest(now))
             self._wake.clear()
+
+    def _rest(self, now: float) -> float:
+        """Seconds until the next sample. They vary: a steady beat could always fall into
+        the moment between two files of a writer that has a steady beat too."""
+        assert self.sampler is not None
+        interval = (FAST_INTERVAL if now < self._hot_until       # a writer is looked for
+                    else HOT_INTERVAL if now < self._sample_until else IDLE_INTERVAL)
+        cost = self.sampler.last_cost
+        return max(interval, cost / MAX_CPU_SHARE - cost) * random.uniform(0.5, 1.5)  # nosec B311
 
     def _lookup(self, dirs: Sequence[str], files: Sequence[str]) -> List[Holder]:
         from core.containment import Holder
@@ -335,10 +390,20 @@ class FsEventsSource(WatchdogSource):
         if self._holders is not None:
             return self._holders(dirs, files)
         out = []
-        for pid, mine in self.sampler.writers(files).items():
+        waiting = [change.path for change in self._waiting.values()]
+        for pid, mine in self.sampler.writers(waiting).items():
             name, exe = self.sampler.identity(pid)
             out.append(Holder(pid=pid, name=name, exe=exe, files=list(mine)))
         return out
+
+    def _look(self, now: float) -> None:
+        """The samples have looked already: what they name is that process's work."""
+        for h in self._ask():
+            process = self._process(h)
+            for path in h.files:
+                seen = state(path)
+                if seen is not None:
+                    process.wrote[seen.file] = now
 
     def close(self) -> None:
         self._halt.set()

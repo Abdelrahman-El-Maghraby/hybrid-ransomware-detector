@@ -8,6 +8,7 @@ quarantine + canary flows. Run with an X display (e.g. under xvfb-run):
 import os
 import sys
 import time
+import tkinter
 from collections import Counter
 from pathlib import Path
 
@@ -61,6 +62,20 @@ def _user_settings_untouched():
         f"a GUI test rewrote {real}"
 
 
+def _started():
+    """The app, with its window. Where one process opens window after window, a Windows
+    CI machine now and then cannot read one of Tk's own files ("Can't find a usable
+    init.tcl"), before any code of the app runs: then it is tried again."""
+    for _ in range(2):
+        try:
+            return gui.App()
+        except tkinter.TclError as exc:
+            if "Can't find a usable" not in str(exc):
+                raise
+            time.sleep(1)
+    return gui.App()
+
+
 @pytest.fixture
 def app(tmp_path, monkeypatch):
     downloads = tmp_path / "Downloads"
@@ -85,7 +100,7 @@ def app(tmp_path, monkeypatch):
                 monkeypatch.setattr(module, "ENV_FILE", tmp_path / ".env")
     monkeypatch.setattr(gui.messagebox, "showinfo", lambda *a, **k: None)
     monkeypatch.setattr(gui.messagebox, "showwarning", lambda *a, **k: None)
-    a = gui.App()
+    a = _started()
     yield a
     a.destroy()
 

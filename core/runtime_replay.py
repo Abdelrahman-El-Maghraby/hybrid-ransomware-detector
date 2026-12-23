@@ -54,6 +54,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from core.runtime_guard import (
     BehaviourTracker,
+    EventSource,
     FileEvent,
     RuntimeGuard,
     Verdict,
@@ -357,10 +358,7 @@ def replay(trace: Trace, config: Optional[Mapping[str, Any]] = None) -> ReplayRe
         stopped.append(verdict)
         return {"stopped": [verdict.pid], "skipped": [], "failed": [], "pids": [verdict.pid]}
 
-    class _NoSource:
-        name = "replay"
-
-    guard = RuntimeGuard(_NoSource(), tracker, stopper)   # type: ignore[arg-type]
+    guard = RuntimeGuard(EventSource(), tracker, stopper)
     guard._own = -1                                        # trace pids are never ours
     root = _root()
     trips: List[Trip] = []

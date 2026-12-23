@@ -40,11 +40,21 @@ indicator alone proves the technique.
 | `xlm_macros` | T1059 Command and Scripting Interpreter | Excel 4.0 macro sheets (no sub-technique exists) | main |
 | `xll_addin` | T1137.006 Office Application Startup: Add-ins | Excel add-in code | main |
 | `onenote_embedded_file` | T1204.002, T1566.001 Spearphishing Attachment | Runnable file inside a OneNote page | main |
+| `document_program`, `document_script` | T1204.002, T1566.001, T1027.009 Embedded Payloads | A program or a script packed in an Office, RTF or PDF document | main |
+| `document_exploit_object` | T1203 Exploitation for Client Execution | An Equation Editor object that holds code, a link that starts a script, JavaScript that fills the memory | main |
+| `document_remote_object` | T1187 Forced Authentication, T1105, T1203 | An object, or a PDF action, that loads something from a server without a click | main |
+| `document_command` | T1204.002, T1059, T1559.002 Dynamic Data Exchange | A PDF Launch action, a DDE field or link, or a slide that starts a program or a command | main |
+| `document_opens_file` | T1059.007 JavaScript, T1204.002 | A script in a PDF that saves its attachment and opens it | main |
 | `chm_shortcut_command` | T1218.001 Compiled HTML File | Help file runs a command | main |
 | `msi_script_custom_action` | T1218.007 Msiexec | Installer script custom action | main |
-| `script_behaviour` | T1059.001 PowerShell, .005, .007 JavaScript, T1105 | Scripts that download or run code; also flags T1490 commands | main |
+| `script_behaviour` | T1059.001 PowerShell, .003, .004 Unix Shell, .005, .007 JavaScript, T1105, T1140, T1218 System Binary Proxy Execution, T1027.009 Embedded Payloads | Scripts that download, unpack or run code, or carry a program or shellcode | main |
+| `script_behaviour` | T1490 Inhibit System Recovery | Restore points, backups or snapshots deleted, start-up repair off | main |
+| `script_behaviour` | T1562.001 Disable or Modify Tools, .002, .004, T1548.002 Bypass User Account Control, T1553.001 Gatekeeper Bypass, T1036.003, T1112 | Protection, firewall, logs or the question for permission switched off; a Windows tool copied under another name | main |
+| `script_behaviour` | T1053.005 Scheduled Task, T1547.001, .004, T1546.003, .008, .012, T1197 BITS Jobs | Starts again after a restart, at logon, or on an event | main |
+| `script_behaviour` | T1003.001, .002, .003, T1555.003, T1056.002 GUI Input Capture, T1048 | Copies the passwords that Windows or a browser keeps, asks for one and sends it, sends data to a bare address | main |
+| `shortcut_trick` | T1204.002, T1036 Masquerading, T1036.007 Double File Extension, T1027.009 Embedded Payloads, T1027.012 LNK Icon Smuggling, T1187 Forced Authentication | A Windows shortcut that hides its command, names two targets, carries data, or reaches for a stranger's server for its target, icon or working folder; what the command does is `script_behaviour` | main |
 | `script_encoded` | T1027.010 Command Obfuscation | Encoded scripts (JSE/VBE, base64 blobs) | main |
-| `script_obfuscation`, `js_obfuscation` | T1027.010 | | main |
+| `script_obfuscation`, `js_obfuscation` | T1027.010 | Two signs of obfuscation, or a command that shows only once its pieces are put together | main |
 | `emulated_dropper` | T1105, T1204.002 | Emulation saw download-and-run | main |
 | `emulated_network` | T1105 | Emulation saw a URL being contacted | main |
 | `sandbox_behaviour` | Depends on what ran | Generic sandbox signal | main |
@@ -80,7 +90,7 @@ indicator alone proves the technique.
 | `mail_display_name_spoof`, `mail_reply_to_mismatch` | T1656 Impersonation | | main |
 | `mail_lure_subject` | T1566 | Pressure wording in the subject (semantic, capped low) | main |
 | `mail_archive_password_in_body` | T1566.001, T1027.013 | The archive password is in the mail, to get past scanners | main |
-| `mail_double_extension`, `archive_double_extension` | T1036.007 Double File Extension | | main |
+| `mail_double_extension`, `archive_double_extension`, `file_double_extension` | T1036.007 Double File Extension | | main |
 | `mail_rtlo_spoof`, `archive_rtlo_spoof`, `file_rtlo_spoof` | T1036.002 Right-to-Left Override | | main |
 | `archive_executable` | T1204.002 | Program inside an archive | main |
 | `qr_code_suspicious_url`, `qr_code_url` | T1566.002 | QR-code phishing | main |

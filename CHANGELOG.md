@@ -6,6 +6,200 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (2026-12-22, detection: Windows shortcuts, CR-54)
+
+- A `.lnk` file is read field by field (`detectors/shortcut_file.py`) and judged by what it
+  starts and what it hides (`detectors/shortcuts.py`). Before, one YARA rule looked for words
+  in it, and the scan of every shortcut ended as `unsupported`. Nothing is started, looked up or
+  contacted.
+- What it starts goes through the script check together with the words it passes on: PowerShell
+  that downloads and runs, `mshta` with an address, a program started by a detour, shadow
+  copies deleted.
+- The shortcut itself counts, too (`shortcut_trick`). 65 points: its command reads data that is
+  hidden in it, or it starts something from a stranger's server. 60: it deceives (blanks push the
+  command out of the window, its parts name different targets, it has the name or the icon of
+  a document), or it starts something from a folder for temporary files or one that nobody
+  sees. 45: a program or a script hangs behind its end. 25: it starts what came along in the
+  same archive or disk image. 20: it opens a folder on a stranger's server. 15: it starts a
+  script beside it.
+- `report.pdf.lnk` counts now when it starts a program (CR-41 had left it out): `High` 60.
+- A file or an archive behind the end of a shortcut is taken out and scanned.
+- Ordinary shortcuts stay `Clean`: to programs, documents, folders, Windows settings, a
+  company's file server, and with the commands of administrators.
+
+### Fixed (2026-12-22, CR-54)
+
+- The YARA rule `LNK_Shortcut_Runs_Script_Host` gave `High` to administrators' own shortcuts,
+  for the word "hidden" or an address beside the name of a script host. It asks for pairs now
+  that attacks use, such as `mshta` with an address.
+- The app said "Nothing found" next to a check that had opened a harmful file, for example an
+  archive or a message with a dangerous attachment. The points were right.
+
+### Fixed (2026-12-22, CR-53: a small PDF could push everything else out of a server's log)
+
+- What a library says about a file went to the error channel, in full and without a limit. pypdf
+  repeats the broken line in its warning: a PDF of 3.7 KB wrote a million lines (47 MB) in 12
+  seconds, one of 40 KB a single line of 40 MB. On a server the error channel is the container's
+  log, and `docker-compose.yml` keeps 50 MB of it. It also put file content into a log, which the
+  data policy rules out. Such warnings are no longer written. With `LOG_LEVEL=DEBUG` the log says
+  which place in which library warned, and how often.
+- No message in the program's own log is longer than about 10,000 characters. One message over
+  16 MB had also cost the file all its other log lines.
+
+### Fixed (2026-12-22, live protection without administrator rights, CR-49 to CR-51)
+
+- **It named the wrong program.** An open file alone made a program the writer, and Word has every
+  document open that is on the screen. With two documents open in an editor, the encryptor was
+  never named on Windows (0 of 70 runs) and the editor was in 50. Now a program is named when two
+  files are shown to be its work: it had them open, let go of them, and they were changed. The
+  encryptor is named in 50 of the same 70 runs, and nobody else in any. The same rule holds on
+  Linux and macOS, and for the clients of a Windows file server.
+- **It disturbed other programs.** On Windows, 11 of 1,000 saves failed while the protection asked
+  who has a file open. It asks in another way now (`core/open_files.py`): 0.24 of 1,000. It also
+  reads changed files in a way that lets others rename them meanwhile.
+- **Recovery had old versions.** What an ordinary program saves is copied to the recovery store
+  now; without administrator rights it never was.
+- On Windows the guard's thread comes one step before those of ordinary programs: an encryptor
+  that keeps every processor busy held it up.
+- The list of protected programs is compared with the name of the program file on Windows, and
+  protected folders that are reached through a link work on Linux and macOS.
+- Encryptors that have each file open for less than about a millisecond are still not seen on
+  Windows and Linux without administrator or root rights
+  ([measured](docs/RUNTIME_PROTECTION.md#4-measured-behaviour)).
+
+### Fixed (2026-12-22, ordinary Windows scripts called an attack, CR-52)
+
+- Measured with 2,884 ordinary scripts from six public collections of Windows administrators:
+  39 were reported (`Medium` or more), 27 are now, and those do download and start a program,
+  switch a protection off, or register something that starts again. Twelve went down to `Low` or
+  `Clean`, among them a tool of Microsoft's Exchange team that was `Critical` 100. No imitation
+  attack lost a point.
+- The YARA rule `PowerShell_Download_Cradle` fires when something runs the download close by, or
+  when a PowerShell command line fetches a program. The word "powershell" and a download anywhere
+  in a file are no longer enough.
+- `http://name.com` is an address, not a program called `name.com`, and `[string]$Destination` in
+  a list of parameters does not start the file that was fetched.
+- Reading the Run key or the Startup folder, or removing an entry, is no persistence; writing one
+  still is, in the eleven ways that are tested.
+
+### Added (2026-12-22, detection: what the commands of a script are told, CR-48)
+
+- `vssadmin`, `reg`, `sc`, `curl` and over 70 others serve an attack and ordinary work. A
+  script is now judged by what it tells them (`detectors/script_commands.py`). The words may
+  be quoted, stand in a list, or go over several lines.
+- Found now, missed before: backups and shadow copies deleted through CIM, `diskshadow`,
+  `wbadmin delete backup` or `del *.vhd *.bac`, and almost no room left for them; snapshots of
+  Time Machine; Defender, the firewall, User Account Control, logs, AMSI and Gatekeeper
+  switched off; downloads by tools of Windows and from web folders (WebDAV); an answer of a
+  server that goes straight into `iex`, `cmd`, `sh` or `osascript`; programs started by a
+  detour; machine code in memory; Windows events and the logon as a way to start again.
+- New behaviours: protection switched off (60; `High` 68 with the 8 for the second behaviour
+  it belongs to), a command line for a server (65), passwords copied or asked for (45), a
+  file unpacked (20) and data sent to a server that shows no name (20).
+- A file that a script downloads or unpacks is followed to the command that starts it
+  (`detectors/saved_files.py`): both together are a dropper (65). A page, a picture or an
+  archive that is opened is no program.
+- Shell scripts of macOS and Linux are read too, under any name (`.sh`, `.command`, or a `#!`
+  line), by rules of their own. `curl https://name/install.sh | sh` is no finding there; the
+  same from plain `http` or a bare number is `High`.
+- A limit that stops the search makes the scan `partial`.
+
+### Fixed (2026-12-22, ordinary administrator scripts and a slow case, CR-48)
+
+- These were `High` or `Critical` and are `Clean` now, for the script layer and the YARA
+  rules: a rotation that keeps some backups (`wbadmin ... -keepVersions:3`), dropping the
+  oldest shadow copy (`/oldest`), giving the copies more room, switching Defender's
+  protection on (`-DisableRealtimeMonitoring $false`), and start-up repair switched off and
+  on again. A harmful command in the same script still counts.
+- `Unregister-ScheduledTask` no longer counts as a scheduled task.
+- A script with 110,000 different addresses took 47 s to read, now under 2 s.
+- Packed texts in a script are unpacked within a bound (the reader of CR-47 needed 3.6 GB for
+  a script full of them), the short ones are read before the long ones, and one that is cut
+  off at 1 MB makes the scan `partial`. A decoded text that does not show its language is
+  read in that of the script around it.
+
+### Added (2026-12-22, detection: scripts that hide their commands, CR-47)
+
+- A script is read as Windows would read it, without running it, and its commands are looked
+  for there too. Batch files: variables, substrings, replacements, carets, quotes, delayed
+  expansion, `call`, `for` loops. PowerShell, JScript and VBScript: joined, formatted,
+  replaced, split and reversed texts, character codes with sums or XOR, aliases, properties
+  written as texts, code inside `Execute`, `eval` and `iex`.
+- Data in a script is unpacked: base64 over several lines, in `echo` lines or backwards,
+  gzip and deflate, hexadecimal digits, lists of numbers, also with one number added or
+  XORed, and text hidden among other characters.
+- New behaviours: a script that carries a Windows program (45 points; with a command that
+  starts something it counts as a dropper, 65) and one that carries shellcode (65).
+- A command that shows only when its pieces are put together adds the 20 points of an
+  obfuscated script. Base64 and ordinary variables do not count as hiding.
+- Every spelling of PowerShell's `-EncodedCommand` is decoded (`-ec`, `/enc`, `-enco`, a
+  long dash, a quoted value).
+- A script that is encoded too deeply, or too large to decode in full, makes the scan
+  `partial`. A fault in one of the readers does too; what the script says as written counts.
+- An ordinary script whose joined texts were counted as further layers no longer gets the
+  label "nested encoding".
+
+### Added (2026-12-22, detection: commands in Office documents without a macro, CR-46)
+
+- A DDE field or link that starts a command is `High` (70, `document_command`) in Word
+  (`.docx`, `.doc`, RTF) and Excel (`.xlsx`, `.xlsb`, `.xls`) files. Before, it was `Clean`.
+  It is found when it is cut into runs, built from character codes or bookmarks, or placed
+  in a header, a note, another field or a document inside the document.
+- A slide that runs a system command when it is clicked or touched counts the same.
+- A ribbon that loads a document from an address, and a picture or text included from a bare
+  address, count as an object loaded from a server (70, `document_remote_object`).
+- An RTF file packed as a part of a Word file is taken out and scanned.
+- DDE to Excel, Word, a control system or a price feed, and ordinary fields, stay `Clean`.
+
+### Added (2026-12-22, detection: what documents carry and do, CR-42 to CR-45)
+
+- A file packed in a Word, Excel, PowerPoint or RTF document, or attached to a PDF, is
+  taken out and scanned like an attachment. Before, only the text around it was read: a
+  Word file with a program behind a PDF icon was `Clean`.
+- A program in a document is `High` by itself (60 points, `document_program`); a script
+  that administrators use is `Medium` (45, `document_script`), unless the icon shows
+  another type. The name that runs counts, not the one under the icon, and a program is
+  known by its content under any name.
+- New (90 points, `document_exploit_object`): an Equation Editor object that holds code or
+  an equation made to overflow it, a link that starts a script or a SOAP address, and an
+  Equation object whose class name is hidden in an RTF file with spaces, braces or other
+  control words. The YARA rule for RTF files saw the plain spelling only.
+- New (70 points): a document that loads an object from a server (`document_remote_object`),
+  and a PDF that starts a program or a command (`document_command`). A PDF whose script
+  saves its attachment and opens it adds 45 (`document_opens_file`).
+- An ordinary document stays as it was: the workbook behind a chart, a packed text file, an
+  e-invoice with its XML, an equation, a PDF link to a report on the file server.
+- An RTF text named `.doc` is no longer `partial`: the macro parser refuses it because the
+  format has no macros, and that is not a gap.
+
+### Fixed (2026-12-22, detection: deceptive file names, CR-41)
+
+- `invoice.pdf.exe`, `photo.jpg.vbs` or `statement.docx.js` alone in a folder is now `High`
+  (60 points, `file_double_extension`), as it was inside an archive or a message. Many
+  spaces before the real extension do not hide it.
+- Not counted, because they are ordinary names of a loose file: a shortcut or link that
+  Windows named itself (`report.pdf.lnk`), and a developer's `page.html.js`.
+- A .NET library such as `Aspose.Pdf.dll` in an archive or a message no longer counts as a
+  double extension: a double click does not start a library.
+
+### Changed (2026-12-22, detection: which files are scanned, CR-40)
+
+- Folder scans, the folder monitor and the background service also take Windows and
+  Internet shortcuts and management consoles (`.lnk .url .msc`). YARA rules for them
+  existed, but only a direct scan, an archive or a message reached them. New too: `.com
+  .pif .elf .sh .command`, and the twelve types a layer already read (`.dotx .pot .potx
+  .pps .ppsx .xla .xlt .xltx .psm1 .wsh .shtml .xhtml`).
+- A program, an installer, a shortcut, a OneNote or help file or a shell script is found
+  under any name by its first bytes: `update.dat`, or a name without an extension. A file
+  that is only in the cloud, or a download still running, is not opened for that.
+- The app saves the whole list of types, so after an update it looked like a choice and
+  new types never reached an existing user. A saved list that holds everything an
+  earlier version offered now gets the types added since; a real choice stays as it is.
+- `tools/evaluate.py` and `tools/calibrate_weights.py` measure the files a folder scan
+  takes; before, each had a rule of its own.
+- Cost: 5 % more files in a folder of 150,300 program files, less elsewhere. With
+  VirusTotal on, each of them is one more look-up.
+
 ### Security (2026-12-22, the library that reads PDF files)
 
 - pypdf 7.4.2 takes the place of 6.21.4 in `requirements.lock` and

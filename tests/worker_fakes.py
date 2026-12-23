@@ -1,6 +1,7 @@
 """Stand-in scanners for tests/test_workers.py (imported inside worker processes)."""
 
 import gc
+import logging
 import multiprocessing.connection
 import os
 import pickle
@@ -10,12 +11,23 @@ import time
 from engine.scanner import RansomwareScanner
 
 
+def _library_noise(name):
+    """CR-53: for noisy*, a library that repeats what the file holds, again and again."""
+    if not name.startswith("noisy"):
+        return
+    library = logging.getLogger("somelibrary.parser")
+    for number in range(5000):
+        library.warning("broken line %(line)r in table %(number)d",
+                        {"line": b"\x00" * 100_000, "number": number})
+
+
 class MisbehavingScanner(RansomwareScanner):
     """Behaves badly on purpose, chosen by the file name: hangs, exits, or asks for
     far more memory than the worker limit. Every other file is scanned normally."""
 
     def scan_file(self, file_path, _depth=0, _display_name=None):
         name = os.path.basename(file_path)
+        _library_noise(name)
         if name.startswith("hang"):
             time.sleep(600)
         if name.startswith("exit"):

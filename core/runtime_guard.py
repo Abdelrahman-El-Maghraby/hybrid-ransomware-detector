@@ -39,11 +39,11 @@ WHERE THE EVENTS COME FROM (core/runtime_sources.py)
 -----------------------------------------------------
 * Linux with root (CAP_SYS_ADMIN): fanotify. The kernel reports the pid of the
   writer with each close-after-write, so attribution is exact.
-* Everywhere else: file-system events (watchdog) attributed to the processes
-  that have files open in that folder at that moment. Best effort: a process
-  that opens, writes and closes each file faster than the poll can be missed.
-Windows (ETW / a minifilter) and macOS (Endpoint Security) kernel-level
-sources are designed in docs/RUNTIME_PROTECTION.md, not built.
+* Windows as administrator (ETW) and macOS with Apple's entitlement (Endpoint
+  Security): exact too.
+* Everywhere else: file-system events (watchdog) say what changed, and looks at
+  the files that processes have open show who did it. Best effort: a process that
+  opens, writes and closes each file faster than the looks can be missed.
 
 This is not an EDR. It acts after a write completed, so a few files are lost
 before the trip; the recovery store (when enabled) is what brings them back.
@@ -52,8 +52,10 @@ Every public function here is bounded and never raises into its caller.
 
 from __future__ import annotations
 
+import ctypes
 import logging
 import os
+import sys
 import threading
 import time
 from collections import deque
@@ -68,6 +70,7 @@ from detectors.file_integrity import (
     encrypted_container_format,
     looks_encrypted,
 )
+from engine.fsutil import open_shared
 
 logger = logging.getLogger("RansomwareScanner.runtime")
 
@@ -95,7 +98,7 @@ def read_head(path: str, limit: int = HEAD_BYTES) -> Optional[bytes]:
     """The first `limit` bytes of a regular file, or None (gone, unreadable,
     not a regular file). Never follows the file into a FIFO or a device."""
     try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+        fd = open_shared(path)
     except OSError:
         return None
     try:
@@ -289,6 +292,18 @@ class BehaviourTracker:
 
 
 # ------------------------------------------------------------------ the guard
+def go_first() -> None:
+    """Windows: the calling thread comes before those of ordinary programs. An encryptor that
+    keeps every processor busy made a look at the open files take five times as long (CR-49).
+    While nothing looks encrypted the thread sleeps nearly all the time. On Linux a busy machine
+    made no difference."""
+    if sys.platform == "win32":
+        k32 = ctypes.WinDLL("kernel32")
+        k32.GetCurrentThread.restype = ctypes.c_void_p
+        k32.SetThreadPriority.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        k32.SetThreadPriority(k32.GetCurrentThread(), 1)         # THREAD_PRIORITY_ABOVE_NORMAL
+
+
 class EventSource:
     """Where FileEvents come from (core/runtime_sources.py). `events(stop)` yields
     batches until `stop` is set; `close()` releases the kernel or OS handle."""
@@ -299,6 +314,9 @@ class EventSource:
 
     def events(self, stop: threading.Event) -> Iterable[List[FileEvent]]:   # pragma: no cover
         return iter(())
+
+    def forget(self, pids: Sequence[int]) -> None:
+        """These processes were stopped: they write nothing more."""
 
     def close(self) -> None:                         # pragma: no cover - interface
         pass
@@ -434,9 +452,12 @@ class RuntimeGuard:
             except Exception as e:
                 outcome = {"stopped": [], "skipped": [], "failed": [f"{type(e).__name__}: {e}"],
                            "pids": []}
+        stopped = list(outcome.get("pids") or [])
+        if outcome.get("stopped"):             # a remote session has no process of its own
+            self.source.forget(stopped or [verdict.pid])
         if self.recorder is not None:          # its half-encrypted writes are no copy
             try:
-                self.recorder.forget([verdict.pid, *list(outcome.get("pids") or [])])
+                self.recorder.forget([verdict.pid, *stopped])
             except Exception:
                 logger.exception("Recovery store could not drop the stopped process's copies")
         logger.critical("RUNTIME PROTECTION: %s. Action: %s", verdict.summary(),
@@ -449,6 +470,7 @@ class RuntimeGuard:
                 logger.exception("Runtime protection alert failed")
 
     def _loop(self) -> None:
+        go_first()
         try:
             for batch in self.source.events(self._stop):
                 if batch:

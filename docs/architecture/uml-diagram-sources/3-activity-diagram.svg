@@ -177,7 +177,7 @@
 <rect x="930" y="575" width="400" height="135" fill="#f0fdf4" rx="10" stroke="#0f172a" stroke-width="1.5"/>
 <text x="1130" y="597.9" font-size="13.5" fill="#0f172a" font-weight="700" text-anchor="middle">Fast layers, in pipeline order (_run_layer)</text>
 <text x="1130" y="614.7" font-size="12.5" fill="#0f172a" text-anchor="middle">hashes, allowlist, fuzzy, local-db, macro, yara, integrity, elf, pe,</text>
-<text x="1130" y="631.2" font-size="12.5" fill="#0f172a" text-anchor="middle">script, mail, prompt-guard, relationships, qr, archive, web,</text>
+<text x="1130" y="631.2" font-size="12.5" fill="#0f172a" text-anchor="middle">script, shortcut, mail, prompt-guard, relationships, qr, archive, web,</text>
 <text x="1130" y="647.7" font-size="12.5" fill="#0f172a" text-anchor="middle">embedded.</text>
 <text x="1130" y="664.2" font-size="12.5" fill="#0f172a" text-anchor="middle">Container members go through the same pipeline at depth + 1. A</text>
 <text x="1130" y="680.7" font-size="12.5" fill="#0f172a" text-anchor="middle">layer that raises is recorded in layer_errors and the scan goes on</text>

@@ -3,8 +3,10 @@ hostile shapes, so a fourth slow pattern (after H2, H-04 and H5/M22) fails CI
 instead of being found by hand.
 
 Each pattern runs `finditer` over ~20 KB inputs: long runs of one character,
-tokens taken from the pattern's own text repeated or followed by long runs, and
-the H5 shape (token, long white space, three times, then a failure). A regular
+tokens taken from the pattern's own text repeated or followed by long runs, the H5
+shape (token, long white space, three times, then a failure), and many rounds of each
+repeated group and then a failure (exponential when a round can be read in two ways:
+`(?:<\\?.*?\\?>)*` in CR-46). A regular
 expression engine cannot be interrupted, so the work runs in a child process
 with a hard time limit; the parent names the last pattern and shape started.
 Inline `re.search(...)` calls inside functions are not covered."""
@@ -19,9 +21,17 @@ import sys
 import time
 from pathlib import Path
 
+try:                                                    # Python 3.11+
+    from re import _compiler as _sre_compile
+    from re import _parser as _sre
+except ImportError:
+    import sre_compile as _sre_compile
+    import sre_parse as _sre
+
 SIZE = 20_000
 PER_CALL = 0.5          # seconds; linear patterns need about a millisecond here
 TOTAL = 240             # seconds for the child process
+DEPTH = 6               # tables inside tables: the script markers lie five deep
 
 # Patterns the child skips, with the reason (H-04+ entries removed when it was
 # fixed, so the guard covers the web-content patterns too).
@@ -47,6 +57,7 @@ FILLERS = ["65", "(65)", "(65)&", "(65)_\n"]      # what follows a token in the 
 WS = [" ", "\n", " \n"]
 _WORD = re.compile(r"(?<!\\)\b[A-Za-z][A-Za-z_-]{2,}")
 _BRACKET = re.compile(r"\\\[([A-Za-z]+)\\\]")
+_REPEATS = (_sre.MAX_REPEAT, _sre.MIN_REPEAT)
 
 
 def _patterns():
@@ -56,10 +67,10 @@ def _patterns():
     def walk(obj, name, depth=0):
         if isinstance(obj, re.Pattern):
             found.setdefault(id(obj), (name, obj))
-        elif depth < 2 and isinstance(obj, (tuple, list)):
+        elif depth < DEPTH and isinstance(obj, (tuple, list)):
             for i, x in enumerate(obj):
                 walk(x, f"{name}[{i}]", depth + 1)
-        elif depth < 2 and isinstance(obj, dict):
+        elif depth < DEPTH and isinstance(obj, dict):
             for k, x in obj.items():
                 walk(x, f"{name}[{k!r}]", depth + 1)
 
@@ -68,6 +79,48 @@ def _patterns():
         for key, value in vars(module).items():
             walk(value, f"{info.name}.{key}")
     return sorted(found.values(), key=lambda item: item[0])
+
+
+def _char(item):
+    """A character that a one-character item of a parse tree accepts ("" if none is found)."""
+    accepts = _sre_compile.compile(_sre.SubPattern(_sre.State(), [item]))
+    return next((c for c in map(chr, [97, 49, *range(32, 127), 10, 1]) if accepts.match(c)), "")
+
+
+def _sample(items):
+    """A short text that the items match (the first alternative, few repeats)."""
+    out = ""
+    for op, av in items:
+        if op in _REPEATS:
+            out += _sample(av[2]) * max(av[0], 1)
+        elif op == _sre.SUBPATTERN:
+            out += _sample(av[-1])
+        elif op == _sre.BRANCH:
+            out += _sample(av[1][0])
+        elif op == _sre.LITERAL:
+            out += chr(av)
+        elif op in (_sre.IN, _sre.ANY, _sre.NOT_LITERAL):
+            out += _char((op, av))
+    return out
+
+
+def _pumps(items, before=""):
+    """(text before it, text of one round) for each repeated group. When a round can be read
+    in two ways, a long row of rounds that fails at the end takes exponential time."""
+    for op, av in items:
+        if op in _REPEATS:
+            body = list(av[2])
+            if av[1] > 100 and (len(body) > 1 or body[0][0] in (_sre.SUBPATTERN, _sre.BRANCH)):
+                inner = body[0][1][-1] if len(body) == 1 and body[0][0] == _sre.SUBPATTERN else body
+                ways = inner[0][1][1] if len(inner) == 1 and inner[0][0] == _sre.BRANCH else [inner]
+                yield from ((before, _sample(way)) for way in ways)
+            yield from _pumps(body, before)
+        elif op == _sre.SUBPATTERN:
+            yield from _pumps(av[-1], before)
+        elif op == _sre.BRANCH:
+            for way in av[1]:
+                yield from _pumps(way, before)
+        before += _sample([(op, av)])
 
 
 def _shapes(pattern):
@@ -84,6 +137,9 @@ def _shapes(pattern):
             shapes.append(("tail", tok + repr(ws), tok + gap * 6))
             for filler in FILLERS:
                 shapes.append(("h5", tok + filler + repr(ws), (tok + filler + gap) * 3 + "\x00"))
+    for before, round_ in _pumps(_sre.parse(pattern.pattern, pattern.flags)):
+        if round_:
+            shapes.append(("rounds", before + round_, before + round_ * (SIZE // len(round_)) + "\x00"))
     return shapes
 
 

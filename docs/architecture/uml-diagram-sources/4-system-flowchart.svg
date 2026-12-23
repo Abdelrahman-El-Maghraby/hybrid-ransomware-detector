@@ -228,6 +228,9 @@
 <ellipse cx="325" cy="1013.5" rx="2.2" ry="2.2" fill="#0f172a" stroke="#0f172a" stroke-width="1"/>
 <text x="334" y="1018" font-size="12.5" fill="#0f172a" font-weight="700">script</text>
 <text x="372.7" y="1018" font-size="12.5" fill="#0f172a">JS, VBS, PS1, BAT ...</text>
+<ellipse cx="325" cy="1033.5" rx="2.2" ry="2.2" fill="#0f172a" stroke="#0f172a" stroke-width="1"/>
+<text x="334" y="1038" font-size="12.5" fill="#0f172a" font-weight="700">shortcut</text>
+<text x="389" y="1038" font-size="12.5" fill="#0f172a">what a .lnk starts</text>
 <rect x="580" y="862" width="290" height="190" fill="#f0fdf4" rx="8" stroke="#0f172a" stroke-width="1.5"/>
 <text x="725" y="884" font-size="13.5" fill="#0f172a" font-weight="700" text-anchor="middle">Open containers and documents</text>
 <line x1="590" y1="894" x2="860" y2="894" stroke="#64748b" stroke-width="1" stroke-linecap="round"/>

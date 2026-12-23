@@ -178,20 +178,46 @@ def split_extension_list(raw: str) -> List[str]:
 # reads (.dot .xlsb .xltm .xlam .xlm .potm .ppam .ppsm) were only reachable by
 # --scan-file, the API and containers; folder scans, the monitor and the GUI
 # now offer them too.
-SUPPORTED_EXTENSIONS = [".pdf", ".docx", ".doc", ".docm", ".dotm", ".xlsx", ".xlsm",
-                        ".xls", ".pptx", ".pptm", ".ppt", ".rtf",
-                        ".dot", ".xlsb", ".xltm", ".xlam", ".xlm", ".potm", ".ppam", ".ppsm", ".zip", ".7z", ".rar", ".iso", ".img", ".pkg", ".mpkg", ".dmg",
-                        ".tar", ".tgz", ".gz",
-                        ".eml", ".msg", ".html", ".htm", ".svg",
-                        ".js", ".jse", ".vbs", ".vbe", ".wsf", ".hta", ".ps1", ".bat", ".cmd",
-                        ".one", ".chm", ".msi", ".xll",
-                        ".exe", ".dll", ".scr", ".cpl", ".sys",
-                        ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"]
+# CR-40 (owner's request of 2026-12-22): the other twelve types a layer reads, the
+# shortcuts and consoles the YARA rules are for, and the names a program can have. A
+# program under any other name is found by its content (engine/file_types.py).
+SUPPORTED_EXTENSIONS = [
+    ".pdf", ".docx", ".doc", ".docm", ".dotx", ".dotm", ".dot", ".rtf",
+    ".xlsx", ".xlsm", ".xls", ".xlsb", ".xltx", ".xltm", ".xlt", ".xlam", ".xla", ".xlm",
+    ".pptx", ".pptm", ".ppt", ".potx", ".potm", ".pot", ".ppsx", ".ppsm", ".pps", ".ppam",
+    ".one", ".chm",
+    ".eml", ".msg", ".html", ".htm", ".shtml", ".xhtml", ".svg",
+    ".zip", ".7z", ".rar", ".tar", ".tgz", ".gz", ".iso", ".img", ".pkg", ".mpkg", ".dmg",
+    ".js", ".jse", ".vbs", ".vbe", ".wsf", ".wsh", ".hta", ".ps1", ".psm1", ".bat", ".cmd",
+    ".sh", ".command",
+    ".lnk", ".url", ".msc",
+    ".exe", ".dll", ".scr", ".cpl", ".sys", ".com", ".pif", ".msi", ".xll", ".elf",
+    ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"]
 # Pictures are supported but not scanned in folder scans by default: a Downloads
 # folder can hold thousands, and each one would cost a VirusTotal lookup. Images
 # inside archives and e-mails are always checked; tick them in the GUI to add them.
 IMAGE_SCAN_EXTENSIONS = [".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"]
 DEFAULT_EXTENSIONS = [e for e in SUPPORTED_EXTENSIONS if e not in IMAGE_SCAN_EXTENSIONS]
+# What each version added to the default, the newest first: see current_extensions().
+_ADDED_LATER = (
+    ".dotx .pot .potx .pps .ppsx .xla .xlt .xltx .psm1 .wsh .shtml .xhtml .sh .command "
+    ".lnk .url .msc .com .pif .elf",                                           # after 4.9
+    ".tar .tgz .gz",                                                           # 4.9
+    ".dot .xlsb .xltm .xlam .xlm .potm .ppam .ppsm")                           # 4.8
+
+
+def current_extensions(types: List[str]) -> List[str]:
+    """A saved list of file types, brought up to date. The window saves the whole list, so
+    one that holds everything an earlier version had was never a choice: it gets the types
+    added since (CR-40). Any other list stays exactly as it is."""
+    documents = set(types) - set(IMAGE_SCAN_EXTENSIONS)
+    earlier = set(DEFAULT_EXTENSIONS)
+    for added in _ADDED_LATER:
+        earlier -= set(added.split())
+        if documents == earlier:
+            return [e for e in SUPPORTED_EXTENSIONS if e in types or e in DEFAULT_EXTENSIONS]
+    return types
+
 
 # Configuration - paths derive from the user's home directory and adapt to the OS
 CONFIG: Dict[str, Any] = {
@@ -202,7 +228,7 @@ CONFIG: Dict[str, Any] = {
     # Unset: the defaults. Set, even to an empty value: exactly that list.
     "scan_directories": (split_dir_list(_getenv("SCAN_DIRECTORIES"))
                          if env_is_set("SCAN_DIRECTORIES") else [str(USER_HOME / "Downloads")]),
-    "file_extensions": (split_extension_list(_getenv("FILE_EXTENSIONS"))
+    "file_extensions": (current_extensions(split_extension_list(_getenv("FILE_EXTENSIONS")))
                         if env_is_set("FILE_EXTENSIONS") else list(DEFAULT_EXTENSIONS)),
     "kaggle_database_path": str(DATA_DIR / "data_file.csv"),
 

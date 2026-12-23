@@ -2822,3 +2822,426 @@ Not checked: a person using the window on Windows or Linux, screen readers, and 
 one display. The runners' screens for Windows and macOS (1024 x 768) are smaller than the
 window's minimum at 125 and 150 %. There, at 150 % on macOS only, 16 field names were cut
 off (14 on "Alerts & cloud", 2 on Settings); customtkinter never scales on macOS by itself.
+
+
+## 41. Detection accuracy (2026-12-22, this Mac)
+
+Branch `feat/detection-accuracy`, from `feat/gui-redesign` at `11533e0`. macOS 27.3 arm64,
+Python 3.14.2; VirusTotal, the language model and the sandbox off. No malware was used,
+opened or downloaded. Two sets, scanned with the code before (`11533e0`) and after:
+
+- **Imitations:** about 400 generated, inert files that show one known technique each
+  (hosts end in `.invalid` or are 203.0.113.0/24; the "programs" hold no code), with
+  harmless look-alikes beside them.
+- **Ordinary files:** 15,932 files that were already on this Mac: programs, packages and
+  system files, a fixed sample by type (at most 700 of one type, under 6 MB). No personal
+  folder was read. Before any change 167 of them were `Medium` or higher.
+
+These numbers say whether a technique is seen and whether an ordinary file raises an
+alarm. They are **not** a detection rate: that needs real samples in the isolated machine
+(`docs/DATASET_PLAN.md`).
+
+### CR-40: which files are scanned
+
+| Check | Before | After |
+|---|---|---|
+| Files taken from a Homebrew installation of 150,300 files | 20,343 | 21,324 (946 of the new ones are shell scripts) |
+| Time to choose them there | 0.04 s | 13.7 s, once, with a cold cache; about 0.1 ms a file |
+| Files taken from 454,057 files of `/Applications` | 41,311 | 41,891 |
+| `invoice.lnk`, `invoice.url`, `invoice.msc`, `update.dat` (a program), `worker` (an ELF file) in a scanned or watched folder | not scanned | scanned |
+| A list of types saved by 4.7, 4.8 or 4.9 without a choice | stays short for ever | gets the types added since |
+
+### CR-41: a double extension on a loose file
+
+| File in a scanned folder | Before | After |
+|---|---|---|
+| `invoice.pdf.exe`, `invoice.pdf.scr`, `video.mp4.exe`, `cv.doc.com`, `bill.pdf.pif`, `invoice.pdf`, 80 spaces, `.exe` | `Clean` 0 or `Low` 10 (the test program's malformed header) | `High` 60 |
+| `statement.docx.js`, `photo.jpg.vbs`, `report.pdf.hta`, `contract.pdf.bat`, `payslip.xlsx.cmd` | `Clean` 0 | `High` 60 |
+| `Aspose.Pdf.dll` in a ZIP or a message | lure name (60 points) | not a lure |
+| `setup-1.2.exe`, `jquery.min.js`, `page.html.js`, `report.pdf.lnk`, `www.example.com` | nothing | nothing |
+
+Names of 1,051,609 files in program, package and system folders of this Mac: the archive's
+rule matched 4 before (three .NET libraries and one Java library); now it matches 1, and
+the rule for loose files matches none. The price: a script that
+somebody named `convert.pdf.js` now reads `High` too.
+
+### CR-42 to CR-45: what a document carries and does
+
+| Imitation | Before | After |
+|---|---|---|
+| Word file with a packed `invoice.exe`; `invoice.js`; `invoice.pdf.lnk` | `Clean` 0 | `High` 60; `Critical` 100; `Critical` 100 |
+| `.doc`, `.xls`, `.ppt` and RTF file with a packed program | `Clean` 0 | `High` 60 or more |
+| RTF file with an Equation object, spaces between the digits | `Clean` 0 | `Critical` 90 |
+| `.xlsx` with an Equation object that holds code | `Clean` 0 | `Critical` 90 |
+| PDF with an attached `invoice.exe` | `Clean` 0 | `High` 60 |
+| PDF that starts `cmd.exe` when it is opened | `Medium` 40 | `Critical` 100 |
+| PDF whose script saves its attachment and opens it | `Medium` 40 | `Critical` 85 |
+| PDF that reaches for a Windows share when it is opened | `Clean` 0 | `High` 70 |
+| Word file with a packed PDF or text file; PDF e-invoice with its XML; PDF form with number fields; 30 charts in a presentation | `Clean` 0, `complete` | the same |
+
+The 15,932 ordinary files: no file changed its points, verdict or status, and the scan took
+as long as before (about 150 s). 1,446 of them are Office, RTF or PDF documents, and the new
+reader costs 1 s for all of them together. **Limit of this check:** none of those 1,446 has
+a file packed inside, so how often an ordinary company document carries a script or a
+program is not measured. A PDF of 300 pages with 6,000 links in compressed streams takes
+0.2 s, as long as reading its text.
+
+The RTF reader gives the same bytes as `oletools` on 6,000 objects hidden with random
+tricks, and 10 MB of hostile text takes it under 3 s (its time grows with the length; the
+reference reader's grows faster).
+
+Not read: file links in legacy objects (a workbook linked from a file server is ordinary),
+scripts in XFA forms, and objects in the single-file XML and MHTML forms of Word.
+
+### CR-46: commands in Office documents without a macro
+
+| Imitation | Before | After |
+|---|---|---|
+| Word file with a DDE field that starts `cmd.exe`, in 18 spellings | `Clean` 0 | `High` 70 |
+| the same field in a header, footer or note, in a `.doc` file, in an RTF file (9 spellings), in a document inside the document | not looked at | `High` 70 |
+| `.xlsx`, `.xlsb` and `.xls` with a DDE link to `cmd`, `mshta`, or a path that climbs to `cmd.exe` | `Clean` 0 (`.xlsx`) | `High` 70 |
+| ribbon that loads a document from an address | `Clean` 0 | `High` 70 |
+| DDE to Excel, RSLinx or a price feed; text about DDE; page numbers, contents, mail merge; a logo from the file server | `Clean` 0, `complete` | the same |
+
+"Before" was measured with `dde.docx`, `ddelink.xlsx` and `customui.docx` of the imitation
+set; for the other rows the code had no reader. The 15,932 ordinary files: no file changed
+its points, verdict or status. Every Word file is now opened for its fields; one that starts
+nothing leaves no entry in the result.
+
+Not read: DDE in Word 2003 XML and MHTML files, and a program name that only a document
+property gives is reported as "put together by other fields", not by its name.
+
+**Found by CI on `2318521` and corrected.** Three patterns of the new readers were slow on hostile
+text, and one of them had no upper bound: the pattern that finds the first element of an XML
+part took twice as long with each further `<?...?>` before it (22 of them 0.3 s, 40 would have
+taken a day), so a prepared Word file could have held a scan until its time limit. All of
+them are linear now (1 MB of `<?a?>` 0.03 s). `tests/test_regex_guard.py` did not try that
+shape; it now repeats every repeated group of every detector pattern. Two of the new tests
+expected things of this Mac (poppler for OCR, names that keep their case), and one unused
+comment raised the strict-typing count by 1.
+
+### CR-47: scripts that hide their commands
+
+One command that deletes the backups, or one that downloads and starts a program, in 45
+spellings; each file is scanned by the whole scanner, with `11533e0` and with this change:
+
+| Imitation | Before | After |
+|---|---|---|
+| batch, 15 files: carets, quotes, variables, substrings, replaced junk, `goto` order, delayed expansion, loops, zero bytes, a false two-byte mark | 12 `Clean`, 1 `Low`, 2 `Critical` | 14 `Critical`, 1 `High` |
+| PowerShell, 18 files: joined, formatted, split, reversed and XORed texts, aliases, gzip, hexadecimal, every fifth character, short forms of `-EncodedCommand`, a program, shellcode | 6 `Clean`, 8 `Low`, 1 `Medium`, 3 `High` | 12 `Critical`, 6 `High` |
+| JScript, 6 files: names in pieces, junk, letters as `\x57`, sums of codes, reversed, an array | 2 `Clean`, 2 `Low`, 2 `High` | 6 `Critical` |
+| VBScript, 6 files: `Chr` sums, a text built line by line, `Replace`, `StrReverse`, numbers plus 7, a class number for the object | 3 `Clean`, 1 `Low`, 2 `High` | 6 `Critical` |
+| ordinary scripts, 6 files: a build script, a report with `-f` and `-join`, a file list, a web page's script, a row of numbers, a picture in base64 | `Clean` 0 | the same |
+
+One of the 45 is the plain batch command, `Critical` before and after.
+
+The 15,932 ordinary files (875 of them scripts): no new finding, no status changed. Three
+JavaScript files went from `Low` 20 to `Clean`, because their joined texts no longer count as
+layers of encoding.
+
+| Check | Result |
+|---|---|
+| 140,000 random texts through every reader and the analyser | no exception, the slowest 0.16 s |
+| 46 texts of 5 MB made to be slow | the slowest 18.5 s; the limit of a scan is 300 s |
+| memory for such texts | at most 1.2 GB (0.45 GB before) for those that were measured one by one; a worker may use 2 GB. An early version needed 2.6 GB and was changed. **Corrected with CR-48:** one of the 46, full of packed texts that unpack to a thousand times their size, had not been measured by itself and needed 3.6 GB |
+| the 875 ordinary scripts, script layer alone | 22.6 s (17 s before); the slowest file, 1.7 MB, 4.8 s (2.9 s before) |
+
+Not read: values that depend on the running system (`%RANDOM%`, the date), data encrypted with
+AES or fetched later, and texts that pass through a function of the script itself (the string
+tables of JavaScript obfuscators). The optional emulation covers a part of the last kind.
+
+### CR-48: what the commands of a script are told
+
+Each file is scanned by the whole scanner, with `c9c0d4f` (CR-47) and with this change. The
+harmful ones are 71 scripts of the imitation set and 90 commands as public lists of
+techniques (MITRE ATT&CK, LOLBAS) write them; none was run.
+
+| Harmful commands | Before | After |
+|---|---|---|
+| backups, restore points, start-up repair: 38 | 13 `Clean`, 1 `Medium`, 2 `High`, 22 `Critical` | 1 `Clean`, 2 `Medium`, 11 `High`, 24 `Critical` |
+| Defender, firewall, User Account Control, logs: 36 | 26 `Clean`, 2 `Low`, 2 `Medium`, 2 `High`, 4 `Critical` | 16 `Medium`, 16 `High`, 4 `Critical` |
+| download and start, a command line for a server: 63 | 23 `Clean`, 15 `Low`, 1 `Medium`, 8 `High`, 16 `Critical` | 7 `Low`, 2 `Medium`, 37 `High`, 17 `Critical` |
+| passwords: 7 | 6 `Clean`, 1 `Low` | 4 `Medium`, 3 `High` |
+| starting again at logon or on an event: 10 | 7 `Clean`, 3 `Medium` | 10 `Medium` |
+| encryption with ordinary tools: 7 | 5 `Clean`, 1 `High`, 1 `Critical` | 3 `Clean`, 3 `High`, 1 `Critical` |
+| **all 161** | 80 `Clean`, 18 `Low`, 7 `Medium`, 13 `High`, 43 `Critical` | 4 `Clean`, 7 `Low`, 34 `Medium`, 70 `High`, 46 `Critical` |
+
+| Ordinary scripts, 61 | Before | After |
+|---|---|---|
+| a backup rotation; dropping the oldest shadow copy; a server backup with `-keepVersions`; a script that switches Defender on | `Critical` 100 | `Clean` 0 |
+| more room for shadow copies (2) | `Critical` 90 | `Clean` 0 |
+| start-up repair off, a partition resized, start-up repair on | `High` 65 | `Clean` 0 |
+| removing a scheduled task at uninstallation | `Medium` 25 | `Clean` 0 |
+| the other 53 | 41 `Clean`, 12 `Low` | 42 `Clean`, 11 `Low` |
+
+Still `Clean`: BitLocker (2) and RAR with a password, which wait for the item on encryption
+with ordinary tools, and `tmutil disable` alone, which is an ordinary setting. Still `Low`: a
+download by a tool of Windows with nothing that starts the file (6), and a loader whose data
+is no real program.
+
+| Check | Result |
+|---|---|
+| the 15,932 ordinary files | no file changed its points, verdict, status or findings |
+| 26,229 scripts of the software installed on this Mac (25,034 JavaScript, 1,042 shell, 153 Windows), script layer alone | none reaches 25 points that did not before; five do, before and after (Playwright's scripts that download a browser and start its installer). One JavaScript file, which does call `curl`, went from 0 to 20 points. The layer takes a third longer: 0.07 s a script, the slowest 13 s |
+| 130,000 random texts of command words and packed data | no exception, the slowest 0.44 s; a search that is skipped because a word is missing never hid a finding |
+| 126 texts of 5 MB made to be slow or large, each in a process of its own, four at a time | the slowest 30 s, and the limit of a scan is 300 s; at most 1.1 GB of memory, and a worker may use 2 GB |
+| a script with 110,000 different addresses | 47 s before, under 2 s now |
+| the test suite on this Mac | 4,795 passed, 48 skipped (other systems, or tools that are not installed). Left out, as always on this Mac: `tests/test_fuzz_parsers.py`, the test that uses up the memory, and three that need `/tmp`; CI runs them |
+| the 222 scripts of the tables above, scanned again with the commit itself (`18dc8fd`) | the same results; every scan `complete` |
+| GitHub's machines, `18dc8fd` | the suite passed on Windows (Python 3.9, 3.12), Ubuntu (3.9, 3.12, 3.13, 3.14) and macOS (3.12), as did coverage, types, the corpus, the containers and the short fuzzing run. macOS with Python 3.9 got no machine. Red: the audit, because of Pillow |
+| windows of the app | 30 tests passed on this Mac. In the desktop workflow all passed on Linux and macOS, and 11 of 12 on Windows: for one, Tk could not read a file of its own before the app started, as in an earlier run. The test tries again in that case now, and in no other |
+
+**Found on the way and corrected.** The reader of CR-47 unpacked every packed text of a script
+at once. A 5 MB script full of texts that unpack to a thousand times their size needed 3.6 GB:
+the worker would have been stopped, and the file reported as `scan_failed` (`Medium`) instead
+of what it does. It needs 0.3 GB now. In the same place: some large texts in front no longer
+keep a small one from being read; a packed text that is cut off at 1 MB makes the scan
+`partial`, where before nothing said so; and a decoded text that does not show its language is
+read in that of the script around it, not only as a batch file.
+
+**The price.** These ordinary scripts are reported, because the same command serves an attack:
+an installer in one line, `irm https://name | iex`, `High` 65 (Chocolatey documents such a line);
+in a shell script the same from plain `http` or a bare number, `High` 65; a script that switches
+Defender off, `High` 68; one that switches off User Account Control, System Restore, the
+firewall, Task Manager or the macro warnings of Office, or that uninstalls virus protection,
+`Medium` 40; a kiosk with its own `Shell` in the Winlogon key, `Medium` 25; a copy of the `SAM`
+hive or of a browser's password file, `Medium` 45. A backup script that deletes the shadow copy
+it made itself is still `Critical` through the YARA rules.
+
+**A thin spot.** Only 153 of the installed scripts are for Windows, because they come from a
+Mac. CR-52 closes it with 2,884 ordinary ones.
+
+Not counted, because ordinary scripts do the same: event logs cleared (the YARA rule gives
+`Medium`), `cipher /w`, `sc create`, new `crontab` or `launchctl` entries, an archive that is
+downloaded and unpacked before something in it is started, and in a shell script a download
+from a named `https` address. Lists of services that ransomware stops need the owner's
+choice (S-Y4).
+
+### CR-49 to CR-51: the live protection without administrator rights
+
+Two tests in which the guard stops a slow encryptor failed now and then on GitHub's Windows
+machines, since 2026-12-12 at the latest, and this was put down to slow machines. On `240c6c1`
+they failed in both attempts. The cause was in the program, and the search for it found more.
+Runs with administrator or root rights (ETW, fanotify) are not concerned: there the system names
+the writer.
+
+"Before" is `240c6c1`, "after" is this change. Both were measured in turn on the same GitHub
+machines (Windows Server 2025, Ubuntu 26.04) and on this Mac, with the harmless simulator, by a
+temporary workflow that is not part of the repository.
+
+**CR-49: asking got in the way.** Windows' Restart Manager, which said who has a file open, opens
+the file for itself alone for a moment. A program that opens or replaces the file in that moment
+fails, and so did the encryptor of the test: it died, and nobody was stopped. Any other program is
+hit the same way:
+
+| Saves of a program beside an encryptor that nobody stops, four runs of 15 s | Before | After |
+|---|---|---|
+| in place | 11 of 22,673 failed (0.5 per 1,000) | 0 of 36,383 |
+| by replacing the old file | 303 of 28,138 failed (10.8 per 1,000) | 7 of 28,888 (0.24 per 1,000) |
+| time of the guard | 14 to 41 % of one processor | 31 to 53 % |
+
+**CR-50: the wrong program was blamed.** The rule was "the only program that has a file open in
+that folder". Word has a file open as long as a document is on the screen. Seven kinds of
+encryptor, 300 files, five runs each:
+
+| | The encryptor is named: before | after | Somebody else is named: before | after |
+|---|---|---|---|---|
+| Windows (2 machines), no other program | 50 of 70 | 50 of 70 | 0 | 0 |
+| Windows, an editor has two documents open | **0 of 70** | 50 of 70 | **50 of 70** | 0 |
+| Linux, no other program | 25 of 35 | 25 of 35 | 0 | 0 |
+| Linux, an editor | 18 of 35 | 25 of 35 | **17 of 35** | 0 |
+| macOS, no other program | 32 of 35 | 34 of 35 | 0 | 0 |
+| macOS, an editor | 25 of 35 | 34 of 35 | **14 of 35** | 0 |
+
+What Windows and Linux still do not name are the two fastest kinds, which have each file open for
+less than a thousandth of a second. An earlier round on four Windows machines, before the last
+repair below, gave the same picture: the editor was blamed in 91 of 140 runs before, in none after.
+
+Found with it, and corrected: on Windows the list of protected programs never matched, because it
+holds the names of program files and the Restart Manager gives titles ("Python"); a protected
+folder that is reached through a link matched nothing on Linux and macOS; and on a Windows file
+server a colleague who had a document open was cut off for what somebody else did.
+
+**CR-51: ordinary saves never reached the recovery store.** Without administrator rights a program
+that saves and closes its file at once has no name, and changes without a name were dropped. A
+recovery brought back the version from the start of the protection: of 20 files that an ordinary
+program saved again, none had its new version in the store. Now each has (tested on all three
+systems).
+
+**A computer that is kept busy.** With every processor busy the two tests still failed at times
+(1 of 30 rounds on Python 3.9). 420 recorded rounds on six machines showed why: Windows let the
+guard wait, and a look at the open files took 0.25 s instead of 0.05 s. The guard's thread now
+comes one step before those of ordinary programs.
+
+| Every processor busy, Windows | Before | After |
+|---|---|---|
+| encryptor named (40, 10 and 4 ms per file; two machines, five runs each) | 20 of 30 | 30 of 30, and 30 of 30 beside an editor |
+| files lost by then, medians | 32 and 33; 211; 22 and 28 | 11 and 14; 24 and 27; 14 |
+| the two tests, repeated | 8 of 25 rounds failed | 0 of 200 failed (Python 3.9: 120, 3.12: 80; five machines) |
+
+| Check | Result |
+|---|---|
+| the tests around it, on GitHub's Windows machines, with real network shares | 328 passed, 28 skipped (Python 3.9 and 3.12) |
+| the same on Ubuntu | 338 passed, 18 skipped |
+| new tests against the old code | they fail, each with the mistake it describes: an editor, a reader or a backup named as the writer |
+| benchmark of the guard (`tools/guard_benchmark.py --source watchdog`) | stopped 3 of 3 on Windows (after 11 and 13 files) and on Linux (after 10) |
+| whole safe suite on this Mac, with CR-52 (`a10758c`) | 4,912 passed, 55 skipped, 4 deselected (15 min 21 s) |
+| GitHub, the same commit | `tests` on Windows (Python 3.9 and 3.12) and Linux (3.9, 3.12 to 3.14) and `quality` passed, coverage 95.13 % |
+
+The first run of the whole suite (`26798fd`) found a mistake in this change: twelve tests of the
+replay tool (`tools/replay_events.py`) failed, here and on GitHub. The guard now tells its source
+which process was stopped, and the stand-in source of that tool did not know the message. It is a
+real `EventSource` now, so that the type check sees such a gap. A test that depended on the order
+in which the system lists a folder was corrected, too.
+
+**The price.** Two files have to be shown to be somebody's work before anybody is named. An
+encryptor that has each file open for 10 ms is therefore named some ten files later than before
+where no other program has a file open (Windows 33 to 35 instead of 22 to 27, Linux 32 instead of
+21). While encrypted-looking files come in, the guard takes up to half of one processor.
+
+**Not checked.** Windows 10 and 11 (the machines run Windows Server 2025), network folders of
+other makers, and real ransomware. The question which processes have a file open
+(`FileProcessIdsUsingFileInformation`) is one that Microsoft reserves for the system: should a
+later Windows not answer it, nobody is named and nobody is stopped by this source.
+
+**Left as it is.** The decoy files' answer `stop_writers` (off by default) stops every program
+that has a file open in the folder, on Windows also one that only reads: noted for the part on the
+security of the program.
+
+### CR-52: ordinary Windows scripts called an attack
+
+The thin spot of CR-48. The script files of six public collections were downloaded with the
+owner's consent and scanned as text; none was run, and none is in this repository:
+`microsoft/CSS-Exchange` (698 files), `Azure/azure-docs-powershell-samples` (283),
+`chocolatey-community/chocolatey-packages` (819), `fleschutz/PowerShell` (694),
+`lazywinadmin/PowerShell` (142) and `actions/runner-images` (248).
+
+| 2,884 ordinary scripts | `Clean` | `Low` | `Medium` | `High` | `Critical` | 25 points or more |
+|---|---|---|---|---|---|---|
+| `main`, before CR-40 to CR-48 | 2,473 | 374 | 12 | 18 | 7 | 37 |
+| after CR-48 (`240c6c1`) | 2,460 | 385 | 13 | 19 | 7 | 39 |
+| with this change | 2,465 | 392 | 8 | 18 | 1 | 27 |
+
+Twelve scripts have fewer points, none has more. Four mistakes were behind them, three of them
+older than this branch:
+
+| Mistake | Example | Now |
+|---|---|---|
+| The YARA rule `PowerShell_Download_Cradle` (`High` 65) asked only for the word "powershell" and `DownloadFile` anywhere in a file | a script that saves a QR code as a picture; one that reads the call list of a router: `Critical` 85 | something has to run the download within 300 characters, or a PowerShell command line fetches a program |
+| The name of a server was taken for a program | `http://freevirtualkeyboard.com` was "downloaded" as the program `freevirtualkeyboard.com` and "started": `High` 65 | the name of a file is what comes after the server |
+| A type in a list of parameters was taken for a start | `[string]$Destination`, in Microsoft's `Update-Engines.ps1`: `Critical` 100 | a type starts nothing |
+| Naming a start-up place was enough for "starts again at logon" | a script that shows whether a restart is pending; one that removes its own entry: `Medium` 25 | something has to be written there |
+
+The 27 that are left do what is said of them. Sixteen download a program and start it (`High` 65):
+Chocolatey, Scoop, Firefox, PostgreSQL, Microsoft's Safety Scanner. Three switch Defender off or
+exclude folders from it (`High` 65; `Critical` 100 for `Set-ExchAVExclusions.ps1`), one switches
+off User Account Control and one clears the event logs (`Medium` 40), six register a task or a
+start-up entry (`Medium` 25). A list of trusted addresses would lower some of them, and is left
+out on purpose: a script can name a trusted address and fetch from another one.
+
+| Check | Result |
+|---|---|
+| the 405 imitation files and scripts of this branch | none changed its points, verdict, status or findings |
+| the 15,932 ordinary files | two went from `High` 65 to `Clean`: an app's `app.asar` and a plug-in of PyCharm. Nothing rose. Two more were gone, because macOS had removed them |
+| texts of 5 MB made to be slow for the rule | at most 1.4 s, as before; two of 16 take longer (0.35 to 0.67 s, 0.37 to 0.87 s) |
+| new tests, 49 | twelve fail without the change: 3 ordinary downloads, 5 scripts that only read or clean, 4 texts for the rule. The others hold what must still count: 11 ways to write a start-up entry, and 12 download cradles in ASCII and UTF-16 |
+
+**The price.** A script that names the Run key without any visible way of writing to it no longer
+gets the 25 points. Outside scripts the YARA rule wants the start within 300 characters of the
+download and looks at the first 30 places. `irm https://name | iex` is no match for the rule, as
+before: the script layer gives it `High` 65.
+
+### CVE-2026-150312 in pypdf, and CR-53: what libraries write
+
+Four crafted PDFs, harmless except for the length of the character table of their font. This Mac,
+Python 3.14, pypdf 6.21.4, one scan process at a time:
+
+| PDF | Table | What it does | Before | After CR-53 |
+|---|---|---|---|---|
+| 8.6 KB | 8 MB in one line | memory of the text extraction | 204 MB, 25 bytes for each byte | the same; pypdf 7.4.2 checks the size first |
+| 39.7 KB | 40 MB in one line | a scan process with a limit of 700 MB | stopped at 1,117 MB, reported as failed, `Medium` 25; the next file is scanned | the same |
+| 39.7 KB | 40 MB in one line | written to the error channel, limit 2,048 MB | 40 MB | nothing |
+| 3.7 KB | 3 MB in a million lines | written to the error channel | 47 MB, a million lines; scan 12.4 s | nothing; scan 7.3 s |
+
+pypdf 7.4.2 still writes such lines (read in its source), so the version alone does not solve
+CR-53. Not checked here: 7.4.2 itself, which only GitHub's machines install so far.
+
+Checks of `6b5c54c` on this Mac: the whole safe suite 4,921 passed, 55 skipped, 4 deselected in
+939 s; the tests with a real window 30 passed. On GitHub every job that got a machine passed,
+except Ubuntu with Python 3.12 (4,939 passed, 2 failed): `test_two_real_processes_share_the_pace`
+and the test of a layer that hangs. Both set a short time limit for work that a loaded machine
+does later, and passed on the six other systems. The first asks now what a second process is told,
+not when it is served; the second allows 60 s for a stand-in that would hang for 600.
+
+### CR-54: Windows shortcuts
+
+171 imitated shortcuts, made by `tests/lnk_builder.py`. They are inert, and none was started. This
+Mac, Python 3.14, the whole program:
+
+| | Before (`6b5c54c`) | With this change |
+|---|---|---|
+| 32 attacks by what the command line does | `High` 18, `Clean` 14 | `Critical` 22, `High` 8, `Low` 1, `Clean` 1 |
+| 38 attacks by a trick of the shortcut itself | `High` 4, `Low` 2, `Clean` 32 | `Critical` 5, `High` 33 |
+| 75 ordinary ones with a command line | `High` 5, `Clean` 70 | `High` 1, `Clean` 74 |
+| 26 ordinary ones that look odd | `High` 1, `Clean` 25 | `Low` 1, `Clean` 25 |
+| status of the scan | all `unsupported` | 170 `complete`, 1 `partial` |
+
+So 68 of 70 attacks are `High` or `Critical` (22 before) and one of 101 ordinary shortcuts (six
+before). These are imitations written for this check, not a detection rate. The two that are missed
+start a program or a script that lies beside the shortcut, as portable programs do; in an archive or
+a disk image that counts. The ordinary one starts PowerShell that downloads from a named https
+address and runs the answer: the known price of CR-48.
+
+**Against Windows itself.** The format is only partly documented, so three versions of Windows were
+asked on GitHub's machines (a temporary workflow, its branch is deleted again): Windows Server 2022,
+Windows Server 2025 and Windows 11 on ARM.
+
+| Asked | Answer |
+|---|---|
+| the shortcuts that lie on these machines (start menu, desktop, installed programs) | 246, 192 and 177 different ones: all `Clean`, all `complete`. Windows names the same target and the same arguments for all but four: a web address on each of the two servers, for which Windows shows no path, and two links of another account on Windows 11, for which it shows the folders of the account that asks |
+| 59 shortcuts that each version made on request, to programs, documents, settings, folders of the user, a drive and a share | 54 `Clean`. Five `High` 60, as intended: programs in folders for temporary and shared files, and 400 blanks or 100 line ends before a command |
+| the ordinary examples of the tests | read as Windows reads them (`tests/test_shortcut_windows.py`, which only runs on Windows) |
+| 150 questions about how a target on a server may be written | the same answers from all three versions |
+
+What came out of it; the first three were mistakes in the reader, and are corrected:
+
+- Windows also notes the way from the shortcut's folder to its target. That is no second target: a
+  shortcut to `sysdm.cpl` had been `High` 60 for "naming different targets".
+- The server of a network target stands in an item of its own, and the next one may hold only the
+  name of the share. The reader showed the name of the file then, and missed the server.
+- The folders of the user (Desktop, Documents, Downloads and seven more) are written as numbers,
+  in one way by Windows Server 2022 and in another by the newer ones.
+- Where the parts of a shortcut name different targets, the one in the list wins. The report shows
+  that one first and the others after it.
+
+| Check | Result |
+|---|---|
+| 48,000 shortcuts with random damage | no exception, no hang; the slowest took 0.14 s |
+| the 405 other imitation files of this branch | only shortcuts changed: eight attacks rose from `High` (65 or 73) to `Critical` 100, four from `Clean` to `High` 60 or more; the seven ordinary ones stay `Clean` |
+| the 15,932 ordinary files and the 2,884 ordinary scripts, at an earlier state of this change | no file rose. Only one of them is a shortcut; the machines above stand for the rest |
+| speed of `rules/delivery_techniques.yar` on texts of 5 MB made to be slow | at most 0.84 s, as before |
+| new tests | 225 with those that run only on Windows |
+| the whole safe suite on this Mac | 5,148 passed, 57 skipped, 4 deselected (16 min 7 s) |
+| the tests with a real window | 30 passed |
+| mypy 2.5.0, as on GitHub; strict count | clean for Linux and macOS; 631 (baseline 643) |
+
+**The price.** These ordinary shortcuts would be reported: a program on a server with a public number
+(`High` 65; a folder there `Low` 20), an installer on a USB stick that copies itself to the user's
+folder and starts from there (`High` 65), a program started from Temp or directly from
+`C:\Users\Public` (`High` 60), `irm https://name | iex` (`High` 65), a portable program or a
+driver disc whose shortcut lies in the same zip or ISO (`High` 60 with the points of the archive), and
+a loose shortcut to a script beside it (`Low` 15).
+
+**The limits.** A loose shortcut to a program beside it is not told from a portable program. An icon
+on a named server outside, without a port, is no finding. A target that is written in an unknown form
+makes the scan `partial` when no other part of the file names one. Not checked: real malicious
+shortcuts, and the shortcuts of offices, which use servers and scripts more than these machines do.
+
+Sources for the format: Microsoft's
+[MS-SHLLINK](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-shllink/747629b3-b5be-452a-8101-b9a2ec49978c)
+and the working notes on
+[shell items](https://github.com/libyal/libfwsi/blob/main/documentation/Windows%20Shell%20Item%20format.asciidoc).
+For the tricks:
+[four ways to hide a target](https://www.wietzebeukema.nl/blog/trust-me-im-a-shortcut),
+[blanks before a command, CVE-2025-9491](https://www.helpnetsecurity.com/2025/10/31/zdi-can-25373-cve-2025-9491-exploited-again/)
+and [LNK stomping, CVE-2024-38217](https://asec.ahnlab.com/en/90299/).

@@ -16,6 +16,7 @@ plain message still produces a valid object. LOG_LEVEL sets the level.
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import logging.handlers
@@ -24,7 +25,7 @@ import re
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 TEXT_FORMAT = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 # Fields a log call may pass with extra={...}; they are copied into the JSON.
@@ -57,15 +58,50 @@ def printable(text: object) -> str:
     return _UNSAFE.sub(_show, str(text))
 
 
-class TextFormatter(logging.Formatter):
+# CR-53: a message may repeat what a file holds, for example in the text of an exception.
+# A value keeps the length of the longest usual path.
+MAX_VALUE = 4096
+MAX_MESSAGE = 10_000
+MAX_TRACEBACK = 20_000
+
+
+def _cut(value: Any, most: int) -> Any:
+    if isinstance(value, str) and len(value) > most:
+        return f"{value[:most]}... [{len(value):,} in all]"
+    if isinstance(value, (bytes, bytearray)) and len(value) > most:
+        return bytes(value[:most]) + b"... [%d in all]" % len(value)
+    return value
+
+
+def bounded(record: logging.LogRecord) -> logging.LogRecord:
+    """A copy of `record` with its message put together, at most about MAX_MESSAGE characters.
+    Long values are cut first, so that no huge text is built only to be cut."""
+    out, args = copy.copy(record), record.args
+    if isinstance(args, Mapping):
+        out.args = {k: _cut(v, MAX_VALUE) for k, v in args.items()}
+    elif args:
+        out.args = tuple(_cut(v, MAX_VALUE) for v in args)
+    out.msg, out.args = _cut(out.getMessage(), MAX_MESSAGE), None
+    return out
+
+
+class _BoundedFormatter(logging.Formatter):
+    def formatException(self, ei: Any) -> str:
+        return str(_cut(super().formatException(ei), MAX_TRACEBACK))
+
+
+class TextFormatter(_BoundedFormatter):
     """The text log: one record is one line, whatever a file name holds (L-E9).
     A traceback is still appended on its own lines."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        return super().format(bounded(record))
 
     def formatMessage(self, record: logging.LogRecord) -> str:
         return printable(super().formatMessage(record))
 
 
-class JsonFormatter(logging.Formatter):
+class JsonFormatter(_BoundedFormatter):
     def format(self, record: logging.LogRecord) -> str:
         out: Dict[str, Any] = {
             "timestamp": datetime.fromtimestamp(record.created).astimezone()
@@ -74,7 +110,7 @@ class JsonFormatter(logging.Formatter):
             "logger": record.name,
             "module": record.module,
             "event": getattr(record, "event", "log"),
-            "message": record.getMessage(),
+            "message": bounded(record).getMessage(),
         }
         for key in EVENT_FIELDS[1:]:
             value = getattr(record, key, None)

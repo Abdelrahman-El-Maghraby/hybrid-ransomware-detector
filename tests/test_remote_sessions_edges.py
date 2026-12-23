@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import subprocess
 import threading
 from types import SimpleNamespace
@@ -226,23 +227,19 @@ def test_cut_off_without_blocking_records_nothing(tmp_path, monkeypatch):
     assert not state.exists()
 
 
-# ------------------------------------------------------------------ open-file memory
-def test_open_file_memory_ignores_rows_without_a_path_or_session():
-    m = R.OpenFileMemory()
-    m.update([{"Path": "C:\\s\\a", "SessionId": ""}, {"Path": "", "SessionId": "3"}], now=0.0)
-    assert m.holder("C:\\s\\a") is None
-
-
-def test_open_file_memory_forgets_old_opens_and_two_writers_in_a_folder():
-    m = R.OpenFileMemory(memory=1.0)
-    m.update([{"Path": "/s/a", "SessionId": "1", "ClientComputerName": "10.0.0.5"},
-              {"Path": "/s/b", "SessionId": "2", "ClientComputerName": "10.0.0.6"}], now=0.0)
-    assert m.holder("/s/c") is None                    # two sessions in /s: no guess
-    m.update([], now=5.0)
-    assert m.holder("/s/a") is None and m._dirs == {}
-
-
 # ------------------------------------------------------------------ SmbSessionSource
+def opener(src, path):
+    """The client that a poll named for `path`."""
+    session = src.actors.session(R._opener(src._opened, None, str(path)))
+    return session.client if session else None
+
+
+def test_rows_without_a_path_or_a_session_are_ignored(tmp_path):
+    src = R.SmbSessionSource([str(tmp_path)], poll=list, actors=R.SessionActors())
+    src.seen([{"Path": "C:\\s\\a", "SessionId": ""}, {"Path": "", "SessionId": "3"}, {}])
+    assert src._opened == {} and src.polls == 1
+
+
 def test_poll_loop_survives_a_failing_poll(tmp_path, caplog):
     calls = []
 
@@ -259,7 +256,7 @@ def test_poll_loop_survives_a_failing_poll(tmp_path, caplog):
         src._poll_loop()
     assert "SMB open-file poll failed" in caplog.text
     assert src.polls == 1
-    assert src.memory.holder(str(tmp_path / "a")).client == "10.0.0.7"
+    assert opener(src, tmp_path / "a") == "10.0.0.7"
 
 
 class FakePopen:
@@ -292,7 +289,7 @@ def test_poll_loop_reads_the_powershell_child(tmp_path, monkeypatch):
     assert p.argv[:4] == ["powershell", "-NoProfile", "-NonInteractive", "-Command"]
     assert "Start-Sleep -Milliseconds 250 }" in p.argv[4] and "}}" not in p.argv[4]
     assert src.polls == 2
-    assert src.memory.holder(str(tmp_path / "a")).client == "10.0.0.8"
+    assert opener(src, tmp_path / "a") == "10.0.0.8"
     src.close()
     assert p.killed and src._proc is None
 
@@ -363,6 +360,7 @@ def test_start_runs_the_poller_thread(tmp_path, monkeypatch):
 
 def test_attribute_counts_writes_no_session_held(tmp_path):
     src = R.SmbSessionSource([str(tmp_path)], poll=list, actors=R.SessionActors())
+    (tmp_path / "a").write_bytes(os.urandom(8192))
     assert src.attribute([str(tmp_path / "a")]) == []
     assert src.unattributed == 1
 

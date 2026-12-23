@@ -35,11 +35,11 @@ def build(meta: dict) -> object:
     d.title_block()
 
     # ------------------------------------------------ the pipeline (left)
-    d.frame(24, 92, 420, 656, "scan_file(): the coordinator", sub="runs the 22 layers in order")
+    d.frame(24, 92, 420, 656, "scan_file(): the coordinator", sub="runs the 23 layers in order")
     groups = [
         ("1  Identity", ["hashes  ->  md5, sha256", "allowlist  ->  flag allowlisted",
                          "fuzzy  ->  FuzzySignal", "local-db  ->  flag local_db_hit"]),
-        ("2  Structure", ["macro, yara, integrity,", "elf, pe, script  ->  one signal each"]),
+        ("2  Structure", ["macro, yara, integrity,", "elf, pe, script, shortcut  ->  one signal each"]),
         ("3  Mail container", ["mail: opens the message, scans each", "attachment, keeps the body as text"]),
         ("4  Content", ["prompt-guard: extracts text + strings once", "relationships, qr"]),
         ("5  Containers", ["archive, web, embedded: members go back", "through scan_file at depth + 1"]),
@@ -71,7 +71,7 @@ def build(meta: dict) -> object:
         "layer_log, member_reasons, member_shared",
     ], [], w=400, fill=CTX)
     sig = d.klass(560, ctx.bottom + 60, "Signals", [
-        "19 typed signals (FuzzySignal ... EmulationSignal)",
+        "20 typed signals (FuzzySignal ... EmulationSignal)",
         "flags: allowlisted, local_db_hit, scan_failed",
         "container signals carry .worst (WorstMember)",
         "extra: signals of third-party layers",

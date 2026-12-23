@@ -22,8 +22,9 @@ WHAT THIS MODULE DOES
 * Windows: the SMB server writes as the System process, which the ETW source
   deliberately ignores (its lazy writer flushes everyone's data). A separate
   source (`SmbSessionSource`) watches the protected folders for finished writes
-  and attributes each to the SMB session that has that file, or another file in
-  its folder, open (`Get-SmbOpenFile`, polled). Cut-off: `Close-SmbSession
+  and compares them with the files each SMB session has open for writing
+  (`Get-SmbOpenFile`, polled): a session is the writer once two of its files are
+  shown to be encrypted. Cut-off: `Close-SmbSession
   -Force` on that session and an inbound firewall rule for the client's
   address on the SMB ports (group "Aegis Sentinel remote block").
 
@@ -49,7 +50,22 @@ import threading
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Hashable,
+    Iterable,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+)
+
+from core.containment import Holder
+from core.open_files import state
 
 logger = logging.getLogger("RansomwareScanner.remote")
 
@@ -58,7 +74,8 @@ Runner = Callable[..., "subprocess.CompletedProcess[str]"]
 # New defaults of this layer (engine/config.py, docs/REMOTE_ENCRYPTION.md).
 DEFAULT_PORTS = "445,139"
 DEFAULT_POLL_SECONDS = 0.5        # Windows: how often the SMB open-file list is read
-OPEN_MEMORY_SECONDS = 3.0         # Windows: how long a seen open still attributes a folder
+OPEN_MEMORY_SECONDS = 3.0         # Windows: how long a seen open still attributes a write
+WRITE_ACCESS = 0x2 | 0x4          # FILE_WRITE_DATA, FILE_APPEND_DATA in an access mask
 COMMAND_TIMEOUT = 15
 RULE_TAG = "aegis-remote"
 WINDOWS_RULE_GROUP = "Aegis Sentinel remote block"
@@ -399,47 +416,9 @@ def _norm(path: str) -> str:
     return os.path.normcase(os.path.normpath(path))
 
 
-class OpenFileMemory:
-    """The SMB open files seen in the last OPEN_MEMORY_SECONDS, by file and by
-    folder, to attribute a finished write to the session that held it."""
-
-    def __init__(self, memory: float = OPEN_MEMORY_SECONDS):
-        self.memory = memory
-        self._files: Dict[str, Tuple[float, RemoteSession]] = {}
-        self._dirs: Dict[str, Dict[str, Tuple[float, RemoteSession]]] = {}
-
-    def update(self, rows: Sequence[Mapping[str, Any]], now: float) -> None:
-        for r in rows:
-            path = str(r.get("Path") or "")
-            sid = str(r.get("SessionId") or "")
-            if not path or not sid:
-                continue
-            s = RemoteSession("smb", client_address(str(r.get("ClientComputerName") or "")),
-                              str(r.get("ClientUserName") or ""), sid)
-            self._files[_norm(path)] = (now, s)
-            self._dirs.setdefault(_norm(os.path.dirname(path)), {})[sid] = (now, s)
-        cutoff = now - self.memory
-        self._files = {k: v for k, v in self._files.items() if v[0] >= cutoff}
-        for d in list(self._dirs):
-            kept = {k: v for k, v in self._dirs[d].items() if v[0] >= cutoff}
-            if kept:
-                self._dirs[d] = kept
-            else:
-                del self._dirs[d]
-
-    def holder(self, path: str) -> Optional[RemoteSession]:
-        hit = self._files.get(_norm(path))
-        if hit:
-            return hit[1]
-        in_dir = self._dirs.get(_norm(os.path.dirname(path))) or {}
-        if len(in_dir) == 1:                 # one session in that folder: it is the writer
-            return next(iter(in_dir.values()))[1]
-        return None
-
-
 __all__ = ["RemoteSession", "samba_child", "samba_sessions", "parse_smbstatus_json",
            "parse_smb_open_files", "windows_open_files", "cut_off", "block_client",
-           "unblock_recorded", "SessionActors", "OpenFileMemory", "is_remote_actor"]
+           "unblock_recorded", "SessionActors", "is_remote_actor"]
 
 
 # The process-wide registry: the SMB source creates actors, the stopper reads them.
@@ -447,9 +426,20 @@ ACTORS = SessionActors()
 
 _PS_LOOP = (
     "$ErrorActionPreference='SilentlyContinue'; while ($true) { "
-    "$r = @(Get-SmbOpenFile | Select-Object SessionId,ClientComputerName,ClientUserName,Path); "
+    "$r = @(Get-SmbOpenFile | Select-Object "
+    "SessionId,ClientComputerName,ClientUserName,Path,Permissions); "
     "[Console]::Out.WriteLine((ConvertTo-Json -InputObject $r -Compress -Depth 2)); "
     "[Console]::Out.Flush(); Start-Sleep -Milliseconds {ms} }}")
+
+
+def _opener(opened: Mapping[Hashable, Tuple[float, int]], key: Hashable, path: str) -> int:
+    """The actor that had this file open, 0 if none: by the file, and by the name it has
+    or had ("a.docx.locked" was "a.docx" when Windows was asked)."""
+    hit, name, ending = opened.get(key), _norm(path), "."
+    while hit is None and ending:
+        hit = opened.get(name)
+        name, ending = os.path.splitext(name)
+    return hit[1] if hit else 0
 
 
 def _source_base() -> Any:
@@ -458,10 +448,15 @@ def _source_base() -> Any:
 
 
 class SmbSessionSource(_source_base()):  # type: ignore[misc]
-    """Windows: finished writes under the protected folders, attributed to the SMB
-    session that holds the file (or the only session in its folder). `poll` is
-    replaceable in tests; by default a PowerShell loop (our own child process)
-    prints Get-SmbOpenFile every `poll_seconds`."""
+    """Windows: finished writes under the protected folders, attributed to an SMB
+    session by the rule of the base class: the writer has shown two files to be its
+    work. A file is shown to be a session's work when the session had it open for
+    writing and it looks encrypted now. A colleague who reads files there, or has a
+    document open, is not the writer (CR-50). Nothing has to be let go first: a
+    client keeps a file open for seconds after its program closed it.
+
+    `poll` is replaceable in tests; by default a PowerShell loop (our own child
+    process) prints Get-SmbOpenFile every `poll_seconds`."""
     name = "smb-sessions"
 
     def __init__(self, roots: Sequence[str], poll_seconds: float = DEFAULT_POLL_SECONDS,
@@ -471,7 +466,8 @@ class SmbSessionSource(_source_base()):  # type: ignore[misc]
         self.poll_seconds = max(0.1, float(poll_seconds))
         self._poll = poll
         self.actors = actors or ACTORS
-        self.memory = OpenFileMemory()
+        # file, and its path -> (when it was last seen open for writing, actor)
+        self._opened: Dict[Hashable, Tuple[float, int]] = {}
         self._mem_lock = threading.Lock()
         self._proc: Optional[subprocess.Popen[str]] = None
         self._poller: Optional[threading.Thread] = None
@@ -482,8 +478,25 @@ class SmbSessionSource(_source_base()):  # type: ignore[misc]
         return super().available() and (self._poll is not None or platform.system() == "Windows")
 
     def seen(self, rows: Sequence[Mapping[str, Any]], now: Optional[float] = None) -> None:
+        """One answer of Get-SmbOpenFile."""
+        now = time.monotonic() if now is None else now
+        opened: Dict[Hashable, Tuple[float, int]] = {}
+        for r in rows:
+            path, sid = str(r.get("Path") or ""), str(r.get("SessionId") or "")
+            access = r.get("Permissions")           # not told: it may have been for writing
+            if not path or not sid or (isinstance(access, int) and not access & WRITE_ACCESS):
+                continue
+            actor = self.actors.actor(RemoteSession(
+                "smb", client_address(str(r.get("ClientComputerName") or "")),
+                str(r.get("ClientUserName") or ""), sid))
+            opened[_norm(path)] = (now, actor)
+            at = state(path)
+            if at is not None:
+                opened[at.file] = (now, actor)
         with self._mem_lock:
-            self.memory.update(rows, time.monotonic() if now is None else now)
+            self._opened = {k: v for k, v in self._opened.items()
+                            if now - v[0] <= OPEN_MEMORY_SECONDS}
+            self._opened.update(opened)
             self.polls += 1
 
     def _poll_loop(self) -> None:
@@ -515,21 +528,15 @@ class SmbSessionSource(_source_base()):  # type: ignore[misc]
                                         daemon=True)
         self._poller.start()
 
-    def attribute(self, paths: Sequence[str], now: Optional[float] = None) -> List[Any]:
-        from core.runtime_guard import FileEvent, encrypted_looking, read_head
-        now = time.monotonic() if now is None else now
-        out = []
-        for p in paths:
-            with self._mem_lock:
-                s = self.memory.holder(p)
-            if s is None:
-                self.unattributed += 1
-                continue
-            head = read_head(p)
-            actor = self.actors.actor(s)
-            out.append(FileEvent(actor, p, now, "write", bool(head) and encrypted_looking(head or b""),
-                                 f"SMB {s.client} {s.user}".strip()))
-        return out
+    def _look(self, now: float) -> None:
+        with self._mem_lock:
+            opened = dict(self._opened)
+        for key, change in self._waiting.items():
+            actor = _opener(opened, key, change.path)
+            session = self.actors.session(actor)
+            if session is not None:
+                writer = Holder(actor, f"SMB {session.client} {session.user}".strip())
+                self._process(writer).wrote[key] = now
 
     def close(self) -> None:
         self._halt.set()

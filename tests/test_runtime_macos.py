@@ -20,6 +20,7 @@ from typing import Dict, List, Tuple
 import pytest
 
 from core import runtime_macos as M
+from core.open_files import MIN_WRITTEN
 from core.runtime_guard import BehaviourTracker, RuntimeGuard
 
 mac = pytest.mark.skipif(sys.platform != "darwin", reason="real libproc and FSEvents: macOS")
@@ -59,7 +60,9 @@ def sampler(tmp_path, proc=None, clock=None):
     return M.WriterSampler(proc or FakeProc(), [str(tmp_path)], clock or Clock())
 
 
-def test_writer_holding_the_file_is_named(tmp_path):
+def test_the_writer_is_named_once_it_let_go_of_the_file(tmp_path):
+    """An editor has its document open for writing as long as it is on the screen; if somebody
+    else encrypts it meanwhile, the editor is not the writer (CR-50)."""
     proc, clock = FakeProc(), Clock()
     s = sampler(tmp_path, proc, clock)
     f = str(tmp_path / "a.docx")
@@ -69,8 +72,70 @@ def test_writer_holding_the_file_is_named(tmp_path):
     proc.files_[50] = [(f, True)]
     clock.t += 0.05
     s.sample()
+    assert s.writers([f]) == {}                   # still open
+    proc.files_[50] = []
+    clock.t += 0.05
+    s.sample()
     assert s.writers([f]) == {50: [f]}
     assert s.identity(50) == ("proc50", "/usr/bin/proc50")
+
+
+def test_a_program_that_works_elsewhere_with_a_document_open_here_is_not_the_writer(tmp_path):
+    """Word writes its own settings all the time, so its counter grows (CR-50: it was named in 12
+    of 12 real runs, and the encryptor beside it went on)."""
+    proc, clock = FakeProc(), Clock()
+    s = sampler(tmp_path, proc, clock)
+    proc.writes_[50] = 0
+    proc.files_[50] = [(str(tmp_path / "letter.docx"), True)]
+    for _ in range(4):
+        s.sample()
+        proc.writes_[50] += 100_000
+        clock.t += 0.05
+    others = [str(tmp_path / f"{i}.txt") for i in range(3)]
+    assert s.writers([*others, str(tmp_path / "letter.docx")]) == {}
+    proc.files_[50] = []                          # it closes the letter: still only that one
+    s.sample()
+    assert s.writers(others) == {}
+
+
+def test_a_renamed_file_is_still_the_one_that_was_open(tmp_path):
+    proc, clock = FakeProc(), Clock()
+    s = sampler(tmp_path, proc, clock)
+    before, after = tmp_path / "a.docx", tmp_path / "a.docx.locked"
+    before.write_bytes(b"x")
+    proc.writes_[50] = 0
+    s.sample()
+    proc.writes_[50] = 9000
+    proc.files_[50] = [(str(before), True)]
+    clock.t += 0.05
+    s.sample()
+    before.rename(after)
+    proc.files_[50] = []
+    clock.t += 0.05
+    s.sample()
+    assert s.writers([str(after)]) == {50: [str(after)]}
+
+
+def test_the_only_one_in_a_folder_must_have_written_enough(tmp_path):
+    """A program that goes through the folder and writes little (a log line) is not the one that
+    rewrote five files there."""
+    proc, clock = FakeProc(), Clock()
+    s = sampler(tmp_path, proc, clock)
+    files = [tmp_path / f"{i}.docx" for i in range(5)]
+    for f in files:
+        f.write_bytes(os.urandom(20_000))
+    paths = [str(f) for f in files]
+    proc.writes_[50] = 0
+    s.sample()
+    proc.writes_[50] = 5 * MIN_WRITTEN - 1
+    proc.files_[50] = [(str(tmp_path), False)]    # reads the folder
+    clock.t += 0.05
+    s.sample()
+    assert s.writers(paths) == {}
+    proc.writes_[50] += 1
+    clock.t += 0.05
+    s.sample()
+    assert s.writers(paths) == {50: paths}
 
 
 def test_writer_already_gone_from_the_file_is_found_by_its_folder(tmp_path):
@@ -132,10 +197,14 @@ def test_first_sight_is_a_baseline_and_sightings_expire(tmp_path):
     proc.writes_[50] += 1
     clock.t += 0.05
     s.sample()
+    proc.files_[50] = []
+    clock.t += 0.05
+    s.sample()
     assert s.writers([f]) == {50: [f]}
-    clock.t += M.MEMORY_SECONDS + 1
-    s.sample()                                    # no growth since: forgotten
+    clock.t += M.LOOK_SECONDS + 0.1               # whoever changed it now is somebody else
     assert s.writers([f]) == {}
+    s.sample()                                    # no growth since: forgotten
+    assert s.files == {}
 
 
 def test_files_outside_the_folders_and_this_process_are_ignored(tmp_path):
@@ -168,14 +237,18 @@ def test_source_hands_holders_to_the_shared_attribution(tmp_path):
     src.sampler.clock = clock
     proc.writes_[50] = 0
     src.sampler.sample()
-    f = tmp_path / "h.docx"
-    f.write_bytes(os.urandom(8192))
-    proc.writes_[50] = 8192
-    proc.files_[50] = [(str(f), True)]
-    clock.t += 0.05
-    src.sampler.sample()
-    events = src.attribute([str(f)])
-    assert [(e.pid, e.encrypted, e.process) for e in events] == [(50, True, "proc50")]
+    files = [tmp_path / name for name in ("h.docx", "i.docx", "j.docx")]
+    for f in files:
+        f.write_bytes(os.urandom(8192))
+        proc.writes_[50] += 8192
+        proc.files_[50] = [(str(f), True)] if f != files[2] else []       # nobody saw the third
+        clock.t += 0.05
+        src.sampler.sample()
+    paths = [str(f) for f in files]
+    assert src.attribute(paths[:1]) == []         # one file shows nothing yet
+    events = src.attribute(paths[1:])
+    assert [(e.pid, e.path, e.encrypted, e.process) for e in events] == [
+        (50, path, True, "proc50") for path in paths]
 
 
 def test_unavailable_without_libproc(tmp_path):

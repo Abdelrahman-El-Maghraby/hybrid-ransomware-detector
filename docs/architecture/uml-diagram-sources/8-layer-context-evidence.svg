@@ -6,7 +6,7 @@
 <g id="d8-frame">
 <rect x="24" y="92" width="420" height="656" fill="#f8fafc" rx="8" stroke="#475569" stroke-width="1.4"/>
 <text x="36" y="112" font-size="13" fill="#0f172a" font-weight="700">scan_file(): the coordinator</text>
-<text x="36" y="128.9" font-size="12" fill="#334155">runs the 22 layers in order</text>
+<text x="36" y="128.9" font-size="12" fill="#334155">runs the 23 layers in order</text>
 <rect x="1040" y="92" width="536" height="656" fill="#f8fafc" rx="8" stroke="#475569" stroke-width="1.4"/>
 <text x="1052" y="112" font-size="13" fill="#0f172a" font-weight="700">_assemble(ctx): once, at the end</text>
 <text x="1052" y="128.9" font-size="12" fill="#334155">no logging, no side effects</text>
@@ -56,7 +56,7 @@
 <rect x="44" y="266" width="380" height="69" fill="#eff6ff" rx="10" stroke="#0f172a" stroke-width="1.5"/>
 <text x="234" y="288.9" font-size="13.5" fill="#0f172a" font-weight="700" text-anchor="middle">2 Structure</text>
 <text x="234" y="305.7" font-size="12.5" fill="#0f172a" text-anchor="middle">macro, yara, integrity,</text>
-<text x="234" y="322.2" font-size="12.5" fill="#0f172a" text-anchor="middle">elf, pe, script -&gt; one signal each</text>
+<text x="234" y="322.2" font-size="12.5" fill="#0f172a" text-anchor="middle">elf, pe, script, shortcut -&gt; one signal each</text>
 <rect x="44" y="349" width="380" height="69" fill="#eff6ff" rx="10" stroke="#0f172a" stroke-width="1.5"/>
 <text x="234" y="371.9" font-size="13.5" fill="#0f172a" font-weight="700" text-anchor="middle">3 Mail container</text>
 <text x="234" y="388.7" font-size="12.5" fill="#0f172a" text-anchor="middle">mail: opens the message, scans each</text>
@@ -93,7 +93,7 @@
 <rect x="560.8" y="414" width="398.4" height="6" fill="#dcfce7" stroke="none"/>
 <line x1="560" y1="420" x2="960" y2="420" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round"/>
 <text x="760" y="410" font-size="14" fill="#0f172a" font-weight="700" text-anchor="middle">Signals</text>
-<text x="570" y="438" font-size="12.5" fill="#0f172a">19 typed signals (FuzzySignal ... EmulationSignal)</text>
+<text x="570" y="438" font-size="12.5" fill="#0f172a">20 typed signals (FuzzySignal ... EmulationSignal)</text>
 <text x="570" y="455.5" font-size="12.5" fill="#0f172a">flags: allowlisted, local_db_hit, scan_failed</text>
 <text x="570" y="473" font-size="12.5" fill="#0f172a">container signals carry .worst (WorstMember)</text>
 <text x="570" y="490.5" font-size="12.5" fill="#0f172a">extra: signals of third-party layers</text>

@@ -38,7 +38,8 @@ class SettingsStore:
         # M28: a value set in the environment or .env is shared with the background
         # service and wins; otherwise the GUI's saved choice, or the default.
         from aegis_gui.integration import SCAN_FIELDS
-        from engine.config import env_is_set
+        from engine.config import current_extensions, env_is_set
+        self.data["file_extensions"] = current_extensions(self.data["file_extensions"] or [])
         self.unsaved_scan_settings = False      # GUI choices the .env file lacks
         for env, key in SCAN_FIELDS.items():
             shared = RS.CONFIG[key]

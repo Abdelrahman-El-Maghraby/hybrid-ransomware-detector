@@ -64,6 +64,7 @@ class IntegritySignal:
     appended_payload: Optional[str] = None
     detail: str = ""
     rtlo_name: str = ""          # M30: the file's own name holds a right-to-left override
+    double_extension: str = ""   # CR-41: its name is a document's, the file runs
     document: bool = False       # CR-6: text, a web page, a PDF or an Office document
 
 
@@ -101,6 +102,13 @@ class ScriptSignal:
     categories: Dict[str, List[str]] = field(default_factory=dict)
     encoded: bool = False
     obfuscation: List[str] = _list()
+
+
+@dataclass
+class ShortcutSignal:
+    """CR-54: signs of a trick in a Windows shortcut (detectors/shortcuts.py), each with what
+    was seen. What its command does is in the ScriptSignal."""
+    signs: Dict[str, List[str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -174,6 +182,12 @@ class EmbeddedSignal:
     chm_shortcut: bool = False
     msi_script_actions: List[str] = _list()
     xll_addin: bool = False
+    programs: List[str] = _list()            # CR-42: packed inside a document
+    scripts: List[str] = _list()
+    exploit_objects: List[str] = _list()
+    remote_objects: List[str] = _list()
+    commands: List[str] = _list()
+    opens_file: bool = False
     encrypted_unopened: bool = False
     password_from_message: bool = False
     worst: Optional[WorstMember] = None
@@ -245,6 +259,7 @@ class Signals:
     elf: Optional[ElfSignal] = None
     pe: Optional[PeSignal] = None
     script: Optional[ScriptSignal] = None
+    shortcut: Optional[ShortcutSignal] = None
     prompt_guard: Optional[PromptGuardSignal] = None
     relationships: Optional[RelationshipSignal] = None
     qr: Optional[QrSignal] = None
@@ -323,6 +338,7 @@ def _build(kind: Type[S], value: Dict[str, Any]) -> S:
 _TYPES: Dict[str, type] = {
     "fuzzy": FuzzySignal, "macro": MacroSignal, "yara": YaraSignal,
     "integrity": IntegritySignal, "elf": ElfSignal, "pe": PeSignal, "script": ScriptSignal,
+    "shortcut": ShortcutSignal,
     "prompt_guard": PromptGuardSignal, "relationships": RelationshipSignal, "qr": QrSignal,
     "archive": ArchiveSignal, "mail": MailSignal, "web": WebSignal, "embedded": EmbeddedSignal,
     "ml": MlSignal, "llm": LlmSignal, "virustotal": VirusTotalSignal, "sandbox": SandboxSignal,

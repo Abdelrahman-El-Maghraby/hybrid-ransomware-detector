@@ -13,7 +13,7 @@ instead of repeating them: [README](../README.md) (features and settings),
 
 Aegis Sentinel (package `hybrid-ransomware-detector`, version 4.9.0) inspects files
 without running them: documents, archives, scripts, programs, web pages and
-e-mails. Twenty detection layers feed one weighted scoring matrix that gives a
+e-mails. Twenty-one detection layers feed one weighted scoring matrix that gives a
 0-100 risk score, a verdict and the reasons. Every result says whether the scan was
 complete. Around the scanner: canary tripwires with containment, an encrypted
 quarantine vault, alert delivery (webhook, e-mail, JSON Lines) and optional

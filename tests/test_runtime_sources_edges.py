@@ -307,12 +307,13 @@ def test_watchdog_attribute_of_no_paths_is_empty(tmp_path):
 def test_watchdog_keeps_running_when_attribution_fails(monkeypatch, tmp_path, caplog):
     stop = threading.Event()
 
-    def holders(_dirs, _files):
+    def attribute(_paths):
         stop.set()
-        raise RuntimeError("lookup broke")
+        raise RuntimeError("it broke")
 
-    src = S.WatchdogSource([str(tmp_path)], interval=0.05, holders=holders)
+    src = S.WatchdogSource([str(tmp_path)], interval=0.05)
     monkeypatch.setattr(src, "_start", lambda: None)
+    monkeypatch.setattr(src, "attribute", attribute)
     src.note(str(tmp_path / "a.txt"))
     with caplog.at_level(logging.ERROR, logger="RansomwareScanner.runtime"):
         assert list(src.events(stop)) == []

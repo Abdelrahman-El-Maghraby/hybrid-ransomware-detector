@@ -1,47 +1,68 @@
 # Current task handoff
 
-## Desktop app redesign (2026-12-22)
+## Detection accuracy (2026-12-22, part 2 of 4)
 
-- **Goal** (owner's request of 2026-12-22): improve the program in four parts, one at
-  a time, with a report and the owner's word between them:
-  1. the desktop app's look and wording (this branch);
-  2. detection accuracy, through code and YARA rules;
-  3. the security of the program itself;
-  4. code structure.
-- **Boundary of part 1:** the window only. Detection, scoring, rules, weights, reports,
-  protection code and the command line are unchanged.
-- **Branch:** `feat/gui-redesign`, from `main` at `bbcd6f9`, pull request #159. Agent:
-  Claude Code; nobody else works on it. The owner merges. After the merge there is no
-  active task until the owner starts part 2.
-- **Done:** listed in `CHANGELOG.md`, [Unreleased], "2026-12-22, desktop app" and
-  "CR-39".
-- **Checks:** [verification matrix](VERIFICATION_MATRIX.md), section 40. Not done: a
-  person using the new window on Windows or Linux.
-- **State:** everything is committed and pushed; the pull request waits for the owner.
-
-**First item for part 2** (measured on 2026-12-22 with harmless generated files): a double
-extension counts only inside an archive or a message. The same file alone in a folder gets
-nothing for its name:
-
-| File in a scanned folder | Verdict | Points |
-|---|---|---|
-| `invoice.pdf.exe`, `invoice.pdf.scr` | `Low` 10 | only the test file's malformed header |
-| `statement.docx.js`, `photo.jpg.vbs` | `Clean` 0 | none |
-| `invoice<right-to-left mark>fdp.exe` | `High` 70 | 60 for the spoofed name |
-
-A ransomware lure that was unpacked by hand is therefore not flagged by its name. The fix
-changes scoring, so it needs a failing test first, a false-positive check on ordinary names
-(`setup-1.2.exe`, `jquery.min.js`, `backup.tar.gz`) and a before/after table.
+- **Goal** (owner's request of 2026-12-22): improve the program in four parts, one at a
+  time, with a report and the owner's word between them: 1. the desktop app (done: #159,
+  merged on 2026-12-22 as `b7bfa23` with the owner's word); **2. detection accuracy through
+  code and YARA rules (this branch)**; 3. the security of the program itself; 4. code
+  structure. For part 2 the owner also said: add what is missing and correct any mistake.
+- **Branch:** `feat/detection-accuracy`, from `feat/gui-redesign` at `11533e0`; `main` at
+  `b7bfa23` is merged into it. Agent: Claude Code; nobody else works on it.
+- **Method:** a failing test first; each finding has a CR number in the
+  [register](FINDINGS_REGISTER.md), section 8; the runs are in the
+  [verification matrix](VERIFICATION_MATRIX.md), section 41. After each item the same
+  15,932 ordinary files are scanned again: no new alarm may appear without a reason.
+- **Done:** CR-40 to CR-54, pull request #160. On 2026-12-23 the owner asked for the merge of #162
+  (done, `7c393c7`) and then of this branch, once its checks pass.
+- **CR-49 to CR-51 were not planned.** They came from two tests that failed on Windows for
+  `240c6c1`, both times. The live protection without administrator rights disturbed other
+  programs, blamed an editor instead of the encryptor, and never copied ordinary saves for
+  recovery. Measured on GitHub's Windows and Linux machines and on this Mac with a temporary
+  workflow, whose branch is deleted again; the figures are in the verification matrix.
+- **Checks of CR-54:** the whole safe suite on this Mac 5,148 passed, 57 skipped, 4 deselected;
+  the tests with a real window 30 passed; mypy 2.5.0 clean for Linux and macOS, strict count 631
+  (baseline 643). On GitHub both Windows jobs failed first: the names of 16 tests with long
+  arguments were longer than Windows allows for an environment variable, where pytest puts them.
+  They have short names now; 5,021 other tests passed there.
+- **CR-54 was compared with Windows itself** on GitHub's Windows Server 2022 and 2025 and
+  Windows 11, with a temporary workflow, whose branch is deleted again: 615 shortcuts of these
+  machines are `Clean`. `tests/test_shortcut_windows.py` repeats the comparison for the examples
+  on every Windows job.
+- **Two tests with a short time limit** failed on GitHub's Ubuntu with Python 3.12 for `6b5c54c`
+  (`test_shared_vt_pace.py`, `test_slow_layer_deadline.py`). They were changed with CR-54.
+- **CR-53 was not planned.** It came up while the pypdf advisory below was measured: a small PDF
+  made a library write 47 MB of its content into the log of a server.
+- **CR-52** used 2,884 ordinary Windows scripts of six public collections, downloaded with the
+  owner's word on 2026-12-22 and scanned as text. They are not in the repository.
+- **Next, asked for on 2026-12-23** (branch `fix/false-alarms`): the three false alarms on
+  shortcuts that CR-54 states as its price (a program in a folder for temporary files, one on a
+  server with a public number, a portable program that comes with its shortcut in one archive),
+  then the false alarms on ordinary files (Microsoft's own Excel add-ins are `Critical`, `.js.gz`
+  web files and some Apple PDF pictures are `Medium` or `High`).
+- **After that, each with the owner's word:** settings and location files; web pages; ransom
+  notes in other languages; encryption with ordinary tools (BitLocker, RAR;
+  `detectors/script_commands.py` has the table for it); archive types that are not opened;
+  links in PDF and Office files.
+- **Dependency audit:** two findings, both dealt with in #162 (merged; issue #161 is closed).
+  CVE-2026-137940 in Pillow 13.0.0 (ImageMath, which nothing here uses) has no fixed release
+  yet: with the owner's word there is an exception until 2027-01-10
+  (`tools/audit_exceptions.py`), after which the audit fails again by itself. When Pillow 13.1.0
+  is out (planned for 2 January), start `lock-refresh` by hand and remove the entry.
+  CVE-2026-150312 in pypdf 6.21.4 was published on 2026-12-22 and does reach the program (a small
+  PDF that uses much memory, held by the limit of the scan process): the lock files are at
+  pypdf 7.4.2, and so is the `.venv` on this Mac since 2026-12-23.
+- **For the part on the security of the program:** the decoy files' answer `stop_writers` stops
+  every program that has a file open in the folder (on Windows also one that only reads); a burst
+  of encrypted-looking files whose writer is not known raises no alert; a helper that runs `exec`
+  between the check and the signal survives (L-E5).
+- **Not claimed:** a detection rate. That needs real samples in the isolated machine.
 
 ## Open points from the maintenance branch
 
 `chore/maintenance-cleanup` was merged on 2026-12-22 as `bbcd6f9` (#158). Found then and
 left alone, because each needs a decision or belongs to another step:
 
-- `tools/calibrate_weights.py` and `tools/evaluate.py` choose files by different
-  rules: calibration takes supported extensions only and skips symbolic links,
-  the evaluation also takes files recognised by content. Decide which rule holds
-  before the dataset is scanned, so both measure the same kind of files.
 - No tool writes the manifest that `docs/DATASET_PLAN.md` part 3 asks for before
   the first scan, and none converts a MalwareBazaar export to the
   `sha256,type,family` labels file.
@@ -51,7 +72,8 @@ left alone, because each needs a decision or belongs to another step:
   2026-12-12 a signature that does not hold leaves two PE checks on (the
   changelog describes it).
 - `docs/security-overview/` is an edition for 4.8.0: its sources were edited after
-  its PDF was built, and it still counts 31 YARA rules in five files (33 in six).
+  its PDF was built, and it still counts 31 YARA rules in five files (33 in six). It does
+  not know the shortcut check (CR-54) either.
 - `build.py` and `tools/make_installer.py` each have `engine_version()` and write
   `SHA256SUMS`. A mistake there shows only when a release is built.
 - `RansomwareScanner.py` holds the whole command line (1,595 lines). A larger change
@@ -171,7 +193,8 @@ main = `b09dd81`, no open pull requests.
   goes back to `core.containment`, which re-exports the name explicitly.
   Lesson: update each PR with main and let CI run again before merging, not
   only after its own run.
-- Timing-sensitive tests that failed now and then on slow runners (2026-12-16):
+- Timing-sensitive tests that failed now and then on slow runners (2026-12-16; for those that use
+  the best-effort source, CR-49 to CR-51 found the cause in the program on 2026-12-22):
   - `test_guard_benchmark` and `test_recovery`
     (`test_files_encrypted_before_the_stop_are_recovered`): with 80 and 60
     files the simulator sometimes finished before the best-effort watchdog
@@ -186,7 +209,8 @@ main = `b09dd81`, no open pull requests.
     older processes whose dead parent's ID had been reused by the stopped
     process (`test_vss_guard`, fixed in #148).
   - `test_runtime_guard` (`test_watchdog_guard_stops_a_slow_encryptor`) failed
-    only on Duet development branches of 2026-12-12; `test_partial_encryption`
+    only on Duet development branches of 2026-12-12 (later on others, too: CR-49);
+    `test_partial_encryption`
     (`test_tiny_random_chunks_in_a_small_text_file_are_found`) left no failure
     log that is still kept. Unchanged; watch for them.
 - mypy 2.5.0 came out on 2026-12-16 and the lint job, which installed the
@@ -264,8 +288,8 @@ simulators only). On main `63917ac`:
   `--recover` restored all 14 byte for byte, then the clean uninstall.
   `test_demo_guard` (both cases, watchdog source) failed once on
   ubuntu-24.04 Python 3.9 in that run (the guard did not trip) and passed on a
-  rerun; main at `df8136a` had passed the same job. If it fails again, look
-  at the open-files lookup of the best-effort source on slow runners.
+  rerun; main at `df8136a` had passed the same job. The lookup of the best-effort
+  source was rewritten with CR-49 and CR-50.
 - Order agreed with the owner (2026-12-19): finish this check, then M1
   (detection rate on real samples, measured safely), then code signing.
 
