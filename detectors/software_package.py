@@ -22,11 +22,13 @@ from __future__ import annotations
 import os
 import posixpath
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from itertools import islice
 from pathlib import Path
 from typing import Dict, Iterable, List, Set, Tuple
 
+from .bundle_evidence import bundle_matches
 from .container_extractor import LURE_EXTENSIONS, ArchiveMember, ContainerResult, _plain_path, windows_name
 
 MAX_READ = 64 * 1024                     # bytes of a licence or of a page
@@ -64,6 +66,44 @@ _NO_PAPER = LURE_EXTENSIONS - {".txt", ".rtf", ".html"}
 _LICENCE_WORDS = re.compile(r"\b(?:warrant|copyright|licen[cs]|permission|redistribut|liab|terms|agree|rights reserved)")
 _BETWEEN = re.compile(r"[\s\"'`/\\<>=?#&(),;]+")
 _LETTERS = re.compile(r"[\W_]+")
+# Recognise a deliberately small subset of CommonJS. Accept only an import,
+# an uncalled function declaration and an export of that very declaration.
+# No comments, escaped names, regexes, templates or strings inside the body.
+_MODULE = re.compile(
+    r"""\A\s*(?:'use strict'|"use strict")(?:\s*;)?\s*"""
+    r"""(?:Object\.defineProperty\(exports,\s*["']__esModule["'],\s*\{\s*value:\s*true\s*\}\);\s*)?"""
+    r"""(?:const|let|var)\s+(?:\w+|\{\s*\w+\s*\})\s*=\s*require\((['"])[\w@./-]{1,128}\1\)(?:\s*;)?\s*"""
+    r"""function\s+(\w+)\s*\([\w, ]{0,128}\)\s*\{""", re.ASCII)
+_MODULE_END = re.compile(r"\A\s*(?:module\.exports|exports\.\w+)\s*=\s*(\w+)(?:\s*;)?\s*\Z", re.ASCII)
+
+
+def _module(member: ArchiveMember) -> bool:
+    if not member.path:
+        return False
+    try:
+        with open(member.path, "rb") as stream:
+            data = stream.read(MAX_READ + 1)
+    except OSError:
+        return False
+    if len(data) > MAX_READ or not data.isascii():
+        return False
+    source = data.decode("ascii")
+    start = _MODULE.match(source)
+    if not start:
+        return False
+    depth = 1
+    for index in range(start.end(), len(source)):
+        ch = source[index]
+        if ch in "'\"/\\\x60\0" or source.startswith(("<!--", "-->"), index):
+            return False
+        if ch == "{":
+            depth += 1
+        if ch == "}":
+            depth -= 1
+            if depth == 0:
+                end = _MODULE_END.match(source[index+1:])
+                return bool(end and end[1] == start[2])
+    return False
 
 
 @dataclass
@@ -126,13 +166,29 @@ class _Archive:
         self.beside = _Files()                               # in no folder
         self.folders = {top: _Files() for top in tops if top}
         self.pages: List[ArchiveMember] = []
+        self.bundle: Dict[str, str] = {}
+        self.modules: Set[str] = set()
+        self.empty: Set[str] = set()
+        self.scripts_read = 0
 
     def add(self, path: str, member: ArchiveMember) -> None:
         self.locked = self.locked or member.encrypted
         name, ending = _split(path)
         top = _top(path)
         places = [self.all, self.folders.get(top) if top else self.beside]
+        if ".app/contents/" in path and member.path and member.extracted:
+            self.bundle[path] = member.path if path not in self.bundle else ""
         if member.executable:
+            if member.extracted and member.path and member.size == 0 and ending in {".pkg", ".ps1", ".tool"}:
+                try:
+                    if os.path.getsize(member.path) == 0:
+                        self.empty.add(path)
+                except OSError:
+                    pass
+            if ending == ".js" and member.extracted and member.size <= MAX_READ and self.scripts_read < MAX_PAGES:
+                self.scripts_read += 1
+                if _module(member):
+                    self.modules.add(path)
             stem = _LETTERS.sub("", name[:-len(ending)] if ending else name)
             for files in filter(None, places):
                 names = files.helpers if ending in _HELP else files.programs
@@ -156,6 +212,20 @@ class _Archive:
     def around(self, top: str) -> _Files:
         """The files that a program in this folder can belong to."""
         return self.beside | self.folders[top] if top else self.all
+
+    def belongs(self, path: str) -> bool:
+        """These clues apply to one member only. Never excuse another program beside it."""
+        if path in self.empty or path in self.modules:
+            return True
+        folder, _, name = path.rpartition("/")
+        if folder.endswith(".app/contents/macos") and name == folder.split("/")[-3][:-4]:
+            contents = folder[:-5]
+            program = self.bundle.get(path)
+            info = self.bundle.get(contents + "info.plist")
+            resources = self.bundle.get(contents + "_codesignature/coderesources")
+            if program and info and resources:
+                return bundle_matches(program, info, resources)
+        return False
 
 
 def _is_licence(member: ArchiveMember) -> bool:
@@ -182,14 +252,17 @@ def packaged(res: ContainerResult, path: Path) -> List[str]:
     around = {(level, top): archives[level].around(top) for level, tops in folders.items() for top in tops}
     software = {place for place, files in around.items() if files.software}
     scripts = {level: _scripts(archive) for level, archive in archives.items()}
+    # Count the actual paths, before _place folds distinct AppleDouble sidecars onto their files.
+    occurrences = Counter(_plain_path(shown) for shown, _, _ in programs)
     found = []
     for shown, level, name in programs:
         place, (base, ending) = (level, _top(name)), _split(name)
-        if archives[level].locked or ending in _ODD:
+        if archives[level].locked or ending in _ODD or occurrences[_plain_path(shown)] != 1:
             continue
         if ending == ".com" and _LETTERS.sub("", base[:-4]) not in around.get(place, _Files()).programs:
             continue                                         # WinSCP.com beside WinSCP.exe is its console
-        if place in software or ending == ".js" and (archives[level].web or base in scripts[level]):
+        if place in software or archives[level].belongs(name) or ending == ".js" and (
+                archives[level].web or base in scripts[level]):
             found.append(shown)
     return found
 

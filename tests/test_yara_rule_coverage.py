@@ -152,3 +152,53 @@ def test_every_public_rule_has_a_test():
     named = {n for n in names
              if any(n in t.read_text(encoding="utf-8") for t in tests.glob("test_*.py"))}
     assert names - named == set()
+
+
+@pytest.mark.parametrize("encoding", ["ascii", "utf-16-le"])
+@pytest.mark.parametrize("address,valid", [
+    ("1" + "a" * 39, False), ("1" + "a" * 33, False),
+    ("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", True),
+    ("1BoatSLRHtKNngkdXEeobR76b53LETtpyX", False),
+    ("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq", True),
+    ("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdx", False),
+    ("BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4", True),
+], ids=["revision", "identifier", "legacy", "bad-legacy", "segwit", "bad-segwit", "uppercase"])
+def test_payment_requires_a_checksummed_address(engine, tmp_path, encoding, address, valid):
+    data = ("Send bitcoin to wallet " + address).encode(encoding)
+    assert ("Bitcoin_Address_With_Payment_Context" in _rules(engine, tmp_path, data)) is valid
+
+
+def test_separate_topics_are_not_one_demand(engine, tmp_path):
+    gap = b"other material " * 1500
+    text = gap.join([b"Your data is encrypted", b"Payment deadline", b"Decrypt using your key: "])
+    rule = "Crypto_Ransom_Extortion_Combo"
+    assert rule not in _rules(engine, tmp_path, text)
+    assert rule in _rules(engine, tmp_path, text + gap + CASES[rule][0])
+
+
+@pytest.mark.parametrize("data", [
+    b"PowerShell -EncodedCommand" + b" " * 3000 + b"FromBase64String",
+    rb"powershell /FromBase64String\('x'\)/ String.raw`(?:Invoke-Expression|iex|other)`",
+], ids=["separate-options", "pattern"])
+def test_command_names_in_reference_material(engine, tmp_path, data):
+    assert "PowerShell_Download_Cradle" not in _rules(engine, tmp_path, data)
+
+
+def test_sponsorship_and_payment_processors_are_not_a_demand(engine, tmp_path):
+    data = b"Send feedback. Sponsor this project via PayPal or Bitcoin: 1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
+    assert "Bitcoin_Address_With_Payment_Context" not in _rules(engine, tmp_path, data)
+
+
+def test_a_fractional_payment_and_a_second_valid_candidate(engine, tmp_path):
+    payment = b"Send 0.2 bitcoin " + b"1" * 29 + b" or 1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
+    assert "Bitcoin_Address_With_Payment_Context" in _rules(engine, tmp_path, payment)
+
+
+@pytest.mark.parametrize("ending,valid", [("zk5jj0", True), ("h2y7hd", False)])
+def test_version_one_payment_needs_bech32m(engine, tmp_path, ending, valid):
+    # BIP 350 test vectors, including a checksum from the wrong variant.
+    prefix = "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vq"
+    text = "Bitcoin wallet " + prefix + ending
+    result = engine.scan_file(str(tmp_path / "receipt"), data=text.encode())
+    assert ("Bitcoin_Address_With_Payment_Context" in {m.rule for m in result.matches}) is valid
+    assert prefix not in str(result.as_dict())

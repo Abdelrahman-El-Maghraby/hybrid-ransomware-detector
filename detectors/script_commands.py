@@ -140,6 +140,12 @@ _PIPED = (rf"\| ?{_SUDO}(?:/bin/|/usr/bin/)?(?:(?:env|exec|nohup|busybox) )?(?:"
           r"|(?:perl|ruby|osascript)\b(?! -\w{0,6}[enp]\b| [\w./$~]))")
 
 _WINDOWS: Dict[str, Sequence[_Rule]] = {
+    # Password-protect AND remove the originals in the same command.
+    "rar winrar": (
+        _Rule("destructive_encryption", "password archive removes original files",
+              (r"\A\s*a\b", r"(?:^| )-h?p(?!-)", r"(?:^| )-d[fw]\b")),
+        _Rule("destructive_encryption", "moves files to a password archive",
+              (r"\A\s*m\b", r"(?:^| )-h?p(?!-)"))),
     # ------------------------------------------------ restore points, backups, start-up repair
     "vssadmin": (
         # not `>c:/oldest` or `# /oldest`
@@ -365,6 +371,14 @@ def _row(does: str, label: str, within: int, *parts: str) -> _Row:
 _CONTROLS = "gives a server a command line"
 # What takes several words that need not stand in one command.
 _ROWS = [
+    # Ordinary BitLocker provisioning alone is not evidence of denying access.
+    _row("destructive_encryption", "removes BitLocker protectors and starts encryption", 2048,
+         r"\bmanage-bde(?:\.exe)?\b[^\n]{0,24}[-/]protectors +[-/]delete\b",
+         r"\bmanage-bde(?:\.exe)?\b[^\n]{0,24}[-/]on\b"),
+    _row("destructive_encryption", "removes BitLocker protectors and starts encryption", 2048,
+         r"\bremove-bitlockerkeyprotector\b", r"\benable-bitlocker\b"),
+    _row("destructive_encryption", "encrypts a volume after removing its protectors", 2048,
+         r"\bwin32_encryptablevolume\b", r"\.deletekeyprotectors?\b", r"\.encrypt\b"),
     _row("recovery", _SHADOWS, 0, r"\bdiskshadow\b", r"\bdelete shadows all\b"),
     _row("recovery", _SHADOWS, 300, r"\bwin32_shadowcopy\b",
          r"\.\s{0,5}delete_?\b|\bremove-(?:wmiobject|ciminstance)\b|\br(?:wmi|cim)\b|name['\"\s]{1,5}delete\b"),

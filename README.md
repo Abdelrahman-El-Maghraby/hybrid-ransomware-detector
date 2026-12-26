@@ -371,6 +371,7 @@ Signals fall into five weight categories: **technical** (everything structural, 
 13. **Linux ELF triage (4.4).** Header, packing (UPX or near-random content), a removed section table, and behaviour strings: ransom notes, cryptominer pools, reverse shells, download-and-run one-liners, log/firewall tampering and persistence.
 14. **Windows programs (4.6).** PE structure read without executing it: per-section entropy and packer section names, writable+executable sections, the import table by name (process-injection chain; encrypt + walk + write in unsigned programs; imports resolved only at run time), shadow-copy and backup deletion commands in ASCII and UTF-16 (T1490), programs appended after the sections, near-random overlays that are no known installer, malformed headers, and the Authenticode signature. A signature counts only as a plausible certificate at the end of the file, and is checked against the file and the signer's own key (against a trust store on Windows only, see [limitations](#️-limitations)). One that holds, or that could not be checked (too large, for example), switches off the near-random-overlay and unsigned encrypt-walk-write checks; a broken, self-signed or distrusted one leaves them on, and a program hidden inside the certificate bytes is still flagged. A packed program is scored once: its writable code and hidden imports are the packer's doing, and the ML opinion on the same sections is not added.
 15. **Scripts (4.4).** `.js`, `.jse`, `.vbs`, `.vbe`, `.wsf`, `.hta`, `.ps1`, `.bat`, `.cmd`: up to five nested encodings are unwound (Script Encoder, base64, `Chr()` / `fromCharCode` chains, reversed strings, PowerShell `-EncodedCommand`), then download, execute, recovery tampering (T1490), Defender/AMSI tampering and persistence are looked for. Download *plus* execute (a dropper) is High; either one alone stays Low.
+    The same layer inspects action fields in Windows libraries, Internet shortcuts, settings, shell command files, Excel web queries, CSV, RDP and Registry files, scriptlets, Java launches and App Installer descriptors. A finding describes a possible action. No handler is started.
 16. **Windows shortcuts (unreleased).** The target list, the link information, the variable path, the arguments, the icon and the extra blocks of a `.lnk` file are read, up to 1 MB each. The command line is judged like a script; signs of the shortcut itself add points (T1204.002, T1036, T1027.012), and what is ordinary for a shortcut of one's own is only mentioned. A file or an archive that hangs behind the shortcut is opened and scanned. A shortcut that cannot be read in full makes the scan partial.
 17. **QR codes (4.4).** Codes in images, PDF pages, Office documents and attachments are decoded and their links judged (bare IP, punycode, `user@host`, shorteners, script schemes). Up to 10 PDF pages and 20 images of at most 8 MiB and 25 megapixels are decoded; anything over a limit is named in `qr_codes.not_checked` and the scan is partial. Needs `pyzbar` + zbar or OpenCV.
 18. **Web pages (4.4).** HTML smuggling (a payload rebuilt in the browser from base64 with `Blob`), active SVG, password forms posting elsewhere and redirects. Hidden payloads are decoded and scanned like attachments.
@@ -954,12 +955,19 @@ hybrid-ransomware-detector/
 │   ├── macro_code.py            # what the source of a macro does: remarks and everyday objects left out
 │   ├── macro_deeds.py           # what a macro does to the user's files without asking
 │   ├── yara_engine.py, fuzzy_hash.py, tlsh_py.py (TLSH port for Windows), entropy.py
+│   ├── payment_address.py      # local address and checksum validation for payment evidence
 │   ├── prompt_guard.py          # hidden content + prompt-injection detection
 │   ├── relationship_scanner.py  # remote template / Follina / UNC / RTF links
-│   ├── container_extractor.py   # ZIP / AES ZIP / 7z / RAR / ISO, bomb / slip / lures
+│   ├── container_extractor.py   # archives, package and disk-image members, limits and lures
+│   ├── legacy_archives.py       # bounded ACE listing and stored-file checks
+│   ├── archive_streams.py       # memory-limited XZ streams for single files and tar archives
 │   ├── software_package.py      # programs in an archive that came with the files of ordinary software
+│   ├── bundle_evidence.py       # check a Mach-O package against its embedded page and metadata hashes
 │   ├── mail_analyzer.py         # MailGuard: auth, spoofing, links, attachments, archive passwords
 │   ├── web_content.py           # HTML smuggling, SVG, phishing forms
+│   ├── ransom_notes.py          # nearby encryption claims and recovery demands in plain text
+│   ├── web_delivery.py          # static byte arrays, decoded redirects and external form delivery
+│   ├── windows_actions.py      # static Windows descriptor and spreadsheet action checks
 │   ├── script_analysis.py       # JS / VBS / HTA / PS1 / BAT / shell, layered deobfuscation
 │   ├── script_markers.py        # the words that show what a script does and how it hides
 │   ├── script_commands.py       # what the programs that a script calls are told to do

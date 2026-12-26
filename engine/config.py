@@ -186,12 +186,15 @@ SUPPORTED_EXTENSIONS = [
     ".xlsx", ".xlsm", ".xls", ".xlsb", ".xltx", ".xltm", ".xlt", ".xlam", ".xla", ".xlm",
     ".pptx", ".pptm", ".ppt", ".potx", ".potm", ".pot", ".ppsx", ".ppsm", ".pps", ".ppam",
     ".ppa", ".sldm",
-    ".one", ".chm",
+    ".one", ".chm", ".txt",
     ".eml", ".msg", ".html", ".htm", ".shtml", ".xhtml", ".svg",
     ".zip", ".7z", ".rar", ".tar", ".tgz", ".gz", ".iso", ".img", ".pkg", ".mpkg", ".dmg",
+    ".xz", ".bz2", ".txz", ".tbz", ".tbz2", ".jar", ".msix", ".appx", ".msixbundle", ".appxbundle",
+    ".cab", ".arj", ".ace",
     ".js", ".jse", ".vbs", ".vbe", ".wsf", ".wsh", ".hta", ".ps1", ".psm1", ".bat", ".cmd",
     ".sh", ".command",
     ".lnk", ".url", ".msc",
+    ".library-ms", ".settingcontent-ms", ".scf", ".iqy", ".csv", ".rdp", ".reg", ".sct", ".jnlp", ".appinstaller",
     ".exe", ".dll", ".scr", ".cpl", ".sys", ".com", ".pif", ".msi", ".xll", ".elf",
     ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"]
 # Pictures are supported but not scanned in folder scans by default: a Downloads
@@ -201,6 +204,10 @@ IMAGE_SCAN_EXTENSIONS = [".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"]
 DEFAULT_EXTENSIONS = [e for e in SUPPORTED_EXTENSIONS if e not in IMAGE_SCAN_EXTENSIONS]
 # What each version added to the default, the newest first: see current_extensions().
 _ADDED_LATER = (
+    ".cab .arj .ace",
+    ".xz .bz2 .txz .tbz .tbz2 .jar .msix .appx .msixbundle .appxbundle",
+    ".txt",
+    ".library-ms .settingcontent-ms .scf .iqy .csv .rdp .reg .sct .jnlp .appinstaller",
     ".dotx .pot .potx .pps .ppsx .xla .xlt .xltx .psm1 .wsh .shtml .xhtml .sh .command "
     ".lnk .url .msc .com .pif .elf .ppa .sldm",                                # after 4.9
     ".tar .tgz .gz",                                                           # 4.9

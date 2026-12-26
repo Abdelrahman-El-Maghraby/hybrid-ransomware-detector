@@ -48,6 +48,9 @@ indicator alone proves the technique.
 | `chm_shortcut_command` | T1218.001 Compiled HTML File | Help file runs a command | main |
 | `msi_script_custom_action` | T1218.007 Msiexec | Installer script custom action | main |
 | `script_behaviour` | T1059.001 PowerShell, .003, .004 Unix Shell, .005, .007 JavaScript, T1105, T1140, T1218 System Binary Proxy Execution, T1027.009 Embedded Payloads | Scripts that download, unpack or run code, or carry a program or shellcode | main |
+| `script_behaviour` | T1204.002, T1187, T1547.001, T1021.001, T1559.002 | Windows and spreadsheet actions including remote folders, Run keys, RemoteApp redirection and DDE | main |
+| `script_behaviour` | T1547.001 Registry Run Keys | One local RunOnce request remains evidence at a lower weight when the command and the archive supply no stronger signal (CR-72) | main |
+| `script_behaviour` | T1486 Data Encrypted for Impact | Encrypts after deleting protectors, or password-protects an archive while removing originals | main |
 | `script_behaviour` | T1490 Inhibit System Recovery | Restore points, backups or snapshots deleted, start-up repair off | main |
 | `script_behaviour` | T1562.001 Disable or Modify Tools, .002, .004, T1548.002 Bypass User Account Control, T1553.001 Gatekeeper Bypass, T1036.003, T1112 | Protection, firewall, logs or the question for permission switched off; a Windows tool copied under another name | main |
 | `script_behaviour` | T1053.005 Scheduled Task, T1547.001, .004, T1546.003, .008, .012, T1197 BITS Jobs | Starts again after a restart, at logon, or on an event | main |
@@ -96,6 +99,8 @@ indicator alone proves the technique.
 | `archive_hidden_program` | T1564.001 Hidden Files and Directories, T1204.002 | The archive or disk image shows a shortcut and marks the program beside it as hidden | main |
 | `qr_code_suspicious_url`, `qr_code_url` | T1566.002 | QR-code phishing | main |
 | `web_credential_capture` | T1056.003 Web Portal Capture | A password form in a local HTML file | main |
+| `ransom_note_text` | T1486 Data Encrypted for Impact | A claim and demand in a text file, without proof that encryption took place | main |
+| `web_delivery_context` | T1027.006, T1566.002, T1056.003 | Risky automatic download name, decoded redirect or POST of a password form | main |
 | `web_redirect` | T1566.002 | Page that sends the reader elsewhere | main |
 
 ### No ATT&CK technique

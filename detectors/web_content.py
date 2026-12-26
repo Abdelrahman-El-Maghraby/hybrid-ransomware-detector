@@ -22,7 +22,7 @@ WHAT IS CHECKED (statically - nothing is executed or fetched)
 * The smuggling construct: Blob creation + a download trigger (object URL with
   a `download` attribute or click, `msSaveOrOpenBlob`), alone or together with
   `atob()`. Construct + payload = confirmed smuggling.
-* Active SVG: `<script>`, `on*=` event handlers, `<foreignObject>`,
+* Active SVG: scripts, event handlers, non-decorative foreign content,
   `javascript:` links, embedded frames.
 * Redirects to an external URL (meta refresh, `location` assignment).
 * Credential forms: a password field whose data goes to an external URL, or
@@ -43,11 +43,13 @@ import logging
 import re
 import shutil
 from dataclasses import dataclass, field
+from itertools import chain
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple, Union
 
 from engine import own_temp
 
+from . import web_delivery
 from .file_integrity import detect_format
 from .mail_analyzer import _strip_script_style, _strip_tags  # H2: the same patterns, linear
 
@@ -108,7 +110,12 @@ _URL_WORD = re.compile(r"url", re.I)
 _REFRESH_URL = re.compile(r"url\s*=\s*(?:['\"]\s*)?(https?://[^\s'\">]+)", re.I)
 
 _SVG_SCRIPT = re.compile(r"<script\b", re.I)
-_SVG_FOREIGN = re.compile(r"<foreignobject\b", re.I)
+_SVG_FOREIGN = re.compile(r"<(?:[\w.-]+:)?foreignobject\b", re.I)
+_LOCAL_REF = re.compile(r"""<[\w.-]+:[\w.-]+\s+(?:xlink:)?href\s*=\s*["']#[\w.:-]+["']\s*(?:/>|>\s*</[\w.:-]+>)""", re.I)
+_EMPTY_DIV = re.compile(r"<div\b([^<>]{0,1024})>\s*</div\s*>", re.I)
+_DIV_ATTR = re.compile(r"""\A\s+(?:xmlns=["']http://www.w3.org/1999/xhtml["']|style=["']([^"'<>]*)["'])""", re.I)
+_DECORATION = re.compile(r"(?:-webkit-)?backdrop-filter:\s*blur\([\d.]+px\)|clip-path:\s*url\(#[\w.:-]+\)"
+                         r"|(?:width|height):\s*[\d.]+(?:px|%)", re.I)
 _SVG_JS_LINK = re.compile(r"javascript\s*:", re.I)
 _SVG_FRAME = re.compile(r"<(?:iframe|embed|object)\b", re.I)
 _REDIRECTS = (          # the meta refresh is _meta_refresh_urls
@@ -202,10 +209,40 @@ def _meta_refresh_urls(text: str) -> List[str]:
     return urls
 
 
+def _decoration(body: str) -> bool:
+    """Recognise only empty layout elements and local references. Leave unknown content visible."""
+    if not body or _LOCAL_REF.fullmatch(body):
+        return True
+    div = _EMPTY_DIV.fullmatch(body)
+    if not div:
+        return False
+    attrs = div.group(1).rstrip()
+    at = 0
+    while at < len(attrs):
+        attr = _DIV_ATTR.match(attrs[at:])
+        if not attr or (attr[1] and any(part.strip() and not _DECORATION.fullmatch(part.strip())
+                                       for part in attr[1].split(";"))):
+            return False
+        at += attr.end()
+    return True
+
+
+def _active_foreign(text: str) -> bool:
+    for start, end in _tags(text, _SVG_FOREIGN):
+        if end == len(text) or "<" in text[start:end]:
+            return True
+        if text[end - 1] == "/":
+            continue
+        stop = text.find("</foreignObject>", end, end + 2048)
+        if stop < 0 or not _decoration(text[end + 1:stop].strip()):
+            return True
+    return False
+
+
 _SVG_ACTIVE = (
     ("script element", _SVG_SCRIPT.search),
     ("event handler attribute", _event_handler),
-    ("foreignObject (embedded HTML)", _SVG_FOREIGN.search),
+    ("foreignObject (embedded HTML)", _active_foreign),
     ("javascript: link", _SVG_JS_LINK.search),
     ("embedded frame/object", _SVG_FRAME.search),
 )
@@ -242,6 +279,7 @@ class WebResult:
     # determined: each was decoded and recognised as a payload format)
     skipped: List[str] = field(default_factory=list)
     detail: str = ""
+    delivery_reasons: List[str] = field(default_factory=list)
 
     @property
     def executable_payloads(self) -> List[str]:
@@ -252,6 +290,7 @@ class WebResult:
             "available": self.available,
             "kind": self.kind,
             "smuggling": self.smuggling,
+            "delivery_reasons": self.delivery_reasons,
             "smuggling_construct": self.smuggling_construct,
             "smuggling_reasons": self.smuggling_reasons,
             "payloads": [p.as_dict() for p in self.payloads],
@@ -343,6 +382,8 @@ class WebContentAnalyzer:
                                             " (object URL + download/click)"))
             if _ATOB.search(text):
                 res.smuggling_reasons.append("decodes base64 in the page (atob)")
+                if not res.payloads and _SMUGGLE_CLICK.search(text) and web_delivery.risky_name(text):
+                    res.delivery_reasons.append("automatically saves decoded data under a program or archive name")
         if res.payloads and _data_download_anchor(text):
             res.smuggling_construct = True
             res.smuggling_reasons.append("download link whose target is an embedded data: URI")
@@ -353,16 +394,20 @@ class WebContentAnalyzer:
 
         found_urls = _meta_refresh_urls(text) + [
             m.group(1) for rx in _REDIRECTS for m in rx.finditer(text)]
-        for url in found_urls:
-            if url not in res.redirects:
-                res.redirects.append(url)
+        decoded = list(web_delivery.decoded_redirects(text))
+        if decoded:
+            res.delivery_reasons.append("decodes an external redirect from base64")
+        res.redirects = list(dict.fromkeys(chain(found_urls, decoded)))
 
         if _password_field(text):
             action = _form_action(text)
             if action:
                 res.credential_reasons.append("password field submitted to " + action)
-            if re.search(r"fetch\s*\(|xmlhttprequest|\$\.(?:ajax|post)\s*\(|sendbeacon", text, re.I):
-                res.credential_reasons.append("password field read by script that sends data out")
+            possible, matched = web_delivery.submission(text)
+            if possible:
+                res.credential_reasons.append("password field alongside a script that can send data out")
+            if matched:
+                res.delivery_reasons.append("posts the password form to an external address")
         exfil = _EXFIL.search(text)
         if exfil:
             res.credential_reasons.append("exfiltration endpoint " + exfil.group(0))
@@ -376,8 +421,9 @@ class WebContentAnalyzer:
         joined = _JS_CONCAT.sub(b"", raw)            # "AAAA" + "BBBB" -> "AAAABBBB"
         candidates += [(m.group(1), "base64 string") for m in _B64_LITERAL.finditer(joined)]
         beyond = 0                                    # payloads after MAX_PAYLOADS
-        for blob, source in sorted(candidates, key=lambda c: -len(c[0])):
-            data = _b64decode(blob)
+        encoded = ((_b64decode(blob), origin) for blob, origin in sorted(candidates, key=lambda c: -len(c[0])))
+        arrays = ((decoded, "literal Uint8Array") for decoded in web_delivery.byte_arrays(raw))
+        for data, source in chain(encoded, arrays):
             if not data:
                 continue
             digest = hash(data)
@@ -418,6 +464,7 @@ class WebContentAnalyzer:
         if res.payloads:
             bits.append("embedded payload(s): " + ", ".join(
                 f"{p.name} ({p.format}, {p.size:,} bytes)" for p in res.payloads))
+        bits.extend(res.delivery_reasons)
         if res.svg_active:
             bits.append("active SVG content: " + ", ".join(res.svg_active))
         if res.credential_form:

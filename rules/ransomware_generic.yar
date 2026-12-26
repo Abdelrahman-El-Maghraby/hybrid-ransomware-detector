@@ -27,9 +27,16 @@ rule Ransom_Note_Language
         $cur1 = "bitcoin"                         nocase wide ascii
         $cur2 = "btc wallet"                      nocase wide ascii
         $cur3 = "monero"                          nocase wide ascii
+        $backup = /\b(uploaded|stored|saved) (in|to) (the |your )?backup account\b/ nocase wide ascii
+        $self = "enter your recovery key" nocase wide ascii
+        $demand = /\b(pay|payment|ransom|deadline|within|contact|write to|send|publish|leak|chat|mailbox)\b/ nocase wide ascii
+        $address = "@" ascii
     condition:
         // at least one "encrypted" phrase AND one "how to recover/pay" phrase
         (any of ($enc*)) and (any of ($pay*) or any of ($cur*))
+        // Only a self-service receipt can explain a recovery key. A backup
+        // by itself cannot explain any demand, contact or recovery instruction.
+        and (not ($backup and $self) or $demand or $address or any of ($cur*) or $pay1 or $pay2 or $pay3)
 }
 
 rule Crypto_Ransom_Extortion_Combo
@@ -68,6 +75,11 @@ rule Crypto_Ransom_Extortion_Combo
         filesize < 2MB and (any of ($e*)) and (any of ($p*)) and (any of ($u*))
         and (any of ($y*)) and ($p3 or any of ($r*))   // translation bundles have the rest
         and ($r4 or any of ($s*))                      // M32: a note, not a report of one
+        // Keep a note embedded in a larger document. Unrelated chapters do not add up.
+        and (filesize <= 16KB or for any of ($p*) : (# > 128 or for any i in (1..#) : (
+            any of ($e*) in (@[i]-16384..@[i]+16384) and any of ($y*) in (@[i]-16384..@[i]+16384)
+            and any of ($u*) in (@[i]-16384..@[i]+16384)
+            and any of ($s*, $r4) in (@[i]-16384..@[i]+16384))))
 }
 
 rule Bitcoin_Address_With_Payment_Context
@@ -75,12 +87,13 @@ rule Bitcoin_Address_With_Payment_Context
     meta:
         author      = "hybrid-ransomware-detector"
         description = "A Bitcoin address string alongside payment/decrypt wording"
+        validate_bitcoin = true
         severity    = "medium"
     strings:
         // Legacy (1/3...) and bech32 (bc1...) Bitcoin address shapes.
-        $btc = /\b(bc1|[13])[a-zA-HJ-NP-Z0-9]{25,39}\b/ ascii wide
-        $ctx1 = "send"     nocase wide ascii
-        $ctx2 = "pay"      nocase wide ascii
+        $btc = /\b([bB][cC]1[a-zA-Z0-9]{11,71}|[13][1-9A-HJ-NP-Za-km-z]{24,34})\b/ ascii wide
+        $ctx1 = /\bsend\b[^.!?\r\n]{0,60}(\.[0-9]{1,9}\s{0,4})?\b(bitcoin|btc|to|payment|funds)\b/ nocase wide ascii
+        $ctx2 = /\b(pay|payment)\b/ nocase wide ascii
         $ctx3 = "wallet"   nocase wide ascii
         $ctx4 = "decrypt"  nocase wide ascii
         $coin1 = "bitcoin" nocase wide ascii
@@ -111,7 +124,7 @@ rule PowerShell_Download_Cradle
         $get3 = "invoke-webrequest" nocase wide ascii
         $get4 = "frombase64string"  nocase wide ascii
         $file = "downloadfile"      nocase wide ascii
-        $iex  = "iex"               nocase wide ascii fullword
+        $iex  = /\biex\b([^|]|$|\|[a-z-]{1,50}(\s|$|["';]))/ nocase wide ascii
         $run1 = "start-process"     nocase wide ascii
         $run2 = "invoke-item"       nocase wide ascii
         $run3 = "shellexecute"      nocase wide ascii
@@ -126,7 +139,13 @@ rule PowerShell_Download_Cradle
         // time that a file made for it can cost. "irm ... | iex" is left to the script and web
         // layers: that is how much ordinary software says it is installed.
         $enc or ($ps and (
-            (($hid or $enc2) and (any of ($get*) or $file))
+            // A hidden launch plus an actual download within a script is
+            // strong evidence even when documentation separates the two.
+            ($hid and any of ($get1, $get2, $get3, $file) and
+                (file_ext == "ps1" or file_ext == "psm1" or file_ext == "bat" or file_ext == "cmd"
+                 or for any i in (1..30) : ($hid in (@ps[i]..@ps[i]+256))))
+            or (for any of ($get*, $file) : (for any i in (1..30) :
+                ($hid in (@[i]-512..@[i]+512) or $enc2 in (@[i]-512..@[i]+512))))
             or for any of ($get*) : (for any i in (1..30) : ($iex in (@[i]-300..@[i]+300)))
             or for any i in (1..30) : (
                 $run1 in (@file[i]..@file[i]+300) or $run2 in (@file[i]..@file[i]+300)

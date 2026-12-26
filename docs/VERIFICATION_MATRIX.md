@@ -3529,3 +3529,375 @@ out imitated attacks, and an archive that was made to write outside its folder (
 
 This says nothing about missed attacks: only imitations were used for those. No real ransomware was tried.
 Once these files are used to correct something, the next measurement needs new ones.
+
+### CR-64 to CR-67 (2026-12-26): ordinary files
+
+Baseline `e46ae74` (same code as `cd0153f`). On macOS, Python 3.14, local layers only.
+The earlier lists were lost. This is the replacement set of 7,681 paths, including 52
+selected for having had an alarm, and 866 inert cases. Medium starts at 25 here.
+This is a comparison on development data, not a detection rate. The default external
+alert threshold is higher.
+
+| Finding | Reproduction before the change | Check with the correction |
+|---|---|---|
+| CR-64 | 22 SVG icons at 40, one PDF at 70 | The 22 decorations and the PDF score 0. Active content still counts. The PDF had a complete small ICC profile with 43 extra, repeating bytes and an incorrect checksum. Only a bounded periodic tail (up to 64 bytes) extends CR-62. Random and oversized tails still fail. |
+| CR-65 | Two logs, two data files, a protection list and a donation page at 40. Five compressed reference descriptions at 65. | All 11 score 0. A checksummed address and payment context must coincide. A large reference must have the victim, encryption, demand and urgency near one another. The backup receipt imitation falls from 40 to 0. |
+| CR-66 | A managed library at 65 and a JavaScript bundle at 100 | 0 and 20. The latter still contains download vocabulary. A pattern listing names is not a pipeline. Separate options and conversion calls do not establish a download. |
+| CR-67 | Four archives at 35 and one at 50 | Four at 0 and one at 15. Only the member explained by the bundle layout, module import/export, shell completions or an extracted empty placeholder gets the exception. A prompt-like string still contributes 15. |
+
+The Bitcoin rule requests local validation through its metadata. The scanner checks
+[Base58Check](https://developer.bitcoin.org/reference/transactions.html),
+[Bech32](https://bips.dev/173/) and [Bech32m](https://bips.dev/350/) including wide text.
+The YARA file on its own only checks the spelling. A pack without this opt-in keeps
+its own behaviour. Beyond 2,048 address candidates or 128 payment occurrences per
+pattern, bounded checks retain the possible alarm. An incorrect payment address or a
+long, fragmented demand can lose one clue. Other rules still apply. Package structure
+is supporting evidence, not proof of origin. All member scans and the weights remain.
+
+Tests reproduced the old results first. Two extra checks caught a fractional payment
+and a pipeline with another command after it. A conflicting-name test caught evidence
+shared between separate members. Counting real archive paths fixed that without
+confusing macOS metadata companions with duplicates. After these corrections,
+`python -m pytest -q` on test_images_svg, test_partial_encryption, test_yara_rule_coverage,
+test_false_positive_fixes, test_software_packages, test_benchmark_fixes, test_script_precheck,
+test_scripts and test_script_commands passed 903 tests.
+
+Initial item 1 code `4105e9a`, no different outcomes on repetition. The offline comparison
+used `fp_fast.py` with the saved list, `run_probe.py` in the four original groups,
+`fp_diff.py`, `compare.py` and a row-by-row comparison including reasons, status and rule
+names (ignoring elapsed time). Of 7,681 paths, 41 fell, none rose and one test log
+kept its 100 with a lower contribution from the rules. Clean 7,375 to 7,414, Low 247 to
+249, Medium 37 to 5, High 19 to 11 and Critical 3 to 2. The remaining 18 are ten browser
+reinstallation scripts that download and run software, an active SVG, two logs with
+attack text, a traversal test archive, two single-program archives and two disk-image
+cases. The latter four lack sufficient evidence to distinguish safe distribution from
+delivery of a program. One listed script from the earlier exam was no longer present.
+No imitated attack lost an alarm (480 of 539 before and after). Three of 327 ordinary
+imitations still alarm, down from four. The double extension, shortcut to an installer
+and package with settings and a manual remain ambiguous under CR-41 and CR-56.
+
+The first safe suite on `70fb7bf` caught a new slow regular expression, `_DIV_ATTR`.
+Searching repeated whitespace took up to 4.11 seconds in the guard. Anchoring the
+attribute reader to the start of each remaining slice brought all 128 guard shapes
+for this pattern under one millisecond locally. The input slice remains bounded.
+
+#### Follow-up to CR-64 through CR-67 (2026-12-26)
+
+`suite.py 5` at `468fabf` passed 5,918 tests with 60 skipped and 4 deselected.
+The previously failing SVG check passed. Rereading the 622 SVGs produced no
+result changes. This run predates the independent review cases.
+
+The separate `run_probe.py OUT.json cases_review` run used the scanner in each
+checkout. The 16 inert cases produced 16 alarms at `cd0153f` but only nine at
+`468fabf` and `f8ae3a6`. Two scripts with comments, two with empty companions,
+two backup demands and a separated hidden download lost their alarms. A second
+download retained its alarm but fell from 100 to 65. The four previous groups
+had not covered these boundaries. New red tests reproduced these problems
+and checked quotes, block comments, placeholder metadata, contact after a receipt,
+wide text and changes to each bundle component.
+
+- CR-65 now recognises only a self-service backup account receipt with a recovery
+  key. Demands, contact and instructions to restore the files still count.
+- CR-66 recognises an explicit hidden launch and a download across a script even
+  when separated. The separate encoded-option and regular-expression cases stay
+  below the alarm threshold.
+- CR-67 removed the exception for shell completion names. An actually empty
+  script cannot start. Standalone CommonJS evidence requires the whole small
+  file to consist of a strict prologue, an import, a declaration and its export.
+  A supported thin Mach-O package requires matching SHA-256 hashes for each code
+  page and both metadata files. See Apple's [slot definitions](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/kern/cs_blobs.h).
+  This is internal consistency only. Publisher identity and trust are unverified.
+  No member is exempted from its content scan.
+
+At `4365e5d` all 16 review scores matched `cd0153f` again. The comparison uses
+Medium or higher (25 points), so 35 and 40 are alarms even though below High.
+The package, false positive and rule group passed 218 tests. A separate 20,000-space
+check on the first draft of the module recogniser took 5.54 seconds. Removing the
+ambiguous split around an optional semicolon brought it below a millisecond before
+commit. Strict mypy reported one new untyped return. The offset annotation and
+two assertions on the nested scan result at `98f431e` passed 151 package and action
+tests. No execution logic changed in that last step.
+
+An annotation alone did not fix the strict return diagnostic. The concrete
+integer conversion at `6779d38` removed it. The full read of 7,681 files and
+four original groups at `4365e5d` matched `f8ae3a6` row by row, ignoring elapsed
+time. None of the 41 ordinary alarms returned. The totals with the Windows
+checkpoint included were 18 ordinary alarms, 493 of 539 attack imitations and
+3 of 327 benign imitations. These sets are development checks.
+
+Verification on `0f0f823` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 621. The five parts of `suite.py 5` passed
+(6,015 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
+
+#### CR-68. Windows action descriptors and spreadsheets (2026-12-26)
+
+The red phase reproduced 35 failures before the reader and selection changes.
+Two further failures exposed archive priority and a shell script under a table
+extension. The initial Windows, file selection, archive priority, limits, scripts
+and GUI group passed 214 tests. The action fields are read without handing the
+file to Windows, launching commands, computing a formula, or visiting a reference.
+Unreadable XML or a cut inspection is reported as incomplete. Default folder
+scans add ten types and preserve independently customised lists. The existing
+Internet shortcut check now also covers remote working directories.
+
+At `f8ae3a6`, the single early checkpoint, the four original groups gained 13 alarms.
+Two library files, a shortcut, a remote shell icon, a web query and a library inside
+a ZIP moved from Clean to Medium. A settings link, a spreadsheet formula, a redirected
+RemoteApp, a sign-in command, a scriptlet, a privileged Java application and a remote
+installer moved from Clean to High. Newly selected ordinary examples in six formats
+kept their scores. No original attack imitation lost an alarm.
+
+The ordinary list had a single change. One already flagged installer ISO contained
+two RunOnce entries. Their expanded strings requested a local upgrader at logon.
+The draft had given them the same weight as an explicit command (35 to 95 on the ISO).
+New failing cases covered a local program, binary or deleted values, punctuation in
+a value name, broken strings and lookalike settings keys. The follow-up uses the
+existing persistence weight (25) for an ordinary startup entry and 60 for commands
+or remote launches. Only string values in startup keys count. References:
+[Run keys](https://learn.microsoft.com/en-us/windows/win32/setupapi/run-and-runonce-registry-keys)
+and [registry types](https://learn.microsoft.com/en-us/windows/win32/sysinfo/registry-value-types).
+
+The focused run passed 228 tests with `python -m pytest -q` on the six files
+`test_windows_actions`, `test_file_selection`, `test_archive_member_priority`,
+`test_archive_limits`, `test_scripts` and `test_gui_overview`. These are static
+checks. The field combinations neither establish intent nor confirm execution.
+
+Verification on `dc0933c` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 621. The five parts of `suite.py 5` passed
+(6,029 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
+
+The repeat at `1c3ca5e` changed just that ISO from 95 to 60 (35 for the program,
+25 for the startup request). The original 7,681 paths kept their 18 alarms.
+The four groups were unchanged from the checkpoint at 493 of 539 and 3 of 327.
+All 16 review cases retained the original scores.
+
+The original list contained no plain text files. A supplementary draw from
+installed software used a separate seed and at most 240 files per type, excluding
+the earlier list by path and digest. Of 284 files (240 text, 27 registry, 17 CSV),
+none alarmed at `468fabf`. At `1c3ca5e`, two registry files reached Medium (25).
+Both really register a local updater for a single logon. Treat these as two
+ordinary alarms. Each file contains just the startup key. Its location and
+command text cannot establish the trustworthiness of the eventual program.
+No exception by name or extension was added. These files are development data.
+
+#### CR-69 and CR-70. Web delivery, text notes and read status (2026-12-26)
+
+The initial web and note group failed 27 tests. A separate failure showed
+that requiring a literal POST would lose an existing password-send signal.
+The revised logic keeps that evidence for external and dynamic requests.
+It promotes an external POST of the named password form, with separate cases
+for another form and local requests. The ClickFix rule requires a copy action,
+download evidence and instructions for a run dialog, Terminal or file manager.
+An atob redirect reports only the destination origin. Literal Uint8Array bytes
+share the existing payload limits, deduplication and recursive scans. Automatic
+saving of decoded content under a risky name is a separate clue and does not
+invent a payload or establish execution.
+
+Text files join the default folder selection. A local window must contain a
+claim and a demand. The scanner reads up to 1 MiB and marks omissions. An
+existing ransom-note rule is not scored twice. Text is neither treated as
+script code nor forwarded by the new reader. The original byte-ratio test
+reported ordinary accented UTF-8 and BOM-marked UTF-16 text as unsupported,
+even for recognised notes and Windows actions. Six extra tests reproduced
+the status problem on ordinary text and descriptors. The fallback requires
+a strict decode, letters and printable characters, and preserves unsupported
+status on binary fragments. The focused web, rules, notes, signals, Windows
+actions, selection, scripts, integrity, partial encryption and recovery group
+passed 489 tests.
+
+In the supplementary set, 11 text files went from unsupported to complete
+with unchanged scores. Neither of the two registry alarms changed. The
+original probes gained 12 alarms (493 to 505). Six web cases rose, of which
+one password form already alarmed. Seven text notes rose from Clean to High.
+The three benign text probes entered folder scans without an alarm.
+
+The complete comparison at `ae14eb7` left all 7,681 ordinary scores unchanged.
+The 16 status-only changes were 15 Unicode JavaScript files and one archive
+containing text, now complete. All four original groups agreed with the
+focused results (505 of 539 and 3 of 327). The 16 review scores stayed the same.
+The four note files in that group are now selected in default folder scans.
+
+#### CR-71. Destructive use of ordinary encryption tools (2026-12-26)
+
+Six static combinations failed to alarm before the change. Twelve ordinary
+controls passed. The command table checks a password archive with source
+removal in one invocation, or nearby removal of volume protectors followed by
+encryption. Ordinary provisioning and protected backups alone did not trigger
+the category. The command, script and mapping group passed 59 tests. In the
+first probe group, two volume-encryption fragments and one archive fragment
+rose from 0 to 70, with no other score change. Full comparison pending.
+See [volume encryption](https://learn.microsoft.com/en-us/windows/win32/secprov/win32-encryptablevolume).
+
+The safe suite at `93edae8` failed three tests. Default text selection
+included the worker test's own counter and the integration test's note.
+The counter now uses a non-selected suffix and the integration check
+requires both the note and its impact count. A helpdesk warning genuinely
+alarmed. A payment word alone no longer counts as a recovery portal. All
+69 tests in the affected focused groups passed after these changes.
+
+At `fdde621` the entire 7,681-file comparison against the item 3 snapshot
+showed no changes. The 284 extra files retained the two startup alarms.
+All four groups changed only the three encryption cases (505 to 508 of
+539 inert attack cases, 3 of 327 ordinary imitations unchanged). The
+separate 16-case review retained all 16 scores and alarms.
+
+Verification on `fdde621` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 621. The five parts of `suite.py 5` passed
+(6,102 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
+
+#### CR-72. A single local RunOnce request (2026-12-26)
+
+The initial regression group failed 13 tests and passed 100. Separating
+co-delivery and reset checks and adding more controls gave 14 failures
+and 141 passes before changing the reader. The first implementation failed
+four mixed valid and unreadable cases and 11 more cases with a second code
+reference. The corrected RunOnce, descriptor, script, indicator registry,
+mapping and archive extractor group passed 360 tests. The examples are
+data only. No registry entry was imported or target started.
+
+Version `2026.12.26-5` leaves `persistence` at 25. One unambiguous local
+executable in one RunOnce value has a separate visible contribution of 10.
+Commands, remote references and stronger evidence still take priority.
+The archive check compares executable basenames across the listing,
+including nested members, before scanning the first member. It keeps
+the stronger signal on incomplete inventories. The reader handles quoted
+strings and UTF-16 hex(1) and hex(2) values without expansion. A malformed
+value now keeps the evidence of other values and marks the scan partial.
+
+The two ordinary loose imports scored 0 before CR-68, then 25, now 10 each.
+The image scored 35 before CR-68, then 60 after the initial correction,
+now 45 (35 archive + 10 member). The ISO, Joliet and Rock Ridge listings
+each contained 25 files, no matching program, no nested archive and no
+unreadable or skipped members. There was no UDF tree. All 25 members were
+scanned. The result remains partial because another member hit the
+200,000-character prompt inspection limit. A temporary folder provides no
+assurance. A local program could be planted or replaced before sign-in.
+See [the threat model](THREAT_MODEL.md) for residual risks.
+
+At `e8976f9`, the original four `run_probe.py` groups and a separate
+`run_probe.py OUT.json cases_review` run from the checkout matched the
+pre-change results field by field except elapsed time. No attack imitation
+lost an alarm. A second in-memory comparison covered all 32 recognised
+command names, two root keys, Run and RunOnce, three spellings including
+quoted full paths and three value encodings. All 1,152 cases retained their
+command signal. No startup command was run.
+
+| Development set | Before CR-72 | After | Changed scores |
+|---|---:|---:|---|
+| 7,681 ordinary paths | 18 alarms | 18 | One image, 60 to 45 |
+| 284 extra paths | 2 alarms | 0 | Two imports, 25 to 10 each |
+| 539 inert attack imitations | 508 alarms | 508 | None |
+| 327 ordinary imitations | 3 alarms | 3 | None |
+| 16 independent review cases | 16 alarms | 16 | None |
+
+The comparison used `fp_fast.py` for the original list and the same offline
+scanner for the extra paths. We reviewed all three differences. The earlier
+41 ordinary alarms stayed below 25. The comparison uses installed software
+and harmless examples, with known cases included deliberately.
+
+Four ZIP files and four other registry files had newer modification times
+between runs. We rescanned the current bytes on both revisions, verifying
+identical digests across the paired runs. All eight matched the comparison,
+including seven unchanged unsupported statuses. The older bytes are not
+available for a separate comparison. In a separate directory test with one
+worker and caching on, two scans each scored 10 for the loose import, 45
+for the archive with an unrelated file and 60 for the archive carrying
+the named program. The program was a text placeholder.
+
+Verification on `e8976f9` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 621. The five parts of `suite.py 5` passed
+(6,275 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
+
+#### CR-73. Compressed streams and ZIP packages (2026-12-26)
+
+The initial archive tests had 23 failures in 24 cases. Extending the
+controls gave 30 failures in 48, including other formats tracked separately
+below. Four Java checks failed after adding ZIP traversal alone. A separate
+test exposed a second end-of-stream read reporting invalid padding when
+padding crossed the input buffer. The reader now remembers the end until
+rewound. The focused archive, file selection, descriptor and text group
+passed 395 tests with one skip and one intentional duplicate-name warning.
+
+The ten additional folder extensions use the current archive budgets.
+XZ also limits decoder memory to 96 MiB for each section. Tests cover
+concatenated streams, incomplete data, excessive expansion, seek and a
+second read after the end. Java entry-point evidence requires the main
+manifest section and a matching class with the class-file signature.
+Windows ZIP packages and bundles use the same member pipeline. These tests
+did not execute bytecode or install an application. See the [XZ reader
+interface](https://docs.python.org/3/library/lzma.html#lzma.LZMADecompressor)
+and [JAR specification](https://docs.oracle.com/en/java/javase/21/docs/specs/jar/jar.html).
+
+The run on `bff6c3c` matched the CR-72 snapshot across all 7,681 ordinary
+and 284 extra paths and all 16 review cases. Every difference in the four
+original groups was reviewed. Both compressed tar lures went from 0 to 95,
+two single compressed executables from 0 to 35, the Java package from 0
+to 35 and the Windows package from 0 to 100. Java bytecode itself remains
+unsupported. Two ordinary ZIPs containing Java libraries changed from
+partial to complete with no score change. Totals were 514 of 539 and 3 of
+327 at Medium or above. No imitation lost an alarm.
+
+Verification on `bff6c3c` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 621. The five parts of `suite.py 5` passed
+(6,318 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
+
+#### CR-74. Legacy archives and UDF (2026-12-26)
+
+Before the changes, ten initial legacy checks failed, then seven more ACE,
+path and budget checks and two listing checks failed. The UDF group failed
+three cases with one control passing. Harmless fixtures include a bridge
+disc with different names in its two trees and a separate UDF-only image.
+No disc was mounted. The combined archive, image, package and selection
+group passed 434 tests, with three skipped and one duplicate-name warning.
+
+For CAB, ARJ and UDF-only images, the reader requests the specific decoder
+from the trusted local 7-Zip command. Listing is capped at 4 MiB and 10,000
+records. Member data goes to a pipe with a deadline and is checked against
+both the listed size and the archive budget. No member is executed and no
+volume names are followed. A missing decoder or unreadable listing leaves
+a partial result. ISO bridges use the original ISO tree and the UDF tree.
+A separate ACE reader validates header checksums and streams stored members
+with data checksums. The installed 7-Zip did not offer ACE. Another local
+reader recognised a synthetic ACE header but returned an empty directory.
+Compressed, split and encrypted ACE data therefore remain explicitly
+uninspected. The two stored-width fixtures are synthetic, without external
+interoperability validation. No software was installed.
+
+Format references include [MS-CAB](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-cab/),
+[ARJ headers](https://www.fileformat.info/format/arj/corion.htm) and
+[ACE header descriptions](https://binref.github.io/lib/thirdparty/acefile.html).
+
+The repeat on `9ed02fb` changed no scores or ordinary-file results (7,681
+and 284 paths). Of the 866 original and 16 review cases, only three invalid
+archive markers changed. The new types entered folder scans and reported
+partial inspection instead of unsupported. These fragments contain no
+valid directory. They remain below Medium. Counts are 514 of 539, 3 of 327
+and 16 of 16, with no lost imitation alarm.
+
+Verification on `9ed02fb` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 620. The five parts of `suite.py 5` passed
+(6,343 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.

@@ -1,9 +1,158 @@
 # Current task handoff
 
+## Start here (2026-12-26): the rest of the work
+
+- **Agent:** Codex active on item 4, archive and link inspection. Claude Code has stopped and edits nothing until the next handover.
+- **Goal:** finish the improvement of the program: items 1 to 7 below, in this order. The owner asked on
+  2026-12-26 for all of it to be finished: a short report after each item, then on to the next one. What is
+  blocked is written down here with its reason, and the work goes on with the next point.
+- **Only with the owner's word:** merging, tags and releases, deleting branches, downloading files, starting a
+  workflow on GitHub by hand, real malware samples (never on this Mac).
+- **Allowed already:** correcting missed attacks, false alarms and wrong behaviour, also when a weight, a
+  threshold or the inspection coverage has to change for it. Each is a numbered finding (next free number:
+  **CR-75**) with the results before and after. A price that a correction has is first worked on in code.
+- **Base:** #165 merged as requested at the unchanged `e46ae74` after 17 successful checks.
+  Merge commit `3ed128c` has the same tree. The source branch remains. The historical task
+  notes below describe earlier work and do not reopen the decision on #165.
+- **Branch:** `fix/detection-gaps` on `origin/main` at `3ed128c`. Draft #166. Last verified remote `8420ff4`.
+  See [section 41](VERIFICATION_MATRIX.md) for commands, deltas and limitations.
+  Keep this draft through item 4. Separate branches and drafts for items 5 and 6.
+- **Items 1 and 2:** CR-64 to CR-68. From 59 to 18 alarms on the original
+  7,681 paths, 480 to 493 of 539 inert attack imitations, four to three of 327
+  ordinary imitations. The independent 16-case review exposed seven lost alarms
+  and one lower score in the first attempt. All 16 original scores restored.
+  Keep `run_probe.py OUT.json cases_review` as a fifth group. Two additional
+  ordinary RunOnce imports alarmed in a separate 284-file check.
+- **Item 3:** CR-69 and CR-70. Web delivery and text-note evidence.
+  Commits `2848175` and `ae14eb7`. Text selection includes the saved default migration. No scripts, hyperlinks,
+  installers or handlers started. No real samples used.
+- **Item 4 started:** CR-71 covers destructive encryption commands. The first
+  probe group gained three alarms. At `fdde621` the 7,681 ordinary scores
+  and the two alarms on the separate 284 files matched item 3. The original
+  probes reached 508 of 539 and 3 of 327. The 16 review alarms remained.
+  The safe suite passed 6,102 tests, skipped 60 and deselected four.
+- **CR-72:** one local RunOnce program now scores 10. The shared persistence
+  signal remains 25. The two loose imports now score 10 and the archive
+  scores 45 in the focused run. The ISO does not carry the referenced program.
+  At `e8976f9`, only those three scores changed across 7,681 and 284 paths.
+  Original alarms 18, supplementary alarms zero. No change in any of the
+  866 probes or the separate 16 review cases. The safe suite passed 6,275
+  tests with 60 skipped and four deselected. See section 41 for limitations.
+- **CR-73:** compressed streams and ZIP packages. The added XZ, bzip2,
+  compressed tar, JAR, MSIX and AppX coverage passed the 395-test focused
+  run with one skip. At `bff6c3c`, 6,318 safe tests passed, 60 skipped,
+  four deselected. The ordinary lists and review were unchanged. The original
+  groups gained six alarms (514 of 539). The three ordinary imitations still
+  alarmed. Java bytecode itself is not analysed.
+- **CR-74:** CAB, ARJ, ACE records and UDF. The focused checks passed 434
+  tests, three skipped. Missing readers, multi-volume and compressed ACE
+  contents remain explicit gaps. At `9ed02fb`, all ordinary and imitation
+  scores were unchanged. Three broken archives now show partial inspection.
+  Safe suite 6,343 passed, 60 skipped and four deselected. Strict count 620.
+- **Next action:** virtual disks for item 4. Never mount a disk or resolve
+  a parent image. Then document links and a separate new measurement.
+
+### The work, in this order
+
+1. **Ordinary files with an alarm.** The files are listed in `known_false_alarms.txt` beside the tools (below).
+   - `svg_active_content` 40, icons of OneDrive and HP: a `foreignObject` alone counts as active content
+     (`detectors/web_content.py`, `_SVG_ACTIVE`). Theirs is empty (Adobe Illustrator leaves one of 1 by 1) or
+     holds a `div` for a blur. live-server's `test.svg` is different: it has a script and an `onclick`.
+   - `Bitcoin_Address_With_Payment_Context` 40 (`rules/ransomware_generic.yar`), on two logs, a data file and a
+     protection list of Apple, a page of ImageMagick and a script of Outlook that is gone by now: any run of 26
+     to 40 letters and digits counts as an address, also the number of a Git commit. Idea, not tried: a real
+     address has a checksum (Base58Check, Bech32), which code can test without missing one.
+   - Apple's `EnterFullscreen.pdf`, `encrypted_content` 70 (`detectors/partial_encryption.py`): CR-62 does not cover
+     every such picture.
+   - botocore's descriptions of Amazon RDS, S3 and MediaConvert (`service-2.json.gz`), 65:
+     `Crypto_Ransom_Extortion_Combo`, whose words lie far apart in more than a megabyte of text.
+   - Found with the new list (below): `mcpProcessMain.js` of the editor Cursor, `Critical` 100, by
+     `PowerShell_Download_Cradle` and the script check together: a program of 840 KB that also holds text about
+     PowerShell. Microsoft's `Azure.Identity.dll`, 65, by the same rule.
+   - `archive_executable` 35, `Medium` by itself: archives of PyCharm, Anghami, Homebrew, thread-stream and VMware
+     with a program in them. An attack brings a program in an archive too: find what tells them apart before
+     any weight changes.
+   - Playwright's `reinstall_*_win.ps1` 65: they fetch an installer and run it. Probably right.
+2. **Windows files that start something and read as `Clean`:** `.library-ms` and `.url` whose folder is a remote
+   WebDAV share, `.settingcontent-ms`, `.scf` with an icon on a server, `.iqy`, `.csv` with a formula that starts
+   a program, `.rdp`, `.reg` with a start entry, `.sct`, `.jnlp`, `.appinstaller`; the same inside an archive.
+   A new type goes into `SUPPORTED_EXTENSIONS` and `_ADDED_LATER[0]` (`engine/config.py`), a group of
+   `_TYPE_GROUPS` (`aegis_gui/formatting.py`) and the list in `docs/DATASET_PLAN.md`.
+3. **Web pages and ransom notes.** Missed or too low: a program carried as `Uint8Array([...])`, a page that asks
+   the user to paste a command into the macOS Terminal or into a file dialog, `location.replace(atob(...))`, an
+   `.xhtml` page that carries a file, a password form that is sent by `fetch`. Ransom notes in `.txt`: ordinary
+   English ones without the known phrases, and Spanish, Portuguese, French and German ones.
+4. **Ordinary tools, archive types, links.** Encryption by a script with BitLocker or RAR
+   (`detectors/script_commands.py` has the table for it). Archives that are not opened: `.tar.xz .tar.bz2 .xz .bz2
+   .cab .ace .arj .vhdx`; `.jar` and `.msix` only in part; a `.vhd` even counts as completely scanned, which is
+   wrong; ISO images that have only a UDF tree. Links to a program or an archive on a bare address in PDF and
+   Office files.
+   After item 4: a measurement with ordinary files that were never used before, reported as it is. The files of
+   the last one (matrix, end of section 41) are used up once item 1 corrects something with them.
+5. **The security of the program itself.** A helper process that runs `exec` between the check and the signal
+   survives, because `Descendants.stop` (`engine/helper_processes.py`) ignores the result of the signal (L-E5). A
+   burst of encrypted-looking files whose writer is not known raises no alert. The decoy files' answer
+   `stop_writers` stops every program that has a file open in the folder, on Windows also one that only reads
+   (off by default). A memory scan that fails is only written to the debug log (`core/fileless.py`). Then the
+   suspicions of the [register](FINDINGS_REGISTER.md) that nobody has reproduced or closed yet (SU-1 to SU-4,
+   RV-S5, RV-S6, RV-I1, S-01, S-03, S-04, H-03, OOM-H). S-Y4 (services, P1 to P3) needs the owner's choice.
+6. **The structure of the code.** `RansomwareScanner.py` holds the whole command line (1,595 lines); `build.py` and
+   `tools/make_installer.py` each have their own `engine_version()` and write `SHA256SUMS`; `windows_open_files` is
+   used by tests only; the desktop app has 208 of the 621 strict type errors; YARA takes 25 of the 33 seconds
+   of a 120 MB archive of photos. Behaviour stays the same: the tests and the ordinary files show it.
+7. **Windows, once more.** On GitHub's Windows machines the setup, the installed program, the desktop app and the
+   live protection pass, last on 2026-12-23: `installers` at `1e8b13d`, `desktop-platforms` at `1d0d281` (that run
+   counts as failed only because a macOS job never got a machine). Prepare the repeat for the final state;
+   `desktop-platforms` is started by hand, with the owner's word. A trial on an ordinary Windows PC has not happened
+   yet: write down its steps. This Mac cannot run x86 Windows. Inert simulators only.
+
+### How to check
+
+- **Per item:** a failing test first; then the correction of the cause, never of one file; then the ordinary
+  files and the imitations before and after. Look at every file whose result changed. No new alarm without a
+  reason, and no imitated attack may lose its alarm.
+- **Tools on this Mac, not in the repository:** `~/Projects/aegis-measuring-tools`, with a README. The files that were
+  used for CR-40 to CR-63 were lost with a restart; a new list was drawn on 2026-12-26. The results of
+  `e46ae74` are in `results/`, the state to compare with:
+  - 7,681 ordinary files: 7,375 `Clean`, 247 `Low`, 37 `Medium`, 19 `High`, 3 `Critical`. 52 of them were put in
+    because they had an alarm before. Of the 7,629 others 8 have one: five false alarms (item 1) and three
+    files that hold an attack or the text of one (two logs of this project's tests, `invalid.tar` of tar-fs).
+  - 866 imitations: of 539 attacks 480 have an alarm (`Medium` or more) and 59 have none. 41 of these belong to
+    items 2 to 4; the other 18 are mostly decisions and stated limits of earlier findings (a download that nothing
+    runs, loose shortcuts without a mark, packages that show nothing). Of 327 ordinary ones 4 have an alarm:
+    `convert.pdf.js` (a decision of CR-41), `backup_mail.txt` by `Ransom_Note_Language`, `Package.zip` and
+    `cpu tool.zip` by `archive_executable`.
+- **Before each push:** ruff, bandit and mypy as in [AI_WORKFLOW.md](AI_WORKFLOW.md), but mypy **2.5.0** as on GitHub
+  (`mypy_ci.sh`; the `.venv` has 2.4.0); the strict count may not rise (now 621, baseline 643); the safe suite.
+- **The safe suite** is every test except `tests/test_fuzz_parsers.py`,
+  `tests/test_workers.py::test_memory_limit_stops_runaway_allocation` and, in `tests/test_intel_service.py`,
+  `test_scanner_uses_intel_over_the_socket`, `test_wrong_token_and_unreachable_intel_are_reported` and
+  `test_probe_reports_health`. `suite.py` runs exactly that in five parts. On `e46ae74`: 5,873 passed, 60 skipped, in 5 minutes.
+
+### Rules that have cost time before
+
+- `engine/` stays light: its small modules never import from `detectors` (`tests/test_worker_limits.py`).
+- A scan and the API never load the live protection. A test module that `tests/test_scanner_integration.py` uses
+  may not import it at the top either (`tests/test_privilege_separation.py`).
+- Every pattern at the top of a module in `detectors/` is tried on hostile text (`tests/test_regex_guard.py`): `\A`
+  for `match`, counted repeats, no tail that makes a search quadratic, no `.{0,300}` in a YARA rule.
+- A new module needs a line in the README's "Project structure", a new indicator or YARA rule a row in
+  [ATTACK_MAPPING.md](ATTACK_MAPPING.md), a changed weight a new version in `detectors/indicators.yaml`.
+- The QR and mailbox tests need `DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib` and `.venv/bin/python` started directly.
+- Nobody edits `docs/*.md` in a checkout in which the suite runs: use a second worktree for it.
+- A macOS check on GitHub that is cancelled without a single step never got a machine: repeat it when the run has
+  ended. Read the log of every other failure before calling it chance.
+
+### Dates
+
+- After 2 January 2027, when Pillow 13.1.0 is out: start `lock-refresh`, then remove the exception and its test
+  (`tools/audit_exceptions.py`). It ends by itself on 2027-01-10, and the audit fails from then on.
+- #164 (Dependabot, `softprops/action-gh-release` 3.1.0) is open. It is used only when a release is made.
+
 ## Detection accuracy (2026-12-22, part 2 of 4)
 
-- **Goal** (owner's request of 2026-12-22): improve the program in four parts, one at a
-  time, with a report and the owner's word between them: 1. the desktop app (done: #159,
+- **Goal** (owner's request of 2026-12-22; since 2026-12-26 without a stop between the parts, see
+  above): improve the program in four parts: 1. the desktop app (done: #159,
   merged on 2026-12-22 as `b7bfa23` with the owner's word); **2. detection accuracy through
   code and YARA rules (in work)**; 3. the security of the program itself; 4. code
   structure. For part 2 the owner also said: add what is missing and correct any mistake.
@@ -12,12 +161,11 @@
   (`548403f`, CR-55 to CR-58: false alarms on shortcuts, on software in archives, on large archives
   and links, and on macros).
 - **Branch:** `fix/macro-actions`, from `548403f`, for what the owner asked for with the merge of
-  #163. Its pull request, #165, is a draft; merging it needs the owner's word. Agent: Claude Code; nobody
-  else works on it.
+  #163. Its pull request, #165, is a draft; merging it needs the owner's word.
 - **Method:** a failing test first; each finding has a CR number in the
   [register](FINDINGS_REGISTER.md), section 8; the runs are in the
   [verification matrix](VERIFICATION_MATRIX.md), section 41. After each item the same
-  15,932 ordinary files are scanned again: no new alarm may appear without a reason.
+  15,932 ordinary files were scanned again (that list is lost, see "How to check" above).
 - **Done on this branch:** CR-59, macros that delete, copy or send something by themselves without
   asking are `Medium` again (`detectors/macro_deeds.py`), and one list of Office endings for all
   checks (`engine/office_types.py`): macros in ten old endings were never read.
@@ -70,17 +218,6 @@
   made a library write 47 MB of its content into the log of a server.
 - **CR-52** used 2,884 ordinary Windows scripts of six public collections, downloaded with the
   owner's word on 2026-12-22 and scanned as text. They are not in the repository.
-- **Next:** a report to the owner, who decides about the merge. Then the 16 false alarms that a run
-  over 6,342 files never used before found (matrix, end of section 41; six are icons with a
-  `foreignObject`, one an Apple PDF that CR-62 does not cover, two come from a Git commit that the
-  rule for payment addresses takes for an address). Then those that are left on the known ordinary
-  files (16 of 15,890 at `Medium` or more): the rule for payment addresses (4), Playwright's scripts
-  that reinstall a browser (5, probably right), three icons with a `foreignObject`, and four archives
-  with a program in them.
-- **After that, each with the owner's word:** settings and location files; web pages; ransom
-  notes in other languages; encryption with ordinary tools (BitLocker, RAR;
-  `detectors/script_commands.py` has the table for it); archive types that are not opened;
-  links in PDF and Office files.
 - **Dependency audit:** two findings, both dealt with in #162 (merged; issue #161 is closed).
   CVE-2026-137940 in Pillow 13.0.0 (ImageMath, which nothing here uses) has no fixed release
   yet: with the owner's word there is an exception until 2027-01-10
@@ -89,10 +226,6 @@
   CVE-2026-150312 in pypdf 6.21.4 was published on 2026-12-22 and does reach the program (a small
   PDF that uses much memory, held by the limit of the scan process): the lock files are at
   pypdf 7.4.2, and so is the `.venv` on this Mac since 2026-12-23.
-- **For the part on the security of the program:** the decoy files' answer `stop_writers` stops
-  every program that has a file open in the folder (on Windows also one that only reads); a burst
-  of encrypted-looking files whose writer is not known raises no alert; a helper that runs `exec`
-  between the check and the signal survives (L-E5).
 - **Not claimed:** a detection rate. That needs real samples in the isolated machine.
 
 ## Open points from the maintenance branch

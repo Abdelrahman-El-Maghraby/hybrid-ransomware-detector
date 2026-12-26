@@ -37,8 +37,9 @@ from detectors.elf_analysis import is_elf
 from detectors.embedded_content import sniff as embedded_sniff
 from detectors.file_integrity import IMAGE_EXTENSIONS
 from detectors.pe_analysis import is_pe
+from detectors.ransom_notes import contains_demand
 from detectors.relationship_scanner import defang
-from detectors.script_analysis import SHELL, ScriptResult, is_script
+from detectors.script_analysis import SHELL, ScriptResult, is_action, is_script
 from detectors.shortcut_file import MAGIC as SHORTCUT_MAGIC
 from detectors.shortcuts import INTERNET, PACKED, STARTUP
 from detectors.signals import (
@@ -339,10 +340,13 @@ class ScriptLayer(Layer):
     def run(self, scanner: RansomwareScanner, ctx: ScanContext) -> None:
         if ctx.is_archive or ctx.is_mail:
             return
-        named = is_script(ctx.path)
-        if not named and content_extension(ctx.path) != ".sh":
-            return
-        res = scanner.script_analyzer.analyze_file(ctx.path, data=ctx.data(), language="" if named else SHELL)
+        language = ""
+        if not is_script(ctx.path):
+            if content_extension(ctx.path) == ".sh":
+                language = SHELL
+            elif not is_action(ctx.path):
+                return
+        res = scanner.script_analyzer.analyze_file(ctx.path, data=ctx.data(), language=language)
         ctx.scan_results["script_analysis"] = res.as_dict()
         ctx.signals.script = _script_signal(res)
 
@@ -413,6 +417,9 @@ class PromptGuardLayer(Layer):
             ctx.text = scanner._extract_text_from_file(ctx.path, allow_ocr=True, errors=failures,
                                                        omitted=omitted)
             _yara_on_text(scanner, ctx)
+            if ctx.path.rstrip(". ").lower().endswith(".txt") and contains_demand(ctx.path, ctx.data(), omitted):
+                ctx.scan_results["ransom_note_text"] = {"encryption_and_demand": True}
+                ctx.signals.ransom_note_text = True
             if failures:              # a parser failed: no text, not "no text in it"
                 extraction["error"] = failures[0]
             if omitted:               # TX-1: a limit left text unread (scan_status partial)

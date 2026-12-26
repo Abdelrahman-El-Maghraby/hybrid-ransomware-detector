@@ -170,7 +170,7 @@ def test_a_script_without_main_guard_is_not_rerun_by_the_workers(tmp_path):
     root = Path(__file__).resolve().parent.parent
     for n in ("a.pdf", "b.pdf", "c.pdf"):
         (tmp_path / n).write_bytes(make_pdf(n))
-    runs = tmp_path / "runs.txt"
+    runs = tmp_path / "runs.log"  # keep the counter outside the default scan extensions
     script = tmp_path / "user_script.py"
     script.write_text(f"""
 import sys

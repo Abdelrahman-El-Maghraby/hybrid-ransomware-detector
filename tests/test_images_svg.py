@@ -202,3 +202,27 @@ def test_plain_svg_is_clean_through_the_scanner(scanner, tmp_path):
     p.parent.mkdir(exist_ok=True)
     p.write_bytes(CLEAN_SVG)
     assert scanner.scan_file(str(p))["verdict"] == "Clean"
+
+
+@pytest.mark.parametrize("body", [
+    '<foreignObject width="1" height="1"/>',
+    '<foreignObject><i:ref xlink:href="#layer"/></foreignObject>',
+    '<foreignObject><div xmlns="http://www.w3.org/1999/xhtml" '
+    'style="backdrop-filter:blur(4px);clip-path:url(#mask);width:100%"></div></foreignObject>',
+], ids=["empty", "local-reference", "blur"])
+def test_decorative_svg_is_passive(tmp_path, body):
+    p = tmp_path / "drawing.svg"
+    p.write_text("<svg>" + body + "</svg>")
+    assert W.analyze(p).svg_active == []
+
+
+@pytest.mark.parametrize("body", [
+    '<div onclick="test()"></div>', '<div><script>1</script></div>',
+    '<div style="background:url(https://example.invalid/)"></div>', '<form></form>',
+    '<i:ref xlink:href="https://example.invalid/"/>', '<iframe/>', '<svg:script/>',
+    '</foreignObject><foreignObject><input type="password"/>',
+])
+def test_foreign_content_that_can_act_still_counts(tmp_path, body):
+    p = tmp_path / "drawing.svg"
+    p.write_text("<svg><foreignObject>" + body + "</foreignObject></svg>")
+    assert W.analyze(p).svg_active

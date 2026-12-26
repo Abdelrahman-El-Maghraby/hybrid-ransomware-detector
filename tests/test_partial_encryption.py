@@ -943,3 +943,15 @@ def test_an_ole_difat_chain_that_loops_ends_quickly():
     _ole_structure(data)
     _ole_damage(data, lambda b: False)
     assert time.monotonic() - start < 2
+
+
+@pytest.mark.parametrize("tail,damaged", [
+    (b" \0\0ab\0" * 7, False),
+    (b"\0" * 64, False),
+    (random.Random(64).randbytes(43), True),
+    (b"\0" * 2048, True),
+], ids=["repeated", "padding", "random", "excessive"])
+def test_profile_trailer_is_bounded_and_repetitive(tmp_path, tail, damaged):
+    path = tmp_path / "image.pdf"
+    path.write_bytes(_with_a_wrong_checksum(_pdf([_profile()[:-4] + tail])))
+    assert A.analyze_file(path).encrypted_likely is damaged

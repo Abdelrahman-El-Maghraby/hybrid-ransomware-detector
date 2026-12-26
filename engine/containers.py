@@ -22,10 +22,11 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Tuple
 
-from detectors.container_extractor import _priority_name
+from detectors.container_extractor import member_priority
 from detectors.embedded_content import DOCUMENTS
 from detectors.signals import ArchiveSignal, EmbeddedSignal, MailSignal, WebSignal, WorstMember
 from detectors.software_package import packaged
+from detectors.windows_actions import archive_programs
 
 from .completeness import PARTIAL
 from .completeness import reason as incomplete_reason
@@ -195,6 +196,11 @@ class ArchiveHandler(ContainerHandler):
     def budget(self, scanner: RansomwareScanner) -> int:
         return scanner.archive_scan_members
 
+    def member_context(self, scanner: RansomwareScanner, view: Any) -> contextlib.AbstractContextManager[None]:
+        complete = not (view.unreadable_members or view.skipped_members or view.names_only
+                        or view.missing_support or view.zip_bomb or view.zip_slip)
+        return archive_programs((m.name for m in view.members), complete)
+
     def items(self, view: Any, ctx: ScanContext) -> Iterator[Tuple[str, str, str]]:
         prefix = os.path.basename(ctx.path) + "!"
         for member in view.members:
@@ -207,8 +213,8 @@ class ArchiveHandler(ContainerHandler):
     def first(self, view: Any, items: List[Tuple[str, str, str]]) -> List[Tuple[str, str, str]]:
         # I-2: programs, scripts, containers and RTLO names take the scan budget
         # first; the sort is stable, so archive order holds inside each group.
-        risky = {m.path for m in view.members if m.executable or _priority_name(m.name)}
-        return sorted(items, key=lambda it: 0 if it[0] in risky else 1)
+        ranks = {m.path: 0 if m.executable else member_priority(m.name) for m in view.members}
+        return sorted(items, key=lambda it: ranks.get(it[0], 2))
 
     def decorate(self, view_dict: Dict[str, Any], summaries: List[Dict[str, Any]]) -> None:
         # Archive-level findings about a member (lure names, executables) are
@@ -261,7 +267,7 @@ class WebHandler(ContainerHandler):
             payloads=[p["name"] + " (" + p["format"] + ")" for p in d["payloads"]],
             svg_active=d["svg_active"], credential_form=d["credential_form"],
             credential_reasons=d["credential_reasons"], redirects=d["redirects"],
-            obfuscation=d["obfuscation"])
+            obfuscation=d["obfuscation"], delivery_reasons=d.get("delivery_reasons", []))
 
 
 class EmbeddedHandler(ContainerHandler):

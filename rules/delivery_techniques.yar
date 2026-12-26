@@ -177,7 +177,7 @@ rule ClickFix_Paste_And_Run_Lure
 {
     meta:
         author      = "hybrid-ransomware-detector"
-        description = "Page that copies a download-and-run command to the clipboard and tells the reader to paste it into the Windows Run dialog (fake CAPTCHA or fix-it lure)"
+        description = "Page that copies a download-and-run command to the clipboard and tells the reader to paste it into a run dialog, terminal or file manager"
         severity    = "high"
         mitre       = "T1204.004"
     strings:
@@ -189,12 +189,19 @@ rule ClickFix_Paste_And_Run_Lure
         $d2  = /mshta(\.exe)?\s+["']?https?:\/\// nocase ascii wide
         $d3  = /powershell(\.exe)?[^\r\n"'`]{0,60}\s-(e|ec|en|enc|enco|encodedcommand)\s+[A-Za-z0-9+\/=]{20,}/ nocase ascii wide
         $d4  = /msiexec(\.exe)?\s+[^\r\n]{0,20}https?:\/\// nocase ascii wide
+        $shell = /\b(curl|wget)\b[^\r\n|]{0,60}https?:\/\/[^\r\n|]{1,128}\|\s{0,12}(ba|z)?sh\b/ nocase ascii wide
+        $terminal = /\b(open|launch)\s{1,8}(the\s{1,8})?terminal\b/ nocase ascii wide
+        $paste = /\b(cmd|command)\s{0,8}\+\s{0,8}v\b/ nocase ascii wide
+        $explorer = /\b(file explorer|file dialog|address bar)\b/ nocase ascii wide
+        $focus = /\b(ctrl|control)\s{0,8}\+\s{0,8}l\b/ nocase ascii wide
         // where the reader is told to paste it
         $r1  = /\bWin(dows)?\b[^\r\n+<]{0,24}\+\s*["']?R\b/ nocase ascii wide
         $r2  = /\bWin(dows)?\b[^\r\n+<]{0,24}\+\s*["']?X\b/ nocase ascii wide
         $r3  = "Run dialog"             nocase ascii wide
     condition:
-        filesize < 5MB and any of ($cb*) and any of ($d*) and any of ($r*)
+        filesize < 5MB and any of ($cb*) and (
+            (any of ($d*) and (any of ($r*) or ($explorer and $focus)))
+            or ($shell and $terminal and $paste))
 }
 
 rule Internet_Shortcut_Remote_Payload

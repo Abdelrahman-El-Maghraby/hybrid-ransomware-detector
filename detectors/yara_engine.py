@@ -27,7 +27,9 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
+
+from .payment_address import bitcoin_address
 
 logger = logging.getLogger("RansomwareScanner.yara")
 
@@ -153,6 +155,8 @@ class YaraEngine:
         matches: List[YaraMatch] = []
         for m in raw_matches:
             meta = getattr(m, "meta", {}) or {}
+            if meta.get("validate_bitcoin") and not _wallet_present(m):
+                continue
             severity = str(meta.get("severity", "medium")).lower()
             if severity not in SEVERITY_ORDER:
                 severity = "medium"
@@ -177,6 +181,21 @@ class YaraEngine:
             matches=matches, top_severity=top,
             detail=f"Matched rule(s): {names} (top severity: {top}).",
         )
+
+
+def _wallet_present(match: Any) -> bool:
+    """Apply the optional check only to rules requesting it. Preserve evidence on overflow."""
+    count = 0
+    for string in match.strings:
+        if isinstance(string, (tuple, list)):
+            if string[1] == "$btc" and bitcoin_address(string[2]):
+                return True
+        elif string.identifier == "$btc":
+            for candidate in string.instances:
+                count += 1
+                if count > 2048 or bitcoin_address(candidate.matched_data):
+                    return True
+    return False
 
 
 def _matched_identifiers(match) -> List[str]:

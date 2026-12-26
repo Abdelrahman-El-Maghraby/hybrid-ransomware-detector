@@ -6,7 +6,7 @@
 # Change a weight here, run the test suite and the regression corpus, and bump
 # `version` - reports record which registry version scored a file.
 
-version: "2026.12.23-1"
+version: "2026.12.26-5"
 
 caps:            # each category's total is capped, then the total is clamped to max_raw
   technical: 100.0
@@ -18,6 +18,7 @@ max_raw: 100.0
 semantic_only_max: 49   # semantic / statistical evidence alone never reaches High
 
 weights:         # points when an indicator fires fully
+  W_RANSOM_NOTE_TEXT: 60.0   # encryption claim with a nearby demand in a text file
   W_LOCAL_DB: 100.0   # exact known-bad hash => maximum
   W_YARA:
     critical: 90.0
@@ -78,6 +79,7 @@ weights:         # points when an indicator fires fully
   W_WEB_PAYLOAD: 60.0   # executable / archive / disc image embedded in a page
   W_WEB_DOWNLOAD_CONSTRUCT: 15.0   # the construct alone (web apps use it for exports)
   W_SVG_ACTIVE: 40.0   # script / event handlers / foreignObject in an SVG
+  W_WEB_DELIVERY: 35.0   # encoded redirect, risky auto-save or external form submission
   W_WEB_CREDENTIAL: 35.0   # password captured and sent out (phishing page)
   W_WEB_REDIRECT: 20.0   # page forwards to an external URL
   W_JS_OBFUSCATION: 15.0   # two or more obfuscation markers
@@ -106,6 +108,7 @@ weights:         # points when an indicator fires fully
   W_QR_SUSPICIOUS_URL: 35.0   # QR code leads to an IP / shortener / punycode / lure URL
   W_QR_URL: 8.0   # semantic: a QR code carries a web link (quishing pattern)
   W_SCRIPT_BEHAVIOUR:   # script attachments (JS / VBS / HTA / PS1 / BAT / shell), by category
+    destructive_encryption: 70.0   # removes recovery access or originals while encrypting
     recovery: 70.0
     dropper: 65.0        # downloads or unpacks something, or carries a program, and starts one
     shellcode: 65.0      # machine code in the data of the script
@@ -113,9 +116,12 @@ weights:         # points when an indicator fires fully
     protection_off: 60.0   # the virus protection switched off, or its question for permission bypassed
     ransom_note: 60.0
     carries_program: 45.0   # a Windows program in the data of the script
+    launch_action: 60.0     # a command or privileged application in a Windows descriptor
+    external_action: 40.0   # a remote location or web query, not proof that a program ran
     credential_theft: 45.0   # asks for the user's password, or copies those that Windows keeps
     defence_evasion: 40.0
     persistence: 25.0
+    one_time_start: 10.0  # one local RunOnce target, with no stronger evidence
     download: 20.0
     execute: 20.0
     unpack: 20.0         # writes a file or a command from its own data
@@ -156,6 +162,7 @@ weights:         # points when an indicator fires fully
   W_ML: 20.0   # scaled by P(suspicious)
 
 indicators:      # name -> category, the weight it uses, label in the app
+  ransom_note_text: {category: technical, weight: W_RANSOM_NOTE_TEXT, label: "ransom note in text"}
   local_db_hit: {category: technical, weight: W_LOCAL_DB, label: "known malicious hash"}
   yara_match: {category: technical, label: "YARA rule match"}
   fuzzy_family_match: {category: technical, weight: W_FUZZY, label: "similar to a known family"}
@@ -229,7 +236,7 @@ indicators:      # name -> category, the weight it uses, label in the app
   msi_script_custom_action: {category: technical, weight: W_MSI_SCRIPT_ACTION, label: "installer script action"}
   xll_addin: {category: technical, weight: W_XLL_ADDIN, label: "Excel add-in code"}
   office_encrypted_unopened: {category: technical, weight: W_OFFICE_ENCRYPTED, label: "locked document"}
-  script_behaviour: {category: technical, label: "script downloads / runs code"}
+  script_behaviour: {category: technical, label: "script or file action"}
   script_encoded: {category: technical, weight: W_SCRIPT_ENCODED, label: "encoded script"}
   script_obfuscation: {category: technical, weight: W_SCRIPT_OBFUSCATION, label: "obfuscated script"}
   shortcut_trick: {category: technical, label: "shortcut that hides what it starts"}
@@ -237,6 +244,7 @@ indicators:      # name -> category, the weight it uses, label in the app
   web_download_construct: {category: technical, weight: W_WEB_DOWNLOAD_CONSTRUCT, label: "page builds a download"}
   web_embedded_payload: {category: technical, weight: W_WEB_PAYLOAD, label: "file hidden in page"}
   svg_active_content: {category: technical, weight: W_SVG_ACTIVE, label: "active SVG"}
+  web_delivery_context: {category: technical, weight: W_WEB_DELIVERY, label: "page delivery evidence"}
   web_credential_capture: {category: technical, weight: W_WEB_CREDENTIAL, label: "password form"}
   web_redirect: {category: technical, weight: W_WEB_REDIRECT, label: "redirects away"}
   js_obfuscation: {category: technical, weight: W_JS_OBFUSCATION, label: "obfuscated script"}

@@ -76,6 +76,8 @@ from .script_markers import (
     words_of,
 )
 from .script_spelling import READ_AS, Languages, drives_windows, language_of, spelled
+from .windows_actions import NAMES as ACTIONS
+from .windows_actions import PartialAction, inspect_action
 
 logger = logging.getLogger("RansomwareScanner.script")
 
@@ -94,6 +96,8 @@ MAX_DECODED = 1024 * 1024
 MAX_URLS = 20                            # in the report
 
 _I = re.I
+# A non-capturing regular expression group listing words is not a shell pipeline.
+_WORD_ALTERNATIVES = re.compile(r"\(\?:[\w-]{1,50}(?:\|[\w-]{1,50}){1,40}\)")
 _ENCODED_SCRIPT = re.compile(rb"#@~\^[A-Za-z0-9+/]{6}==")
 # PowerShell takes any beginning of -EncodedCommand, "/" or a long dash for "-", and quotes.
 _PS_ENC = re.compile(r"[\s\"',][-/\u2013-\u2015](?:e|ec|en|enc[odecman]{0,11})[\s\"',]{1,9}([a-z0-9+/]{16,}={0,2})", _I)
@@ -498,6 +502,7 @@ class ScriptResult:
     truncated: bool = False
     cut: bool = False                        # a limit left a part of it encoded or unread
     detail: str = ""
+    unread: str = ""
 
     @property
     def dropper(self) -> bool:
@@ -509,7 +514,9 @@ class ScriptResult:
                "decoded_fragments": self.decoded_fragments, "behaviour": self.categories,
                "dropper": self.dropper, "obfuscation": self.obfuscation,
                "urls": self.urls[:10], "truncated": self.truncated, "detail": self.detail}
-        if self.truncated:      # audit D7: the scan must not read as complete
+        if self.unread:
+            out["not_checked"] = self.unread
+        elif self.truncated:      # audit D7: the scan must not read as complete
             out["not_checked"] = (f"script text after the first {MAX_READ // (1024 * 1024)} MiB "
                                   "not analysed")
         elif self.cut:          # CR-47: nor when a limit stopped the decoding
@@ -524,6 +531,10 @@ def _suffix(path: PathLike) -> str:
 
 def is_script(path: PathLike) -> bool:
     return _suffix(path) in SCRIPT_EXTENSIONS
+
+
+def is_action(path: PathLike) -> bool:
+    return _suffix(path) in ACTIONS
 
 
 def _decode_b64_text(blob: str, utf16: bool) -> str:
@@ -558,7 +569,8 @@ class ScriptAnalyzer:
     def analyze_file(self, path: PathLike, data: Optional[bytes] = None, language: str = "") -> ScriptResult:
         """`language`: of a script that its content shows, whatever its name."""
         p = Path(path)
-        language = language or _LANG.get(_suffix(p), "")
+        ext = _suffix(p)
+        language = language or _LANG.get(ext, ACTIONS.get(ext, ""))
         res = ScriptResult(is_script=bool(language), language=language)
         if not res.is_script:
             res.detail = "Not a script file."
@@ -570,10 +582,24 @@ class ScriptAnalyzer:
                 with open(p, "rb") as fh:
                     raw = fh.read(self.max_read + 1)
             except OSError as e:
-                res.detail = f"Could not read script: {e}"
+                res.detail = res.unread = f"Could not read script: {e}"
                 return res
         if len(raw) > self.max_read:
             raw, res.truncated = raw[: self.max_read], True
+        if ext in ACTIONS and language == ACTIONS[ext]:
+            try:
+                action = inspect_action(ext, _text_of(raw), complete=not res.truncated)
+            except PartialAction as exc:
+                res.unread = str(exc)
+                action = exc.action
+            except ValueError:
+                res.detail = res.unread = f"Could not read {language} action fields"
+                return res
+            if action:
+                category, label = action
+                res.categories[category] = [label]
+            res.detail = self.summary(res)
+            return res
         return self.analyze_bytes(raw, res)
 
     def analyze_bytes(self, raw: bytes, res: ScriptResult) -> ScriptResult:
@@ -622,6 +648,8 @@ class ScriptAnalyzer:
         """What the text does, into `res.categories`. Returns the words that this rests on, and
         whether a limit stopped the search."""
         full = without_installers(full)
+        if res.language.startswith("JScript"):
+            full = _WORD_ALTERNATIVES.sub(" ", full)
         low = lowered(full)
         uses, cut = commands_in(low, shell)
         uses += [Use(cat, label, (words_of(rx),)) for cat, pats in MARKERS if not shell or cat == "ransom_note"

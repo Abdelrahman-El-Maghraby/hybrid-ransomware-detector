@@ -2,7 +2,7 @@
 most `archive_scan_members` (25) members. They were taken in archive order, so a
 script, program or nested container listed after the 25th was extracted and its
 name checked, but its content never reached YARA, the script layer or the PE
-layer. Risky members now take the places first (the `_priority_name` order the
+layer. Risky members now take the places first (the `member_priority` order the
 extractor already uses past 500 entries, plus members recognised as programs by
 their first bytes); everything else keeps archive order. The limit is unchanged
 and the members left out are still reported, and the scan is partial. Inputs are inert."""
