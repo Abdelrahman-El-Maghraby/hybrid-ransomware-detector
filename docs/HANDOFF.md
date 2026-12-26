@@ -70,6 +70,13 @@
   five alarms became ten. Four went away and nine appeared in JARs.
   Reviewed all 362 changes. The 240 new inventory reports stayed clean.
   Section 41 records the selection and its limits, including lost lists.
+- **CR-76 test correction:** on `346f1f7`, two Linux runs failed seven
+  PDF assertions each. Without optional OCR helpers, the blank fixture
+  correctly reports partial. Reproduced locally. The 63 focused tests pass
+  both with and without external OCR programs after separating the text
+  page from the no-OCR case. No production change. Two macOS jobs were
+  cancelled before their first step due to runner capacity. Read the
+  remaining job logs, then check the new head after the next push.
 - **Next action:** CR-77. Test a Java entry point late in the archive,
   generic software evidence masking it, and duplicate compressed copies
   of packaged web assets. Keep standalone and ambiguous programs visible.

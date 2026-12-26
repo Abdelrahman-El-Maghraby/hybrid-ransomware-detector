@@ -12,8 +12,23 @@ _RELS = "word/_rels/document.xml.rels"
 
 def _linked(tmp_path, kind, url):
     if kind == "pdf":
-        return _pdf_with(page=LINK % f"<</S/URI/URI({url})>>")
+        # Give the page a text layer. A blank page requires optional OCR tools.
+        text = "BT /F1 12 Tf 72 720 Td (Report) Tj ET"
+        return _pdf_with(page="/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R " + LINK % f"<</S/URI/URI({url})>>",
+                         more=["<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+                               f"<</Length {len(text)}>>\nstream\n{text}\nendstream"])
     return _office(tmp_path, {_RELS: rels_xml(rel("rId2", "hyperlink", url))})
+
+
+def test_pdf_without_text_keeps_link_evidence_when_ocr_is_unavailable(scanner, tmp_path, monkeypatch):
+    from engine import text
+
+    monkeypatch.setattr(text, "OCR_AVAILABLE", False)
+    page = _pdf_with(page=LINK % f"<</S/URI/URI({_URL})>>")
+    result = _scan(scanner, tmp_path, "blank.pdf", page)
+    assert _points(result).get(_DOWNLOAD) == 35 and result["verdict"] == "Medium"
+    assert result["scan_status"] == "partial"
+    assert any("OCR" in reason["reason"] for reason in result["incomplete_reasons"])
 
 
 @pytest.mark.parametrize("kind", ["pdf", "docx"])

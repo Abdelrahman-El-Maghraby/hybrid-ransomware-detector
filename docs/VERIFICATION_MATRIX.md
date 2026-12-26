@@ -4048,3 +4048,18 @@ result counts are specific to this selection. Installed files are not
 certified harmless. None of these files establish attack coverage.
 This first draw is now development data and must not be reused as a
 new independent exam.
+
+#### CR-76 follow-up. OCR-independent fixtures (2026-12-27)
+
+Two completed Ubuntu jobs (Python 3.12 and 3.14) in
+[tests on `346f1f7`](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/actions/runs/52013807926)
+failed the same seven PDF checks. The link score was 35. Every failure
+expected complete inspection of a page without text when the status
+was partial. The OCR integration test also skipped on both jobs.
+Restricting the test process search path to exclude the OCR helpers on
+the unchanged revision reproduced all seven failures, each reporting a
+page-count failure. The page now includes visible text. A separate blank
+page with OCR disabled must report the missing layer and keep the link
+alarm. `pytest -q tests/test_document_links.py` passed all 63 tests twice,
+with and without the external OCR tools. No production change. Both macOS
+jobs had zero steps and runner acquisition failure annotations.
