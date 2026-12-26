@@ -3785,3 +3785,41 @@ scanned. The result remains partial because another member hit the
 200,000-character prompt inspection limit. A temporary folder provides no
 assurance. A local program could be planted or replaced before sign-in.
 See [the threat model](THREAT_MODEL.md) for residual risks.
+
+At `e8976f9`, the original four `run_probe.py` groups and a separate
+`run_probe.py OUT.json cases_review` run from the checkout matched the
+pre-change results field by field except elapsed time. No attack imitation
+lost an alarm. A second in-memory comparison covered all 32 recognised
+command names, two root keys, Run and RunOnce, three spellings including
+quoted full paths and three value encodings. All 1,152 cases retained their
+command signal. No startup command was run.
+
+| Development set | Before CR-72 | After | Changed scores |
+|---|---:|---:|---|
+| 7,681 ordinary paths | 18 alarms | 18 | One image, 60 to 45 |
+| 284 extra paths | 2 alarms | 0 | Two imports, 25 to 10 each |
+| 539 inert attack imitations | 508 alarms | 508 | None |
+| 327 ordinary imitations | 3 alarms | 3 | None |
+| 16 independent review cases | 16 alarms | 16 | None |
+
+The comparison used `fp_fast.py` for the original list and the same offline
+scanner for the extra paths. We reviewed all three differences. The earlier
+41 ordinary alarms stayed below 25. The comparison uses installed software
+and harmless examples, with known cases included deliberately.
+
+Four ZIP files and four other registry files had newer modification times
+between runs. We rescanned the current bytes on both revisions, verifying
+identical digests across the paired runs. All eight matched the comparison,
+including seven unchanged unsupported statuses. The older bytes are not
+available for a separate comparison. In a separate directory test with one
+worker and caching on, two scans each scored 10 for the loose import, 45
+for the archive with an unrelated file and 60 for the archive carrying
+the named program. The program was a text placeholder.
+
+Verification on `e8976f9` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 621. The five parts of `suite.py 5` passed
+(6,275 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.

@@ -2,7 +2,7 @@
 
 ## Start here (2026-12-26): the rest of the work
 
-- **Agent:** Codex active on item 4 and the RunOnce follow-up. Claude Code has stopped and edits nothing until the next handover.
+- **Agent:** Codex active on item 4, archive and link inspection. Claude Code has stopped and edits nothing until the next handover.
 - **Goal:** finish the improvement of the program: items 1 to 7 below, in this order. The owner asked on
   2026-12-26 for all of it to be finished: a short report after each item, then on to the next one. What is
   blocked is written down here with its reason, and the work goes on with the next point.
@@ -34,10 +34,13 @@
 - **CR-72:** one local RunOnce program now scores 10. The shared persistence
   signal remains 25. The two loose imports now score 10 and the archive
   scores 45 in the focused run. The ISO does not carry the referenced program.
-  All 360 focused tests passed. See section 41 for the remaining risk.
-- **Next action:** check all four probe groups plus `cases_review`, both
-  ordinary lists and the full safe suite on CR-72. Push before resuming
-  item 4 with archive readers, links and a separate new measurement.
+  At `e8976f9`, only those three scores changed across 7,681 and 284 paths.
+  Original alarms 18, supplementary alarms zero. No change in any of the
+  866 probes or the separate 16 review cases. The safe suite passed 6,275
+  tests with 60 skipped and four deselected. See section 41 for limitations.
+- **Next action:** continue item 4 from CR-73. Cover the remaining archive
+  formats, then document links, then a separate new measurement. The archive
+  draft reproduced 23 failures and one pass before the RunOnce follow-up.
 
 ### The work, in this order
 
