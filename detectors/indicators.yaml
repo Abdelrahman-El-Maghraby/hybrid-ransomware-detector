@@ -6,7 +6,7 @@
 # Change a weight here, run the test suite and the regression corpus, and bump
 # `version` - reports record which registry version scored a file.
 
-version: "2026.12.26-1"
+version: "2026.12.26-2"
 
 caps:            # each category's total is capped, then the total is clamped to max_raw
   technical: 100.0
@@ -78,6 +78,7 @@ weights:         # points when an indicator fires fully
   W_WEB_PAYLOAD: 60.0   # executable / archive / disc image embedded in a page
   W_WEB_DOWNLOAD_CONSTRUCT: 15.0   # the construct alone (web apps use it for exports)
   W_SVG_ACTIVE: 40.0   # script / event handlers / foreignObject in an SVG
+  W_WEB_DELIVERY: 35.0   # encoded redirect, risky auto-save or external form submission
   W_WEB_CREDENTIAL: 35.0   # password captured and sent out (phishing page)
   W_WEB_REDIRECT: 20.0   # page forwards to an external URL
   W_JS_OBFUSCATION: 15.0   # two or more obfuscation markers
@@ -239,6 +240,7 @@ indicators:      # name -> category, the weight it uses, label in the app
   web_download_construct: {category: technical, weight: W_WEB_DOWNLOAD_CONSTRUCT, label: "page builds a download"}
   web_embedded_payload: {category: technical, weight: W_WEB_PAYLOAD, label: "file hidden in page"}
   svg_active_content: {category: technical, weight: W_SVG_ACTIVE, label: "active SVG"}
+  web_delivery_context: {category: technical, weight: W_WEB_DELIVERY, label: "page delivery evidence"}
   web_credential_capture: {category: technical, weight: W_WEB_CREDENTIAL, label: "password form"}
   web_redirect: {category: technical, weight: W_WEB_REDIRECT, label: "redirects away"}
   js_obfuscation: {category: technical, weight: W_JS_OBFUSCATION, label: "obfuscated script"}

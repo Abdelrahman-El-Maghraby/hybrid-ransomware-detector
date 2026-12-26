@@ -963,6 +963,7 @@ hybrid-ransomware-detector/
 │   ├── bundle_evidence.py       # check a Mach-O package against its embedded page and metadata hashes
 │   ├── mail_analyzer.py         # MailGuard: auth, spoofing, links, attachments, archive passwords
 │   ├── web_content.py           # HTML smuggling, SVG, phishing forms
+│   ├── web_delivery.py          # static byte arrays, decoded redirects and external form delivery
 │   ├── windows_actions.py      # static Windows descriptor and spreadsheet action checks
 │   ├── script_analysis.py       # JS / VBS / HTA / PS1 / BAT / shell, layered deobfuscation
 │   ├── script_markers.py        # the words that show what a script does and how it hides

@@ -261,7 +261,7 @@ class WebHandler(ContainerHandler):
             payloads=[p["name"] + " (" + p["format"] + ")" for p in d["payloads"]],
             svg_active=d["svg_active"], credential_form=d["credential_form"],
             credential_reasons=d["credential_reasons"], redirects=d["redirects"],
-            obfuscation=d["obfuscation"])
+            obfuscation=d["obfuscation"], delivery_reasons=d.get("delivery_reasons", []))
 
 
 class EmbeddedHandler(ContainerHandler):

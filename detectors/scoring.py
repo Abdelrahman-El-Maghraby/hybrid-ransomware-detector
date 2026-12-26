@@ -499,6 +499,9 @@ def _web(m: ScoringMatrix, s: Signals) -> List[Contribution]:
     if w.redirects:
         out.append(C("web_redirect", "technical", m.W_WEB_REDIRECT,
                      f"Redirects to {len(w.redirects)} external URL(s)."))
+    if w.delivery_reasons:
+        out.append(C("web_delivery_context", "technical", m.W_WEB_DELIVERY,
+                     "Page delivery: " + "; ".join(w.delivery_reasons) + "."))
     if len(w.obfuscation or []) >= 2:
         out.append(C("js_obfuscation", "technical", m.W_JS_OBFUSCATION,
                      "Obfuscated script: " + ", ".join(w.obfuscation) + "."))

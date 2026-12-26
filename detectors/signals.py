@@ -174,6 +174,7 @@ class WebSignal:
     redirects: List[str] = _list()
     obfuscation: List[str] = _list()
     worst: Optional[WorstMember] = None
+    delivery_reasons: List[str] = _list()
 
 
 @dataclass
