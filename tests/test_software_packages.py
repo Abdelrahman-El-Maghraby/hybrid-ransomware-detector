@@ -198,3 +198,44 @@ def test_a_compressed_script_among_others_of_a_web_application(scan, tmp_path):
 def test_the_window_says_what_it_is(scan, tmp_path):
     [shown] = [f for f in findings(scan(tmp_path / "tool.zip", zipped(EDITOR))) if f.check == "Files inside archives"]
     assert shown.state == CLEAN and "2 program/script file(s) with the files that belong to software" in shown.text
+
+
+def test_application_bundle_layout_only_explains_its_own_executable(scan, tmp_path):
+    bundle = {"Editor.app/Contents/MacOS/Editor": b"\xcf\xfa\xed\xfe" + bytes(99),
+              "Editor.app/Contents/Info.plist": XML, "Editor.app/Contents/_CodeSignature/CodeResources": XML}
+    result = scan(tmp_path / "app.zip", zipped({**bundle, "Invoice.exe": PROGRAM}))
+    assert result["scan_results"]["archive"]["executable_members"] == ["app.zip!/Invoice.exe"]
+
+
+def test_matching_completion_scripts_explain_each_other_only(scan, tmp_path):
+    package = {"_tool.ps1": b"# completions", "tool.bash-completion": b"# bash",
+               "tool.fish-completion": b"# fish", "tool.zsh-completion": b"# zsh",
+               "other.ps1": b"# unrelated"}
+    result = scan(tmp_path / "tool.zip", zipped(package))
+    assert result["scan_results"]["archive"]["executable_members"] == ["tool.zip!/other.ps1"]
+
+
+def test_extracted_empty_installation_placeholders_cannot_start(scan, tmp_path):
+    items = {"Tool.pkg": b"", "remove.tool": b"", "install.ps1": b"", "real.exe": PROGRAM}
+    result = scan(tmp_path / "fixtures.zip", zipped(items))
+    assert result["scan_results"]["archive"]["executable_members"] == ["fixtures.zip!/real.exe"]
+
+
+def test_node_module_import_and_export_only_explain_the_module(scan, tmp_path):
+    items = {"lib.js": b"const stream = require('stream'); module.exports = stream;",
+             "standalone.js": SCRIPT}
+    result = scan(tmp_path / "module.zip", zipped(items))
+    assert result["scan_results"]["archive"]["executable_members"] == ["module.zip!/standalone.js"]
+
+
+def test_conflicting_names_do_not_inherit_package_evidence(scan, tmp_path):
+    items = {"util.js": b"const fs = require('fs'); module.exports = fs;", "UTIL.js": SCRIPT,
+             "stub.ps1": b"", "STUB.ps1": b"# different file"}
+    result = scan(tmp_path / "ambiguous.zip", zipped(items))
+    assert "archive_executable" in points(result)
+
+
+def test_node_module_still_scores_its_actions(scan, tmp_path):
+    data = b"const fs = require('fs'); module.exports = fs; 'Invoke-WebRequest $uri | iex';"
+    result = scan(tmp_path / "tool.zip", zipped({"lib.js": data}))
+    assert result["risk_score"] >= 50

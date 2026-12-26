@@ -22,6 +22,7 @@ from __future__ import annotations
 import os
 import posixpath
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from itertools import islice
 from pathlib import Path
@@ -64,6 +65,8 @@ _NO_PAPER = LURE_EXTENSIONS - {".txt", ".rtf", ".html"}
 _LICENCE_WORDS = re.compile(r"\b(?:warrant|copyright|licen[cs]|permission|redistribut|liab|terms|agree|rights reserved)")
 _BETWEEN = re.compile(r"[\s\"'`/\\<>=?#&(),;]+")
 _LETTERS = re.compile(r"[\W_]+")
+_REQUIRE = re.compile(r"""\b(?:const|var|let)\s+[\w{} ,$]{1,100}=\s*require\(\s*['"][\w./@-]+['"]\s*\)""")
+_EXPORT = re.compile(r"\b(?:module\.exports|exports\.\w+)\s*=(?!=)")
 
 
 @dataclass
@@ -126,6 +129,10 @@ class _Archive:
         self.beside = _Files()                               # in no folder
         self.folders = {top: _Files() for top in tops if top}
         self.pages: List[ArchiveMember] = []
+        self.companions: Set[str] = set()
+        self.modules: Set[str] = set()
+        self.empty: Set[str] = set()
+        self.scripts_read = 0
 
     def add(self, path: str, member: ArchiveMember) -> None:
         self.locked = self.locked or member.encrypted
@@ -133,12 +140,26 @@ class _Archive:
         top = _top(path)
         places = [self.all, self.folders.get(top) if top else self.beside]
         if member.executable:
+            if member.extracted and member.path and member.size == 0 and ending in {".pkg", ".ps1", ".tool"}:
+                try:
+                    if os.path.getsize(member.path) == 0:
+                        self.empty.add(path)
+                except OSError:
+                    pass
+            if ending == ".js" and member.extracted and member.size <= MAX_READ and self.scripts_read < MAX_PAGES:
+                self.scripts_read += 1
+                source = _text(member)
+                if _REQUIRE.search(source) and _EXPORT.search(source):
+                    self.modules.add(path)
             stem = _LETTERS.sub("", name[:-len(ending)] if ending else name)
             for files in filter(None, places):
                 names = files.helpers if ending in _HELP else files.programs
                 if len(stem) >= 3 and ending != ".com" and len(names) < MAX_NAMES:
                     names.add(stem)
             return
+        if member.extracted and (path.endswith((".app/contents/info.plist", ".app/contents/_codesignature/coderesources"))
+                                 or ending in {".bash-completion", ".fish-completion", ".zsh-completion"}):
+            self.companions.add(path)
         paper = ending not in _NO_PAPER
         licence = paper and bool(_LICENCE.search(name)) and _is_licence(member)
         kinds = {name} if name in _PROJECT or name in _WEB_PROJECT else set()
@@ -156,6 +177,19 @@ class _Archive:
     def around(self, top: str) -> _Files:
         """The files that a program in this folder can belong to."""
         return self.beside | self.folders[top] if top else self.all
+
+    def belongs(self, path: str) -> bool:
+        """These clues apply to one member only. Never excuse another program beside it."""
+        if path in self.empty or path in self.modules:
+            return True
+        folder, slash, name = path.rpartition("/")
+        if folder.endswith(".app/contents/macos") and name == folder.split("/")[-3][:-4]:
+            contents = folder[:-5]
+            return {contents + "info.plist", contents + "_codesignature/coderesources"} <= self.companions
+        if name.endswith(".ps1"):
+            stem = folder + slash + name[:-4].lstrip("_")
+            return all(stem + "." + shell + "-completion" in self.companions for shell in ("bash", "fish", "zsh"))
+        return False
 
 
 def _is_licence(member: ArchiveMember) -> bool:
@@ -182,14 +216,17 @@ def packaged(res: ContainerResult, path: Path) -> List[str]:
     around = {(level, top): archives[level].around(top) for level, tops in folders.items() for top in tops}
     software = {place for place, files in around.items() if files.software}
     scripts = {level: _scripts(archive) for level, archive in archives.items()}
+    # Count the actual paths, before _place folds distinct AppleDouble sidecars onto their files.
+    occurrences = Counter(_plain_path(shown) for shown, _, _ in programs)
     found = []
     for shown, level, name in programs:
         place, (base, ending) = (level, _top(name)), _split(name)
-        if archives[level].locked or ending in _ODD:
+        if archives[level].locked or ending in _ODD or occurrences[_plain_path(shown)] != 1:
             continue
         if ending == ".com" and _LETTERS.sub("", base[:-4]) not in around.get(place, _Files()).programs:
             continue                                         # WinSCP.com beside WinSCP.exe is its console
-        if place in software or ending == ".js" and (archives[level].web or base in scripts[level]):
+        if place in software or archives[level].belongs(name) or ending == ".js" and (
+                archives[level].web or base in scripts[level]):
             found.append(shown)
     return found
 
