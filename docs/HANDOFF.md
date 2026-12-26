@@ -2,7 +2,7 @@
 
 ## Start here (2026-12-26): the rest of the work
 
-- **Agent:** Codex active on item 1. Claude Code has stopped and edits nothing until the next handover.
+- **Agent:** Codex active on item 1 verification. Claude Code has stopped and edits nothing until the next handover.
 - **Goal:** finish the improvement of the program: items 1 to 7 below, in this order. The owner asked on
   2026-12-26 for all of it to be finished: a short report after each item, then on to the next one. What is
   blocked is written down here with its reason, and the work goes on with the next point.
@@ -14,12 +14,21 @@
 - **Base:** #165 merged as requested at the unchanged `e46ae74` after 17 successful checks.
   Merge commit `3ed128c` has the same tree. The source branch remains. The historical task
   notes below describe earlier work and do not reopen the decision on #165.
-- **Branch:** `fix/detection-gaps`, last verified remote `1424227`, integrated `origin/main` at
-  `fee48e5`. Last implementation `365dd26`. No unrelated edits. This file is the technical brief.
-  One draft against main after item 1 for items 1 to 4, then separate branches and drafts for 5 and 6.
-  No further merges into main, releases, manual workflows or downloads authorised.
-- **Next action:** reproduce the item 1 alarms, starting with passive SVG, and test each fix.
-  The counts below are the saved baseline. No new local test results yet.
+- **Branch:** `fix/detection-gaps` from `e46ae74`, integrated `origin/main` (`3ed128c`) at
+  `fee48e5`. Last verified remote `cd0153f`, last implementation `4105e9a`. No unrelated edits.
+  This file is the technical brief. One draft against main for items 1 to 4, then separate
+  branches and drafts for 5 and 6. No other merges into main, releases, manual workflows
+  or downloads authorised.
+- **Item 1:** CR-64 to CR-67 in the [register](FINDINGS_REGISTER.md) and
+  [matrix](VERIFICATION_MATRIX.md), section 41. Tests reproduced first. The focused run
+  passed 903 tests. Baseline checkout `cd0153f` passed the local gates below
+  (5,873 passed, 60 skipped, 4 deselected, strict 621, 18 pre-existing win32-only
+  diagnostics). The initial comparison showed 59 to 18 alarms, 480 to 480 for imitated
+  attacks and 4 to 3 for ordinary imitations. Rechecking after additional boundary tests.
+  No Windows machine tested locally.
+- **Next action:** verify the final comparison and safe suite, push, verify the remote, open
+  the draft, then continue item 2. The list below records starting observations, not a new
+  request to repeat completed work.
 
 ### The work, in this order
 

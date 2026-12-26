@@ -3529,3 +3529,35 @@ out imitated attacks, and an archive that was made to write outside its folder (
 
 This says nothing about missed attacks: only imitations were used for those. No real ransomware was tried.
 Once these files are used to correct something, the next measurement needs new ones.
+
+### CR-64 to CR-67 (2026-12-26): ordinary files
+
+Baseline `e46ae74` (same code as `cd0153f`). On macOS, Python 3.14, local layers only.
+The earlier lists were lost. This is the replacement set of 7,681 paths, including 52
+selected for having had an alarm, and 866 inert cases. Medium starts at 25 here.
+This is a comparison on development data, not a detection rate. The default external
+alert threshold is higher.
+
+| Finding | Reproduction before the change | Check with the correction |
+|---|---|---|
+| CR-64 | 22 SVG icons at 40, one PDF at 70 | The 22 decorations and the PDF score 0. Active content still counts. The PDF had a complete small ICC profile with 43 extra, repeating bytes and an incorrect checksum. Only a bounded periodic tail (up to 64 bytes) extends CR-62. Random and oversized tails still fail. |
+| CR-65 | Two logs, two data files, a protection list and a donation page at 40. Five compressed reference descriptions at 65. | All 11 score 0. A checksummed address and payment context must coincide. A large reference must have the victim, encryption, demand and urgency near one another. The backup receipt imitation falls from 40 to 0. |
+| CR-66 | A managed library at 65 and a JavaScript bundle at 100 | 0 and 20. The latter still contains download vocabulary. A pattern listing names is not a pipeline. Separate options and conversion calls do not establish a download. |
+| CR-67 | Four archives at 35 and one at 50 | Four at 0 and one at 15. Only the member explained by the bundle layout, module import/export, shell completions or an extracted empty placeholder gets the exception. A prompt-like string still contributes 15. |
+
+The Bitcoin rule requests local validation through its metadata. The scanner checks
+[Base58Check](https://developer.bitcoin.org/reference/transactions.html),
+[Bech32](https://bips.dev/173/) and [Bech32m](https://bips.dev/350/) including wide text.
+The YARA file on its own only checks the spelling. A pack without this opt-in keeps
+its own behaviour. Beyond 2,048 address candidates or 128 payment occurrences per
+pattern, bounded checks retain the possible alarm. An incorrect payment address or a
+long, fragmented demand can lose one clue. Other rules still apply. Package structure
+is supporting evidence, not proof of origin. All member scans and the weights remain.
+
+Tests reproduced the old results first. Two extra checks caught a fractional payment
+and a pipeline with another command after it. A conflicting-name test caught evidence
+shared between separate members. Counting real archive paths fixed that without
+confusing macOS metadata companions with duplicates. After these corrections,
+`python -m pytest -q` on test_images_svg, test_partial_encryption, test_yara_rule_coverage,
+test_false_positive_fixes, test_software_packages, test_benchmark_fixes, test_script_precheck,
+test_scripts and test_script_commands passed 903 tests.
