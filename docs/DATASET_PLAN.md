@@ -14,7 +14,8 @@ VM.
 .xlam .xla .xlm .pptx .pptm .ppt .potx .potm .pot .ppsx .ppsm .pps .ppam .ppa .sldm .one .chm
 .eml .msg .html .htm .shtml .xhtml .svg .zip .7z .rar .tar .tgz .gz .iso .img .pkg
 .mpkg .dmg .js .jse .vbs .vbe .wsf .wsh .hta .ps1 .psm1 .bat .cmd .sh .command .lnk
-.url .msc .exe .dll .scr .cpl .sys .com .pif .msi .xll .elf .jpg .jpeg .png .gif .bmp
+.url .msc .library-ms .settingcontent-ms .scf .iqy .csv .rdp .reg .sct .jnlp .appinstaller
+.exe .dll .scr .cpl .sys .com .pif .msi .xll .elf .jpg .jpeg .png .gif .bmp
 .webp`.
 
 Folder scans, the folder monitor, `tools/evaluate.py` and `tools/calibrate_weights.py`
@@ -38,6 +39,7 @@ default but are scanned when uploaded, inside archives and e-mails, and by both 
 | qr | images, OOXML (embedded media), `.pdf` | image decoding (zbar) | QR codes, their URLs (shorteners, credential phishing) |
 | embedded | content-detected: OneNote, CHM, MSI, encrypted Office, XLL; OLE objects in `.doc .xls .ppt` | magic / OLE CLSID / `xlAutoOpen` export | scripts and programs embedded in OneNote / CHM / MSI, encrypted documents, Excel add-ins |
 | script | `.js .jse .vbs .vbe .wsf .wsh .hta .ps1 .psm1 .bat .cmd` | extension | download, execution, obfuscation and recovery-inhibition markers |
+| script | `.library-ms .settingcontent-ms .url .scf .iqy .csv .rdp .reg .sct .jnlp .appinstaller` | extension and action fields | remote folders, icon loads, commands, sign-in entries, executable spreadsheet formulas, redirected resources and remote packages |
 | shortcut | any extension | header of 76 bytes with the class number of shortcuts | what it starts and with which words, targets that contradict each other, hidden commands, data carried inside |
 | web | `.html .htm .shtml .xhtml .hta .svg` | extension | HTML / SVG smuggling, embedded payloads, phishing forms |
 | archive | `.zip`, `.7z`, `.rar`, `.iso .img`, `.pkg .mpkg`, `.dmg` | extension **and** magic must agree | members (scanned by every layer, nested to the limits), encrypted members (tries passwords from the delivery mail), zip slip, zip bombs, executables in archives |
@@ -45,7 +47,7 @@ default but are scanned when uploaded, inside archives and e-mails, and by both 
 | emulation | `.js .jse` (off by default) | box-js | URLs fetched, files written, commands run |
 
 Not picked up by folder scans or by the two tools: `.jar`, `.vhd(x)`, `.cab`, text files
-(`.txt`, `.csv`), and any other file whose name and first bytes show none of the above.
+(`.txt`), and any other file whose name and first bytes show none of the above.
 
 ## Part 2: collection plan
 

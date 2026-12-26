@@ -6,7 +6,7 @@
 # Change a weight here, run the test suite and the regression corpus, and bump
 # `version` - reports record which registry version scored a file.
 
-version: "2026.12.23-1"
+version: "2026.12.26-1"
 
 caps:            # each category's total is capped, then the total is clamped to max_raw
   technical: 100.0
@@ -113,6 +113,8 @@ weights:         # points when an indicator fires fully
     protection_off: 60.0   # the virus protection switched off, or its question for permission bypassed
     ransom_note: 60.0
     carries_program: 45.0   # a Windows program in the data of the script
+    launch_action: 60.0     # a command or privileged application in a Windows descriptor
+    external_action: 40.0   # a remote location or web query, not proof that a program ran
     credential_theft: 45.0   # asks for the user's password, or copies those that Windows keeps
     defence_evasion: 40.0
     persistence: 25.0
@@ -229,7 +231,7 @@ indicators:      # name -> category, the weight it uses, label in the app
   msi_script_custom_action: {category: technical, weight: W_MSI_SCRIPT_ACTION, label: "installer script action"}
   xll_addin: {category: technical, weight: W_XLL_ADDIN, label: "Excel add-in code"}
   office_encrypted_unopened: {category: technical, weight: W_OFFICE_ENCRYPTED, label: "locked document"}
-  script_behaviour: {category: technical, label: "script downloads / runs code"}
+  script_behaviour: {category: technical, label: "script or file action"}
   script_encoded: {category: technical, weight: W_SCRIPT_ENCODED, label: "encoded script"}
   script_obfuscation: {category: technical, weight: W_SCRIPT_OBFUSCATION, label: "obfuscated script"}
   shortcut_trick: {category: technical, label: "shortcut that hides what it starts"}

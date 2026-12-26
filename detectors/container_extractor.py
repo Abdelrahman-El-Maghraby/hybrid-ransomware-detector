@@ -457,10 +457,15 @@ def not_a_device(name: str) -> str:
     return "_" + name if _WINDOWS_DEVICE.match(name) else name
 
 
-def _priority_name(name: str) -> bool:
+_ACTION_FILES = frozenset(".library-ms .settingcontent-ms .iqy .csv .rdp .sct .jnlp .appinstaller".split())
+
+
+def member_priority(name: str) -> int:
     """Unpack these first when an archive holds more than the limits allow."""
     suffix = PurePosixPath(windows_name(name.replace("\\", "/").replace(RTLO, ""))).suffix.lower()
-    return RTLO in name or suffix in EXECUTABLE_EXTENSIONS or suffix in _CONTAINER_SUFFIXES
+    if RTLO in name or suffix in EXECUTABLE_EXTENSIONS or suffix in _CONTAINER_SUFFIXES:
+        return 0
+    return 1 if suffix in _ACTION_FILES else 2
 
 
 def _unsafe_member_path(name: str) -> Optional[str]:
@@ -848,7 +853,7 @@ class ContainerExtractor:
             if not tight and len(entries) <= room:
                 return entries
             chosen = _affordable(entries, sorted(range(len(entries)), key=lambda i: (
-                not _priority_name(entries[i].name), entries[i].size if tight else 0)), room, left)
+                member_priority(entries[i].name), entries[i].size if tight else 0)), room, left)
             res.skipped_members += len(entries) - len(chosen)
         for i, entry in enumerate(entries):
             if i not in chosen:

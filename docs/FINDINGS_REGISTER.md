@@ -348,3 +348,4 @@ files). Runs, tables and limits: [verification matrix](VERIFICATION_MATRIX.md), 
 | CR-65 | false positive | identifiers looked like Bitcoin addresses, distant parts of reference manuals formed a demand, and backup receipts with a recovery key looked like ransom notes | corrected on `fix/detection-gaps` |
 | CR-66 | false positive | separate command options and lists of names in patterns counted as PowerShell download and execution | corrected on `fix/detection-gaps` |
 | CR-67 | false positive | the contents of application bundles, exported Node modules, empty installation placeholders and matching shell completions did not explain their own presence in an archive | narrowed on `fix/detection-gaps`, standalone programs still count (CR-56) |
+| CR-68 | gap (missed malicious) | Windows descriptors and spreadsheet formulas could request a launch or a remote resource without a signal, including in archives | checkpoint on `fix/detection-gaps`, verification pending |
