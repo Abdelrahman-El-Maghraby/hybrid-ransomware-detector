@@ -4,7 +4,8 @@
 
 - **Agent:** Codex takes over. Claude Code has stopped and edits nothing until the next handover.
 - **Goal:** finish the improvement of the program: items 1 to 7 below, in this order. The owner asked on
-  2026-12-26 for all of it to be finished: a short report after each item, then on to the next one.
+  2026-12-26 for all of it to be finished: a short report after each item, then on to the next one. What is
+  blocked is written down here with its reason, and the work goes on with the next point.
 - **Only with the owner's word:** merging, tags and releases, deleting branches, downloading files, starting a
   workflow on GitHub by hand, real malware samples (never on this Mac).
 - **Allowed already:** correcting missed attacks, false alarms and wrong behaviour, also when a weight, a
@@ -26,13 +27,17 @@
    - `svg_active_content` 40, icons of OneDrive and HP: a `foreignObject` alone counts as active content
      (`detectors/web_content.py`, `_SVG_ACTIVE`). Theirs is empty (Adobe Illustrator leaves one of 1 by 1) or
      holds a `div` for a blur. live-server's `test.svg` is different: it has a script and an `onclick`.
-   - `Bitcoin_Address_With_Payment_Context` 40, on two logs, a data file and a protection list of Apple, a page of
-     ImageMagick and a script of Outlook (`rules/ransomware_generic.yar`): any run of 26 to 40 letters and
-     digits counts as an address, also the number of a Git commit. Idea, not tried: a real address has a
-     checksum (Base58Check, Bech32), which code can test without missing one.
+   - `Bitcoin_Address_With_Payment_Context` 40 (`rules/ransomware_generic.yar`), on two logs, a data file and a
+     protection list of Apple, a page of ImageMagick and a script of Outlook that is gone by now: any run of 26
+     to 40 letters and digits counts as an address, also the number of a Git commit. Idea, not tried: a real
+     address has a checksum (Base58Check, Bech32), which code can test without missing one.
    - Apple's `EnterFullscreen.pdf`, `encrypted_content` 70 (`detectors/partial_encryption.py`): CR-62 does not cover
      every such picture.
-   - botocore's `rds/2014-10-31/service-2.json.gz`, 65: which rule it is was not looked at yet.
+   - botocore's descriptions of Amazon RDS, S3 and MediaConvert (`service-2.json.gz`), 65:
+     `Crypto_Ransom_Extortion_Combo`, whose words lie far apart in more than a megabyte of text.
+   - Found with the new list (below): `mcpProcessMain.js` of the editor Cursor, `Critical` 100, by
+     `PowerShell_Download_Cradle` and the script check together: a program of 840 KB that also holds text about
+     PowerShell. Microsoft's `Azure.Identity.dll`, 65, by the same rule.
    - `archive_executable` 35, `Medium` by itself: archives of PyCharm, Anghami, Homebrew, thread-stream and VMware
      with a program in them. An attack brings a program in an archive too: find what tells them apart before
      any weight changes.
@@ -48,8 +53,9 @@
    English ones without the known phrases, and Spanish, Portuguese, French and German ones.
 4. **Ordinary tools, archive types, links.** Encryption by a script with BitLocker or RAR
    (`detectors/script_commands.py` has the table for it). Archives that are not opened: `.tar.xz .tar.bz2 .xz .bz2
-   .cab .ace .arj .vhdx`; a `.vhd` even counts as completely scanned, which is wrong; ISO images that have only a
-   UDF tree. Links to a program or an archive on a bare address in PDF and Office files.
+   .cab .ace .arj .vhdx`; `.jar` and `.msix` only in part; a `.vhd` even counts as completely scanned, which is
+   wrong; ISO images that have only a UDF tree. Links to a program or an archive on a bare address in PDF and
+   Office files.
    After item 4: a measurement with ordinary files that were never used before, reported as it is. The files of
    the last one (matrix, end of section 41) are used up once item 1 corrects something with them.
 5. **The security of the program itself.** A helper process that runs `exec` between the check and the signal
@@ -63,8 +69,11 @@
    `tools/make_installer.py` each have their own `engine_version()` and write `SHA256SUMS`; `windows_open_files` is
    used by tests only; the desktop app has 208 of the 621 strict type errors; YARA takes 25 of the 33 seconds
    of a 120 MB archive of photos. Behaviour stays the same: the tests and the ordinary files show it.
-7. **Windows.** The program was never tried on the owner's kind of computer. This Mac cannot run x86 Windows.
-   Prepare what is needed and ask the owner: their own Windows PC, or GitHub's machines. Inert simulators only.
+7. **Windows, once more.** On GitHub's Windows machines the setup, the installed program, the desktop app and the
+   live protection pass, last on 2026-12-23: `installers` at `1e8b13d`, `desktop-platforms` at `1d0d281` (that run
+   counts as failed only because a macOS job never got a machine). Prepare the repeat for the final state;
+   `desktop-platforms` is started by hand, with the owner's word. A trial on an ordinary Windows PC has not happened
+   yet: write down its steps. This Mac cannot run x86 Windows. Inert simulators only.
 
 ### How to check
 
@@ -72,14 +81,22 @@
   files and the imitations before and after. Look at every file whose result changed. No new alarm without a
   reason, and no imitated attack may lose its alarm.
 - **Tools on this Mac, not in the repository:** `~/Projects/aegis-measuring-tools`, with a README. The files that were
-  used for CR-40 to CR-63 were lost with a restart; a new list was drawn on 2026-12-26. Its results for
-  `e46ae74` are in `results/`: see the README there.
+  used for CR-40 to CR-63 were lost with a restart; a new list was drawn on 2026-12-26. The results of
+  `e46ae74` are in `results/`, the state to compare with:
+  - 7,681 ordinary files: 7,375 `Clean`, 247 `Low`, 37 `Medium`, 19 `High`, 3 `Critical`. 52 of them were put in
+    because they had an alarm before. Of the 7,629 others 8 have one: five false alarms (item 1) and three
+    files that hold an attack or the text of one (two logs of this project's tests, `invalid.tar` of tar-fs).
+  - 866 imitations: of 539 attacks 480 have an alarm (`Medium` or more) and 59 have none. 41 of these belong to
+    items 2 to 4; the other 18 are mostly decisions and stated limits of earlier findings (a download that nothing
+    runs, loose shortcuts without a mark, packages that show nothing). Of 327 ordinary ones 4 have an alarm:
+    `convert.pdf.js` (a decision of CR-41), `backup_mail.txt` by `Ransom_Note_Language`, `Package.zip` and
+    `cpu tool.zip` by `archive_executable`.
 - **Before each push:** ruff, bandit and mypy as in [AI_WORKFLOW.md](AI_WORKFLOW.md), but mypy **2.5.0** as on GitHub
   (`mypy_ci.sh`; the `.venv` has 2.4.0); the strict count may not rise (now 621, baseline 643); the safe suite.
 - **The safe suite** is every test except `tests/test_fuzz_parsers.py`,
   `tests/test_workers.py::test_memory_limit_stops_runaway_allocation` and, in `tests/test_intel_service.py`,
   `test_scanner_uses_intel_over_the_socket`, `test_wrong_token_and_unreachable_intel_are_reported` and
-  `test_probe_reports_health`. `suite.py` runs exactly that in five parts.
+  `test_probe_reports_health`. `suite.py` runs exactly that in five parts. On `e46ae74`: 5,873 passed, 60 skipped, in 5 minutes.
 
 ### Rules that have cost time before
 
