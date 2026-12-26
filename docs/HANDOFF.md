@@ -2,7 +2,7 @@
 
 ## Start here (2026-12-26): the rest of the work
 
-- **Agent:** Codex takes over. Claude Code has stopped and edits nothing until the next handover.
+- **Agent:** Codex active on item 1. Claude Code has stopped and edits nothing until the next handover.
 - **Goal:** finish the improvement of the program: items 1 to 7 below, in this order. The owner asked on
   2026-12-26 for all of it to be finished: a short report after each item, then on to the next one. What is
   blocked is written down here with its reason, and the work goes on with the next point.
@@ -11,15 +11,15 @@
 - **Allowed already:** correcting missed attacks, false alarms and wrong behaviour, also when a weight, a
   threshold or the inspection coverage has to change for it. Each is a numbered finding (next free number:
   **CR-64**) with the results before and after. A price that a correction has is first worked on in code.
-- **State of #165:** `fix/macro-actions`, `e46ae74`, CR-59 to CR-63. All 17 checks passed on GitHub, on Windows
-  too. It is a draft; merging needs the owner's word. Use a merge commit, as before: a squash would bring its
-  commits into this branch a second time. Then merge `origin/main` into this branch.
-- **Branch of the next work:** `fix/detection-gaps`, from `e46ae74`, so far only with this file. No pull request
-  yet: one draft for items 1 to 4, opened after item 1 against `main` (while #165 is not merged, against
-  `fix/macro-actions`, so that only the new commits show). Items 5 and 6 get a branch and a draft each.
-- **Local state:** nothing uncommitted, nothing unpushed. The local branches `work/archives` and
-  `work/open-files` hold nothing that is not on GitHub.
-- **Next action:** item 1, first point.
+- **Base:** #165 merged as requested at the unchanged `e46ae74` after 17 successful checks.
+  Merge commit `3ed128c` has the same tree. The source branch remains. The historical task
+  notes below describe earlier work and do not reopen the decision on #165.
+- **Branch:** `fix/detection-gaps`, last verified remote `1424227`, integrated `origin/main` at
+  `fee48e5`. Last implementation `365dd26`. No unrelated edits. This file is the technical brief.
+  One draft against main after item 1 for items 1 to 4, then separate branches and drafts for 5 and 6.
+  No further merges into main, releases, manual workflows or downloads authorised.
+- **Next action:** reproduce the item 1 alarms, starting with passive SVG, and test each fix.
+  The counts below are the saved baseline. No new local test results yet.
 
 ### The work, in this order
 
