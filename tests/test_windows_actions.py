@@ -70,14 +70,14 @@ def test_actions_are_evidence_even_inside_an_archive(scan, ext, packed, encoding
     expected = ("archive_member:" if packed else "") + "script_behaviour"
     assert expected in {c["indicator"] for c in r["score_breakdown"]["contributions"]}
     assert r["risk_score"] >= 25
-    assert not r.get("layer_errors")
+    assert not r["scan_results"].get("layer_errors")
 
 
 @pytest.mark.parametrize("ext", ORDINARY)
 def test_ordinary_settings_do_not_count(scan, ext):
     r = scan(ext, ORDINARY[ext])
     assert r["risk_score"] < 25
-    assert not r.get("layer_errors")
+    assert not r["scan_results"].get("layer_errors")
 
 
 def test_default_folder_selection_and_saved_lists():
