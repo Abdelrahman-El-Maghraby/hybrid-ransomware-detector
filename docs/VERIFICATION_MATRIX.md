@@ -3624,3 +3624,44 @@ four original groups at `4365e5d` matched `f8ae3a6` row by row, ignoring elapsed
 time. None of the 41 ordinary alarms returned. The totals with the Windows
 checkpoint included were 18 ordinary alarms, 493 of 539 attack imitations and
 3 of 327 benign imitations. These sets are development checks.
+
+Verification on `0f0f823` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 621. The five parts of `suite.py 5` passed
+(6,015 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
+
+#### CR-68. Windows action descriptors and spreadsheets (2026-12-26)
+
+The red phase reproduced 35 failures before the reader and selection changes.
+Two further failures exposed archive priority and a shell script under a table
+extension. The initial Windows, file selection, archive priority, limits, scripts
+and GUI group passed 214 tests. The action fields are read without handing the
+file to Windows, launching commands, computing a formula, or visiting a reference.
+Unreadable XML or a cut inspection is reported as incomplete. Default folder
+scans add ten types and preserve independently customised lists. The existing
+Internet shortcut check now also covers remote working directories.
+
+At `f8ae3a6`, the single early checkpoint, the four original groups gained 13 alarms.
+Two library files, a shortcut, a remote shell icon, a web query and a library inside
+a ZIP moved from Clean to Medium. A settings link, a spreadsheet formula, a redirected
+RemoteApp, a sign-in command, a scriptlet, a privileged Java application and a remote
+installer moved from Clean to High. Newly selected ordinary examples in six formats
+kept their scores. No original attack imitation lost an alarm.
+
+The ordinary list had a single change. One already flagged installer ISO contained
+two RunOnce entries. Their expanded strings requested a local upgrader at logon.
+The draft had given them the same weight as an explicit command (35 to 95 on the ISO).
+New failing cases covered a local program, binary or deleted values, punctuation in
+a value name, broken strings and lookalike settings keys. The follow-up uses the
+existing persistence weight (25) for an ordinary startup entry and 60 for commands
+or remote launches. Only string values in startup keys count. References:
+[Run keys](https://learn.microsoft.com/en-us/windows/win32/setupapi/run-and-runonce-registry-keys)
+and [registry types](https://learn.microsoft.com/en-us/windows/win32/sysinfo/registry-value-types).
+
+The focused run passed 228 tests with `python -m pytest -q` on the six files
+`test_windows_actions`, `test_file_selection`, `test_archive_member_priority`,
+`test_archive_limits`, `test_scripts` and `test_gui_overview`. These are static
+checks. The field combinations neither establish intent nor confirm execution.

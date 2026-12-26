@@ -15,7 +15,8 @@
   Merge commit `3ed128c` has the same tree. The source branch remains. The historical task
   notes below describe earlier work and do not reopen the decision on #165.
 - **Branch:** `fix/detection-gaps` integrated `origin/main` (`3ed128c`) at `fee48e5`.
-  The one early checkpoint `f8ae3a6` was verified on the remote. This file is the
+  Draft #166 opened at verified remote `0f0f823`.
+  Its safe suite passed 6,015 tests with 60 skipped and 4 deselected. This file is the
   brief for items 1 to 4. Separate branches and drafts for items 5 and 6.
 - **Reopened item 1:** CR-64 to CR-67, see [section 41](VERIFICATION_MATRIX.md).
   The first four groups of probes missed a regression. Seven of 16 extra examples
@@ -26,9 +27,10 @@
   539 attack imitations alarmed (480 to 493). Six ordinary examples newly selected
   in folder scans kept their scores. No new ordinary alarms. One existing alarm
   rose from 35 to 95 in an ISO with two RunOnce entries. The expanded strings
-  name a local upgrader. Check the distinction between a startup entry and an
-  explicit command. No installers, scripts or Windows handlers were run.
-- **Next action:** finish item 2 verification, then continue with item 3.
+  name a local upgrader. At `1c3ca5e` a startup entry carries 25 points, a shell or remote command 60.
+  The focused group passed 228 tests. No installers, scripts or Windows handlers were run.
+- **Next action:** verify the last item 2 comparison and gates. Item 3 red tests
+  initially failed 27 cases across web delivery and text notes.
   The numbered list below records the original observations.
 
 ### The work, in this order
