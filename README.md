@@ -954,6 +954,7 @@ hybrid-ransomware-detector/
 │   ├── macro_code.py            # what the source of a macro does: remarks and everyday objects left out
 │   ├── macro_deeds.py           # what a macro does to the user's files without asking
 │   ├── yara_engine.py, fuzzy_hash.py, tlsh_py.py (TLSH port for Windows), entropy.py
+│   ├── payment_address.py      # local address and checksum validation for payment evidence
 │   ├── prompt_guard.py          # hidden content + prompt-injection detection
 │   ├── relationship_scanner.py  # remote template / Follina / UNC / RTF links
 │   ├── container_extractor.py   # ZIP / AES ZIP / 7z / RAR / ISO, bomb / slip / lures

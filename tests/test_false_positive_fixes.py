@@ -59,3 +59,22 @@ def test_a_quoted_command_in_a_document_type_is_unchanged(scan):
     # outside the prose types (here a batch file named as such) one command is enough
     r = scan("notes.cmd", b"vssadmin delete shadows /all /quiet\r\n")
     assert "Ransomware_Shadow_Copy_Deletion" in _rules(r)
+
+
+def test_command_vocabulary_in_javascript_is_not_execution(scan):
+    catalog = rb"const cmds = ['Invoke-WebRequest', 'Invoke-RestMethod']; const r = /(?:Invoke-Expression|iex|other)/;"
+    assert scan("syntax.js", catalog)["risk_score"] < 25
+    assert scan("combined.js", catalog + b"\n'Invoke-WebRequest $u | iex'")["risk_score"] >= 50
+
+
+def test_backup_receipt_with_recovery_key_is_not_a_ransom_demand(scan):
+    receipt = b"Your files have been encrypted and uploaded to your backup account. Enter your recovery key."
+    assert scan("receipt.txt", receipt)["risk_score"] < 25
+    assert scan("demand.txt", receipt + b" Send bitcoin to decrypt your files.")["risk_score"] >= 25
+
+
+def test_pipeline_after_invocation_still_counts(scan):
+    sample = b"powershell Invoke-WebRequest $uri|iex|Out-Null"
+    finding = scan("pipeline.ps1", sample)
+    assert finding["risk_score"] >= 50
+    assert "PowerShell_Download_Cradle" in _rules(finding)

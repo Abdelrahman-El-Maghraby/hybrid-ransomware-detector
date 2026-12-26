@@ -94,6 +94,8 @@ MAX_DECODED = 1024 * 1024
 MAX_URLS = 20                            # in the report
 
 _I = re.I
+# A non-capturing regular expression group listing words is not a shell pipeline.
+_WORD_ALTERNATIVES = re.compile(r"\(\?:[\w-]{1,50}(?:\|[\w-]{1,50}){1,40}\)")
 _ENCODED_SCRIPT = re.compile(rb"#@~\^[A-Za-z0-9+/]{6}==")
 # PowerShell takes any beginning of -EncodedCommand, "/" or a long dash for "-", and quotes.
 _PS_ENC = re.compile(r"[\s\"',][-/\u2013-\u2015](?:e|ec|en|enc[odecman]{0,11})[\s\"',]{1,9}([a-z0-9+/]{16,}={0,2})", _I)
@@ -622,6 +624,8 @@ class ScriptAnalyzer:
         """What the text does, into `res.categories`. Returns the words that this rests on, and
         whether a limit stopped the search."""
         full = without_installers(full)
+        if res.language.startswith("JScript"):
+            full = _WORD_ALTERNATIVES.sub(" ", full)
         low = lowered(full)
         uses, cut = commands_in(low, shell)
         uses += [Use(cat, label, (words_of(rx),)) for cat, pats in MARKERS if not shell or cat == "ransom_note"
