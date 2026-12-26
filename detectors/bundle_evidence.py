@@ -39,10 +39,9 @@ def _command(stream: BinaryIO, size: int) -> int:
         if step < 8 or pos + step > length:
             return 0
         if command == 0x1d and step == 16:
-            start: int
             start, span = struct.unpack_from("<II", commands, pos + 8)
             if start >= 32 + length and start + span == size:
-                return start
+                return int(start)
             return 0
         pos += step
     return 0
