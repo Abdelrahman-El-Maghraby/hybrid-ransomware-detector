@@ -958,7 +958,8 @@ hybrid-ransomware-detector/
 │   ├── payment_address.py      # local address and checksum validation for payment evidence
 │   ├── prompt_guard.py          # hidden content + prompt-injection detection
 │   ├── relationship_scanner.py  # remote template / Follina / UNC / RTF links
-│   ├── container_extractor.py   # ZIP / AES ZIP / 7z / RAR / ISO, bomb / slip / lures
+│   ├── container_extractor.py   # archives, package and disk-image members, limits and lures
+│   ├── archive_streams.py       # memory-limited XZ streams for single files and tar archives
 │   ├── software_package.py      # programs in an archive that came with the files of ordinary software
 │   ├── bundle_evidence.py       # check a Mach-O package against its embedded page and metadata hashes
 │   ├── mail_analyzer.py         # MailGuard: auth, spoofing, links, attachments, archive passwords

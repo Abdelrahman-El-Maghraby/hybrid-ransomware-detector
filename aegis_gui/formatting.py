@@ -222,7 +222,8 @@ _TYPE_GROUPS = (
      ".wsf .wsh .hta .ps1 .psm1 .bat .cmd .sh .command "
      ".library-ms .settingcontent-ms .scf .rdp .reg .sct .jnlp .appinstaller"),
     ("Archives and disk images", "The files inside are checked too",
-     ".zip .7z .rar .tar .tgz .gz .iso .img .dmg .pkg .mpkg"),
+     ".zip .7z .rar .tar .tgz .gz .iso .img .dmg .pkg .mpkg "
+     ".xz .bz2 .txz .tbz .tbz2 .jar .msix .appx .msixbundle .appxbundle"),
     ("Pictures", "Checked for QR codes and hidden data", ".jpg .jpeg .png .gif .bmp .webp"))
 
 

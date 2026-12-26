@@ -69,9 +69,11 @@ def test_existing_note_evidence_is_not_counted_twice(scanner, tmp_path):
     assert "ransom_note_text" not in _indicators(r)
 
 
-def test_previous_defaults_add_text_but_custom_selections_do_not():
+def test_text_is_selected_by_default_with_custom_selections_preserved():
     assert ".txt" in DEFAULT_EXTENSIONS
-    assert current_extensions([e for e in DEFAULT_EXTENSIONS if e != ".txt"]) == DEFAULT_EXTENSIONS
+    # Historical defaults are tested against the saved lists in test_file_selection.
+    custom = [e for e in DEFAULT_EXTENSIONS if e != ".txt"]
+    assert current_extensions(custom) == custom
     assert current_extensions([".doc", ".docx"]) == [".doc", ".docx"]
 
 

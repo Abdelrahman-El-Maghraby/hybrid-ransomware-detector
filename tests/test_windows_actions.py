@@ -82,9 +82,7 @@ def test_ordinary_settings_do_not_count(scan, ext):
 
 def test_default_folder_selection_and_saved_lists():
     assert set(ACTIVE) <= set(DEFAULT_EXTENSIONS)
-    # This is the actual saved default before descriptors and plain text.
-    previous = [e for e in DEFAULT_EXTENSIONS if e != ".txt" and (e not in ACTIVE or e == ".url")]
-    assert current_extensions(previous) == DEFAULT_EXTENSIONS
+    # Historical defaults are tested against the saved lists in test_file_selection.
     assert current_extensions([".pdf", ".lnk"]) == [".pdf", ".lnk"]
     groups = file_type_groups(SUPPORTED_EXTENSIONS)
     assert set(ACTIVE) <= {e for g in groups if g.title != "Other files" for e in g.extensions}

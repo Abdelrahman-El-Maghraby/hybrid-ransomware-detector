@@ -13,6 +13,7 @@ VM.
 `.pdf .docx .doc .docm .dotx .dotm .dot .rtf .xlsx .xlsm .xls .xlsb .xltx .xltm .xlt
 .xlam .xla .xlm .pptx .pptm .ppt .potx .potm .pot .ppsx .ppsm .pps .ppam .ppa .sldm .one .chm .txt
 .eml .msg .html .htm .shtml .xhtml .svg .zip .7z .rar .tar .tgz .gz .iso .img .pkg
+.xz .bz2 .txz .tbz .tbz2 .jar .msix .appx .msixbundle .appxbundle
 .mpkg .dmg .js .jse .vbs .vbe .wsf .wsh .hta .ps1 .psm1 .bat .cmd .sh .command .lnk
 .url .msc .library-ms .settingcontent-ms .scf .iqy .csv .rdp .reg .sct .jnlp .appinstaller
 .exe .dll .scr .cpl .sys .com .pif .msi .xll .elf .jpg .jpeg .png .gif .bmp
@@ -43,12 +44,14 @@ default but are scanned when uploaded, inside archives and e-mails, and by both 
 | shortcut | any extension | header of 76 bytes with the class number of shortcuts | what it starts and with which words, targets that contradict each other, hidden commands, data carried inside |
 | text | `.txt` | extension and bounded text | encryption claims and recovery demands in English, French, German, Portuguese and Spanish |
 | web | `.html .htm .shtml .xhtml .hta .svg` | extension | HTML / SVG smuggling, embedded payloads, phishing forms |
-| archive | `.zip`, `.7z`, `.rar`, `.iso .img`, `.pkg .mpkg`, `.dmg` | extension **and** magic must agree | members (scanned by every layer, nested to the limits), encrypted members (tries passwords from the delivery mail), zip slip, zip bombs, executables in archives |
+| archive | `.zip .jar .msix .appx .msixbundle .appxbundle`, `.tar .tgz .gz .txz .tbz .tbz2 .xz .bz2`, `.7z`, `.rar`, `.iso .img`, `.pkg .mpkg`, `.dmg` | extension **and** magic must agree | members (scanned by every layer, nested to the limits), encrypted members (tries passwords from the delivery mail), zip slip, zip bombs, executables in archives |
 | mail | `.eml`, `.msg` (Outlook OLE or RFC 822) | MIME / OLE | SPF / DKIM / DMARC, spoofing, risky attachments (scanned as members), forwarded items |
 | emulation | `.js .jse` (off by default) | box-js | URLs fetched, files written, commands run |
 
-Not picked up by folder scans or by the two tools: `.jar`, `.vhd(x)`, `.cab`, text files
-(`.txt`), and any other file whose name and first bytes show none of the above.
+Folder scans also select plain text for static recovery-demand checks.
+Compressed tar suffixes include `.tar.gz`, `.tar.xz` and `.tar.bz2`. A JAR
+manifest naming an included class supplies entry-point evidence. The scanner
+does not run the class or install a package.
 
 ## Part 2: collection plan
 
@@ -95,8 +98,7 @@ free-form on MalwareBazaar; families are its `signature` field
    extension is supported **or** its content is a format the engine analyses
    whatever the name: PE, ELF, Windows shortcut (LNK), OneNote, CHM, MSI, shell
    script. So `<sha256>.elf`, `.lnk` and extension-less samples are measured; the
-   summary lists them ("Recognised by content"). `.jar` still counts as unsupported
-   (the engine has no layer for it).
+   summary lists them ("Recognised by content").
 2. **Unwrap MalwareBazaar downloads.** Each sample arrives in a ZIP with the
    password `infected`. Extract it in the VM; do not put the wrapper ZIPs in the
    malicious folder, or every "zip" result is the same password-protected wrapper.

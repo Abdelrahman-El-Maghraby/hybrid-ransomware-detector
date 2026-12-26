@@ -3823,3 +3823,23 @@ passed with 18 pre-existing win32 diagnostics in the separate Windows
 type check. The strict count was 621. The five parts of `suite.py 5` passed
 (6,275 passed, 60 skipped, 4 deselected). The exclusions in the handoff
 apply. No live malware, remote reputation service or manual workflow was used.
+
+#### CR-73. Compressed streams and ZIP packages (2026-12-26)
+
+The initial archive tests had 23 failures in 24 cases. Extending the
+controls gave 30 failures in 48, including other formats tracked separately
+below. Four Java checks failed after adding ZIP traversal alone. A separate
+test exposed a second end-of-stream read reporting invalid padding when
+padding crossed the input buffer. The reader now remembers the end until
+rewound. The focused archive, file selection, descriptor and text group
+passed 395 tests with one skip and one intentional duplicate-name warning.
+
+The ten additional folder extensions use the current archive budgets.
+XZ also limits decoder memory to 96 MiB for each section. Tests cover
+concatenated streams, incomplete data, excessive expansion, seek and a
+second read after the end. Java entry-point evidence requires the main
+manifest section and a matching class with the class-file signature.
+Windows ZIP packages and bundles use the same member pipeline. These tests
+did not execute bytecode or install an application. See the [XZ reader
+interface](https://docs.python.org/3/library/lzma.html#lzma.LZMADecompressor)
+and [JAR specification](https://docs.oracle.com/en/java/javase/21/docs/specs/jar/jar.html).

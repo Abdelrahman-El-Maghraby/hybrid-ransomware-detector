@@ -1,5 +1,6 @@
 """
-Safe archive inspection (ZIP, 7z, RAR, ISO, tar, gzip): unpack into a throw-away sandbox,
+Safe archive inspection (ZIP packages, 7z, RAR, ISO, tar and compressed streams):
+unpack into a throw-away sandbox,
 defend against archive attacks, and hand every member to the full scan
 pipeline.
 
@@ -42,8 +43,9 @@ FORMATS AND LIBRARIES (all optional, pure Python or prebuilt wheels)
   .zip            standard library; AES members need `pyzipper`
   .7z             `py7zr`
   .iso / .img     `pycdlib` (ISO 9660 images, with Joliet / Rock Ridge names)
-  .tar / .tgz     standard library (`tarfile`; plain, gzip, bzip2 or xz compressed)
-  .gz             standard library (`gzip`; one compressed file, named after the .gz)
+  .tar and aliases   standard library (plain, gzip, bzip2 or xz compressed)
+  .gz .bz2 .xz    single-file streams, with a separate limit on the XZ dictionary
+  .jar .msix .appx and bundles    ZIP reader, including nested packages
   .rar            `rarfile` + one decompressor already on the machine: 7-Zip,
                   unrar, unar or bsdtar (RAR's compression is proprietary, so
                   no pure-Python decoder exists)
@@ -186,6 +188,7 @@ RTLO = "\u202e"   # right-to-left override (escaped: never put the raw character
 _HIDDEN = 0x2     # FILE_ATTRIBUTE_HIDDEN
 _STREAM_CHUNK = 64 * 1024
 _CONTAINER_SUFFIXES = frozenset({".zip", ".7z", ".rar", ".tar", ".gz", ".tgz", ".cab", ".docm",
+                                 ".xz", ".bz2", ".txz", ".tbz", ".tbz2", ".appxbundle", ".msixbundle",
                                  ".xlsm", ".pptm", ".doc", ".xls", ".eml", ".msg"})
 _SEVENZIP_MAGIC = b"7z\xbc\xaf\x27\x1c"
 _RAR_MAGICS = (b"Rar!\x1a\x07\x00", b"Rar!\x1a\x07\x01\x00")      # RAR 1.5-4.x, RAR 5
@@ -199,9 +202,12 @@ _TAR_LIST_LIMIT = 10_000
 # declares: no single read may be larger than this (real ones are a few KB).
 _TAR_HEADER_LIMIT = 8 * 1024 * 1024
 _TAR_COMPRESSORS = ((b"\x1f\x8b", "gzip"), (b"BZh", "bz2"), (b"\xfd7zXZ\x00", "lzma"))
-_FORMAT_EXTENSIONS = {"zip": {".zip"}, "7z": {".7z"}, "iso": {".iso", ".img"},
+_STREAM_MAGIC = {".xz": b"\xfd7zXZ\x00", ".bz2": b"BZh", ".gz": _GZIP_MAGIC}
+_FORMAT_EXTENSIONS = {"zip": {".zip", ".jar", ".msix", ".appx", ".appxbundle", ".msixbundle"},
+                      "7z": {".7z"}, "iso": {".iso", ".img"},
                       "rar": {".rar"}, "pkg": {".pkg", ".mpkg"}, "dmg": {".dmg"},
-                      "tar": {".tar", ".tgz"}, "gz": {".gz"}}
+                      "tar": {".tar", ".tgz", ".txz", ".tbz", ".tbz2"},
+                      "gz": {".gz"}, "xz": {".xz"}, "bz2": {".bz2"}}
 _MISSING_LIBRARY = {"7z": "py7zr", "iso": "pycdlib", "rar": "rarfile", "pkg": "defusedxml",
                     "rar-tool": "7-Zip, unrar or unar (a RAR decompressor)",
                     "rar-codec": "unrar or unar (this 7-Zip build has no RAR codec)",
@@ -611,15 +617,16 @@ def _open_tar_stream(raw: BinaryIO) -> Any:
         import bz2
         return bz2.BZ2File(raw, "rb")
     if kind == "lzma":
-        import lzma
-        return lzma.LZMAFile(raw, "rb")
+        import io
+
+        from .archive_streams import XZInput
+        return io.BufferedReader(XZInput(raw))
     return raw
 
 
 def detect_container(file_path: PathLike) -> Optional[str]:
-    """'zip' | '7z' | 'rar' | 'iso' | 'pkg' | 'dmg' | 'tar' | 'gz' when the extension
-    AND the content agree, else None. A `.tar.gz` is a tar; any other `.gz` is one
-    compressed file."""
+    """Match both extension and content. A compressed tar is inspected as a tar,
+    other compressed streams as one file."""
     path = Path(file_path)
     ext = path.suffix.lower()
     try:
@@ -644,13 +651,13 @@ def detect_container(file_path: PathLike) -> Optional[str]:
             return "dmg" if dmg_kind(path) else None
         if ext in _FORMAT_EXTENSIONS["tar"]:
             return "tar" if _is_tar(path) else None
-        if ext in _FORMAT_EXTENSIONS["gz"]:
+        if ext in _STREAM_MAGIC:
             with open(path, "rb") as fh:
-                if fh.read(2) != _GZIP_MAGIC:
+                if not fh.read(6).startswith(_STREAM_MAGIC[ext]):
                     return None
-            if path.name.lower().endswith(".tar.gz") and _is_tar(path):
+            if path.stem.lower().endswith(".tar") and _is_tar(path):
                 return "tar"
-            return "gz"
+            return ext[1:]
     except OSError:
         return None
     return None
@@ -658,6 +665,21 @@ def detect_container(file_path: PathLike) -> Optional[str]:
 
 def _open_zip(path: Path):
     return _pyzipper.AESZipFile(path) if AES_ZIP_AVAILABLE else zipfile.ZipFile(path)
+
+
+def _jar_main(path: str) -> str:
+    """Read the main attributes only. Individual manifest entries cannot name the launcher."""
+    limit = 64 * 1024
+    with open(path, "rb") as f:
+        raw = f.read(limit + 1)
+    header, end, _ = raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n").partition(b"\n\n")
+    if not end and len(raw) > limit:
+        raise ValueError("JAR main section exceeds the inspection limit")
+    for line in header.replace(b"\n ", b"").split(b"\n"):
+        name, colon, value = line.partition(b":")
+        if colon and name.lower() == b"main-class":
+            return value.strip().decode("utf-8").replace(".", "/") + ".class"
+    return ""
 
 
 class _BoundedWriter:
@@ -732,7 +754,8 @@ class ContainerExtractor:
         if fmt in _INSTALLER_FORMATS:
             res.installers.append(display)
         walk = {"7z": self._walk_7z, "rar": self._walk_rar, "iso": self._walk_iso, "tar": self._walk_tar,
-                "gz": self._walk_gz, "pkg": self._walk_pkg, "dmg": self._walk_dmg}.get(fmt, self._walk_zip)
+                "gz": self._walk_stream, "xz": self._walk_stream, "bz2": self._walk_stream,
+                "pkg": self._walk_pkg, "dmg": self._walk_dmg}.get(fmt, self._walk_zip)
         walk(archive, display, sandbox, depth, res)
 
     @staticmethod
@@ -950,8 +973,26 @@ class ContainerExtractor:
             res.hide(display, (i.filename for i in zf.infolist() if i.external_attr & _HIDDEN))
             entries = [_Entry(i.filename, i.file_size, i.compress_size, i) for i in zf.infolist() if not i.is_dir()]
             self._read_zip_links(zf, entries, archive)
+            jar = archive.suffix.lower() == ".jar"
+            classes: Dict[str, ArchiveMember] = {}
+            mains: Set[str] = set()
             for entry, member in self._chosen(entries, display, archive.stat().st_size, res):
                 self._zip_member(zf, entry.info, member, archive, sandbox, depth, res)
+                if jar and member.extracted and member.path:
+                    if entry.name.upper() == "META-INF/MANIFEST.MF":
+                        try:
+                            mains.add(_jar_main(member.path))
+                        except (OSError, ValueError):
+                            self._rest(display, "could not read the JAR main section", res)
+                    elif entry.name.endswith(".class"):
+                        classes[entry.name] = member
+            for name in mains.intersection(classes):
+                member = classes[name]
+                if member.path and not member.executable:
+                    with open(member.path, "rb") as f:
+                        if f.read(4) == b"\xca\xfe\xba\xbe":
+                            member.executable = True
+                            res.executable_members.append(member.name)
 
     def _read_zip_links(self, zf: Any, entries: List[_Entry], archive: Path) -> None:
         """Where the links of a ZIP point is their content."""
@@ -1408,16 +1449,16 @@ class ContainerExtractor:
             member.extracted, member.path = True, str(target)
         self._finish(member, target, depth, res)
 
-    # ---------- gzip (one compressed file)
-    def _walk_gz(self, archive: Path, display: str, sandbox: Path, depth: int,
-                 res: ContainerResult) -> None:
-        name = archive.name[:-3] if archive.name.lower().endswith(".gz") else archive.name
+    # ---------- gzip, bzip2 and xz (one compressed file)
+    def _walk_stream(self, archive: Path, display: str, sandbox: Path, depth: int,
+                     res: ContainerResult) -> None:
+        name = archive.stem
         packed = archive.stat().st_size
         for entry, member in self._chosen([_Entry(name or "member", packed=packed)], display, packed, res):
             target = self._target(entry.name, sandbox, res)
             try:
-                with open(archive, "rb") as raw, gzip.GzipFile(fileobj=raw, mode="rb") as src:
-                    outcome = self._stream_into(target, self._gz_chunks(raw, src, entry, res), res)
+                with open(archive, "rb") as raw, _open_tar_stream(raw) as src:
+                    outcome = self._stream_into(target, self._stream_chunks(raw, src, entry, res), res)
             except _BudgetExceeded:                    # stopped there: a bomb, or too large
                 target.unlink(missing_ok=True)
                 res.names_only.append(member)
@@ -1425,15 +1466,15 @@ class ContainerExtractor:
                 return
             except Exception as e:                     # damaged or truncated stream
                 target.unlink(missing_ok=True)
-                logger.debug("gzip %s failed: %s", display, e)
+                logger.debug("compressed stream %s failed: %s", display, e)
                 outcome = "failed"
             if outcome == "ok":
                 member.size = target.stat().st_size
                 member.extracted, member.path = True, str(target)
             self._finish(member, target, depth, res)
 
-    def _gz_chunks(self, raw: BinaryIO, src: Any, entry: _Entry, res: ContainerResult) -> Iterator[bytes]:
-        """The content of a .gz, which does not say how large it is. Stops (raises) at the limits.
+    def _stream_chunks(self, raw: BinaryIO, src: Any, entry: _Entry, res: ContainerResult) -> Iterator[bytes]:
+        """The content of a compressed stream of unknown size. Stops (raises) at the limits.
         It is a bomb if what was read of the file until then became far more, whatever is behind it."""
         left = min(self.max_total_bytes - res.total_uncompressed, self._look_ahead(res))
         if left < 0:
