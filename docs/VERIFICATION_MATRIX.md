@@ -3901,3 +3901,29 @@ passed with 18 pre-existing win32 diagnostics in the separate Windows
 type check. The strict count was 620. The five parts of `suite.py 5` passed
 (6,343 passed, 60 skipped, 4 deselected). The exclusions in the handoff
 apply. No live malware, remote reputation service or manual workflow was used.
+
+#### CR-75. Standalone virtual disks (2026-12-26)
+
+The first 18 tests in `tests/test_virtual_disks.py` had 17 failures.
+Separate red tests covered a GPT partition, a VHDX payload overlapping
+its log, reused VHD blocks and inconsistent VHD footer copies. Running
+`python -m pytest -q` on that module, file selection, extra archives,
+legacy archives, UDF images and archive limits then passed 162 tests.
+
+A private, size-limited logical copy can now supply FAT or NTFS bytes
+to a local 7-Zip decoder. The virtual disk itself never goes to a driver
+or a command. Reads cover standalone fixed and dynamic VHD data and
+standalone VHDX with 512-byte logical sectors. Partition handling covers
+an unpartitioned volume, primary MBR partitions and a bounded primary GPT
+with both header and entry checksums. Unknown layouts, missing support,
+conflicting metadata, parent references, dirty logs and logical sizes
+above the remaining archive budget leave gaps in the result. Folder
+selection migrates old defaults and preserves custom lists.
+
+The fixtures used generated FAT12 with one inert text member. Independent
+typed 7-Zip listings reported 1,474,560 logical bytes for the three
+unpartitioned fixtures and the expected member in the FAT image.
+No real NTFS tree, attached image or Windows installation was used.
+See the [VHD description](https://learn.microsoft.com/en-us/windows/win32/vstor/about-vhd),
+[MS-VHDX](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-vhdx/89270f3c-94c9-4363-a678-92b1ca7990a0)
+and [UEFI GPT format](https://uefi.org/specs/UEFI/2.10/05_GUID_Partition_Table_Format.html).

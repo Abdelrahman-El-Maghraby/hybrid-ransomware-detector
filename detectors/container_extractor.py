@@ -45,6 +45,7 @@ FORMATS AND LIBRARIES (all optional, pure Python or prebuilt wheels)
   .iso / .img     pycdlib for ISO and UDF bridges, 7-Zip for UDF-only images
   .cab .arj       local 7-Zip, single volume only
   .ace            stored members and file headers, no compressed data
+  .vhd .vhdx      bounded standalone virtual disks, 7-Zip for FAT and NTFS
   .tar and aliases   standard library (plain, gzip, bzip2 or xz compressed)
   .gz .bz2 .xz    single-file streams, with a separate limit on the XZ dictionary
   .jar .msix .appx and bundles    ZIP reader, including nested packages
@@ -124,6 +125,7 @@ from .macos_packages import (
     stream_decompress,
     xar_read_entry,
 )
+from .virtual_disks import DiskError, disk_copy, disk_kind, partition_copy, volumes
 
 logger = logging.getLogger("RansomwareScanner.archive")
 
@@ -208,6 +210,7 @@ _TAR_HEADER_LIMIT = 8 * 1024 * 1024
 _TAR_COMPRESSORS = ((b"\x1f\x8b", "gzip"), (b"BZh", "bz2"), (b"\xfd7zXZ\x00", "lzma"))
 _STREAM_MAGIC = {".xz": b"\xfd7zXZ\x00", ".bz2": b"BZh", ".gz": _GZIP_MAGIC}
 _FORMAT_EXTENSIONS = {"zip": {".zip", ".jar", ".msix", ".appx", ".appxbundle", ".msixbundle"},
+                      "vhd": {".vhd"}, "vhdx": {".vhdx"},
                       "cab": {".cab"}, "arj": {".arj"}, "ace": {".ace"},
                       "7z": {".7z"}, "iso": {".iso", ".img"},
                       "rar": {".rar"}, "pkg": {".pkg", ".mpkg"}, "dmg": {".dmg"},
@@ -638,6 +641,8 @@ def detect_container(file_path: PathLike) -> Optional[str]:
     try:
         if ext in _FORMAT_EXTENSIONS["zip"]:
             return "zip" if zipfile.is_zipfile(path) else None
+        if ext in (".vhd", ".vhdx"):
+            return disk_kind(path)
         if ext in (".cab", ".arj", ".ace"):
             with open(path, "rb") as fh:
                 head = fh.read(14)
@@ -773,6 +778,9 @@ class ContainerExtractor:
             return
         if fmt == "udf":
             self._typed_archive(fmt, archive, display, sandbox, depth, res)
+            return
+        if fmt in {"vhd", "vhdx"}:
+            self._walk_disk(fmt, archive, display, sandbox, depth, res)
             return
         if fmt in _INSTALLER_FORMATS:
             res.installers.append(display)
@@ -982,6 +990,35 @@ class ContainerExtractor:
                  if not member.hidden and windows_name(path).endswith(".lnk")}
         res.hidden_programs = [member.name for member, path in paths if member.hidden and member.executable
                                and not shown.isdisjoint(_folders(path))]
+
+    def _walk_disk(self, kind: str, archive: Path, display: str, sandbox: Path,
+                   depth: int, res: ContainerResult) -> None:
+        # Only a checked, local filesystem copy reaches an external tool. The
+        # logical disk and partition reads consume the shared look-ahead limit.
+        with tempfile.TemporaryDirectory(dir=sandbox) as root:
+            disk = Path(root) / "disk.raw"
+            try:
+                limit = min(self.max_total_bytes - res.total_uncompressed, self._look_ahead(res))
+                length = disk_copy(archive, kind, disk, limit)
+                res.unrolled += length
+                for i, volume in enumerate(volumes(disk, length), 1):
+                    if res.zip_bomb:
+                        break
+                    shown, image = display, disk
+                    if not volume.kind:
+                        self._rest(display, "unsupported partition filesystem", res)
+                        continue
+                    if volume.offset:
+                        if volume.size > self._look_ahead(res):
+                            self._rest(display, "partition exceeds the remaining scan budget", res)
+                            break
+                        shown = f"{display}!/partition-{i}"
+                        image = Path(root) / f"volume-{i}.raw"
+                        partition_copy(disk, volume, image)
+                        res.unrolled += volume.size
+                    self._typed_archive(volume.kind, image, shown, sandbox, depth, res)
+            except DiskError as exc:
+                self._rest(display, str(exc), res)
 
     def _walk_ace(self, archive: Path, display: str, sandbox: Path, depth: int,
                   res: ContainerResult) -> None:

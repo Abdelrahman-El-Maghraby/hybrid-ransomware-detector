@@ -10,11 +10,11 @@
   workflow on GitHub by hand, real malware samples (never on this Mac).
 - **Allowed already:** correcting missed attacks, false alarms and wrong behaviour, also when a weight, a
   threshold or the inspection coverage has to change for it. Each is a numbered finding (next free number:
-  **CR-75**) with the results before and after. A price that a correction has is first worked on in code.
+  **CR-76**) with the results before and after. A price that a correction has is first worked on in code.
 - **Base:** #165 merged as requested at the unchanged `e46ae74` after 17 successful checks.
   Merge commit `3ed128c` has the same tree. The source branch remains. The historical task
   notes below describe earlier work and do not reopen the decision on #165.
-- **Branch:** `fix/detection-gaps` on `origin/main` at `3ed128c`. Draft #166. Last verified remote `8420ff4`.
+- **Branch:** `fix/detection-gaps` on `origin/main` at `3ed128c`. Draft #166. Last verified remote `738fd5a`.
   See [section 41](VERIFICATION_MATRIX.md) for commands, deltas and limitations.
   Keep this draft through item 4. Separate branches and drafts for items 5 and 6.
 - **Items 1 and 2:** CR-64 to CR-68. From 59 to 18 alarms on the original
@@ -49,8 +49,12 @@
   contents remain explicit gaps. At `9ed02fb`, all ordinary and imitation
   scores were unchanged. Three broken archives now show partial inspection.
   Safe suite 6,343 passed, 60 skipped and four deselected. Strict count 620.
-- **Next action:** virtual disks for item 4. Never mount a disk or resolve
-  a parent image. Then document links and a separate new measurement.
+- **CR-75:** bounded standalone VHD and VHDX inspection. The focused
+  run passed 162 tests using synthetic FAT volumes. No disk attached.
+  Parent disks, dirty logs and unsupported layouts stay partial.
+- **Next action:** compare CR-75 on both ordinary lists and all five
+  probe groups, run the full safe suite, then document links and the
+  separate new measurement.
 
 ### The work, in this order
 

@@ -116,6 +116,11 @@ to the time limit.
   at it has its own limit (about twice that for the whole scan), and a header of a tar over
   8 MB is not read: 600 MB of zeros in one cost 2.2 GB of memory in a `.tgz` of 0.6 MB. In
   Docker it lands on a size-limited `noexec,nosuid,nodev` tmpfs.
+- Virtual disks stay offline. The reader walks local sectors only, checks
+  block ranges, and gives the filesystem decoder a bounded private copy.
+  It never attaches a disk, follows a parent locator or replays a log.
+  Unsupported filesystems, ambiguous layouts, unavailable readers and
+  oversized logical disks leave an incomplete result.
 - A worker killed for a timeout or the memory limit cannot run its own clean-up;
   each worker has its own temporary folder, which the parent deletes when it kills
   or stops the worker, so hostile files cannot fill `/tmp` one timeout at a time.
