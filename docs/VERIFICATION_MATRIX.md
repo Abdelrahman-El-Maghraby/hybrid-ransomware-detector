@@ -3742,3 +3742,17 @@ The counter now uses a non-selected suffix and the integration check
 requires both the note and its impact count. A helpdesk warning genuinely
 alarmed. A payment word alone no longer counts as a recovery portal. All
 69 tests in the affected focused groups passed after these changes.
+
+At `fdde621` the entire 7,681-file comparison against the item 3 snapshot
+showed no changes. The 284 extra files retained the two startup alarms.
+All four groups changed only the three encryption cases (505 to 508 of
+539 inert attack cases, 3 of 327 ordinary imitations unchanged). The
+separate 16-case review retained all 16 scores and alarms.
+
+Verification on `fdde621` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 621. The five parts of `suite.py 5` passed
+(6,102 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.

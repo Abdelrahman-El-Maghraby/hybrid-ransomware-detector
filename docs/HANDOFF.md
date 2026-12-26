@@ -27,13 +27,15 @@
   Commits `2848175` and `ae14eb7`. Text selection includes the saved default migration. No scripts, hyperlinks,
   installers or handlers started. No real samples used.
 - **Item 4 started:** CR-71 covers destructive encryption commands. The first
-  probe group gained three alarms. Compare this checkpoint before changing
-  RunOnce. Item 3 retained all 18 ordinary alarms and 505 of 539 imitations.
+  probe group gained three alarms. At `fdde621` the 7,681 ordinary scores
+  and the two alarms on the separate 284 files matched item 3. The original
+  probes reached 508 of 539 and 3 of 327. The 16 review alarms remained.
+  The safe suite passed 6,102 tests, skipped 60 and deselected four.
 - **Next action:** CR-72, distinguish one local RunOnce from permanent entries,
   commands, writable locations, remote targets and co-delivered programs.
   The ISO has 25 files and does not carry the named program. The new
   regression group failed 13 cases at `36cc533`. The three safe suite
-  failures at `93edae8` are fixed in the focused rerun, pending full checks.
+  failures at `93edae8` are fixed and rechecked on `fdde621`.
   Preserve the shared persistence score. Repeat
   all five groups and both ordinary lists. Then resume item 4 with archives
   (23 failing tests in the draft), links and the separate unused list.
