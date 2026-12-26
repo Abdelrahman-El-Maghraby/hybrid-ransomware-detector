@@ -78,3 +78,31 @@ def test_pipeline_after_invocation_still_counts(scan):
     finding = scan("pipeline.ps1", sample)
     assert finding["risk_score"] >= 50
     assert "PowerShell_Download_Cradle" in _rules(finding)
+
+
+@pytest.mark.parametrize("encoding", ["ascii", "utf-16-le"])
+@pytest.mark.parametrize("contact", [
+    "Write to desk@example.invalid and include your personal ID.",
+    "Open our chat. We will publish a copy of your data.",
+    "Use the following anonymous mailbox.",
+])
+def test_instructions_to_restore_a_backup_still_count(scan, encoding, contact):
+    text = "Your files have been encrypted, including files stored on backup drives. To restore your files: "
+    assert "Ransom_Note_Language" in _rules(scan("note.txt", (text + contact).encode(encoding)))
+
+
+@pytest.mark.parametrize("encoding", ["ascii", "utf-16-le"])
+@pytest.mark.parametrize("method", ["DownloadString", "DownloadFile", "DownloadData", "Invoke-WebRequest"])
+def test_hidden_command_and_remote_access_need_not_be_adjacent(scan, encoding, method):
+    # Only inert text. No commands are started and the remote address is reserved.
+    text = "powershell -WindowStyle Hidden -File dummy.ps1\r\n" + "# documentation\r\n" * 100
+    text += f"{method}('https://example.invalid/data')"
+    result = scan("example.ps1", text.encode(encoding))
+    assert "PowerShell_Download_Cradle" in _rules(result)
+    assert result["risk_score"] >= 65
+
+
+@pytest.mark.parametrize("instructions", ["Write to support@example.invalid.", "Send your ID.", "We will publish."])
+def test_a_backup_receipt_cannot_cancel_a_separate_demand(scan, instructions):
+    receipt = "Your files have been encrypted and uploaded to your backup account. Enter your recovery key."
+    assert "Ransom_Note_Language" in _rules(scan("notice.txt", (receipt + " " + instructions).encode()))

@@ -27,12 +27,16 @@ rule Ransom_Note_Language
         $cur1 = "bitcoin"                         nocase wide ascii
         $cur2 = "btc wallet"                      nocase wide ascii
         $cur3 = "monero"                          nocase wide ascii
-        $backup = /\b(uploaded|stored|saved)\b[^\r\n.]{0,48}\bbackup\b/ nocase wide ascii
-        $demand = /\b(pay|payment|ransom|deadline|within|contact us)\b/ nocase wide ascii
+        $backup = /\b(uploaded|stored|saved) (in|to) (the |your )?backup account\b/ nocase wide ascii
+        $self = "enter your recovery key" nocase wide ascii
+        $demand = /\b(pay|payment|ransom|deadline|within|contact|write to|send|publish|leak|chat|mailbox)\b/ nocase wide ascii
+        $address = "@" ascii
     condition:
         // at least one "encrypted" phrase AND one "how to recover/pay" phrase
         (any of ($enc*)) and (any of ($pay*) or any of ($cur*))
-        and (not $backup or $demand or any of ($cur*) or $pay1 or $pay2)
+        // Only a self-service receipt can explain a recovery key. A backup
+        // by itself cannot explain any demand, contact or recovery instruction.
+        and (not ($backup and $self) or $demand or $address or any of ($cur*) or $pay1 or $pay2 or $pay3)
 }
 
 rule Crypto_Ransom_Extortion_Combo
@@ -135,7 +139,12 @@ rule PowerShell_Download_Cradle
         // time that a file made for it can cost. "irm ... | iex" is left to the script and web
         // layers: that is how much ordinary software says it is installed.
         $enc or ($ps and (
-            (for any of ($get*, $file) : (for any i in (1..30) :
+            // A hidden launch plus an actual download within a script is
+            // strong evidence even when documentation separates the two.
+            ($hid and any of ($get1, $get2, $get3, $file) and
+                (file_ext == "ps1" or file_ext == "psm1" or file_ext == "bat" or file_ext == "cmd"
+                 or for any i in (1..30) : ($hid in (@ps[i]..@ps[i]+256))))
+            or (for any of ($get*, $file) : (for any i in (1..30) :
                 ($hid in (@[i]-512..@[i]+512) or $enc2 in (@[i]-512..@[i]+512))))
             or for any of ($get*) : (for any i in (1..30) : ($iex in (@[i]-300..@[i]+300)))
             or for any i in (1..30) : (
