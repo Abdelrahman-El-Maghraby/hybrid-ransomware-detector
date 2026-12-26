@@ -46,7 +46,9 @@
   alarmed. Java bytecode itself is not analysed.
 - **CR-74:** CAB, ARJ, ACE records and UDF. The focused checks passed 434
   tests, three skipped. Missing readers, multi-volume and compressed ACE
-  contents remain explicit gaps. Repeat the measurements and safe suite.
+  contents remain explicit gaps. At `9ed02fb`, all ordinary and imitation
+  scores were unchanged. Three broken archives now show partial inspection.
+  Safe suite 6,343 passed, 60 skipped and four deselected. Strict count 620.
 - **Next action:** virtual disks for item 4. Never mount a disk or resolve
   a parent image. Then document links and a separate new measurement.
 

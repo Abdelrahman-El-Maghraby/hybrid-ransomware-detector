@@ -3886,3 +3886,18 @@ interoperability validation. No software was installed.
 Format references include [MS-CAB](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-cab/),
 [ARJ headers](https://www.fileformat.info/format/arj/corion.htm) and
 [ACE header descriptions](https://binref.github.io/lib/thirdparty/acefile.html).
+
+The repeat on `9ed02fb` changed no scores or ordinary-file results (7,681
+and 284 paths). Of the 866 original and 16 review cases, only three invalid
+archive markers changed. The new types entered folder scans and reported
+partial inspection instead of unsupported. These fragments contain no
+valid directory. They remain below Medium. Counts are 514 of 539, 3 of 327
+and 16 of 16, with no lost imitation alarm.
+
+Verification on `9ed02fb` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 620. The five parts of `suite.py 5` passed
+(6,343 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
