@@ -960,6 +960,7 @@ hybrid-ransomware-detector/
 │   ├── relationship_scanner.py  # remote template / Follina / UNC / RTF links
 │   ├── container_extractor.py   # ZIP / AES ZIP / 7z / RAR / ISO, bomb / slip / lures
 │   ├── software_package.py      # programs in an archive that came with the files of ordinary software
+│   ├── bundle_evidence.py       # check a Mach-O package against its embedded page and metadata hashes
 │   ├── mail_analyzer.py         # MailGuard: auth, spoofing, links, attachments, archive passwords
 │   ├── web_content.py           # HTML smuggling, SVG, phishing forms
 │   ├── windows_actions.py      # static Windows descriptor and spreadsheet action checks

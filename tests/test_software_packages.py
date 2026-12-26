@@ -2,7 +2,9 @@
 settings, code. An attack is most often the program alone, or a program among somebody's documents."""
 
 import gzip
+import hashlib
 import io
+import struct
 import tarfile
 import zipfile
 from email.message import EmailMessage
@@ -200,19 +202,33 @@ def test_the_window_says_what_it_is(scan, tmp_path):
     assert shown.state == CLEAN and "2 program/script file(s) with the files that belong to software" in shown.text
 
 
-def test_application_bundle_layout_only_explains_its_own_executable(scan, tmp_path):
-    bundle = {"Editor.app/Contents/MacOS/Editor": b"\xcf\xfa\xed\xfe" + bytes(99),
-              "Editor.app/Contents/Info.plist": XML, "Editor.app/Contents/_CodeSignature/CodeResources": XML}
-    result = scan(tmp_path / "app.zip", zipped({**bundle, "Invoice.exe": PROGRAM}))
+def _bundle():
+    # Synthetic bytes with one page, one load command and no machine code.
+    info = b"<plist><dict><key>CFBundleExecutable</key><string>Editor</string></dict></plist>"
+    resources = b"<plist><dict><key>files</key><dict/></dict></plist>"
+    page = bytearray(4096)
+    struct.pack_into("<8I", page, 0, 0xfeedfacf, 0, 0, 2, 1, 16, 0, 0)
+    struct.pack_into("<4I", page, 32, 0x1d, 16, len(page), 20 + 44 + 128)
+    directory = struct.pack(">9I4BI", 0xfade0c02, 44 + 128, 0x20001, 0, 44 + 96, 0, 3, 1,
+                            len(page), 32, 2, 0, 12, 0)
+    hashes = hashlib.sha256(resources).digest() + bytes(32) + hashlib.sha256(info).digest()
+    blob = struct.pack(">5I", 0xfade0cc0, 20 + 44 + 128, 1, 0, 20)
+    program = bytes(page) + blob + directory + hashes + hashlib.sha256(page).digest()
+    return {"Editor.app/Contents/MacOS/Editor": program, "Editor.app/Contents/Info.plist": info,
+            "Editor.app/Contents/_CodeSignature/CodeResources": resources}
+
+
+def test_bundle_evidence_only_explains_its_own_executable(scan, tmp_path):
+    result = scan(tmp_path / "app.zip", zipped({**_bundle(), "Invoice.exe": PROGRAM}))
     assert result["scan_results"]["archive"]["executable_members"] == ["app.zip!/Invoice.exe"]
 
 
-def test_matching_completion_scripts_explain_each_other_only(scan, tmp_path):
-    package = {"_tool.ps1": b"# completions", "tool.bash-completion": b"# bash",
-               "tool.fish-completion": b"# fish", "tool.zsh-completion": b"# zsh",
-               "other.ps1": b"# unrelated"}
-    result = scan(tmp_path / "tool.zip", zipped(package))
-    assert result["scan_results"]["archive"]["executable_members"] == ["tool.zip!/other.ps1"]
+@pytest.mark.parametrize("entry", ["MacOS/Editor", "Info.plist", "_CodeSignature/CodeResources"])
+def test_bundle_evidence_must_match_the_bytes(scan, tmp_path, entry):
+    files = _bundle()
+    key = "Editor.app/Contents/" + entry
+    files[key] = files[key][:64] + b"X" + files[key][65:]
+    assert "archive_executable" in points(scan(tmp_path / "changed.zip", zipped(files)))
 
 
 def test_extracted_empty_installation_placeholders_cannot_start(scan, tmp_path):
@@ -222,7 +238,7 @@ def test_extracted_empty_installation_placeholders_cannot_start(scan, tmp_path):
 
 
 def test_node_module_import_and_export_only_explain_the_module(scan, tmp_path):
-    items = {"lib.js": b"const stream = require('stream'); module.exports = stream;",
+    items = {"lib.js": b"'use strict'; const lib = require('stream'); function start(x) { return lib; } module.exports = start;",
              "standalone.js": SCRIPT}
     result = scan(tmp_path / "module.zip", zipped(items))
     assert result["scan_results"]["archive"]["executable_members"] == ["module.zip!/standalone.js"]
@@ -239,3 +255,31 @@ def test_node_module_still_scores_its_actions(scan, tmp_path):
     data = b"const fs = require('fs'); module.exports = fs; 'Invoke-WebRequest $uri | iex';"
     result = scan(tmp_path / "tool.zip", zipped({"lib.js": data}))
     assert result["risk_score"] >= 50
+
+
+@pytest.mark.parametrize("prefix", [
+    b"// const a = require('b');\n// module.exports = a;\n",
+    b"/* const a = require('b'); module.exports = a; */\n",
+    b"var description = \"const a = require('b'); module.exports = a;\";\n",
+    b"const a = require('b'); module.exports = a;\n",
+    b"'use strict'; const a = require('b'); function f() { return a; } module.exports = f;\n",
+], ids=["line-comments", "block-comment", "string", "markers", "extra-top-level-code"])
+@pytest.mark.parametrize("body", [b"var other = 1;", b"var other = String.fromCharCode(65);"])
+def test_unrelated_script_code_is_not_a_module(scan, tmp_path, prefix, body):
+    result = scan(tmp_path / "only.zip", zipped({"utility.js": prefix + body}))
+    assert "archive_executable" in points(result)
+
+
+@pytest.mark.parametrize("metadata", [b"", XML, b" ", b"<plist><dict/></plist>"])
+def test_empty_or_placeholder_bundle_metadata_explains_nothing(scan, tmp_path, metadata):
+    files = {"Demo.app/Contents/MacOS/Demo": b"\xcf\xfa\xed\xfe" + bytes(200),
+             "Demo.app/Contents/Info.plist": metadata,
+             "Demo.app/Contents/_CodeSignature/CodeResources": metadata}
+    assert "archive_executable" in points(scan(tmp_path / "bundle.zip", zipped(files)))
+
+
+@pytest.mark.parametrize("filler", [b"", b" ", b"# completion", b"complete -c util\n"])
+def test_companion_filenames_do_not_explain_a_powershell_program(scan, tmp_path, filler):
+    files = {"util.ps1": b"$count = 1\r\n"}
+    files.update({f"util.{shell}-completion": filler for shell in ("bash", "fish", "zsh")})
+    assert "archive_executable" in points(scan(tmp_path / "script.zip", zipped(files)))
