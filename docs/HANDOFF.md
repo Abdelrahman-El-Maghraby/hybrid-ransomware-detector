@@ -58,11 +58,19 @@
 - **CR-76:** PDF actions, external Office relationships, Word fields and
   literal spreadsheet links to downloads at numeric IP addresses score 35
   once. The final focused run passed 242 tests. No address was opened.
-- **Next action:** check the frozen CR-76 code against both ordinary lists,
-  the five probe groups and the safe suite. Measure new ordinary files
-  separately, record every change and report the limits. Then item 5.
-  See section 41 for failures and corrections. All local changes in the
-  checkpoint belong to this task.
+- **Item 4 comparison:** CR-76 at `540e9d9` changed one PDF from 0 to 35.
+  On the four original groups, 515 of 539 inert attack cases and 3 of 327
+  ordinary imitations reached Medium. No attack score fell. The 16 review
+  scores matched the original. The retained lists stayed at 18 alarms on
+  7,681 paths and zero on 284. The independent draw was fixed before its
+  scan. No real sample, launched probe or remote lookup was used.
+  The safe suite passed 6,431 tests in 356 seconds on macOS with Python
+  3.14. It skipped 60 and deselected four. Strict count 620.
+- **Next action:** record the new-file comparison with the frozen code.
+  The 5,382 installed paths exclude
+  retained lists by path and digest. Earlier lost lists cannot be
+  checked. A separate 240 inventory reports in eight formats were
+  generated after the freeze. Review all changes before moving to item 5.
 
 ### The work, in this order
 

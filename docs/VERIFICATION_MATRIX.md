@@ -3971,3 +3971,41 @@ The target can be legitimate. Named domains, computed paths, links longer
 than 8,192 characters and actions outside the existing document walk are
 not covered by this signal. The worksheet test follows the
 [HYPERLINK argument order](https://support.microsoft.com/en-us/excel/work-with-links-in-excel).
+
+The offline repeat at `540e9d9` matched CR-75 on all 7,681 and 284
+ordinary paths. One probe changed. A PDF annotation pointing to a ZIP
+at a numeric host went from 0 to 35. The four original groups now have
+515 of 539 attack imitations and three of 327 ordinary imitations at
+25 or above. No attack imitation lost points against `e46ae74`. All
+16 independent scores in `cases_review` match the pre-change baseline.
+
+Across CR-64 to CR-76, the comparison with `e46ae74` found 59 changes
+on the original list. Of these, 41 dropped below 25, 15 scripts and one
+ZIP gained complete status, a test log held at 100 with a lower rule
+contribution and one ISO moved from 35 to 45. No new path crossed 25.
+The remaining 18 and the three ordinary probe alarms are described under
+CR-64 to CR-67. The 284 additional paths still have no alarms.
+
+Of the 24 labelled attack examples below 25, five are invalid archive
+or disk fragments with partial results. One document has a named-domain
+sign-in link without other evidence. Six scripts download without starting
+the file, one toggles the backup setting alone and one contains a loader
+with placeholder data. Seven are shortcut cases and three are ambiguous
+packages without enough independent static evidence. These limits remain
+visible in the count. The labels and threshold here describe this offline
+comparison only.
+
+Two passes through an isolated worker with its cache enabled gave the
+same six results each time. The PDF and DOCX direct archive links scored
+35, while equivalent named-domain links and numeric-host ordinary pages
+scored 0. The CR-72 warm-worker repeat also held at 10 for the loose
+import, 45 in the unrelated package and 60 with the matching program
+placeholder. These checks used inert generated data.
+
+Verification on `540e9d9` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 620. The five parts of `suite.py 5` passed
+(6,431 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
