@@ -181,3 +181,69 @@ def test_xz_unaligned_input_buffer_has_repeatable_end_of_stream():
     with io.BufferedReader(XZInput(SplitInput())) as reader:
         assert reader.read(100) == PLAIN
         assert reader.read(100) == b""
+
+
+@pytest.mark.parametrize("order", ["first", "last", "separated"])
+@pytest.mark.parametrize("budget", ["names", "bytes"])
+def test_jar_prioritises_the_declared_class_over_ordinary_resources(tmp_path, order, budget):
+    p = tmp_path / "application.jar"
+    manifest = ("META-INF/MANIFEST.MF", b"Main-Class: org.Demo\r\n")
+    program = ("org/Demo.class", b"\xca\xfe\xba\xbe" + bytes(64))
+    filler = [(f"resource-{n}.txt", b"read me") for n in range(16)]
+    files = {"first": [program, manifest, *filler], "last": [*filler, manifest, program],
+             "separated": [program, *filler, manifest]}
+    with zipfile.ZipFile(p, "w") as z:
+        for name, data in files[order]:
+            z.writestr(name, data)
+    limits = {"max_members": 2} if budget == "names" else {"max_total_bytes": len(program[1]) + len(manifest[1])}
+    with ce.ContainerExtractor(**limits).open(p) as view:
+        assert view.executable_members == [p.name + "!/org/Demo.class"]
+        assert len(view.members) == 2 and view.skipped_members == len(filler)
+        assert view.total_uncompressed == len(program[1]) + len(manifest[1])
+
+
+def test_jar_priority_preserves_scripts_and_action_files(tmp_path):
+    p = tmp_path / "priority.jar"
+    with zipfile.ZipFile(p, "w") as z:
+        z.writestr("META-INF/MANIFEST.MF", "Main-Class: Demo\n")
+        z.writestr("Demo.class", b"\xca\xfe\xba\xbe")
+        z.writestr("settings.reg", b"; inert")
+        z.writestr("start.cmd", PLAIN)
+    with ce.ContainerExtractor(max_members=2).open(p) as view:
+        assert {m.name.split("!/")[-1] for m in view.members} == {"start.cmd", "settings.reg"}
+        assert view.skipped_members == 2
+
+
+def test_duplicate_jar_class_does_not_hide_an_entry_point(tmp_path):
+    p = tmp_path / "twice.jar"
+    with zipfile.ZipFile(p, "w") as z:
+        z.writestr("META-INF/MANIFEST.MF", "Main-Class: Demo\n")
+        z.writestr("Demo.class", b"\xca\xfe\xba\xbe")
+        with pytest.warns(UserWarning, match="Duplicate name"):
+            z.writestr("Demo.class", b"placeholder")
+    with ce.ContainerExtractor().open(p) as view:
+        assert view.executable_members == [p.name + "!/Demo.class"]
+
+
+@pytest.mark.parametrize("ext", [".gz", ".bz2", ".xz"])
+def test_zip_with_a_stream_suffix_still_has_its_own_members(tmp_path, ext):
+    p = tmp_path / ("library.js" + ext)
+    with zipfile.ZipFile(p, "w") as z:
+        z.writestr("inside.cmd", PLAIN)
+    assert ce.detect_container(p) == "zip"
+    with ce.ContainerExtractor().open(p) as view:
+        assert view.container_type == "zip"
+        assert view.executable_members == [p.name + "!/inside.cmd"]
+    p.write_bytes(b"PK\x03\x04invalid")
+    assert ce.detect_container(p) is None
+
+
+def test_java_selection_does_not_expand_an_unbounded_manifest(tmp_path):
+    p = tmp_path / "large.jar"
+    with zipfile.ZipFile(p, "w") as z:
+        z.writestr("META-INF/MANIFEST.MF", b"Main-Class: Demo\n\n" + bytes(100_000))
+        z.writestr("Demo.class", b"\xca\xfe\xba\xbe")
+        z.writestr("other.txt", b"ok")
+    with ce.ContainerExtractor(max_total_bytes=100).open(p) as view:
+        assert view.unrolled == 0 and view.total_uncompressed == 6
+        assert view.skipped_members == 1

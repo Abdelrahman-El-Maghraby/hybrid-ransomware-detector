@@ -20,12 +20,13 @@ import contextlib
 import logging
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Tuple
+from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Set, Tuple
 
 from detectors.container_extractor import member_priority
 from detectors.embedded_content import DOCUMENTS
 from detectors.signals import ArchiveSignal, EmbeddedSignal, MailSignal, WebSignal, WorstMember
 from detectors.software_package import packaged
+from detectors.web_assets import web_copies
 from detectors.windows_actions import archive_programs
 
 from .completeness import PARTIAL
@@ -73,6 +74,9 @@ class ContainerHandler:
     def opened(self, view: Any, ctx: ScanContext) -> None:
         """Before anything is reported: what a finding means can depend on where the container is."""
 
+    def reviewed(self, view: Any, ctx: ScanContext, unflagged: Set[str]) -> None:
+        """Apply evidence that requires completed member scans."""
+
     def budget(self, scanner: RansomwareScanner) -> int:
         raise NotImplementedError
 
@@ -111,6 +115,7 @@ def scan_container(scanner: RansomwareScanner, handler: ContainerHandler,
     """Unpack, scan every member through the pipeline, record result + signals."""
     member_results: List[Dict[str, Any]] = []
     skipped_for_budget = 0
+    unflagged: Set[str] = set()
     # H6 (b): in a worker, the outer file's findings are reported as they are made
     listener = getattr(scanner, "member_listener", None) if ctx.depth == 0 else None
     with handler.open(scanner, ctx.path) as view:
@@ -141,12 +146,15 @@ def scan_container(scanner: RansomwareScanner, handler: ContainerHandler,
                             PARTIAL, display_name, handler.result_key,
                             f"member scan failed: {type(e).__name__}"))
                         continue
+                    if member_results[-1].get("risk_score") == 0:
+                        unflagged.add(label)
                     if listener is not None:
                         listener("member", handler.signal_key, member_results[-1])
                     ctx.member_reasons.extend(member_results[-1].get("incomplete_reasons") or [])
                     ctx.member_shared.extend(
                         dict(s, member_path=s.get("member_path") or display_name)
                         for s in (member_results[-1].get("provenance") or {}).get("shared") or [])
+        handler.reviewed(view, ctx, unflagged)
         view_dict = view.as_dict()
         handler.capture(view, ctx)
 
@@ -192,6 +200,10 @@ class ArchiveHandler(ContainerHandler):
     def opened(self, view: Any, ctx: ScanContext) -> None:
         if ctx.depth == 0:       # software does not come by mail, or in a page or a document
             view.set_apart(packaged(view, Path(ctx.path)))
+
+    def reviewed(self, view: Any, ctx: ScanContext, unflagged: Set[str]) -> None:
+        if ctx.depth == 0 and view.executable_members:
+            view.set_apart(web_copies(view, unflagged))
 
     def budget(self, scanner: RansomwareScanner) -> int:
         return scanner.archive_scan_members

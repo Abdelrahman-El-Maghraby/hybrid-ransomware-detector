@@ -4063,3 +4063,38 @@ page with OCR disabled must report the missing layer and keep the link
 alarm. `pytest -q tests/test_document_links.py` passed all 63 tests twice,
 with and without the external OCR tools. No production change. Both macOS
 jobs had zero steps and runner acquisition failure annotations.
+
+#### CR-77. Java entry points and precompressed web assets (2026-12-27)
+
+The initial regressions failed nine cases. Five manifest or class pairs
+lost to ordinary resources under byte or member limits. A duplicate
+class name hid a matching header and generic software evidence hid a
+declared launcher. The other failures involved a web asset delivered
+twice and a ZIP using a stream suffix. Three direct stream recognition
+checks also failed. Later focused tests caught mapped chunks, references
+split across 64 KiB boundaries and marker-only comments or strings.
+
+The JAR reader previews at most one unencrypted stored or deflated
+manifest (64 KiB plus one byte, within the look-ahead and byte budgets)
+only when selection is needed. Scripts and action files retain priority.
+The declaration and matching class header must still be extracted from
+the same archive. Duplicate declarations or classes, unsupported
+compression, exhaustion of the budget and invalid bytecode remain limits.
+A class header does not prove that the program would run. The scanner
+does not interpret bytecode. A ZIP disguised as a compressed stream now
+requires both a ZIP header and the ZIP directory check.
+
+For web packages, require matching gzip copies of a linked page, style
+and script in one directory. Compare extracted bytes to EOF. Both script
+scans must be present and score zero, and the original must already have
+package evidence. A lazy script also needs a corresponding source map.
+A name collision, a lure, a hidden or encrypted member, a truncated
+extraction or a script beyond the scan budget cannot qualify. This only
+removes duplicate program presence. Member results and coverage limits
+remain visible. An author could deliberately package code as a complete
+site with matching copies and metadata. This structure cannot attest
+that the code is safe. Keep independent script and link findings.
+
+The focused run across streams, software archives, hidden files, the
+pipeline, HTML, document links and the hostile regex shapes passed
+360 tests and skipped two.

@@ -340,6 +340,7 @@ class ArchiveMember:
     path: Optional[str] = None      # sandbox path while the context is open
     nested: bool = False            # a container itself (its members are listed too)
     hidden: bool = False            # Windows does not show it, or the folder that it is in
+    gzip_parent: str = ""           # actual stream origin, never inferred from the display name
 
     def as_dict(self) -> Dict:
         return {"name": self.name, "size": self.size,
@@ -392,7 +393,7 @@ class ContainerResult:
         """Programs that came the way software comes (software_package.py): listed and scanned, and
         no finding by themselves."""
         ordinary = set(names)
-        self.packaged_programs = [name for name in self.executable_members if name in ordinary]
+        self.packaged_programs.extend(name for name in self.executable_members if name in ordinary)
         self.executable_members = [name for name in self.executable_members if name not in ordinary]
         self.detail = ContainerExtractor._summary(self)
 
@@ -675,8 +676,9 @@ def detect_container(file_path: PathLike) -> Optional[str]:
             return "tar" if _is_tar(path) else None
         if ext in _STREAM_MAGIC:
             with open(path, "rb") as fh:
-                if not fh.read(6).startswith(_STREAM_MAGIC[ext]):
-                    return None
+                head = fh.read(6)
+            if not head.startswith(_STREAM_MAGIC[ext]):
+                return "zip" if head.startswith(b"PK\x03\x04") and zipfile.is_zipfile(path) else None
             if path.stem.lower().endswith(".tar") and _is_tar(path):
                 return "tar"
             return ext[1:]
@@ -689,13 +691,14 @@ def _open_zip(path: Path):
     return _pyzipper.AESZipFile(path) if AES_ZIP_AVAILABLE else zipfile.ZipFile(path)
 
 
-def _jar_main(path: str) -> str:
+_MANIFEST_LIMIT = 64 * 1024
+_MANIFEST = "META-INF/MANIFEST.MF"
+
+
+def _jar_main(raw: bytes) -> str:
     """Read the main attributes only. Individual manifest entries cannot name the launcher."""
-    limit = 64 * 1024
-    with open(path, "rb") as f:
-        raw = f.read(limit + 1)
     header, end, _ = raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n").partition(b"\n\n")
-    if not end and len(raw) > limit:
+    if not end and len(raw) > _MANIFEST_LIMIT:
         raise ValueError("JAR main section exceeds the inspection limit")
     for line in header.replace(b"\n ", b"").split(b"\n"):
         name, colon, value = line.partition(b":")
@@ -893,7 +896,29 @@ class ContainerExtractor:
         suffix = PurePosixPath(windows_name(name.replace("\\", "/").replace(RTLO, ""))).suffix.lower()
         return suffix in EXECUTABLE_EXTENSIONS and suffix not in _DISKS
 
-    def _fit(self, entries: List[_Entry], display: str, on_disk: int, res: ContainerResult) -> List[_Entry]:
+    def _jar_priority(self, jar: Any, entries: List[_Entry], res: ContainerResult) -> Set[str]:
+        """Preview one safe manifest only when the whole JAR will not fit.
+
+        The preview is for ordering only. Both members still have to pass
+        ordinary extraction, size, header and container-local matching checks.
+        """
+        for entry in entries:
+            if entry.name.upper() != _MANIFEST or entry.info.flag_bits & 1:
+                continue
+            limit = min(self._look_ahead(res), self.max_total_bytes - res.total_uncompressed)
+            count = min(entry.size, _MANIFEST_LIMIT + 1)
+            if not 0 < count <= limit or entry.info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                continue
+            res.unrolled += count
+            try:
+                with jar.open(entry.info) as src:
+                    return {entry.name, _jar_main(src.read(count))}
+            except Exception:  # ZIP readers also raise implementation-specific format errors
+                return {entry.name}
+        return set()
+
+    def _fit(self, entries: List[_Entry], display: str, on_disk: int, res: ContainerResult,
+             jar: Any = None) -> List[_Entry]:
         """What is unpacked within the limits: programs, scripts and archives first and, when the
         bytes run out, small files before large ones. The rest is only checked by name."""
         room = self.max_members - len(res.members)
@@ -906,8 +931,10 @@ class ContainerExtractor:
             tight = sum(entry.size for entry in entries) > left
             if not tight and len(entries) <= room:
                 return entries
+            preferred = self._jar_priority(jar, entries, res) if jar is not None and room > 0 else set()
             chosen = _affordable(entries, sorted(range(len(entries)), key=lambda i: (
-                member_priority(entries[i].name), entries[i].size if tight else 0)), room, left)
+                member_priority(entries[i].name), entries[i].name not in preferred,
+                entries[i].size if tight else 0)), room, left)
             res.skipped_members += len(entries) - len(chosen)
         for i, entry in enumerate(entries):
             if i not in chosen:
@@ -915,9 +942,9 @@ class ContainerExtractor:
         return [entry for i, entry in enumerate(entries) if i in chosen]
 
     def _chosen(self, entries: List[_Entry], display: str, on_disk: int,
-                res: ContainerResult) -> Iterator[Tuple[_Entry, ArchiveMember]]:
+                res: ContainerResult, jar: Any = None) -> Iterator[Tuple[_Entry, ArchiveMember]]:
         """The files to unpack, for every format: each with its line in the report."""
-        for entry in self._fit(self._safe(entries, display, res), display, on_disk, res):
+        for entry in self._fit(self._safe(entries, display, res), display, on_disk, res, jar):
             if res.zip_bomb:
                 return
             yield entry, self._new_member(entry, display, res)
@@ -1097,21 +1124,21 @@ class ContainerExtractor:
             entries = [_Entry(i.filename, i.file_size, i.compress_size, i) for i in zf.infolist() if not i.is_dir()]
             self._read_zip_links(zf, entries, archive)
             jar = archive.suffix.lower() == ".jar"
-            classes: Dict[str, ArchiveMember] = {}
+            classes: List[Tuple[str, ArchiveMember]] = []
             mains: Set[str] = set()
-            for entry, member in self._chosen(entries, display, archive.stat().st_size, res):
+            for entry, member in self._chosen(entries, display, archive.stat().st_size, res, zf if jar else None):
                 self._zip_member(zf, entry.info, member, archive, sandbox, depth, res)
                 if jar and member.extracted and member.path:
-                    if entry.name.upper() == "META-INF/MANIFEST.MF":
+                    if entry.name.upper() == _MANIFEST:
                         try:
-                            mains.add(_jar_main(member.path))
+                            with open(member.path, "rb") as src:
+                                mains.add(_jar_main(src.read(_MANIFEST_LIMIT + 1)))
                         except (OSError, ValueError):
                             self._rest(display, "could not read the JAR main section", res)
                     elif entry.name.endswith(".class"):
-                        classes[entry.name] = member
-            for name in mains.intersection(classes):
-                member = classes[name]
-                if member.path and not member.executable:
+                        classes.append((entry.name, member))
+            for name, member in classes:
+                if name in mains and member.path and not member.executable:
                     with open(member.path, "rb") as f:
                         if f.read(4) == b"\xca\xfe\xba\xbe":
                             member.executable = True
@@ -1612,6 +1639,8 @@ class ContainerExtractor:
             if outcome == "ok":
                 member.size = target.stat().st_size
                 member.extracted, member.path = True, str(target)
+                if archive.suffix.lower() == ".gz":
+                    member.gzip_parent = display
             self._finish(member, target, depth, res)
 
     def _stream_chunks(self, raw: BinaryIO, src: Any, entry: _Entry, res: ContainerResult) -> Iterator[bytes]:

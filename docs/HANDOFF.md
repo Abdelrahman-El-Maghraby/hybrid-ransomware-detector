@@ -10,7 +10,7 @@
   workflow on GitHub by hand, real malware samples (never on this Mac).
 - **Allowed already:** correcting missed attacks, false alarms and wrong behaviour, also when a weight, a
   threshold or the inspection coverage has to change for it. Each is a numbered finding (next free number:
-  **CR-77**) with the results before and after. A price that a correction has is first worked on in code.
+  **CR-78**) with the results before and after. A price that a correction has is first worked on in code.
 - **Base:** #165 merged as requested at the unchanged `e46ae74` after 17 successful checks.
   Merge commit `3ed128c` has the same tree. The source branch remains. The historical task
   notes below describe earlier work and do not reopen the decision on #165.
@@ -77,10 +77,14 @@
   page from the no-OCR case. No production change. Two macOS jobs were
   cancelled before their first step due to runner capacity. Read the
   remaining job logs, then check the new head after the next push.
-- **Next action:** CR-77. Test a Java entry point late in the archive,
-  generic software evidence masking it, and duplicate compressed copies
-  of packaged web assets. Keep standalone and ambiguous programs visible.
-  Repeat the retained lists and draw a separate new set after the fix.
+- **CR-77:** prioritise Java entry points under extraction limits, check
+  ZIP content with a stream suffix and require matching scanned web
+  copies. Focused run 360 passed, two skipped. The first draw is now
+  development data. An actual launch class now contributes even when
+  software metadata is present.
+- **Next action:** compare the retained lists and first draw, run the
+  five safe parts and measure another independent set after freezing
+  the code. Inspect every change and any CI failure before item 5.
 
 ### The work, in this order
 

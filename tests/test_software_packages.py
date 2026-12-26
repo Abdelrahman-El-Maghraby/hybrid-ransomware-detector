@@ -283,3 +283,101 @@ def test_companion_filenames_do_not_explain_a_powershell_program(scan, tmp_path,
     files = {"util.ps1": b"$count = 1\r\n"}
     files.update({f"util.{shell}-completion": filler for shell in ("bash", "fish", "zsh")})
     assert "archive_executable" in points(scan(tmp_path / "script.zip", zipped(files)))
+
+
+def test_jar_entry_point_is_still_visible_among_software_files(scan, tmp_path):
+    items = {"META-INF/MANIFEST.MF": b"Main-Class: org.Demo\r\n",
+             "org/Demo.class": b"\xca\xfe\xba\xbe" + bytes(64), "LICENSE": LICENCE,
+             "org/x.xml": XML, "org/x.ini": INI, "org/x.json": JSON}
+    result = scan(tmp_path / "tool.jar", zipped(items))
+    assert points(result)["archive_executable"] == 35
+
+
+def _web_copies(script=SCRIPT):
+    page = b'<html><head><link rel="stylesheet" href="a.css"></head><body><script src="app.js"></script></body></html>'
+    assets = {"page.html": page, "a.css": b"p {color: red}", "app.js": script}
+    return {**assets, **{k + ".gz": gzip.compress(v) for k, v in assets.items()}}
+
+
+def test_byte_identical_web_copies_are_listed_and_scanned(scan, tmp_path):
+    result = scan(tmp_path / "site.jar", zipped(_web_copies()))
+    view = result["scan_results"]["archive"]
+    assert "archive_executable" not in points(result)
+    assert len(view["packaged_programs"]) == 2
+    assert len(view["member_results"]) == 6
+
+
+@pytest.mark.parametrize("change", [
+    {"app.js.gz": gzip.compress(SCRIPT + b"window.name = 'different';")},
+    {"app.js.gz": gzip.compress(SCRIPT + bytes(MAX_READ) + b"other"), "app.js": SCRIPT + bytes(MAX_READ)},
+    {"app.js": b""}, {"APP.JS": SCRIPT}, {"APP.js.gz": gzip.compress(SCRIPT)},
+    {"page.html": b""}, {"a.css": b""}, {"page.html.gz": gzip.compress(b"placeholder")},
+    {"a.css.gz": gzip.compress(b"different")},
+    {"other.js": SCRIPT, "other.js.gz": gzip.compress(SCRIPT)},
+    {"other.cmd.gz": gzip.compress(b"rem empty")},
+    {"sub/app.js.gz": gzip.compress(SCRIPT)},
+    {"app.js.gz": zipped({"app.js": SCRIPT})},
+    {"page.html": b'<!-- <script src="app.js"></script> -->',
+     "page.html.gz": gzip.compress(b'<!-- <script src="app.js"></script> -->')},
+], ids=["different", "tail", "empty", "ambiguous", "ambiguous-copy", "empty-page", "empty-style",
+        "page-mismatch", "style-mismatch", "unrelated", "other-type", "other-directory", "renamed-zip", "comment"])
+def test_ambiguous_compressed_programs_still_count(scan, tmp_path, change):
+    result = scan(tmp_path / "app.jar", zipped({**_web_copies(), **change}))
+    assert points(result)["archive_executable"] == 35
+
+
+def test_duplicated_scripts_keep_independent_behaviour(scan, tmp_path):
+    script = SCRIPT + b"var example = 'Invoke-WebRequest $uri | iex';"
+    result = scan(tmp_path / "site.jar", zipped(_web_copies(script)))
+    assert any(k.startswith("archive_member:") and v >= 50 for k, v in points(result).items())
+
+
+@pytest.mark.parametrize("mapping,expected", [
+    (b'{"version":3,"file":"chunk.js","sources":["view.ts"],"mappings":"AAAA"}', False),
+    (b'{"version":3,"file":"other.js","sources":["view.ts"],"mappings":"AAAA"}', True),
+    (b'{"version":3,"file":"chunk.js","sources":[],"mappings":""}', True),
+    (b'invalid', True),
+])
+def test_lazy_web_copy_needs_its_own_matching_source_map(scan, tmp_path, mapping, expected):
+    chunk = b"window.title = document.title;\n//# sourceMappingURL=chunk.js.map\n"
+    files = {**_web_copies(), "chunk.js": chunk, "chunk.js.gz": gzip.compress(chunk), "chunk.js.map": mapping}
+    assert ("archive_executable" in points(scan(tmp_path / "chunks.jar", zipped(files)))) == expected
+
+
+def test_web_copy_still_counts_when_the_scan_budget_was_exhausted(tmp_path):
+    scanner = RS.RansomwareScanner(_config(tmp_path))
+    scanner.archive_scan_members = 1
+    p = tmp_path / "large.jar"
+    p.write_bytes(zipped(_web_copies()))
+    assert points(scanner.scan_file(str(p)))["archive_executable"] == 35
+
+
+def test_a_script_without_browser_context_is_still_evidence(scan, tmp_path):
+    result = scan(tmp_path / "site.jar", zipped(_web_copies(b"var a = 1;")))
+    assert points(result)["archive_executable"] == 35
+
+
+def test_a_page_comment_cannot_register_a_compressed_copy(scan, tmp_path):
+    page = b'<link rel="stylesheet" href="a.css"><!-- <script src="app.js"></script> -->'
+    items = {**_web_copies(), "page.html": page, "page.html.gz": gzip.compress(page)}
+    assert points(scan(tmp_path / "site.jar", zipped(items)))["archive_executable"] == 35
+
+
+@pytest.mark.parametrize("padding", [MAX_READ - 3, MAX_READ + 100])
+def test_script_references_and_differences_across_chunks(scan, tmp_path, padding):
+    script = b" " * padding + SCRIPT
+    result = scan(tmp_path / "large.jar", zipped(_web_copies(script)))
+    assert "archive_executable" not in points(result)
+    changed = {**_web_copies(script), "app.js.gz": gzip.compress(script[:-1] + b";")}
+    assert points(scan(tmp_path / "changed.jar", zipped(changed)))["archive_executable"] == 35
+
+
+def test_web_copies_with_behaviour_retain_the_program_finding(scan, tmp_path):
+    data = SCRIPT + b"var example = 'Invoke-WebRequest $uri | iex';"
+    result = scan(tmp_path / "notes.jar", zipped(_web_copies(data)))
+    assert points(result)["archive_executable"] == 35
+
+
+@pytest.mark.parametrize("content", [b"// document.title\nvar a = 1;", b"var text = 'window.name';"])
+def test_text_mention_only_does_not_explain_a_compressed_script(scan, tmp_path, content):
+    assert points(scan(tmp_path / "mentions.jar", zipped(_web_copies(content))))["archive_executable"] == 35
