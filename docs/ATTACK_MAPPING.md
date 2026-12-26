@@ -40,6 +40,7 @@ indicator alone proves the technique.
 | `xlm_macros` | T1059 Command and Scripting Interpreter | Excel 4.0 macro sheets (no sub-technique exists) | main |
 | `xll_addin` | T1137.006 Office Application Startup: Add-ins | Excel add-in code | main |
 | `onenote_embedded_file` | T1204.002, T1566.001 Spearphishing Attachment | Runnable file inside a OneNote page | main |
+| `document_download_link` | T1204.001 Malicious Link, T1566.002 Spearphishing Link | A document action, field, formula or external hyperlink names a program or archive at an IP address | main |
 | `document_program`, `document_script` | T1204.002, T1566.001, T1027.009 Embedded Payloads | A program or a script packed in an Office, RTF or PDF document | main |
 | `document_exploit_object` | T1203 Exploitation for Client Execution | An Equation Editor object that holds code, a link that starts a script, JavaScript that fills the memory | main |
 | `document_remote_object` | T1187 Forced Authentication, T1105, T1203 | An object, or a PDF action, that loads something from a server without a click | main |

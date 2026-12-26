@@ -33,9 +33,11 @@ from typing import Any, Iterable, Iterator, List, Tuple
 
 from .container_extractor import EXECUTABLE_EXTENSIONS, visible_name, windows_name
 from .file_integrity import detect_format
+from .launch_targets import DOCUMENT_TARGETS
 from .office_commands import Event, in_part, in_rtf, in_word_stream, in_workbook_stream, is_worth_reading
 from .ole_objects import compobj_progid, object_payload, parse_ole10native, stream_names, what_runs
 from .pdf_objects import attached_files, open_pdf, what_it_does, worth_reading
+from .relationship_scanner import RelationshipScanner
 from .rtf_objects import OLE_MAGIC, ole1_object, rtf_objects
 
 try:
@@ -53,9 +55,7 @@ MAX_LISTED = 20                   # commands or addresses named in the report
 # Installation manuals do carry scripts for an administrator, so those weigh less.
 SCRIPTS = frozenset({".bat", ".cmd", ".ps1", ".psm1", ".sh", ".command", ".reg"})
 # A saved link (.url) is judged by its own scan.
-PROGRAMS = (EXECUTABLE_EXTENSIONS - SCRIPTS - {".url"}) | frozenset({
-    ".elf", ".macho", ".msc", ".sct", ".wsc", ".settingcontent-ms", ".library-ms", ".search-ms",
-    ".jnlp", ".appinstaller", ".application", ".diagcab", ".inf", ".pyw", ".gadget"})
+PROGRAMS = (EXECUTABLE_EXTENSIONS - SCRIPTS - {".url"}) | DOCUMENT_TARGETS
 _PROGRAM_FORMATS = frozenset({"pe", "elf", "macho", "lnk"})
 
 _OFFICE_TYPE = re.compile(rb"openxmlformats-officedocument|vnd\.ms-(?:word|excel|powerpoint|visio|office)")
@@ -123,10 +123,14 @@ class DocumentObjects:
     skipped: List[str] = field(default_factory=list)
     kept: int = 0
     text_read: int = 0
+    download_link: bool = False
 
     def note(self, events: Iterable[Event]) -> None:
-        """What a document starts ('command') or reaches for ('server')."""
+        """What a document starts, requests or links to."""
         for kind, text in events:
+            if kind == "download-link":
+                self.download_link = True
+                continue
             known = self.commands if kind == "command" else self.remote
             text = visible_name(text)
             if text not in known and len(known) < MAX_LISTED:
@@ -214,7 +218,7 @@ def _office_parts(path: Path) -> Iterator[Tuple[zipfile.ZipInfo, bytes]]:
                     head = fh.read(4096)
             except Exception:             # damaged or encrypted part: the other layers say so
                 continue
-            if _holds_a_file(head) or is_worth_reading(head):
+            if _holds_a_file(head) or is_worth_reading(head, more=info.file_size > len(head)):
                 yield info, head
 
 
@@ -273,10 +277,16 @@ def _can_act(data: bytes) -> bool:
                 with z.open(info) as fh:
                     head = fh.read(4096)
                     if info.filename.lower().endswith(".rels"):
-                        rels = (head + fh.read(1024 * 1024)).replace(b"\0", b"")
+                        if info.file_size > min(left, 2 * 1024 * 1024):
+                            return True
+                        raw = head + fh.read(info.file_size)
+                        left -= len(raw)
+                        rels = raw.replace(b"\0", b"")
                         if _NESTED_REMOTE.search(rels) and b"External" in rels:
                             return True
-                    elif is_worth_reading(head):
+                        if next(RelationshipScanner.in_part(info.filename, raw), None):
+                            return True
+                    elif is_worth_reading(head, more=info.file_size > len(head)):
                         text = head + fh.read(left)
                         left -= len(text)
                         if left <= 0 or next(in_part(text), None):

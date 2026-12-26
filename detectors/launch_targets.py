@@ -6,10 +6,12 @@ address is contacted.
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from pathlib import PurePosixPath
+from urllib.parse import unquote, urlsplit
 
-from .container_extractor import EXECUTABLE_EXTENSIONS, windows_name
+from .container_extractor import EXECUTABLE_EXTENSIONS, ContainerExtractor, windows_name
 
 # Programs of the system that run what they are given.
 COMMANDS = frozenset({
@@ -27,6 +29,28 @@ _COMMAND_IN = re.compile(
 _PROGRAM_IN = re.compile(r"(?:(?<![\w\-])|(?<=\.exe))([\w\-]+)\.exe(?!\w)", re.I)
 _OFFICE = frozenset({"excel", "winword", "msaccess", "powerpnt", "mspub", "outlook", "visio", "onenote",
                      "soffice", "acrobat", "acrord32"})
+
+
+LINK_LIMIT = 8192
+DOCUMENT_TARGETS = frozenset({
+    ".elf", ".macho", ".msc", ".sct", ".wsc", ".settingcontent-ms", ".library-ms", ".search-ms",
+    ".jnlp", ".appinstaller", ".application", ".diagcab", ".inf", ".pyw", ".gadget"})
+_DOWNLOADS = EXECUTABLE_EXTENSIONS | DOCUMENT_TARGETS | ContainerExtractor.SUPPORTED_EXTENSIONS
+
+
+def download_link(target: str) -> bool:
+    """A web link to a program or archive on a literal IP. No DNS, no request."""
+    if len(target) > LINK_LIMIT:
+        return False
+    try:
+        link = urlsplit(target.strip())
+        if link.scheme not in ("http", "https") or not link.hostname or link.port == 0:
+            return False
+        ipaddress.ip_address(unquote(link.hostname))
+    except ValueError:
+        return False
+    name = unquote(link.path).rsplit("/", 1)[-1].rstrip(" .")
+    return PurePosixPath(name).suffix.lower() in _DOWNLOADS
 
 
 def runs(target: str) -> bool:

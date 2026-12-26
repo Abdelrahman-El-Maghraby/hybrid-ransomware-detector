@@ -305,7 +305,7 @@ class EmbeddedHandler(ContainerHandler):
             programs=d.get("programs") or [], scripts=d.get("scripts") or [],
             exploit_objects=d.get("exploit_objects") or [],
             remote_objects=d.get("remote_objects") or [], commands=d.get("commands") or [],
-            opens_file=bool(d.get("opens_file")),
+            opens_file=bool(d.get("opens_file")), download_link=bool(d.get("download_link")),
             encrypted_unopened=bool(d["encrypted"] and not d["decrypted"]),
             password_from_message=d["password_from_message"])
 

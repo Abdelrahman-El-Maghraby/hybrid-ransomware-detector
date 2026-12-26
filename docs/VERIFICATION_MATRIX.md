@@ -3942,3 +3942,32 @@ passed with 18 pre-existing win32 diagnostics in the separate Windows
 type check. The strict count was 620. The five parts of `suite.py 5` passed
 (6,369 passed, 60 skipped, 4 deselected). The exclusions in the handoff
 apply. No live malware, remote reputation service or manual workflow was used.
+
+#### CR-76. Document links to a program or archive (2026-12-26)
+
+The first run of `tests/test_document_links.py` failed 23 of 50 checks.
+One hex-string test generated an invalid annotation. The corrected test
+failed on the previous code and passed on the new code. Later red cases
+covered the display limit cutting through a URL, nested workbooks, Word
+and RTF fields, additional program types, XML references and a formula
+after the initial read. The first wider run failed one existing check
+because a complete sheet without any formula entered command inspection.
+The reader now skips that sheet and checks later rows if only a prefix
+has been read. The final focused `python -m pytest -q` run passed 242
+tests across document links, document objects, Office relationships,
+document commands, the pattern guard, partial evidence and Office types.
+
+A PDF URI action, an external OOXML hyperlink, a Word or RTF field or
+a literal worksheet HYPERLINK target now scores 35 once per document
+if it names a runnable file or archive over HTTP(S) at an IPv4 or IPv6
+address. A field and a relationship for the same link do not double the
+score. The added evidence stores no raw URL. The URL path is checked
+separately from the query and fragment. Printed text, an ordinary IP
+page or a domain alone are insufficient. Stronger action, template and
+network-share evidence remains separate. Registry version `2026.12.26-6`.
+
+The reader does not evaluate formulas, follow redirects or contact a host.
+The target can be legitimate. Named domains, computed paths, links longer
+than 8,192 characters and actions outside the existing document walk are
+not covered by this signal. The worksheet test follows the
+[HYPERLINK argument order](https://support.microsoft.com/en-us/excel/work-with-links-in-excel).

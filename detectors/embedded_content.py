@@ -179,6 +179,7 @@ class EmbeddedResult:
     skipped: List[str] = field(default_factory=list)
     detail: str = ""
     skipped_more: int = 0             # L-D4: entries over MAX_SKIPPED
+    download_link: bool = False
 
     def skip(self, text: str) -> None:
         if len(self.skipped) < MAX_SKIPPED:
@@ -191,6 +192,7 @@ class EmbeddedResult:
                 "risky_members": self.risky_members, "findings": self.findings,
                 "chm_shortcut": self.chm_shortcut,
                 "msi_script_actions": self.msi_script_actions, "xll_addin": self.xll_addin,
+                **({"download_link": True} if self.download_link else {}),
                 **({"programs": self.programs, "scripts": self.scripts,
                     "exploit_objects": self.exploit_objects,
                     "remote_objects": self.remote_objects, "commands": self.commands,
@@ -479,6 +481,9 @@ class EmbeddedContentAnalyzer:
         for packed in sorted(found.files, key=lambda f: not f.kind):
             self._add_packed(res, sandbox, extract, packed)
         res.exploit_objects, res.opens_file = found.exploits, found.opens_file
+        if found.download_link:
+            res.download_link = True
+            res.findings.append("links to a program or archive at an IP address")
         res.remote_objects = [defang(url) for url in found.remote]
         res.commands = [_short(text) for text in found.commands]
         res.findings += [*found.exploits, *(f"starts {text}" for text in res.commands[:3]),

@@ -382,6 +382,15 @@ def _appended_payload(m: ScoringMatrix, s: Signals) -> List[Contribution]:
               f"image: a payload hidden in a picture.")]
 
 
+def _document_link(m: ScoringMatrix, s: Signals) -> List[Contribution]:
+    # One link can be represented as both an Office field and a relationship.
+    if ((s.relationships and "download_link" in (s.relationships.kinds or []))
+            or (s.embedded and s.embedded.download_link)):
+        return [C("document_download_link", "technical", m.W_DOCUMENT_LINK,
+                  "The document links to a program or archive at a numeric IP address.")]
+    return []
+
+
 def _relationships(m: ScoringMatrix, s: Signals) -> List[Contribution]:
     r = s.relationships
     kinds = [k for k in (r.kinds if r else []) or [] if k in m.W_RTI]
@@ -830,7 +839,7 @@ def _plugins(m: ScoringMatrix, s: Signals) -> List[Contribution]:
 # The order here is the order of contributions in reports and breakdowns.
 SCORERS: Tuple[Scorer, ...] = (
     _local_db, _yara, _fuzzy, _macro,
-    _integrity, _file_name, _ransom_note, _prompt_guard, _appended_payload, _relationships, _archive,
+    _integrity, _file_name, _ransom_note, _prompt_guard, _appended_payload, _document_link, _relationships, _archive,
     _mail, _web, _elf, _qr, _pe, _script, _shortcut, _embedded, _scan_failed,
     _ml, _emulation, _sandbox, _virustotal, _llm, _plugins,
 )

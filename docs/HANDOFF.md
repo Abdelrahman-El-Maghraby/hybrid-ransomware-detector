@@ -10,11 +10,11 @@
   workflow on GitHub by hand, real malware samples (never on this Mac).
 - **Allowed already:** correcting missed attacks, false alarms and wrong behaviour, also when a weight, a
   threshold or the inspection coverage has to change for it. Each is a numbered finding (next free number:
-  **CR-76**) with the results before and after. A price that a correction has is first worked on in code.
+  **CR-77**) with the results before and after. A price that a correction has is first worked on in code.
 - **Base:** #165 merged as requested at the unchanged `e46ae74` after 17 successful checks.
   Merge commit `3ed128c` has the same tree. The source branch remains. The historical task
   notes below describe earlier work and do not reopen the decision on #165.
-- **Branch:** `fix/detection-gaps` on `origin/main` at `3ed128c`. Draft #166. Last verified remote `738fd5a`.
+- **Branch:** `fix/detection-gaps` on `origin/main` at `3ed128c`. Draft #166. Last verified remote `c724eb6`.
   See [section 41](VERIFICATION_MATRIX.md) for commands, deltas and limitations.
   Keep this draft through item 4. Separate branches and drafts for items 5 and 6.
 - **Items 1 and 2:** CR-64 to CR-68. From 59 to 18 alarms on the original
@@ -55,9 +55,14 @@
   At `4ec058e`, the 7,681 and 284 paths were unchanged. The VHD and
   VHDX probes now report partial inspection. No imitation score changed.
   Safe suite 6,369 passed, 60 skipped and four deselected. Strict count 620.
-- **Next action:** CR-76 on links to programs and archives at numeric IP
-  addresses in documents. Then freeze the code for a new ordinary-file
-  measurement. Last checked GitHub run at `738fd5a` passed 17 checks.
+- **CR-76:** PDF actions, external Office relationships, Word fields and
+  literal spreadsheet links to downloads at numeric IP addresses score 35
+  once. The final focused run passed 242 tests. No address was opened.
+- **Next action:** check the frozen CR-76 code against both ordinary lists,
+  the five probe groups and the safe suite. Measure new ordinary files
+  separately, record every change and report the limits. Then item 5.
+  See section 41 for failures and corrections. All local changes in the
+  checkpoint belong to this task.
 
 ### The work, in this order
 

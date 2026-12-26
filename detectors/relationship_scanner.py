@@ -35,9 +35,11 @@ import re
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Union
+from typing import Dict, Iterator, List, Optional, Union
 
 from engine.office_types import ZIPPED
+
+from .launch_targets import download_link
 
 logger = logging.getLogger("RansomwareScanner.relationships")
 
@@ -69,7 +71,7 @@ _RTF_OBJDATA = re.compile(rb"\\objdata\b", re.I)
 class RelationshipFinding:
     kind: str           # remote_template | external_ole | follina_style_ole |
                         # exploit_scheme | unc_ntlm_leak | external_frame |
-                        # external_subdocument | rtf_remote_template | rtf_ole_autoupdate
+                        # external_subdocument | rtf_remote_template | rtf_ole_autoupdate | download_link
     part: str
     target: str
     rel_type: str = ""
@@ -141,19 +143,11 @@ class RelationshipScanner:
                     skipped.append(info.filename)
                     continue
                 try:                          # M31: one broken part loses only itself
-                    root = _DET.fromstring(zf.read(info))
+                    findings.extend(self.in_part(info.filename, zf.read(info)))
                 except Exception as e:
                     logger.debug("Relationship part %s not parsed: %s", info.filename, e)
                     broken.append(f"{info.filename} ({type(e).__name__})")
                     continue
-                for rel in root.iter():
-                    if not str(rel.tag).endswith("Relationship"):
-                        continue
-                    finding = self._classify(info.filename, rel.get("Type") or "",
-                                             (rel.get("Target") or "").strip(),
-                                             (rel.get("TargetMode") or "").strip())
-                    if finding is not None:
-                        findings.append(finding)
         result = self._result(findings)
         if broken:
             # The links in a part that could not be parsed are unknown (partial);
@@ -170,6 +164,19 @@ class RelationshipScanner:
             result.not_checked = (f"{len(skipped)} relationship part(s) over "
                                   f"{_MAX_RELS_BYTES // (1024 * 1024)} MiB not checked: {shown}")
         return result
+
+    @classmethod
+    def in_part(cls, part: str, data: bytes) -> Iterator[RelationshipFinding]:
+        """Read one bounded relationship part, including in a nested workbook."""
+        if not DEFUSEDXML_AVAILABLE or len(data) > _MAX_RELS_BYTES:
+            raise ValueError("relationship part cannot be inspected")
+        for rel in _DET.fromstring(data).iter():
+            if not str(rel.tag).endswith("Relationship"):
+                continue
+            finding = cls._classify(part, rel.get("Type") or "", (rel.get("Target") or "").strip(),
+                                    (rel.get("TargetMode") or "").strip())
+            if finding is not None:
+                yield finding
 
     @staticmethod
     def _classify(part: str, rel_type: str, target: str,
@@ -188,6 +195,9 @@ class RelationshipScanner:
                   or (t_low.startswith("file://") and not t_low.startswith("file:///")))
         if is_unc:
             return RelationshipFinding("unc_ntlm_leak", part, target, short_type)
+        if short_type.lower() == "hyperlink" and download_link(target):
+            # Avoid including user information, signed queries or file names in this finding.
+            return RelationshipFinding("download_link", part, "program or archive at an IP address", short_type)
         kind = RISKY_TYPES.get(short_type.lower())
         if kind is None or not t_low.startswith(REMOTE_SCHEMES):
             return None   # ordinary hyperlinks / web images are not flagged

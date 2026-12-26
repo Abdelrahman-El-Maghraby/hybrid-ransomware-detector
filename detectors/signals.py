@@ -193,6 +193,7 @@ class EmbeddedSignal:
     encrypted_unopened: bool = False
     password_from_message: bool = False
     worst: Optional[WorstMember] = None
+    download_link: bool = False
 
 
 @dataclass

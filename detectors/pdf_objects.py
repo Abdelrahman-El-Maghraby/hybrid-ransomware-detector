@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from typing import Any, Iterator, List, Set, Tuple
 
-from .launch_targets import reaches_out, runs
+from .launch_targets import LINK_LIMIT, download_link, reaches_out, runs
 
 MAX_NODES = 2000              # of a name tree or a chain of actions
 MAX_PAGES = 200               # whose notes and actions are looked at
@@ -28,9 +28,8 @@ def _name(text: str) -> bytes:
 
 # These are plain words in the file unless the document keeps its dictionaries in compressed
 # object streams. /EF: a file specification with a file.
-_WORTH_READING = re.compile(b"|".join([
-    *map(_name, ("EF", "ObjStm", "Launch", "GoToR", "GoToE", "SubmitForm", "ImportData", "JS")),
-    _name("URI") + rb"\s*\((?:file:)?[\\/]{2}"]))                      # a link to a share
+_WORTH_READING = re.compile(b"|".join(map(_name, (
+    "EF", "ObjStm", "Launch", "GoToR", "GoToE", "SubmitForm", "ImportData", "JS", "URI"))))
 
 # exportDataObject({cName: "x", nLaunch: 2}) saves an attachment and opens it.
 _OPENS_ATTACHMENT = re.compile(
@@ -66,7 +65,7 @@ def attached_files(reader: Any) -> Iterator[Tuple[List[str], Any]]:
 
 
 def what_it_does(reader: Any) -> Iterator[Tuple[str, str]]:
-    """('command', 'server', 'opens-file' or 'exploit', its text) for each action that matters."""
+    """Actions and evidence. A download link carries no URL into the report."""
     for action, by_itself in _actions(reader):
         kind = action.get("/S")
         if kind == "/Launch":
@@ -76,9 +75,12 @@ def what_it_does(reader: Any) -> Iterator[Tuple[str, str]]:
             if words or runs(target) or reaches_out(target, by_itself):
                 yield "command", f"{target} {words}".strip()
         elif kind in ("/GoToR", "/GoToE", "/SubmitForm", "/ImportData", "/URI"):
-            target = _target(action.get("/URI") or action.get("/F"))
+            # A shortened display value can invent a file suffix or hide the real one.
+            target = _target(action.get("/URI") or action.get("/F"), LINK_LIMIT + 1)
             if reaches_out(target, by_itself):
-                yield "server", target
+                yield "server", target[:2048]
+            elif kind == "/URI" and download_link(target):
+                yield "download-link", ""
         elif kind == "/JavaScript":
             yield from _script(_text(action.get("/JS")), by_itself)
 
@@ -123,11 +125,11 @@ def _first_actions(reader: Any) -> Iterator[Tuple[Any, bool]]:
                 yield action, event not in ("/D", "/U")          # the mouse button
 
 
-def _target(spec: Any) -> str:
+def _target(spec: Any, limit: int = 2048) -> str:
     spec = resolved(spec)
     if isinstance(spec, dict):
         spec = resolved(spec.get("/UF") or spec.get("/F") or "")
-    return str(spec or "")[:2048]
+    return str(spec or "")[:limit]
 
 
 def _text(value: Any) -> str:

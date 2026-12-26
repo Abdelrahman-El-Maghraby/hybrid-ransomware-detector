@@ -18,7 +18,7 @@ import re
 from typing import Dict, Generator, Iterable, Iterator, List, Optional, Tuple
 from urllib.parse import unquote
 
-from .launch_targets import command_in, reaches_out
+from .launch_targets import command_in, download_link, reaches_out
 from .rtf_objects import TOKEN
 
 MAX_FIELD = 8192              # characters of one field
@@ -28,7 +28,7 @@ MAX_NAMES = 2000              # bookmarks that are remembered
 BEGIN, RESULT, END = "\x13", "\x14", "\x15"         # as the binary Word format marks them
 HIDDEN = "\x1a"               # what a field inside another one gives, when that is not known
 
-Event = Tuple[str, str]       # ('command' or 'server', its text)
+Event = Tuple[str, str]       # command, server or download-link and its evidence
 
 # ----------------------------------------------------------------------- XML parts
 # One way to read each byte: a `<?...?>` ends at its first "?>" (a lazy `.*?` tried every later
@@ -37,6 +37,8 @@ _ROOT = re.compile(rb"\A(?:<\?(?:[^?]|\?(?!>))*\?>|\s)*<(?:[\w.\-]+:)?([\w.\-]+)
 _READ = frozenset({b"document", b"hdr", b"ftr", b"footnotes", b"endnotes", b"comments",
                    b"glossaryDocument", b"externalLink", b"customUI", b"sld", b"sldLayout",
                    b"sldMaster"})
+_FORMULA = re.compile(rb"<(?:[\w.\-]+:)?f(?:\s[^<>]{0,500})?>([^<]{1,8192})<")
+_LINK_FORMULA = re.compile(r'\A\s*=?\s{0,32}HYPERLINK\s*\(\s*"([^"]{1,8192})"\s*[,;)]', re.I)
 _PIECE = re.compile(
     rb"<(?:[\w.\-]+:)?(?:fldChar\b[^<>]{0,500}?\bfldCharType\s*=\s*[\"'](\w+)"
     rb"|instrText\b[^<>]{0,500}>([^<]*)"
@@ -52,13 +54,16 @@ _RELATION_SAYS = re.compile(r"\b(Id|Target)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')")
 _XLSB_LINK = re.compile(rb"\xe8\x02[\x80-\xff]{0,3}[\0-\x7f]\x01\0")
 
 
-def is_worth_reading(head: bytes) -> bool:
+def is_worth_reading(head: bytes, *, more: bool = False) -> bool:
     """Whether a part can hold a command, by its first bytes. A part that hides its first
     element behind a long comment is read as well."""
     text = head.replace(b"\0", b"").lstrip(b"\xef\xbb\xbf\xff\xfe \t\r\n")
     if text[:1] != b"<":
         return _XLSB_LINK.match(head) is not None
     root = _ROOT.match(_without_comments(text))
+    if root is not None and root.group(1) == b"worksheet":
+        # A short, complete sheet can be ruled out. A prefix cannot rule out later rows.
+        return more or _FORMULA.search(_without_comments(text)) is not None
     return root is None or root.group(1) in _READ
 
 
@@ -68,6 +73,12 @@ def in_part(data: bytes, relations: bytes = b"") -> Iterator[Event]:
         yield from _xlsb_link(data)
         return
     xml = _without_comments(data.replace(b"\0", b""))            # UTF-16: the marks are ASCII
+    if b"worksheet" in xml and (b"&#" in xml or re.search(rb"hyperlink", xml, re.I)):
+        for formula in _FORMULA.finditer(xml):
+            link = _LINK_FORMULA.match(html.unescape(_text(formula.group(1))))
+            if link and download_link(link.group(1)):
+                yield "download-link", ""
+                break
     if b"instrText" in xml or b"fldSimple" in xml:
         yield from in_fields(_xml_pieces(xml))
     if b"ddeLink" in xml:
@@ -144,7 +155,7 @@ _MARKED = re.compile(rb"[\x13-\x15]|[^\x13-\x15]+")
 def in_word_stream(data: bytes) -> Iterator[Event]:
     """The fields of a legacy .doc: 8-bit or UTF-16 text with fields between marks."""
     data = data.replace(b"\0", b"")
-    if re.search(rb"dde|include|import", data, re.I):
+    if re.search(rb"dde|include|import|hyperlink", data, re.I):
         yield from in_fields(m.group().decode("latin-1") for m in _MARKED.finditer(data))
 
 
@@ -246,6 +257,7 @@ def _characters(text: bytes, word: Optional[bytes], number: Optional[bytes],
 _DDE = re.compile(r"\A\s*\"?DDE(?:AUTO)?(?!\w)\s*(.*)", re.I | re.S)
 _FIRST = re.compile(r"\A\s*(?:\"([^\"]*)\"?|(\S+))")
 _INCLUDE = re.compile(r"\A\s*(?:INCLUDEPICTURE|INCLUDETEXT|IMPORT)\s+\"?([^\"\s]+)", re.I)
+_HYPERLINK = re.compile(r'\A\s*HYPERLINK\s+(?:"([^"]+)"|([^\s"]+))', re.I)
 _QUOTE = re.compile(r"\A\s*QUOTE\s+(.*)", re.I | re.S)
 _CODE = re.compile(r"0[xX][0-9a-fA-F]{1,6}|[0-9]{1,7}")
 _SET = re.compile(r"\A\s*SET\s+(\w{1,64})\s+(.*)", re.I | re.S)
@@ -320,6 +332,10 @@ def _character(word: str) -> str:
 
 
 def _field(text: str) -> Iterator[Event]:
+    link = _HYPERLINK.match(text)
+    if link and download_link(link.group(1) or link.group(2)):
+        yield "download-link", ""
+        return
     dde = _DDE.match(text)
     if dde:
         said = dde.group(1).replace("\\\\", "\\")
