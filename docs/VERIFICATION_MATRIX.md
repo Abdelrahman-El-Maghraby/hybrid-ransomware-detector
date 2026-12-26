@@ -4009,3 +4009,42 @@ passed with 18 pre-existing win32 diagnostics in the separate Windows
 type check. The strict count was 620. The five parts of `suite.py 5` passed
 (6,431 passed, 60 skipped, 4 deselected). The exclusions in the handoff
 apply. No live malware, remote reputation service or manual workflow was used.
+
+#### Item 4. First independent draw, frozen at `540e9d9` (2026-12-26)
+
+Before looking at the results, a seeded draw (2026122676) selected
+5,382 distinct non-empty files in 14 formats from 56,153 eligible installed
+paths. The cap was 520 per extension and 20 MiB per file. System and
+application trees only, excluding links, test fixtures, private data
+locations and sample collections. Paths and content digests from all
+three retained lists were excluded. This cannot establish disjointness
+from the lost historical lists. A separate 30 inventory reports in eight
+formats produced 240 new files after freezing the code. The two lists
+had stable digests before and after both offline `fp_fast.py` passes.
+
+| Set and revision | Clean | Low | Medium | High | Critical | Complete | Partial | Unsupported |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Installed, `e46ae74` | 5,363 | 14 | 4 | 1 | 0 | 4,687 | 594 | 101 |
+| Installed, `540e9d9` | 5,281 | 91 | 9 | 1 | 0 | 4,811 | 383 | 188 |
+| Generated, both | 240 | 0 | 0 | 0 | 0 | 240 | 0 | 0 |
+
+Reviewed all 362 changed installed results by index, including evidence
+and coverage. One PDF and two SVGs lost the colour-profile or inactive
+content alarm. One JAR lost a payment-context alarm and retained a
+10-point inspection limit. One existing gzip still carried a command
+file and scored 35. Of the nine new JAR alarms, three had a declared
+entry point with matching class bytes (one also had native programs),
+two other archives contained native programs or shared libraries and
+three carried actual scripts (shell, CommonJS and PowerShell). The last
+included six JavaScript files with byte-identical gzip copies. Only the
+copies generated the archive finding. A separate entry point was
+present but excluded by general software packaging evidence.
+
+The other changes were 33 scripts and 26 texts going from unsupported
+to complete, one AppX and two bzip2 files now partial, and JARs affected
+by inspection of their members. In 146 JARs a member lacked a reader,
+66 became complete and 75 reached the member limit at 10 points. The
+result counts are specific to this selection. Installed files are not
+certified harmless. None of these files establish attack coverage.
+This first draw is now development data and must not be reused as a
+new independent exam.

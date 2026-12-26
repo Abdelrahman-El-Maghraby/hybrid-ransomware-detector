@@ -14,7 +14,7 @@
 - **Base:** #165 merged as requested at the unchanged `e46ae74` after 17 successful checks.
   Merge commit `3ed128c` has the same tree. The source branch remains. The historical task
   notes below describe earlier work and do not reopen the decision on #165.
-- **Branch:** `fix/detection-gaps` on `origin/main` at `3ed128c`. Draft #166. Last verified remote `c724eb6`.
+- **Branch:** `fix/detection-gaps` on `origin/main` at `3ed128c`. Draft #166. Last verified remote `346f1f7`.
   See [section 41](VERIFICATION_MATRIX.md) for commands, deltas and limitations.
   Keep this draft through item 4. Separate branches and drafts for items 5 and 6.
 - **Items 1 and 2:** CR-64 to CR-68. From 59 to 18 alarms on the original
@@ -66,11 +66,14 @@
   scan. No real sample, launched probe or remote lookup was used.
   The safe suite passed 6,431 tests in 356 seconds on macOS with Python
   3.14. It skipped 60 and deselected four. Strict count 620.
-- **Next action:** record the new-file comparison with the frozen code.
-  The 5,382 installed paths exclude
-  retained lists by path and digest. Earlier lost lists cannot be
-  checked. A separate 240 inventory reports in eight formats were
-  generated after the freeze. Review all changes before moving to item 5.
+- **Independent measurement at `540e9d9`:** on 5,382 installed files,
+  five alarms became ten. Four went away and nine appeared in JARs.
+  Reviewed all 362 changes. The 240 new inventory reports stayed clean.
+  Section 41 records the selection and its limits, including lost lists.
+- **Next action:** CR-77. Test a Java entry point late in the archive,
+  generic software evidence masking it, and duplicate compressed copies
+  of packaged web assets. Keep standalone and ambiguous programs visible.
+  Repeat the retained lists and draw a separate new set after the fix.
 
 ### The work, in this order
 
