@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 from .capabilities import DOWN, layer_states
+from .office_types import ZIPPED
 
 if TYPE_CHECKING:  # pragma: no cover
     from .layers import ScanContext
@@ -54,8 +55,6 @@ UNSUPPORTED_FORMATS = frozenset({"unknown", "macho", "gzip", "bzip2", "xz", "zst
 # content that cannot hold a macro: no Office parser can read it, or (an RTF text, often
 # named .doc) the format has none. The macro parser's failure on it is not a gap
 _NO_MACROS = frozenset({"unknown", "pe", "elf", "macho", "rtf"})
-_OOXML = frozenset({".docx", ".docm", ".dotx", ".dotm", ".xlsx", ".xlsm", ".xltx", ".xltm",
-                    ".xlam", ".pptx", ".pptm", ".potx", ".potm", ".ppsx", ".ppsm", ".ppam"})
 # result key of each external / opt-in layer, for failures reported as data
 _EXTERNAL_RESULTS = (("llm", "chatgpt_analysis"), ("virustotal", "virustotal"),
                      ("sandbox", "sandbox"), ("emulation", "emulation"))
@@ -82,7 +81,7 @@ def _ext(ctx: ScanContext) -> str:
 
 
 def _office_xml(scanner: RansomwareScanner, ctx: ScanContext) -> bool:
-    return _ext(ctx) in _OOXML
+    return _ext(ctx) in ZIPPED
 
 
 APPLIES: Dict[str, Callable[[Any, Any], bool]] = {
@@ -289,7 +288,7 @@ def _head(path: str, limit: int = 64 * 1024 * 1024) -> bytes:
 
 def _office_package(ctx: ScanContext) -> bool:
     """An OOXML document is a ZIP the document layers read, not an archive to open."""
-    if _ext(ctx) in _OOXML:
+    if _ext(ctx) in ZIPPED:
         return True
     try:
         import zipfile

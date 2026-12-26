@@ -81,13 +81,14 @@ STATE_COLOURS = {"danger": RED, "warning": AMBER_SOFT, "ok": OK, "none": MUTED}
 
 
 def result_state(result: dict) -> str:
-    """'danger', 'warning' or 'ok': the sign and the dot of a result. A clean file that
-    was not checked completely is a warning."""
+    """'danger', 'warning', 'none' or 'ok': the sign and the dot of a result. `Low` is no
+    alarm (CR-60). A file that was not checked completely is a warning."""
     verdict = result_verdict(result)
     if verdict in ("High", "Critical"):
         return "danger"
-    complete = (result.get("scan_status") or "complete") == "complete"
-    return "ok" if verdict == "Clean" and complete else "warning"
+    if verdict == "Medium" or (result.get("scan_status") or "complete") != "complete":
+        return "warning"
+    return "ok" if verdict == "Clean" else "none"
 
 
 # --- The Overview page --------------------------------------------------------------
@@ -118,7 +119,7 @@ def overview_headline(results: Sequence[dict], in_place: Callable[[str], bool] =
         return "none", ("The last scan found no files to check" if scanned
                         else "No scan has been run yet")
     dangerous = [r for r in results if result_verdict(r) in ("High", "Critical")]
-    suspicious = [r for r in results if result_verdict(r) in ("Low", "Medium")]
+    suspicious = [r for r in results if result_verdict(r) == "Medium"]
     for state, kind, found in (("danger", "dangerous", dangerous),
                                ("warning", "suspicious", suspicious)):
         left = sum(1 for r in found if _still_there(r, in_place))
@@ -136,7 +137,9 @@ def overview_headline(results: Sequence[dict], in_place: Callable[[str], bool] =
         kind = "dangerous" if dangerous else "suspicious"
         return "ok", (f"{count(held, f'{kind} file')} "
                       + ("was found and is" if held == 1 else "were found and are") + " in quarantine")
-    return "ok", "No threats left from the last scan" if found else "No threats found"
+    low = sum(1 for r in results if result_verdict(r) == "Low" and _still_there(r, in_place))
+    return "ok", (("No threats left from the last scan" if found else "No threats found")
+                  + (f", {count(low, 'file')} {'is' if low == 1 else 'are'} low risk" if low else ""))
 
 
 def size_text(size: Any) -> str:
@@ -211,7 +214,7 @@ class TypeGroup(NamedTuple):
 _TYPE_GROUPS = (
     ("Documents", "PDF, Word, Excel, PowerPoint, OneNote",
      ".pdf .docx .doc .docm .dotx .dotm .dot .rtf .xlsx .xlsm .xls .xlsb .xltx .xltm .xlt .xlam "
-     ".xla .xlm .pptx .pptm .ppt .potx .potm .pot .ppsx .ppsm .pps .ppam .one"),
+     ".xla .xlm .pptx .pptm .ppt .potx .potm .pot .ppsx .ppsm .pps .ppam .ppa .sldm .one"),
     ("E-mail and web pages", "Saved messages, HTML and SVG",
      ".eml .msg .html .htm .shtml .xhtml .svg"),
     ("Programs, scripts and shortcuts", "Also when they have another name, like update.dat",

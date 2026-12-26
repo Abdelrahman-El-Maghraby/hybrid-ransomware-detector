@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import os
+import random
 import struct
 import zipfile
 import zlib
@@ -630,6 +631,70 @@ def test_random_bytes_over_the_end_of_a_pdf_stream_are_found(tmp_path: Path):
     path.write_bytes(_xor(data, [(end - 10, end + 2048)]))
     res = A.analyze_file(path)
     assert res.encrypted_likely, res.detail
+
+
+def _profile(points: int = 300) -> bytes:
+    """A colour profile: 128 bytes of header, the list of its parts, one curve."""
+    curve = b"curv" + bytes(4) + struct.pack(">I", points) + b"".join(
+        struct.pack(">H", int(65535 * (i / points) ** 1.8)) for i in range(points))
+    parts = struct.pack(">I4sII", 1, b"kTRC", 144, len(curve))
+    head = struct.pack(">I", 144 + len(curve)) + bytes(32) + b"acsp" + bytes(88)
+    return head + parts + curve + bytes(4)
+
+
+def _with_a_wrong_checksum(data: bytes) -> bytes:
+    end = data.index(b"\nendstream")
+    return data[:end - 4] + b"\x40\x19\xfd\x66" + data[end:]
+
+
+def test_a_colour_profile_with_a_wrong_checksum_is_whole(tmp_path: Path):
+    """The PDF writer of Mac OS X 10.6 wrote such files (Stop.pdf of Apple's QTKit)."""
+    path = tmp_path / "Stop.pdf"
+    path.write_bytes(_with_a_wrong_checksum(_pdf([_profile()])))
+    assert not A.analyze_file(path).encrypted_likely, A.analyze_file(path).detail
+
+
+@pytest.mark.parametrize("content", [
+    b"BT /F1 12 Tf (Total) Tj ET\n" * 60,
+    _profile(5000),                                             # more room for a chunk that nobody sees
+], ids=["text", "large profile"])
+def test_any_other_stream_with_a_wrong_checksum_is_damaged(tmp_path: Path, content: bytes):
+    """A small encrypted chunk can leave a stream that reads to its end."""
+    path = tmp_path / "report.pdf"
+    path.write_bytes(_with_a_wrong_checksum(_pdf([content])))
+    assert A.analyze_file(path).encrypted_likely
+
+
+@pytest.mark.parametrize("size", [16, 64, 256])
+def test_a_colour_profile_with_an_encrypted_chunk_is_damaged(tmp_path: Path, size: int):
+    whole, found = _pdf([_profile()]), 0
+    start = whole.index(b"stream\n") + 7
+    end = whole.index(b"\nendstream")
+    path = tmp_path / "photo.pdf"
+    for seed in range(40):
+        rng = random.Random(seed)
+        at = rng.randrange(start, end - size)
+        path.write_bytes(whole[:at] + rng.randbytes(size) + whole[at + size:])
+        found += A.analyze_file(path).encrypted_likely
+    assert found >= 38, found
+
+
+def test_a_checksum_missing_from_the_list_of_a_zip_is_no_damage(tmp_path: Path):
+    """Adobe's packager leaves it out for one file of every .air package; the entry in
+    front of the data has it."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("mimetype", "application/vnd.adobe.air")
+        z.writestr("META-INF/AIR/hash", random.Random(62).randbytes(32))
+    data = buf.getvalue()
+    crc = struct.pack("<I", zipfile.ZipFile(buf).getinfo("META-INF/AIR/hash").CRC)
+    entry = data.rindex(crc)
+    listed = data[:entry] + bytes(4) + data[entry + 4:]
+    path = tmp_path / "container.air"
+    path.write_bytes(listed)
+    assert not A.analyze_file(path).encrypted_likely, A.analyze_file(path).detail
+    path.write_bytes(listed.replace(crc, bytes(4)))            # neither place knows it
+    assert A.analyze_file(path).encrypted_likely
 
 
 def test_a_cut_off_pdf_is_not_encryption(tmp_path: Path):

@@ -34,7 +34,7 @@ indicator alone proves the technique.
 |---|---|---|---|
 | `macro_autoexec` | T1204.002 Malicious File, T1059.005 Visual Basic | Auto-run trigger (AutoOpen, Document_Open) | main |
 | `macro_exec_primitive` | T1059.005, T1105 Ingress Tool Transfer, T1047 Windows Management Instrumentation, T1559.002 Dynamic Data Exchange, T1547.001 Registry Run Keys / Startup Folder, T1562.001, T1486 | Shell, a download, an object that is not one of every day, a program written to the disk, a process started through WMI, a DDE command, a start with Windows, macro protection switched off, the files of a folder encrypted | main |
-| `macro_suspicious` | T1059.005 | Other suspicious calls; the words that every macro has are left out | main |
+| `macro_suspicious` | T1059.005, T1485 Data Destruction, T1048 Exfiltration Over Alternative Protocol, T1070.004 File Deletion | Other suspicious calls; the words that every macro has are left out. A macro that starts by itself and, without asking, deletes a document or itself, copies documents to another computer or mails a file | main |
 | `macro_dropper_synergy` | T1204.002, T1059.005, T1105 | Auto-run plus an exec or download call | main |
 | `vba_stomping` | T1564.007 VBA Stomping | The P-code has texts or calls that the source does not show | main |
 | `xlm_macros` | T1059 Command and Scripting Interpreter | Excel 4.0 macro sheets (no sub-technique exists) | main |

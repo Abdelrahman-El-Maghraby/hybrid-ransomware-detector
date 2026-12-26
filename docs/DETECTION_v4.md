@@ -218,7 +218,22 @@ are encrypted, a process started through WMI, a DDE command, a library loaded
 from a folder for temporary files, macro protection switched off. Such a sign
 belongs to the statement that does it: the name of a program elsewhere in the
 macro is none. What cannot be judged counts: a class whose name is put together
-at run time, an object that is handed on, a class that is not in the list.
+at run time, an object that is handed on, a class that is not in the list. The
+source is read a second time with its constant values worked out, so that
+`"a" & Chr(46) & "bat"` is the ending of a program.
+
+**What it does without asking** (`detectors/macro_deeds.py`). Offices delete, copy
+and mail files with macros too, mostly when somebody presses a button. A macro that
+Office starts by itself is another matter: one that deletes a document of the user or
+its own workbook, copies documents to another computer, or mails a file gets 10
+points more, `Medium` 32 in all. This is no finding behind a button, for a file that
+the macro wrote itself, in a folder for temporary files, when the macro asks first, or
+when the mail is only shown. What a procedure starts (a call, `OnTime`, a window)
+counts for the procedure that Office starts.
+
+**One list of endings** (`engine/office_types.py`) for all checks of Office files,
+so that no check misses a kind of file that another one knows. That an add-in starts by
+itself is no finding: it is there for that.
 
 **VBA stomping (90).** A VBA project stores both the source and compiled
 P-code; Office runs the P-code when versions match. Stomping replaces the

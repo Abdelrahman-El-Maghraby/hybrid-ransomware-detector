@@ -37,6 +37,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Union
 
+from engine.office_types import ZIPPED
+
 logger = logging.getLogger("RansomwareScanner.relationships")
 
 try:
@@ -48,9 +50,6 @@ except Exception:  # pragma: no cover - absence is a valid runtime state
 
 PathLike = Union[str, Path]
 
-OOXML_EXTS = frozenset({".docx", ".docm", ".dotx", ".dotm", ".xlsx", ".xlsm", ".xltx",
-                        ".xltm", ".xlsb", ".pptx", ".pptm", ".potx", ".potm", ".ppsx",
-                        ".ppsm"})
 _MAX_RELS_BYTES = 2 * 1024 * 1024
 _MAX_RTF_BYTES = 8 * 1024 * 1024
 
@@ -114,7 +113,7 @@ class RelationshipScanner:
         try:
             if ext == ".rtf" or (ext in (".doc", ".dot") and self._is_rtf(path)):
                 return self._scan_rtf(path)
-            if ext in OOXML_EXTS:
+            if ext in ZIPPED:
                 if not DEFUSEDXML_AVAILABLE:
                     return RelationshipResult(available=False,
                                               detail="Skipped: install 'defusedxml'.")

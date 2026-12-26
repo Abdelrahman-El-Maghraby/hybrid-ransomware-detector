@@ -127,14 +127,14 @@ fails, and what it cannot see. "Partial" means the layer's gap makes the file's
 
 | | |
 |---|---|
-| Code | `MacroLayer`; `detectors/macro_analysis.py` (`MacroAnalyzer`), `detectors/macro_code.py` |
-| Applies to | Office extensions in `SUPPORTED_EXTS` (`.doc .docm .xls .xlsm .xlsb .ppt .pptm ...`) |
+| Code | `MacroLayer`; `detectors/macro_analysis.py` (`MacroAnalyzer`), `detectors/macro_code.py`, `detectors/macro_deeds.py` |
+| Applies to | every Office extension (`engine/office_types.py`: `.doc .docm .xls .xlsm .xlsb .xla .ppt .pptm ...`) |
 | Mechanism | the source is read as code: remarks, words in messages and the objects that offices use every day are left out, signs that `olevba` has no word for are added (a program written to the disk, a start with Windows, an encrypted folder); then `olevba` triage: auto-execution triggers, suspicious keywords, "critical" execution or download primitives (`Shell`, `WScript.Shell`, `PowerShell`, `URLDownloadToFile`, `CreateObject` ...); VBA stomping (texts or calls of the p-code that the source does not show, via `pcodedmp`), Excel 4.0 (XLM) macro sheets |
 | Produces | `macro_analysis`; `MacroSignal(has_macros, autoexec, critical, suspicious, vba_stomping, xlm_macros)` |
 | Scoring | `macro_autoexec` {{fact:w_macro_autoexec}}; `macro_exec_primitive` {{fact:w_macro_critical}} (+8 per extra); `macro_suspicious` {{fact:w_macro_suspicious}}; `macro_dropper_synergy` {{fact:w_macro_synergy}} when auto-run and a primitive co-occur; `vba_stomping` 90; `xlm_macros` 55 |
 | Limits and failure | parser exceptions become an `error` field (`partial`); without `oletools` the layer is `down` |
 | Executes? | never; purely static |
-| Limitation | heavily obfuscated macros can hide primitives from keyword matching; a macro that only copies or deletes single files, or mails itself to one address, adds no points; one that opens Explorer with `Shell` still does |
+| Limitation | heavily obfuscated macros can hide primitives from keyword matching; a macro that deletes, copies or mails files adds points only when it starts by itself and does not ask; one that opens Explorer with `Shell` always does |
 | Example | a workbook whose `Workbook_Open` calls `Shell` |
 
 ### yara
@@ -193,7 +193,7 @@ fails, and what it cannot see. "Partial" means the layer's gap makes the file's
 |---|---|
 | Code | `ScriptLayer`; `detectors/script_analysis.py` |
 | Applies to | script extensions (`.js .jse .vbs .vbe .wsf .wsh .hta .ps1 .psm1 .bat .cmd`), not archives or mail |
-| Mechanism | static de-obfuscation (concatenation, escapes, base64, character codes, reversal, PowerShell back-ticks; at most 5 passes and 4 MiB decoded), Script Encoder (`#@~^`) decoding, then categories: download, execute, recovery tampering, ransom note, defence evasion, persistence; obfuscation markers |
+| Mechanism | static de-obfuscation (concatenation, escapes, base64, character codes, reversal, PowerShell back-ticks; at most 5 passes and 4 MiB decoded), Script Encoder (`#@~^`) decoding, then categories: download, execute, recovery tampering, ransom note, defence evasion, persistence; obfuscation markers. A command that runs the official installer of a well-known program from its fixed https address is left out first (`detectors/known_installers.py`) |
 | Produces | `script_analysis`; `ScriptSignal(language, categories, encoded, obfuscation)` |
 | Scoring | `script_behaviour` by category (recovery 70, dropper 65, ransom note 60, defence evasion 40, persistence 25, download 20, execute 20; +8 per extra), `script_encoded` 30, `script_obfuscation` 20 |
 | Limits | 5 MiB read; every pattern is bounded, and a guard test times each one against crafted input (finding H5) |

@@ -927,6 +927,7 @@ hybrid-ransomware-detector/
 │   ├── completeness.py, provenance.py  # scan_status and its reasons; what each result was built with
 │   ├── capabilities.py, readiness.py   # --capabilities report; the production-profile readiness check
 │   ├── file_types.py            # which files a scan takes: by name, or programs by their content
+│   ├── office_types.py          # the endings of Office files, in one place
 │   ├── fsutil.py                # regular-file checks, atomic writes
 │   ├── logs.py, metrics.py      # text / JSON logging; runtime counters (/metrics)
 │   ├── scanner.py               # RansomwareScanner facade: engines, folder walks, runs
@@ -951,6 +952,7 @@ hybrid-ransomware-detector/
 │   ├── partial_encryption.py    # intermittent encryption that keeps the file's header
 │   ├── macro_analysis.py        # olevba VBA/XLM triage + VBA stomping
 │   ├── macro_code.py            # what the source of a macro does: remarks and everyday objects left out
+│   ├── macro_deeds.py           # what a macro does to the user's files without asking
 │   ├── yara_engine.py, fuzzy_hash.py, tlsh_py.py (TLSH port for Windows), entropy.py
 │   ├── prompt_guard.py          # hidden content + prompt-injection detection
 │   ├── relationship_scanner.py  # remote template / Follina / UNC / RTF links
@@ -962,6 +964,7 @@ hybrid-ransomware-detector/
 │   ├── script_markers.py        # the words that show what a script does and how it hides
 │   ├── script_commands.py       # what the programs that a script calls are told to do
 │   ├── saved_files.py           # a file that a script fetches or unpacks, followed to the command that starts it
+│   ├── known_installers.py      # the official installers of well-known programs that scripts fetch and run
 │   ├── script_spelling.py       # a script as Windows reads it, with its words put together
 │   ├── cmd_reader.py            # batch files and cmd lines: variables, carets, loops
 │   ├── constant_folding.py, constant_values.py  # PowerShell, JScript and VBScript texts built from pieces

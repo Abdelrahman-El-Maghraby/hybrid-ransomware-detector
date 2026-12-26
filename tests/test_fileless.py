@@ -276,8 +276,18 @@ memory_scan = pytest.mark.skipif(
     reason="process memory scanning needs root (task_for_pid) on macOS")
 
 
+def test_a_memory_scan_that_fails_says_why(caplog):
+    caplog.set_level("DEBUG", logger=F.logger.name)
+    scanner = F.MemoryScanner()
+    if not scanner.available:
+        pytest.skip(scanner.error)
+    assert scanner.scan(0x7FFFFFF0) == []                   # no process has this number
+    assert "Memory scan of pid" in caplog.text
+
+
 @memory_scan
-def test_marker_in_memory_is_found():
+def test_marker_in_memory_is_found(caplog):
+    caplog.set_level("DEBUG", logger=F.logger.name)         # a scan that fails says why only there
     scanner = F.MemoryScanner()
     if not scanner.available:
         pytest.skip(scanner.error)

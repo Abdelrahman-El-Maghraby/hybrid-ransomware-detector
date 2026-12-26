@@ -129,6 +129,22 @@ def test_a_download_alone_is_no_cradle(engine, tmp_path, text):
     assert "PowerShell_Download_Cradle" not in _rules(engine, tmp_path, text.encode())
 
 
+@pytest.mark.parametrize("text", [
+    b"/OpenAction << /S /JavaScript >>", b"/AA << /O 5 0 R >> /JS (x)", b"/AA<</O 5 0 R>>/JS(x)",
+    b"/AA 5 0 R /JS 7 0 R", b"/AA\r\n<< /O 5 0 R >> /JS <FEFF>", b"/AA%x\n<< >> /JS%x\n(y)",
+    b"/OpenAction 5 0 R /Launch"], ids=range(7))
+def test_what_a_pdf_does_by_itself_is_seen_however_it_is_written(engine, tmp_path, text):
+    assert "PDF_AutoLaunch_Action" in _rules(engine, tmp_path, b"%PDF-1.7\n1 0 obj << " + text)
+
+
+@pytest.mark.parametrize("text", [
+    b"Idv/wA0Yq7/AAL5I/6l7TP+kO3/AOaMVd/gXy R+R/JSsGXy/poY",        # Apple's cursor.pdf
+    b"P/G//AAXjlM8fUNsZ973B&#xA;S+UPLa6a7/JS8JQBTP8t", b"x/AA/9aX/JS/8t=", b"x/AA\n8aXz/JS\n9t+8 "],
+    ids=range(4))
+def test_letters_of_a_picture_are_no_action_of_a_pdf(engine, tmp_path, text):
+    assert "PDF_AutoLaunch_Action" not in _rules(engine, tmp_path, b"%PDF-1.6\n" + text)
+
+
 def test_every_public_rule_has_a_test():
     names = {line.split()[1] for p in RULES.glob("*.yar")
              for line in p.read_text(encoding="utf-8").splitlines() if line.startswith("rule ")}

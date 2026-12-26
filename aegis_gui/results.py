@@ -21,7 +21,7 @@ from aegis_gui.formatting import (
 from aegis_gui.widgets import follow_view, scroll_bar, soon
 from engine.logs import printable
 
-DOTS = {"danger": RED, "warning": AMBER_DOT, "ok": BORDER_2}       # a clean file stays quiet
+DOTS = {"danger": RED, "warning": AMBER_DOT, "none": MUTED, "ok": BORDER_2}  # a clean file stays quiet
 
 
 def dot(colour: str, size: int = 9) -> bytes:
@@ -124,7 +124,7 @@ class ResultsTable(ctk.CTkFrame):
     def load(self, results: Iterable[dict], empty: str) -> None:
         """Show these results, the ones that need a decision first; or the text `empty`."""
         self.clear()
-        order = {"danger": 0, "warning": 1, "ok": 2}
+        order = {"danger": 0, "warning": 1, "none": 2, "ok": 3}
         for result in sorted(results, key=lambda r: (order[result_state(r)], -result_risk(r))):
             self.add(result)
         self.tree.yview_moveto(0)

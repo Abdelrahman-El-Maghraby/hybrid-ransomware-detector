@@ -28,7 +28,7 @@ def store(tmp_path, **kw) -> RecoveryStore:
 def test_same_encryption_test_as_the_guard():
     import gzip
     for sample in (RANDOM, TEXT, b"", gzip.compress(RANDOM), b"%PDF-1.7\n" + RANDOM,
-                   b"Salted__" + RANDOM):
+                   b"Salted__" + RANDOM, b"\x1f\x8b\xa4\x63" + RANDOM):
         assert R._looks_encrypted(sample) == encrypted_looking(sample[:64 * 1024])
 
 

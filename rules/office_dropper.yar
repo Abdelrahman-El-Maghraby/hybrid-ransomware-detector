@@ -84,9 +84,11 @@ rule PDF_AutoLaunch_Action
     strings:
         $pdf  = "%PDF-"
         $oa   = "/OpenAction"
-        $aa   = "/AA"
+        // Two letters are common in the packed pictures of a PDF: these names count only
+        // where a value follows, as the syntax of a PDF has it.
+        $aa   = /\/AA([\x00\t\n\f\r ]{0,20}(<<|%)|[\x00\t\n\f\r ]{1,20}[0-9]{1,10}[\x00\t\n\f\r ])/
         $js   = "/JavaScript"
-        $js2  = "/JS"
+        $js2  = /\/JS([\x00\t\n\f\r ]{0,20}[(<%]|[\x00\t\n\f\r ]{1,20}[0-9]{1,10}[\x00\t\n\f\r ])/
         $lnch = "/Launch"
     condition:
         $pdf at 0 and (($oa or $aa) and ($js or $js2 or $lnch))

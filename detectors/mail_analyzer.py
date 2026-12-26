@@ -68,6 +68,7 @@ from pathlib import Path, PurePosixPath
 from typing import Callable, Dict, Iterator, List, Optional, Tuple, Union
 
 from engine import own_temp
+from engine.office_types import ADD_INS
 
 from .container_extractor import (
     EXECUTABLE_EXTENSIONS,
@@ -92,8 +93,8 @@ except ImportError:  # pragma: no cover - depends on the environment
 PathLike = Union[str, Path]
 
 # Macro-enabled Office formats are delivery vehicles in their own right.
-_RISKY_ATTACHMENT_EXTENSIONS = EXECUTABLE_EXTENSIONS | frozenset({
-    ".docm", ".dotm", ".xlsm", ".xltm", ".xlam", ".pptm", ".potm", ".ppam", ".sldm",
+_RISKY_ATTACHMENT_EXTENSIONS = EXECUTABLE_EXTENSIONS | ADD_INS | frozenset({
+    ".docm", ".dotm", ".xlsm", ".xltm", ".pptm", ".potm", ".sldm",
 })
 _OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 MAX_BODY_CHARS = 200_000            # body text for prompt-guard, LLM and passwords

@@ -35,9 +35,20 @@ def test_dangerous_and_suspicious_files_are_not_mixed():
     """`is_malicious` is true for every verdict above Clean, so the old summary
     called a Low finding malicious."""
     assert _headline(_result("Low"), _result("Medium"), _result("Clean")) == \
-        ("warning", "2 suspicious files found")
+        ("warning", "1 suspicious file found")
     assert _headline(_result("Critical"), _result("Low")) == ("danger", "1 dangerous file found")
     assert _headline(_result("High"), _result("Critical")) == ("danger", "2 dangerous files found")
+
+
+def test_a_low_result_is_no_alarm():
+    """CR-60: `Low` was called suspicious, and most such files were ordinary ones."""
+    low, clean = _result("Low"), _result("Clean")
+    assert _headline(low, clean) == ("ok", "No threats found, 1 file is low risk")
+    assert _headline(low, low) == ("ok", "No threats found, 2 files are low risk")
+    left = F.overview_headline([low, _result("Critical")], in_place=lambda _path: False)
+    assert left == ("ok", "No threats left from the last scan")
+    assert _headline(_result("Low", scan_status="partial"))[0] == "warning"
+    assert _headline(low, problem="The scan was stopped before it finished")[0] == "warning"
 
 
 def test_a_partial_scan_never_reads_as_plain_clean():
@@ -57,7 +68,8 @@ def test_a_scan_that_did_not_finish_never_says_no_threats_found():
 @pytest.mark.parametrize("result, state, words", [
     (_result("Clean"), "ok", "Clean"),
     (_result("Clean", scan_status="partial"), "warning", "Clean (partial scan)"),
-    (_result("Low"), "warning", "Low"), (_result("Medium"), "warning", "Medium"),
+    (_result("Low"), "none", "Low"), (_result("Medium"), "warning", "Medium"),
+    (_result("Low", scan_status="partial"), "warning", "Low (partial scan)"),
     (_result("High"), "danger", "High"), (_result("Critical"), "danger", "Critical"),
     ({"is_malicious": False}, "ok", "Clean"),                    # a report of version 2
     ({"is_malicious": True, "severity_score": 9.1}, "danger", "Critical")])
