@@ -561,7 +561,12 @@ def _whole_profile(packed: bytes) -> int:
         return 0
     size, parts = struct.unpack(">I", out[:4])[0], struct.unpack(">I", out[128:132])[0]
     table = out[132:132 + 12 * parts]
-    whole = (size <= len(out) <= size + 4 and 0 < parts <= 100 and len(table) == 12 * parts
+    # Some writers append a short, repeated padding pattern after the declared profile.
+    # Do not excuse arbitrary extra data, even after a valid tag table.
+    pad = out[size:]
+    padding = len(pad) <= 4 or (len(pad) <= 64 and any(
+        pad[period:] == pad[:-period] for period in range(1, min(16, len(pad) // 2) + 1)))
+    whole = (size <= len(out) and padding and 0 < parts <= 100 and len(table) == 12 * parts
              and all(132 + len(table) <= at and at + length <= size
                      for _name, at, length in struct.iter_unpack(">4sII", table)))
     return len(out) if whole else 0

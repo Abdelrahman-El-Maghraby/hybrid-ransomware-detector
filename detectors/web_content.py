@@ -22,7 +22,7 @@ WHAT IS CHECKED (statically - nothing is executed or fetched)
 * The smuggling construct: Blob creation + a download trigger (object URL with
   a `download` attribute or click, `msSaveOrOpenBlob`), alone or together with
   `atob()`. Construct + payload = confirmed smuggling.
-* Active SVG: `<script>`, `on*=` event handlers, `<foreignObject>`,
+* Active SVG: scripts, event handlers, non-decorative foreign content,
   `javascript:` links, embedded frames.
 * Redirects to an external URL (meta refresh, `location` assignment).
 * Credential forms: a password field whose data goes to an external URL, or
@@ -108,7 +108,12 @@ _URL_WORD = re.compile(r"url", re.I)
 _REFRESH_URL = re.compile(r"url\s*=\s*(?:['\"]\s*)?(https?://[^\s'\">]+)", re.I)
 
 _SVG_SCRIPT = re.compile(r"<script\b", re.I)
-_SVG_FOREIGN = re.compile(r"<foreignobject\b", re.I)
+_SVG_FOREIGN = re.compile(r"<(?:[\w.-]+:)?foreignobject\b", re.I)
+_LOCAL_REF = re.compile(r"""<[\w.-]+:[\w.-]+\s+(?:xlink:)?href\s*=\s*["']#[\w.:-]+["']\s*(?:/>|>\s*</[\w.:-]+>)""", re.I)
+_EMPTY_DIV = re.compile(r"<div\b([^<>]{0,1024})>\s*</div\s*>", re.I)
+_DIV_ATTR = re.compile(r"""\s+(?:xmlns=["']http://www.w3.org/1999/xhtml["']|style=["']([^"'<>]*)["'])""", re.I)
+_DECORATION = re.compile(r"(?:-webkit-)?backdrop-filter:\s*blur\([\d.]+px\)|clip-path:\s*url\(#[\w.:-]+\)"
+                         r"|(?:width|height):\s*[\d.]+(?:px|%)", re.I)
 _SVG_JS_LINK = re.compile(r"javascript\s*:", re.I)
 _SVG_FRAME = re.compile(r"<(?:iframe|embed|object)\b", re.I)
 _REDIRECTS = (          # the meta refresh is _meta_refresh_urls
@@ -202,10 +207,40 @@ def _meta_refresh_urls(text: str) -> List[str]:
     return urls
 
 
+def _decoration(body: str) -> bool:
+    """Recognise only empty layout elements and local references. Leave unknown content visible."""
+    if not body or _LOCAL_REF.fullmatch(body):
+        return True
+    div = _EMPTY_DIV.fullmatch(body)
+    if not div:
+        return False
+    attrs = div.group(1).rstrip()
+    at = 0
+    while at < len(attrs):
+        attr = _DIV_ATTR.match(attrs, at)
+        if not attr or (attr[1] and any(part.strip() and not _DECORATION.fullmatch(part.strip())
+                                       for part in attr[1].split(";"))):
+            return False
+        at = attr.end()
+    return True
+
+
+def _active_foreign(text: str) -> bool:
+    for start, end in _tags(text, _SVG_FOREIGN):
+        if end == len(text) or "<" in text[start:end]:
+            return True
+        if text[end - 1] == "/":
+            continue
+        stop = text.find("</foreignObject>", end, end + 2048)
+        if stop < 0 or not _decoration(text[end + 1:stop].strip()):
+            return True
+    return False
+
+
 _SVG_ACTIVE = (
     ("script element", _SVG_SCRIPT.search),
     ("event handler attribute", _event_handler),
-    ("foreignObject (embedded HTML)", _SVG_FOREIGN.search),
+    ("foreignObject (embedded HTML)", _active_foreign),
     ("javascript: link", _SVG_JS_LINK.search),
     ("embedded frame/object", _SVG_FRAME.search),
 )
