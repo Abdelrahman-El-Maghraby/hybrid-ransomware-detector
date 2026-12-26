@@ -26,7 +26,10 @@ _XML = {".library-ms", ".settingcontent-ms", ".sct", ".jnlp", ".appinstaller"}
 _LAUNCH = "launch_action"
 _REMOTE = "external_action"
 _DDE = re.compile(r"""\A[=+@-]\s*['"]?(?:[^|\r\n]{0,240}[\\/])?(?:cmd|powershell|pwsh|mshta|wscript|cscript|rundll32|regsvr32)(?:\.exe)?['"]?\s*\|""", re.I)
-_RUN = re.compile(r"\\(?:policies\\explorer\\run|currentversion\\run(?:once(?:ex)?)?)\]\Z", re.I)
+_RUN = re.compile(
+    r"\A\[(?:hkey_local_machine|hkey_current_user|hklm|hkcu)\\software\\(?:wow6432node\\)?"
+    r"microsoft\\windows\\currentversion\\(?:policies\\explorer\\run|run(?:once(?:ex)?)?)\]\Z", re.I)
+_REG_DATA = re.compile(r'\A(?:@|"(?:[^"\\]|\\.)*")\s*=')
 _PANEL = re.compile(r'(?:%windir%\\system32\\)?control(?:\.exe)?\s+[\w-]+\.cpl', re.I)
 _XML_DECL = re.compile(r"\A<\?xml\b", re.I)
 
@@ -94,6 +97,43 @@ def _formula(text: str) -> bool:
     return any(_DDE.match(cell.lstrip()) and "!" in cell for row in rows for cell in row)
 
 
+def _startup_text(data: str) -> str:
+    """Read string values only, without expanding environment variables."""
+    if data.startswith('"') and data.endswith('"'):
+        return data[1:-1].replace(r"\\", "\\").replace(r'\"', '"').strip()
+    if data.lower().startswith(("hex(1):", "hex(2):")):
+        if len(data) > 65536:
+            raise ValueError("start command exceeds the inspection limit")
+        raw = bytes.fromhex(data[7:].replace(",", " "))
+        return raw.decode("utf-16-le").partition("\0")[0].strip()
+    return ""
+
+
+def _registry(text: str) -> Optional[Tuple[str, str]]:
+    startup = incomplete = found = False
+    for line in _lines(text.replace("\\\r\n", "").replace("\\\n", "")):
+        if line.startswith("["):
+            startup = bool(_RUN.fullmatch(line))
+        elif startup and line.startswith(('"', "@")):
+            match = _REG_DATA.match(line)
+            if not match:
+                continue
+            try:
+                value = _startup_text(line[match.end():].strip())
+            except ValueError:
+                incomplete = True
+                continue
+            if value:
+                if command_in(value, any_program=False) or _remote(value.lstrip('"')):
+                    return _LAUNCH, "registry entry starts a command or remote program at sign-in"
+                found = True
+    if incomplete:
+        raise ValueError("unreadable registry start value")
+    if found:
+        return "persistence", "registry entry requests a program at sign-in"
+    return None
+
+
 def _action(ext: str, text: str) -> Optional[Tuple[str, str]]:
     if ext in _XML:
         return _xml(ext, text)
@@ -115,14 +155,7 @@ def _action(ext: str, text: str) -> Optional[Tuple[str, str]]:
                 or fields.get("redirectdrives") == "1" or fields.get("redirectsmartcards") == "1")):
             return _LAUNCH, "remote application with drive or smart card redirection"
     elif ext == ".reg":
-        start = False
-        for line in lines:
-            if line.startswith("["):
-                start = line.lower().startswith(("[hkey_", "[hklm\\", "[hkcu\\")) and bool(_RUN.search(line))
-            elif start and line.startswith(('"', "@")):
-                _, _, data = line.partition("=")
-                if data.strip() not in ("", "-", '""'):
-                    return _LAUNCH, "registry value starts a program at sign-in"
+        return _registry(text)
     else:
         for line in lines:
             key, _, value = line.partition("=")

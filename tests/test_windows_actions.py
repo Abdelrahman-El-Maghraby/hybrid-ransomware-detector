@@ -148,3 +148,51 @@ def test_archive_prioritises_a_descriptor_over_unrelated_text(tmp_path):
     result = scanner.scan_file(str(path))
     assert any(c["indicator"] == "archive_member:script_behaviour"
                for c in result["score_breakdown"]["contributions"])
+
+
+def _startup(data, key="RunOnce", label='"Example"'):
+    root = r"HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion"
+    return f"Windows Registry Editor Version 5.00\n[{root}\\{key}]\n{label}={data}\n"
+
+
+def _expand(command):
+    pairs = (command + "\0").encode("utf-16-le").hex(",").split(",")
+    return "hex(2):" + ",\\\r\n  ".join(",".join(pairs[i:i+14]) for i in range(0, len(pairs), 14))
+
+
+@pytest.mark.parametrize("data", ['"C:\\\\Apps\\\\Editor.exe"', _expand(r"%windir%\Tools\Update.exe /finish")])
+def test_local_start_entry_is_persistence_not_a_shell_command(scan, data):
+    r = scan(".reg", _startup(data))
+    assert 25 <= r["risk_score"] < 50
+    assert "persistence" in r["scan_results"]["script_analysis"]["behaviour"]
+
+
+@pytest.mark.parametrize("data", ['dword:00000000', 'hex:01,00', 'hex(2):00,00', '""', '-'])
+def test_a_registry_value_that_cannot_launch_is_not_a_command(scan, data):
+    assert scan(".reg", _startup(data, label='"A=B"'))["risk_score"] < 25
+
+
+@pytest.mark.parametrize("data", ['"cmd.exe /c REM example"', _expand("cmd.exe /c REM example"),
+                                  _expand(r"\\files.example.invalid\share\tool.exe")])
+def test_expanded_commands_and_shares_are_stronger_than_a_local_start_entry(scan, data):
+    assert scan(".reg", _startup(data))["risk_score"] >= 50
+
+
+def test_registry_evidence_uses_the_strongest_entry(scan):
+    text = _startup('"Editor.exe"') + '"Helper"="cmd.exe /c REM example"\n'
+    assert scan(".reg", text)["risk_score"] >= 50
+
+
+def test_unreadable_start_value_does_not_report_a_complete_scan(scan):
+    r = scan(".reg", _startup("hex(2):gg,ab,12"))
+    assert r["scan_status"] == "partial"
+
+
+def test_ordinary_software_settings_with_similar_names_are_not_logon_keys(scan):
+    text = _startup('"Editor.exe"').replace("Microsoft\\Windows", "Demo\\Editor")
+    assert scan(".reg", text)["risk_score"] < 25
+
+
+def test_start_entry_with_equality_sign_in_the_value_name(scan):
+    text = _startup('"Editor.exe"', label='"A=B"')
+    assert scan(".reg", text)["risk_score"] >= 25
