@@ -22,7 +22,7 @@ _ENGLISH = re.compile(
 _DECRYPTOR = re.compile(r"\b(?:our decrypt(?:or|er)|decryption (?:software|tool|program)|decrypt(?:or|er))\b")
 _CONTACT = re.compile(r"\b(?:contact us|write (?:to |us)|send your (?:personal )?id|only we|exclusively|buy|purchase)\b")
 _PRICE = re.compile(r"\b(?:price (?:will )?(?:increase[sd]?|double[sd]?)|deadline|within \d{1,3} hours?)\b")
-_PORTAL = re.compile(r"\b(?:tor browser|onion|payment|pay|personal id)\b")
+_PORTAL = re.compile(r"\b(?:tor browser|onion|personal id)\b")
 _RECOVER = re.compile(r"\b(?:decrypt|recover|restore|unlock|return) (?:your |the |all )?(?:files|data|documents|them)\b")
 _PAY = re.compile(r"\b(?:pay|payment|send|transfer)\b")
 

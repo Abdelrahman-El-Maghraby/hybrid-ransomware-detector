@@ -31,7 +31,10 @@
   RunOnce. Item 3 retained all 18 ordinary alarms and 505 of 539 imitations.
 - **Next action:** CR-72, distinguish one local RunOnce from permanent entries,
   commands, writable locations, remote targets and co-delivered programs.
-  Inspect the ISO listing first. Preserve the shared persistence score. Repeat
+  The ISO has 25 files and does not carry the named program. The new
+  regression group failed 13 cases at `36cc533`. The three safe suite
+  failures at `93edae8` are fixed in the focused rerun, pending full checks.
+  Preserve the shared persistence score. Repeat
   all five groups and both ordinary lists. Then resume item 4 with archives
   (23 failing tests in the draft), links and the separate unused list.
 

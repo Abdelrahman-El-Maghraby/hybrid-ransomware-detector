@@ -39,6 +39,7 @@ def test_harmless_descriptions_stay_below_high(scan, name, data):
     assert r["verdict"] not in HIGH, (r["verdict"], _rules(r))
     assert "Ransomware_Shadow_Copy_Deletion" not in _rules(r)
     assert "Crypto_Ransom_Extortion_Combo" not in _rules(r)
+    assert "ransom_note_text" not in r["scan_results"]
 
 
 @pytest.mark.parametrize("name,data", HARMFUL, ids=[n for n, _ in HARMFUL])

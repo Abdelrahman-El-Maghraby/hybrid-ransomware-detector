@@ -3735,3 +3735,10 @@ the category. The command, script and mapping group passed 59 tests. In the
 first probe group, two volume-encryption fragments and one archive fragment
 rose from 0 to 70, with no other score change. Full comparison pending.
 See [volume encryption](https://learn.microsoft.com/en-us/windows/win32/secprov/win32-encryptablevolume).
+
+The safe suite at `93edae8` failed three tests. Default text selection
+included the worker test's own counter and the integration test's note.
+The counter now uses a non-selected suffix and the integration check
+requires both the note and its impact count. A helpdesk warning genuinely
+alarmed. A payment word alone no longer counts as a recovery portal. All
+69 tests in the affected focused groups passed after these changes.
