@@ -52,9 +52,12 @@
 - **CR-75:** bounded standalone VHD and VHDX inspection. The focused
   run passed 162 tests using synthetic FAT volumes. No disk attached.
   Parent disks, dirty logs and unsupported layouts stay partial.
-- **Next action:** compare CR-75 on both ordinary lists and all five
-  probe groups, run the full safe suite, then document links and the
-  separate new measurement.
+  At `4ec058e`, the 7,681 and 284 paths were unchanged. The VHD and
+  VHDX probes now report partial inspection. No imitation score changed.
+  Safe suite 6,369 passed, 60 skipped and four deselected. Strict count 620.
+- **Next action:** CR-76 on links to programs and archives at numeric IP
+  addresses in documents. Then freeze the code for a new ordinary-file
+  measurement. Last checked GitHub run at `738fd5a` passed 17 checks.
 
 ### The work, in this order
 

@@ -3927,3 +3927,18 @@ No real NTFS tree, attached image or Windows installation was used.
 See the [VHD description](https://learn.microsoft.com/en-us/windows/win32/vstor/about-vhd),
 [MS-VHDX](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-vhdx/89270f3c-94c9-4363-a678-92b1ca7990a0)
 and [UEFI GPT format](https://uefi.org/specs/UEFI/2.10/05_GUID_Partition_Table_Format.html).
+
+At `4ec058e` both lists matched the previous revision across all 7,681
+and 284 paths. No change in the 16 review cases. Two original probes
+changed coverage only. The VHD marker went from complete to partial and
+the VHDX marker from unsupported to partial. Both entered folder scans.
+Neither is a disk with a readable filesystem. The alarms stayed at
+514 of 539 and 3 of 327. There was no lost imitation alarm.
+
+Verification on `4ec058e` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 620. The five parts of `suite.py 5` passed
+(6,369 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
