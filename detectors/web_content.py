@@ -111,7 +111,7 @@ _SVG_SCRIPT = re.compile(r"<script\b", re.I)
 _SVG_FOREIGN = re.compile(r"<(?:[\w.-]+:)?foreignobject\b", re.I)
 _LOCAL_REF = re.compile(r"""<[\w.-]+:[\w.-]+\s+(?:xlink:)?href\s*=\s*["']#[\w.:-]+["']\s*(?:/>|>\s*</[\w.:-]+>)""", re.I)
 _EMPTY_DIV = re.compile(r"<div\b([^<>]{0,1024})>\s*</div\s*>", re.I)
-_DIV_ATTR = re.compile(r"""\s+(?:xmlns=["']http://www.w3.org/1999/xhtml["']|style=["']([^"'<>]*)["'])""", re.I)
+_DIV_ATTR = re.compile(r"""\A\s+(?:xmlns=["']http://www.w3.org/1999/xhtml["']|style=["']([^"'<>]*)["'])""", re.I)
 _DECORATION = re.compile(r"(?:-webkit-)?backdrop-filter:\s*blur\([\d.]+px\)|clip-path:\s*url\(#[\w.:-]+\)"
                          r"|(?:width|height):\s*[\d.]+(?:px|%)", re.I)
 _SVG_JS_LINK = re.compile(r"javascript\s*:", re.I)
@@ -217,11 +217,11 @@ def _decoration(body: str) -> bool:
     attrs = div.group(1).rstrip()
     at = 0
     while at < len(attrs):
-        attr = _DIV_ATTR.match(attrs, at)
+        attr = _DIV_ATTR.match(attrs[at:])
         if not attr or (attr[1] and any(part.strip() and not _DECORATION.fullmatch(part.strip())
                                        for part in attr[1].split(";"))):
             return False
-        at = attr.end()
+        at += attr.end()
     return True
 
 

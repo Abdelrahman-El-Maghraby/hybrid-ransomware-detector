@@ -3561,3 +3561,22 @@ confusing macOS metadata companions with duplicates. After these corrections,
 `python -m pytest -q` on test_images_svg, test_partial_encryption, test_yara_rule_coverage,
 test_false_positive_fixes, test_software_packages, test_benchmark_fixes, test_script_precheck,
 test_scripts and test_script_commands passed 903 tests.
+
+Final item 1 code `4105e9a`, no different outcomes on repetition. The offline comparison
+used `fp_fast.py` with the saved list, `run_probe.py` in the four original groups,
+`fp_diff.py`, `compare.py` and a row-by-row comparison including reasons, status and rule
+names (ignoring elapsed time). Of 7,681 paths, 41 fell, none rose and one test log
+kept its 100 with a lower contribution from the rules. Clean 7,375 to 7,414, Low 247 to
+249, Medium 37 to 5, High 19 to 11 and Critical 3 to 2. The remaining 18 are ten browser
+reinstallation scripts that download and run software, an active SVG, two logs with
+attack text, a traversal test archive, two single-program archives and two disk-image
+cases. The latter four lack sufficient evidence to distinguish safe distribution from
+delivery of a program. One listed script from the earlier exam was no longer present.
+No imitated attack lost an alarm (480 of 539 before and after). Three of 327 ordinary
+imitations still alarm, down from four. The double extension, shortcut to an installer
+and package with settings and a manual remain ambiguous under CR-41 and CR-56.
+
+The first safe suite on `70fb7bf` caught a new slow regular expression, `_DIV_ATTR`.
+Searching repeated whitespace took up to 4.11 seconds in the guard. Anchoring the
+attribute reader to the start of each remaining slice brought all 128 guard shapes
+for this pattern under one millisecond locally. The input slice remains bounded.
