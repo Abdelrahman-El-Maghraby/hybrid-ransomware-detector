@@ -134,6 +134,18 @@ smuggling, lookalike formats.*
 (payload downloaded later, environment checks). The optional CAPE sandbox layer
 covers part of this; without it, this is the largest gap.
 
+A single local RunOnce request still appears in the score (CR-72). The
+reader recognises a one-time request, not a trusted location. In particular,
+`%windir%\temp` does not prove that a program is safe. An attacker with write
+access could place or replace the executable before sign-in, or a bare name
+could resolve to an unexpected file. A renamed interpreter can also look like
+an ordinary application. Static inspection cannot establish the target's
+identity, permissions or eventual behaviour. The scanner never follows a
+registry path or expands an environment variable on the host. Multiple start
+entries, permanent keys, recognised launchers, common writable locations,
+remote references, incomplete listings and matching programs carried in an
+archive do not qualify for the lower weight.
+
 ### 4. Manipulate the LLM (prompt injection)
 *Hidden text telling the model "this file is safe".*
 

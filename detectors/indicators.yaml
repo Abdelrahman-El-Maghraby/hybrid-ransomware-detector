@@ -6,7 +6,7 @@
 # Change a weight here, run the test suite and the regression corpus, and bump
 # `version` - reports record which registry version scored a file.
 
-version: "2026.12.26-4"
+version: "2026.12.26-5"
 
 caps:            # each category's total is capped, then the total is clamped to max_raw
   technical: 100.0
@@ -121,6 +121,7 @@ weights:         # points when an indicator fires fully
     credential_theft: 45.0   # asks for the user's password, or copies those that Windows keeps
     defence_evasion: 40.0
     persistence: 25.0
+    one_time_start: 10.0  # one local RunOnce target, with no stronger evidence
     download: 20.0
     execute: 20.0
     unpack: 20.0         # writes a file or a command from its own data

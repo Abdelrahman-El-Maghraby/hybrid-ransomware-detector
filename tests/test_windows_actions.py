@@ -162,8 +162,8 @@ def _expand(command):
 
 
 @pytest.mark.parametrize("data", ['"C:\\\\Apps\\\\Editor.exe"', _expand(r"%windir%\Tools\Update.exe /finish")])
-def test_local_start_entry_is_persistence_not_a_shell_command(scan, data):
-    r = scan(".reg", _startup(data))
+def test_permanent_local_start_is_persistence_not_a_shell_command(scan, data):
+    r = scan(".reg", _startup(data, key="Run"))
     assert 25 <= r["risk_score"] < 50
     assert "persistence" in r["scan_results"]["script_analysis"]["behaviour"]
 
@@ -195,7 +195,7 @@ def test_ordinary_software_settings_with_similar_names_are_not_logon_keys(scan):
 
 
 def test_start_entry_with_equality_sign_in_the_value_name(scan):
-    text = _startup('"Editor.exe"', label='"A=B"')
+    text = _startup('"Editor.exe"', key="Run", label='"A=B"')
     assert scan(".reg", text)["risk_score"] >= 25
 
 

@@ -3756,3 +3756,32 @@ passed with 18 pre-existing win32 diagnostics in the separate Windows
 type check. The strict count was 621. The five parts of `suite.py 5` passed
 (6,102 passed, 60 skipped, 4 deselected). The exclusions in the handoff
 apply. No live malware, remote reputation service or manual workflow was used.
+
+#### CR-72. A single local RunOnce request (2026-12-26)
+
+The initial regression group failed 13 tests and passed 100. Separating
+co-delivery and reset checks and adding more controls gave 14 failures
+and 141 passes before changing the reader. The first implementation failed
+four mixed valid and unreadable cases and 11 more cases with a second code
+reference. The corrected RunOnce, descriptor, script, indicator registry,
+mapping and archive extractor group passed 360 tests. The examples are
+data only. No registry entry was imported or target started.
+
+Version `2026.12.26-5` leaves `persistence` at 25. One unambiguous local
+executable in one RunOnce value has a separate visible contribution of 10.
+Commands, remote references and stronger evidence still take priority.
+The archive check compares executable basenames across the listing,
+including nested members, before scanning the first member. It keeps
+the stronger signal on incomplete inventories. The reader handles quoted
+strings and UTF-16 hex(1) and hex(2) values without expansion. A malformed
+value now keeps the evidence of other values and marks the scan partial.
+
+The two ordinary loose imports scored 0 before CR-68, then 25, now 10 each.
+The image scored 35 before CR-68, then 60 after the initial correction,
+now 45 (35 archive + 10 member). The ISO, Joliet and Rock Ridge listings
+each contained 25 files, no matching program, no nested archive and no
+unreadable or skipped members. There was no UDF tree. All 25 members were
+scanned. The result remains partial because another member hit the
+200,000-character prompt inspection limit. A temporary folder provides no
+assurance. A local program could be planted or replaced before sign-in.
+See [the threat model](THREAT_MODEL.md) for residual risks.

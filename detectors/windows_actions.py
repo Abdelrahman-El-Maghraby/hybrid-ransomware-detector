@@ -10,11 +10,14 @@ import csv
 import io
 import ipaddress
 import re
-from typing import Dict, Iterator, Optional, Tuple
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Dict, FrozenSet, Iterable, Iterator, Optional, Tuple
 from urllib.parse import urlsplit
 from xml.etree.ElementTree import ParseError
 
-from .launch_targets import command_in, reaches_out
+from .container_extractor import EXECUTABLE_EXTENSIONS, windows_name
+from .launch_targets import COMMANDS, command_in, reaches_out
 
 NAMES = {
     ".library-ms": "Windows library", ".settingcontent-ms": "Windows settings",
@@ -32,6 +35,71 @@ _RUN = re.compile(
 _REG_DATA = re.compile(r'\A(?:@|"(?:[^"\\]|\\.)*")\s*=')
 _PANEL = re.compile(r'(?:%windir%\\system32\\)?control(?:\.exe)?\s+[\w-]+\.cpl', re.I)
 _XML_DECL = re.compile(r"\A<\?xml\b", re.I)
+
+# A partial archive cannot establish that the named program is absent.
+_CARRIED: ContextVar[Optional[FrozenSet[str]]] = ContextVar("carried_programs", default=frozenset())
+_PERSISTENCE = ("persistence", "registry entry requests a program at sign-in")
+_CODE_EXTENSIONS = EXECUTABLE_EXTENSIONS | {".msc", ".inf", ".py", ".pyw", ".sct", ".xsl", ".jnlp"}
+_CODE_ARGUMENT = re.compile(r"(?:" + "|".join(map(re.escape, sorted(_CODE_EXTENSIONS))) + r")(?!\w)")
+_WRITABLE = frozenset({
+    "users", "documents and settings", "appdata", "application data", "local settings", "programdata",
+    "public", "downloads", "desktop", "documents", "roaming", "startup", "recycle.bin", "$recycle.bin",
+})
+# Also keep the ordinary persistence weight for interpreters and launchers
+# not covered by the stronger, shared command signal.
+_LAUNCHERS = COMMANDS | {
+    "powershell_ise", "cmdkey", "command", "reg", "regedit", "regedt32", "runas", "winrs", "tscon",
+    "msdt", "msdeploy", "msxsl", "msconfig", "msra", "mmc", "taskeng", "taskhostw",
+    "dllhost", "infdefaultinstall", "presentationhost", "dfsvc", "ieexec", "ie4uinit",
+    "rundll", "sc", "at", "start", "scrcons", "mavinject", "expand", "dotnet", "csi", "csc",
+    "jsc", "vbc", "java", "javaw", "jshell", "javaws", "node", "nodejs", "deno", "bun", "py", "pyw",
+    "ruby", "rubyw", "perl", "php", "lua", "tclsh", "wish", "autoit3", "autohotkey", "wslhost",
+    "zsh", "dash", "ksh", "wt", "windowsterminal", "msedge", "chrome", "firefox", "iexplore",
+}
+
+
+@contextmanager
+def archive_programs(names: Iterable[str], complete: bool) -> Iterator[None]:
+    """Compare names across the whole listing, independently of member scan order."""
+    parent = _CARRIED.get()
+    carried = None
+    if complete and parent is not None:
+        basenames = (windows_name(n.replace("\\", "/").rsplit("/", 1)[-1]).casefold() for n in names)
+        carried = parent.union(name for name in basenames if name.endswith(".exe"))
+    token = _CARRIED.set(carried)
+    try:
+        yield
+    finally:
+        _CARRIED.reset(token)
+
+
+def _single_program(value: str) -> bool:
+    """Only lower a single, unambiguous executable reference. Never expand or open it."""
+    carried = _CARRIED.get()
+    if carried is None or len(value) > 4096:
+        return False
+    line = value.casefold().replace("\\", "/")
+    if line.startswith('"'):
+        target, quote, args = line[1:].partition('"')
+        if not quote or (args and not args[0].isspace()):
+            return False
+    else:
+        fields = line.split(None, 1)
+        target, args = fields[0], fields[1] if len(fields) > 1 else ""
+    if ("//" in line or "davwwwroot" in line or any(c in line for c in "|&<>^~")
+            or ":" in args or "%" in args or _CODE_ARGUMENT.search(args)):
+        return False
+    parts = target.split("/")
+    if len(parts) > 1:
+        root = parts.pop(0)
+        if not re.fullmatch(r"[a-z]:|%(?:windir|systemroot|programfiles(?:\(x86\))?|programw6432)%", root):
+            return False
+    if any(not part or part != windows_name(part) or part in _WRITABLE
+           or any(c in part for c in '%:"*?') for part in parts):
+        return False
+    name = parts[-1]
+    return (name.endswith(".exe") and len(name) > 4 and name not in carried
+            and name[:-4] not in _LAUNCHERS and not name.startswith(("python", "pypy")))
 
 
 def _remote(value: str) -> bool:
@@ -109,11 +177,21 @@ def _startup_text(data: str) -> str:
     return ""
 
 
-def _registry(text: str) -> Optional[Tuple[str, str]]:
-    startup = incomplete = found = False
+class PartialAction(ValueError):
+    """Another entry was unreadable. Keep evidence from the entries we could read."""
+
+    def __init__(self, action: Optional[Tuple[str, str]]) -> None:
+        super().__init__("unreadable registry start value")
+        self.action = action
+
+
+def _registry(text: str, complete: bool) -> Optional[Tuple[str, str]]:
+    startup = once = incomplete = False
+    action = None
     for line in _lines(text.replace("\\\r\n", "").replace("\\\n", "")):
         if line.startswith("["):
             startup = bool(_RUN.fullmatch(line))
+            once = line.casefold().endswith("\\runonce]")
         elif startup and line.startswith(('"', "@")):
             match = _REG_DATA.match(line)
             if not match:
@@ -123,15 +201,19 @@ def _registry(text: str) -> Optional[Tuple[str, str]]:
             except ValueError:
                 incomplete = True
                 continue
-            if value:
-                if command_in(value, any_program=False) or _remote(value.lstrip('"')):
-                    return _LAUNCH, "registry entry starts a command or remote program at sign-in"
-                found = True
+            if not value or (action and action[0] == _LAUNCH):
+                continue
+            if command_in(value, any_program=False) or _remote(value.lstrip('"')):
+                action = _LAUNCH, "registry entry starts a command or remote program at sign-in"
+            elif action is None and complete and once and _single_program(value):
+                action = "one_time_start", "RunOnce requests one local program at sign-in (program not verified)"
+            else:
+                action = _PERSISTENCE
     if incomplete:
-        raise ValueError("unreadable registry start value")
-    if found:
-        return "persistence", "registry entry requests a program at sign-in"
-    return None
+        if action and action[0] == "one_time_start":
+            action = _PERSISTENCE
+        raise PartialAction(action)
+    return action
 
 
 def _action(ext: str, text: str) -> Optional[Tuple[str, str]]:
@@ -154,8 +236,6 @@ def _action(ext: str, text: str) -> Optional[Tuple[str, str]]:
                 and fields.get("remoteapplicationprogram") and (fields.get("drivestoredirect")
                 or fields.get("redirectdrives") == "1" or fields.get("redirectsmartcards") == "1")):
             return _LAUNCH, "remote application with drive or smart card redirection"
-    elif ext == ".reg":
-        return _registry(text)
     else:
         for line in lines:
             key, _, value = line.partition("=")
@@ -165,9 +245,12 @@ def _action(ext: str, text: str) -> Optional[Tuple[str, str]]:
     return None
 
 
-def inspect_action(ext: str, text: str) -> Optional[Tuple[str, str]]:
+def inspect_action(ext: str, text: str, *, complete: bool = True) -> Optional[Tuple[str, str]]:
     """Bad input is an inspection gap, not a negative result."""
+    text = text.lstrip("\ufeff \r\n\t")
+    if ext == ".reg":
+        return _registry(text, complete)
     try:
-        return _action(ext, text.lstrip("\ufeff \r\n\t"))
+        return _action(ext, text)
     except (ValueError, ImportError, ParseError, csv.Error) as exc:
         raise ValueError("could not read the action fields") from exc

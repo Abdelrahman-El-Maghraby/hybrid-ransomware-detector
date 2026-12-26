@@ -77,7 +77,7 @@ from .script_markers import (
 )
 from .script_spelling import READ_AS, Languages, drives_windows, language_of, spelled
 from .windows_actions import NAMES as ACTIONS
-from .windows_actions import inspect_action
+from .windows_actions import PartialAction, inspect_action
 
 logger = logging.getLogger("RansomwareScanner.script")
 
@@ -588,7 +588,10 @@ class ScriptAnalyzer:
             raw, res.truncated = raw[: self.max_read], True
         if ext in ACTIONS and language == ACTIONS[ext]:
             try:
-                action = inspect_action(ext, _text_of(raw))
+                action = inspect_action(ext, _text_of(raw), complete=not res.truncated)
+            except PartialAction as exc:
+                res.unread = str(exc)
+                action = exc.action
             except ValueError:
                 res.detail = res.unread = f"Could not read {language} action fields"
                 return res

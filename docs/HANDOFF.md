@@ -10,11 +10,11 @@
   workflow on GitHub by hand, real malware samples (never on this Mac).
 - **Allowed already:** correcting missed attacks, false alarms and wrong behaviour, also when a weight, a
   threshold or the inspection coverage has to change for it. Each is a numbered finding (next free number:
-  **CR-72**) with the results before and after. A price that a correction has is first worked on in code.
+  **CR-73**) with the results before and after. A price that a correction has is first worked on in code.
 - **Base:** #165 merged as requested at the unchanged `e46ae74` after 17 successful checks.
   Merge commit `3ed128c` has the same tree. The source branch remains. The historical task
   notes below describe earlier work and do not reopen the decision on #165.
-- **Branch:** `fix/detection-gaps` on `origin/main` at `3ed128c`. Draft #166. Last verified remote `dc0933c`.
+- **Branch:** `fix/detection-gaps` on `origin/main` at `3ed128c`. Draft #166. Last verified remote `43b0943`.
   See [section 41](VERIFICATION_MATRIX.md) for commands, deltas and limitations.
   Keep this draft through item 4. Separate branches and drafts for items 5 and 6.
 - **Items 1 and 2:** CR-64 to CR-68. From 59 to 18 alarms on the original
@@ -31,14 +31,13 @@
   and the two alarms on the separate 284 files matched item 3. The original
   probes reached 508 of 539 and 3 of 327. The 16 review alarms remained.
   The safe suite passed 6,102 tests, skipped 60 and deselected four.
-- **Next action:** CR-72, distinguish one local RunOnce from permanent entries,
-  commands, writable locations, remote targets and co-delivered programs.
-  The ISO has 25 files and does not carry the named program. The new
-  regression group failed 13 cases at `36cc533`. The three safe suite
-  failures at `93edae8` are fixed and rechecked on `fdde621`.
-  Preserve the shared persistence score. Repeat
-  all five groups and both ordinary lists. Then resume item 4 with archives
-  (23 failing tests in the draft), links and the separate unused list.
+- **CR-72:** one local RunOnce program now scores 10. The shared persistence
+  signal remains 25. The two loose imports now score 10 and the archive
+  scores 45 in the focused run. The ISO does not carry the referenced program.
+  All 360 focused tests passed. See section 41 for the remaining risk.
+- **Next action:** check all four probe groups plus `cases_review`, both
+  ordinary lists and the full safe suite on CR-72. Push before resuming
+  item 4 with archive readers, links and a separate new measurement.
 
 ### The work, in this order
 

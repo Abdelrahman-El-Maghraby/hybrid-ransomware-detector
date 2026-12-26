@@ -26,6 +26,7 @@ from detectors.container_extractor import member_priority
 from detectors.embedded_content import DOCUMENTS
 from detectors.signals import ArchiveSignal, EmbeddedSignal, MailSignal, WebSignal, WorstMember
 from detectors.software_package import packaged
+from detectors.windows_actions import archive_programs
 
 from .completeness import PARTIAL
 from .completeness import reason as incomplete_reason
@@ -194,6 +195,11 @@ class ArchiveHandler(ContainerHandler):
 
     def budget(self, scanner: RansomwareScanner) -> int:
         return scanner.archive_scan_members
+
+    def member_context(self, scanner: RansomwareScanner, view: Any) -> contextlib.AbstractContextManager[None]:
+        complete = not (view.unreadable_members or view.skipped_members or view.names_only
+                        or view.missing_support or view.zip_bomb or view.zip_slip)
+        return archive_programs((m.name for m in view.members), complete)
 
     def items(self, view: Any, ctx: ScanContext) -> Iterator[Tuple[str, str, str]]:
         prefix = os.path.basename(ctx.path) + "!"
