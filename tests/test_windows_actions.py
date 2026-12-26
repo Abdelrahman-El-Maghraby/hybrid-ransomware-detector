@@ -82,7 +82,8 @@ def test_ordinary_settings_do_not_count(scan, ext):
 
 def test_default_folder_selection_and_saved_lists():
     assert set(ACTIVE) <= set(DEFAULT_EXTENSIONS)
-    previous = [e for e in DEFAULT_EXTENSIONS if e not in ACTIVE or e == ".url"]
+    # This is the actual saved default before descriptors and plain text.
+    previous = [e for e in DEFAULT_EXTENSIONS if e != ".txt" and (e not in ACTIVE or e == ".url")]
     assert current_extensions(previous) == DEFAULT_EXTENSIONS
     assert current_extensions([".pdf", ".lnk"]) == [".pdf", ".lnk"]
     groups = file_type_groups(SUPPORTED_EXTENSIONS)
@@ -196,3 +197,8 @@ def test_ordinary_software_settings_with_similar_names_are_not_logon_keys(scan):
 def test_start_entry_with_equality_sign_in_the_value_name(scan):
     text = _startup('"Editor.exe"', label='"A=B"')
     assert scan(".reg", text)["risk_score"] >= 25
+
+
+@pytest.mark.parametrize("ext", [".reg", ".rdp", ".library-ms", ".csv"])
+def test_complete_unicode_descriptors_are_recognised(scan, ext):
+    assert scan(ext, ACTIVE[ext], encoding="utf-16")["scan_status"] == "complete"

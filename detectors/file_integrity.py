@@ -503,7 +503,18 @@ def _is_id3(h: _Head) -> bool:
 def _mostly_printable(h: _Head) -> bool:
     sample = h.raw[:4096]
     printable = sum(1 for b in sample if 32 <= b < 127 or b in (9, 10, 13))
-    return printable / max(1, len(sample)) > 0.95
+    if printable / max(1, len(sample)) > 0.95:
+        return True
+    # The byte ratio excludes ordinary accented text and every UTF-16 file.
+    # Require strict decoding, a BOM for wide characters, actual words and
+    # printable text. Never infer a text format from the filename alone.
+    encoding = "utf-16" if sample.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+    try:
+        text = sample.decode(encoding)
+    except UnicodeDecodeError:
+        return False
+    return (any(c.isalpha() for c in text)
+            and all(c.isprintable() or c in "\r\n\t" for c in text))
 
 
 _MACHO = (b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe",

@@ -11,7 +11,7 @@ VM.
 
 **Supported extensions** (`engine/config.py`, `SUPPORTED_EXTENSIONS`):
 `.pdf .docx .doc .docm .dotx .dotm .dot .rtf .xlsx .xlsm .xls .xlsb .xltx .xltm .xlt
-.xlam .xla .xlm .pptx .pptm .ppt .potx .potm .pot .ppsx .ppsm .pps .ppam .ppa .sldm .one .chm
+.xlam .xla .xlm .pptx .pptm .ppt .potx .potm .pot .ppsx .ppsm .pps .ppam .ppa .sldm .one .chm .txt
 .eml .msg .html .htm .shtml .xhtml .svg .zip .7z .rar .tar .tgz .gz .iso .img .pkg
 .mpkg .dmg .js .jse .vbs .vbe .wsf .wsh .hta .ps1 .psm1 .bat .cmd .sh .command .lnk
 .url .msc .library-ms .settingcontent-ms .scf .iqy .csv .rdp .reg .sct .jnlp .appinstaller
@@ -41,6 +41,7 @@ default but are scanned when uploaded, inside archives and e-mails, and by both 
 | script | `.js .jse .vbs .vbe .wsf .wsh .hta .ps1 .psm1 .bat .cmd` | extension | download, execution, obfuscation and recovery-inhibition markers |
 | script | `.library-ms .settingcontent-ms .url .scf .iqy .csv .rdp .reg .sct .jnlp .appinstaller` | extension and action fields | remote folders, icon loads, commands, sign-in entries, executable spreadsheet formulas, redirected resources and remote packages |
 | shortcut | any extension | header of 76 bytes with the class number of shortcuts | what it starts and with which words, targets that contradict each other, hidden commands, data carried inside |
+| text | `.txt` | extension and bounded text | encryption claims and recovery demands in English, French, German, Portuguese and Spanish |
 | web | `.html .htm .shtml .xhtml .hta .svg` | extension | HTML / SVG smuggling, embedded payloads, phishing forms |
 | archive | `.zip`, `.7z`, `.rar`, `.iso .img`, `.pkg .mpkg`, `.dmg` | extension **and** magic must agree | members (scanned by every layer, nested to the limits), encrypted members (tries passwords from the delivery mail), zip slip, zip bombs, executables in archives |
 | mail | `.eml`, `.msg` (Outlook OLE or RFC 822) | MIME / OLE | SPF / DKIM / DMARC, spoofing, risky attachments (scanned as members), forwarded items |

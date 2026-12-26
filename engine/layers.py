@@ -37,6 +37,7 @@ from detectors.elf_analysis import is_elf
 from detectors.embedded_content import sniff as embedded_sniff
 from detectors.file_integrity import IMAGE_EXTENSIONS
 from detectors.pe_analysis import is_pe
+from detectors.ransom_notes import contains_demand
 from detectors.relationship_scanner import defang
 from detectors.script_analysis import SHELL, ScriptResult, is_action, is_script
 from detectors.shortcut_file import MAGIC as SHORTCUT_MAGIC
@@ -416,6 +417,9 @@ class PromptGuardLayer(Layer):
             ctx.text = scanner._extract_text_from_file(ctx.path, allow_ocr=True, errors=failures,
                                                        omitted=omitted)
             _yara_on_text(scanner, ctx)
+            if ctx.path.rstrip(". ").lower().endswith(".txt") and contains_demand(ctx.path, ctx.data(), omitted):
+                ctx.scan_results["ransom_note_text"] = {"encryption_and_demand": True}
+                ctx.signals.ransom_note_text = True
             if failures:              # a parser failed: no text, not "no text in it"
                 extraction["error"] = failures[0]
             if omitted:               # TX-1: a limit left text unread (scan_status partial)

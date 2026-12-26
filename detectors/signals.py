@@ -275,6 +275,7 @@ class Signals:
     sandbox: Optional[SandboxSignal] = None
     emulation: Optional[EmulationSignal] = None
     extra: Dict[str, Any] = field(default_factory=dict)   # signals of third-party layers
+    ransom_note_text: bool = False
 
     # ------------------------------------------------------------ mutation
     def set(self, key: str, value: Any) -> None:
@@ -346,7 +347,7 @@ _TYPES: Dict[str, type] = {
     "ml": MlSignal, "llm": LlmSignal, "virustotal": VirusTotalSignal, "sandbox": SandboxSignal,
     "emulation": EmulationSignal,
 }
-_SCALARS = ("local_db_hit", "allowlisted", "scan_failed")
+_SCALARS = ("local_db_hit", "allowlisted", "scan_failed", "ransom_note_text")
 _ALL = _SCALARS + tuple(_TYPES)
 
 

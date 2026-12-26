@@ -212,9 +212,9 @@ class TypeGroup(NamedTuple):
 
 
 _TYPE_GROUPS = (
-    ("Documents", "PDF, Word, Excel, PowerPoint, OneNote",
+    ("Documents", "PDF, Word, Excel, PowerPoint, OneNote, text",
      ".pdf .docx .doc .docm .dotx .dotm .dot .rtf .xlsx .xlsm .xls .xlsb .xltx .xltm .xlt .xlam "
-     ".xla .xlm .pptx .pptm .ppt .potx .potm .pot .ppsx .ppsm .pps .ppam .ppa .sldm .one .csv .iqy"),
+     ".xla .xlm .pptx .pptm .ppt .potx .potm .pot .ppsx .ppsm .pps .ppam .ppa .sldm .one .csv .iqy .txt"),
     ("E-mail and web pages", "Saved messages, HTML and SVG",
      ".eml .msg .html .htm .shtml .xhtml .svg"),
     ("Programs, scripts and shortcuts", "Also when they have another name, like update.dat",

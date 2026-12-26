@@ -6,7 +6,7 @@
 # Change a weight here, run the test suite and the regression corpus, and bump
 # `version` - reports record which registry version scored a file.
 
-version: "2026.12.26-2"
+version: "2026.12.26-3"
 
 caps:            # each category's total is capped, then the total is clamped to max_raw
   technical: 100.0
@@ -18,6 +18,7 @@ max_raw: 100.0
 semantic_only_max: 49   # semantic / statistical evidence alone never reaches High
 
 weights:         # points when an indicator fires fully
+  W_RANSOM_NOTE_TEXT: 60.0   # encryption claim with a nearby demand in a text file
   W_LOCAL_DB: 100.0   # exact known-bad hash => maximum
   W_YARA:
     critical: 90.0
@@ -159,6 +160,7 @@ weights:         # points when an indicator fires fully
   W_ML: 20.0   # scaled by P(suspicious)
 
 indicators:      # name -> category, the weight it uses, label in the app
+  ransom_note_text: {category: technical, weight: W_RANSOM_NOTE_TEXT, label: "ransom note in text"}
   local_db_hit: {category: technical, weight: W_LOCAL_DB, label: "known malicious hash"}
   yara_match: {category: technical, label: "YARA rule match"}
   fuzzy_family_match: {category: technical, weight: W_FUZZY, label: "similar to a known family"}

@@ -272,6 +272,15 @@ def _yara(m: ScoringMatrix, s: Signals) -> List[Contribution]:
               f"YARA rule(s) matched [{names}], top severity '{top}'.")]
 
 
+def _ransom_note(m: ScoringMatrix, s: Signals) -> List[Contribution]:
+    if not s.ransom_note_text:
+        return []
+    if s.yara and s.yara.matched and {"Crypto_Ransom_Extortion_Combo", "Ransom_Note_Language"}.intersection(s.yara.rules):
+        return []  # one demand should contribute only once
+    return [C("ransom_note_text", "technical", m.W_RANSOM_NOTE_TEXT,
+              "Text claims the reader's files were encrypted and gives a demand for recovery.")]
+
+
 def _fuzzy(m: ScoringMatrix, s: Signals) -> List[Contribution]:
     f = s.fuzzy
     if f is None or not f.matched:
@@ -821,7 +830,7 @@ def _plugins(m: ScoringMatrix, s: Signals) -> List[Contribution]:
 # The order here is the order of contributions in reports and breakdowns.
 SCORERS: Tuple[Scorer, ...] = (
     _local_db, _yara, _fuzzy, _macro,
-    _integrity, _file_name, _prompt_guard, _appended_payload, _relationships, _archive,
+    _integrity, _file_name, _ransom_note, _prompt_guard, _appended_payload, _relationships, _archive,
     _mail, _web, _elf, _qr, _pe, _script, _shortcut, _embedded, _scan_failed,
     _ml, _emulation, _sandbox, _virustotal, _llm, _plugins,
 )

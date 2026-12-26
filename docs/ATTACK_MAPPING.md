@@ -97,6 +97,7 @@ indicator alone proves the technique.
 | `archive_hidden_program` | T1564.001 Hidden Files and Directories, T1204.002 | The archive or disk image shows a shortcut and marks the program beside it as hidden | main |
 | `qr_code_suspicious_url`, `qr_code_url` | T1566.002 | QR-code phishing | main |
 | `web_credential_capture` | T1056.003 Web Portal Capture | A password form in a local HTML file | main |
+| `ransom_note_text` | T1486 Data Encrypted for Impact | A claim and demand in a text file, without proof that encryption took place | main |
 | `web_delivery_context` | T1027.006, T1566.002, T1056.003 | Risky automatic download name, decoded redirect or POST of a password form | main |
 | `web_redirect` | T1566.002 | Page that sends the reader elsewhere | main |
 
