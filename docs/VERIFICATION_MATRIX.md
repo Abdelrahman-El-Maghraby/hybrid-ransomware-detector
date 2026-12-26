@@ -3562,7 +3562,7 @@ confusing macOS metadata companions with duplicates. After these corrections,
 test_false_positive_fixes, test_software_packages, test_benchmark_fixes, test_script_precheck,
 test_scripts and test_script_commands passed 903 tests.
 
-Final item 1 code `4105e9a`, no different outcomes on repetition. The offline comparison
+Initial item 1 code `4105e9a`, no different outcomes on repetition. The offline comparison
 used `fp_fast.py` with the saved list, `run_probe.py` in the four original groups,
 `fp_diff.py`, `compare.py` and a row-by-row comparison including reasons, status and rule
 names (ignoring elapsed time). Of 7,681 paths, 41 fell, none rose and one test log
@@ -3580,3 +3580,47 @@ The first safe suite on `70fb7bf` caught a new slow regular expression, `_DIV_AT
 Searching repeated whitespace took up to 4.11 seconds in the guard. Anchoring the
 attribute reader to the start of each remaining slice brought all 128 guard shapes
 for this pattern under one millisecond locally. The input slice remains bounded.
+
+#### Follow-up to CR-64 through CR-67 (2026-12-26)
+
+`suite.py 5` at `468fabf` passed 5,918 tests with 60 skipped and 4 deselected.
+The previously failing SVG check passed. Rereading the 622 SVGs produced no
+result changes. This run predates the independent review cases.
+
+The separate `run_probe.py OUT.json cases_review` run used the scanner in each
+checkout. The 16 inert cases produced 16 alarms at `cd0153f` but only nine at
+`468fabf` and `f8ae3a6`. Two scripts with comments, two with empty companions,
+two backup demands and a separated hidden download lost their alarms. A second
+download retained its alarm but fell from 100 to 65. The four previous groups
+had not covered these boundaries. New red tests reproduced these problems
+and checked quotes, block comments, placeholder metadata, contact after a receipt,
+wide text and changes to each bundle component.
+
+- CR-65 now recognises only a self-service backup account receipt with a recovery
+  key. Demands, contact and instructions to restore the files still count.
+- CR-66 recognises an explicit hidden launch and a download across a script even
+  when separated. The separate encoded-option and regular-expression cases stay
+  below the alarm threshold.
+- CR-67 removed the exception for shell completion names. An actually empty
+  script cannot start. Standalone CommonJS evidence requires the whole small
+  file to consist of a strict prologue, an import, a declaration and its export.
+  A supported thin Mach-O package requires matching SHA-256 hashes for each code
+  page and both metadata files. See Apple's [slot definitions](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/kern/cs_blobs.h).
+  This is internal consistency only. Publisher identity and trust are unverified.
+  No member is exempted from its content scan.
+
+At `4365e5d` all 16 review scores matched `cd0153f` again. The comparison uses
+Medium or higher (25 points), so 35 and 40 are alarms even though below High.
+The package, false positive and rule group passed 218 tests. A separate 20,000-space
+check on the first draft of the module recogniser took 5.54 seconds. Removing the
+ambiguous split around an optional semicolon brought it below a millisecond before
+commit. Strict mypy reported one new untyped return. The offset annotation and
+two assertions on the nested scan result at `98f431e` passed 151 package and action
+tests. No execution logic changed in that last step.
+
+An annotation alone did not fix the strict return diagnostic. The concrete
+integer conversion at `6779d38` removed it. The full read of 7,681 files and
+four original groups at `4365e5d` matched `f8ae3a6` row by row, ignoring elapsed
+time. None of the 41 ordinary alarms returned. The totals with the Windows
+checkpoint included were 18 ordinary alarms, 493 of 539 attack imitations and
+3 of 327 benign imitations. These sets are development checks.

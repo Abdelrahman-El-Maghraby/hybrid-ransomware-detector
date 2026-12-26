@@ -2,7 +2,7 @@
 
 ## Start here (2026-12-26): the rest of the work
 
-- **Agent:** Codex active on item 1 review after the item 2 checkpoint. Claude Code has stopped and edits nothing until the next handover.
+- **Agent:** Codex active on item 2 after the independent item 1 review. Claude Code has stopped and edits nothing until the next handover.
 - **Goal:** finish the improvement of the program: items 1 to 7 below, in this order. The owner asked on
   2026-12-26 for all of it to be finished: a short report after each item, then on to the next one. What is
   blocked is written down here with its reason, and the work goes on with the next point.
@@ -10,29 +10,26 @@
   workflow on GitHub by hand, real malware samples (never on this Mac).
 - **Allowed already:** correcting missed attacks, false alarms and wrong behaviour, also when a weight, a
   threshold or the inspection coverage has to change for it. Each is a numbered finding (next free number:
-  **CR-64**) with the results before and after. A price that a correction has is first worked on in code.
+  **CR-69**) with the results before and after. A price that a correction has is first worked on in code.
 - **Base:** #165 merged as requested at the unchanged `e46ae74` after 17 successful checks.
   Merge commit `3ed128c` has the same tree. The source branch remains. The historical task
   notes below describe earlier work and do not reopen the decision on #165.
 - **Branch:** `fix/detection-gaps` integrated `origin/main` (`3ed128c`) at `fee48e5`.
-  Last verified remote before this checkpoint `cd0153f`. This file is the brief for
-  items 1 to 4. Separate branches and drafts for items 5 and 6.
-- **Item 1 reopened:** CR-64 to CR-67 initial results in [section 41](VERIFICATION_MATRIX.md).
-  Initial comparison 59 to 18 alarms on 7,681 files, 480 to 480 on 539 attack
-  imitations and 4 to 3 on 327 benign imitations. The first safe suite caught slow
-  SVG matching. Fixed at `468fabf`, 622 SVG results unchanged. Suite rerun pending.
-  The newer independent review set reports seven lost alarms in 16 inert examples.
-  Do not rely on the original measurements alone.
-- **Item 2 checkpoint only (CR-68):** static Windows actions, selection, scoring
-  and archive priority. 214 focused tests passed before final cleanup. Preliminary
-  original probes 493/539 and 3/327. **Unverified** on this checkpoint: full safe
-  suite, final static checks, ordinary-file comparison, independent review probes
-  and GitHub checks. One early push authorised for this checkpoint only.
-- **Next action:** reproduce the review set with `run_probe.py OUT.json cases_review`
-  from each checkout. Write failing tests for archive context, backup plus contact
-  and separated download options. Fix CR-65 to CR-67 without restoring the 41
-  ordinary alarms. Repeat all measurements and review changes, then resume item 2.
-  No Windows machine tested locally.
+  The one early checkpoint `f8ae3a6` was verified on the remote. This file is the
+  brief for items 1 to 4. Separate branches and drafts for items 5 and 6.
+- **Reopened item 1:** CR-64 to CR-67, see [section 41](VERIFICATION_MATRIX.md).
+  The first four groups of probes missed a regression. Seven of 16 extra examples
+  lost their alarm at `468fabf` and an eighth fell in score. Tests failed first.
+  Commits `3235b10` and `4365e5d` restored all 16 scores from `cd0153f`.
+  Run `run_probe.py OUT.json cases_review` as a fifth group from now on.
+- **Item 2 (CR-68):** checkpoint at `f8ae3a6`. Thirteen more of the original
+  539 attack imitations alarmed (480 to 493). Six ordinary examples newly selected
+  in folder scans kept their scores. No new ordinary alarms. One existing alarm
+  rose from 35 to 95 in an ISO with two RunOnce entries. The expanded strings
+  name a local upgrader. Check the distinction between a startup entry and an
+  explicit command. No installers, scripts or Windows handlers were run.
+- **Next action:** finish item 2 verification, then continue with item 3.
+  The numbered list below records the original observations.
 
 ### The work, in this order
 
