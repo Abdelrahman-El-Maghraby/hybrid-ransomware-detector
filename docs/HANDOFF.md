@@ -40,7 +40,10 @@
   tests with 60 skipped and four deselected. See section 41 for limitations.
 - **CR-73:** compressed streams and ZIP packages. The added XZ, bzip2,
   compressed tar, JAR, MSIX and AppX coverage passed the 395-test focused
-  run with one skip. Check the full comparison and safe suite before pushing.
+  run with one skip. At `bff6c3c`, 6,318 safe tests passed, 60 skipped,
+  four deselected. The ordinary lists and review were unchanged. The original
+  groups gained six alarms (514 of 539). The three ordinary imitations still
+  alarmed. Java bytecode itself is not analysed.
 - **Next action:** continue item 4 with CAB, ARJ, ACE, disk images and UDF.
   Never mount a disk or resolve a parent image. Report unread or unsupported
   contents explicitly. Then check document links and run a fresh measurement.

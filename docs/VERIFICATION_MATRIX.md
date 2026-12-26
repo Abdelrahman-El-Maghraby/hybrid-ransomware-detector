@@ -3843,3 +3843,20 @@ Windows ZIP packages and bundles use the same member pipeline. These tests
 did not execute bytecode or install an application. See the [XZ reader
 interface](https://docs.python.org/3/library/lzma.html#lzma.LZMADecompressor)
 and [JAR specification](https://docs.oracle.com/en/java/javase/21/docs/specs/jar/jar.html).
+
+The run on `bff6c3c` matched the CR-72 snapshot across all 7,681 ordinary
+and 284 extra paths and all 16 review cases. Every difference in the four
+original groups was reviewed. Both compressed tar lures went from 0 to 95,
+two single compressed executables from 0 to 35, the Java package from 0
+to 35 and the Windows package from 0 to 100. Java bytecode itself remains
+unsupported. Two ordinary ZIPs containing Java libraries changed from
+partial to complete with no score change. Totals were 514 of 539 and 3 of
+327 at Medium or above. No imitation lost an alarm.
+
+Verification on `bff6c3c` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 621. The five parts of `suite.py 5` passed
+(6,318 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
