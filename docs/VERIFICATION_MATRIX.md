@@ -3665,3 +3665,56 @@ The focused run passed 228 tests with `python -m pytest -q` on the six files
 `test_windows_actions`, `test_file_selection`, `test_archive_member_priority`,
 `test_archive_limits`, `test_scripts` and `test_gui_overview`. These are static
 checks. The field combinations neither establish intent nor confirm execution.
+
+Verification on `dc0933c` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 621. The five parts of `suite.py 5` passed
+(6,029 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
+
+The repeat at `1c3ca5e` changed just that ISO from 95 to 60 (35 for the program,
+25 for the startup request). The original 7,681 paths kept their 18 alarms.
+The four groups were unchanged from the checkpoint at 493 of 539 and 3 of 327.
+All 16 review cases retained the original scores.
+
+The original list contained no plain text files. A supplementary draw from
+installed software used a separate seed and at most 240 files per type, excluding
+the earlier list by path and digest. Of 284 files (240 text, 27 registry, 17 CSV),
+none alarmed at `468fabf`. At `1c3ca5e`, two registry files reached Medium (25).
+Both really register a local updater for a single logon. Treat these as two
+ordinary alarms. Each file contains just the startup key. Its location and
+command text cannot establish the trustworthiness of the eventual program.
+No exception by name or extension was added. These files are development data.
+
+#### CR-69 and CR-70. Web delivery, text notes and read status (2026-12-26)
+
+The initial web and note group failed 27 tests. A separate failure showed
+that requiring a literal POST would lose an existing password-send signal.
+The revised logic keeps that evidence for external and dynamic requests.
+It promotes an external POST of the named password form, with separate cases
+for another form and local requests. The ClickFix rule requires a copy action,
+download evidence and instructions for a run dialog, Terminal or file manager.
+An atob redirect reports only the destination origin. Literal Uint8Array bytes
+share the existing payload limits, deduplication and recursive scans. Automatic
+saving of decoded content under a risky name is a separate clue and does not
+invent a payload or establish execution.
+
+Text files join the default folder selection. A local window must contain a
+claim and a demand. The scanner reads up to 1 MiB and marks omissions. An
+existing ransom-note rule is not scored twice. Text is neither treated as
+script code nor forwarded by the new reader. The original byte-ratio test
+reported ordinary accented UTF-8 and BOM-marked UTF-16 text as unsupported,
+even for recognised notes and Windows actions. Six extra tests reproduced
+the status problem on ordinary text and descriptors. The fallback requires
+a strict decode, letters and printable characters, and preserves unsupported
+status on binary fragments. The focused web, rules, notes, signals, Windows
+actions, selection, scripts, integrity, partial encryption and recovery group
+passed 489 tests.
+
+In the supplementary set, 11 text files went from unsupported to complete
+with unchanged scores. Neither of the two registry alarms changed. The
+original probes gained 12 alarms (493 to 505). Six web cases rose, of which
+one password form already alarmed. Seven text notes rose from Clean to High.
+The three benign text probes entered folder scans without an alarm.

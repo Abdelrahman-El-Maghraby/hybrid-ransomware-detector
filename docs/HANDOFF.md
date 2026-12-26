@@ -2,7 +2,7 @@
 
 ## Start here (2026-12-26): the rest of the work
 
-- **Agent:** Codex active on item 2 after the independent item 1 review. Claude Code has stopped and edits nothing until the next handover.
+- **Agent:** Codex active on the item 3 comparison and item 4 tests. Claude Code has stopped and edits nothing until the next handover.
 - **Goal:** finish the improvement of the program: items 1 to 7 below, in this order. The owner asked on
   2026-12-26 for all of it to be finished: a short report after each item, then on to the next one. What is
   blocked is written down here with its reason, and the work goes on with the next point.
@@ -10,28 +10,24 @@
   workflow on GitHub by hand, real malware samples (never on this Mac).
 - **Allowed already:** correcting missed attacks, false alarms and wrong behaviour, also when a weight, a
   threshold or the inspection coverage has to change for it. Each is a numbered finding (next free number:
-  **CR-69**) with the results before and after. A price that a correction has is first worked on in code.
+  **CR-71**) with the results before and after. A price that a correction has is first worked on in code.
 - **Base:** #165 merged as requested at the unchanged `e46ae74` after 17 successful checks.
   Merge commit `3ed128c` has the same tree. The source branch remains. The historical task
   notes below describe earlier work and do not reopen the decision on #165.
-- **Branch:** `fix/detection-gaps` integrated `origin/main` (`3ed128c`) at `fee48e5`.
-  Draft #166 opened at verified remote `0f0f823`.
-  Its safe suite passed 6,015 tests with 60 skipped and 4 deselected. This file is the
-  brief for items 1 to 4. Separate branches and drafts for items 5 and 6.
-- **Reopened item 1:** CR-64 to CR-67, see [section 41](VERIFICATION_MATRIX.md).
-  The first four groups of probes missed a regression. Seven of 16 extra examples
-  lost their alarm at `468fabf` and an eighth fell in score. Tests failed first.
-  Commits `3235b10` and `4365e5d` restored all 16 scores from `cd0153f`.
-  Run `run_probe.py OUT.json cases_review` as a fifth group from now on.
-- **Item 2 (CR-68):** checkpoint at `f8ae3a6`. Thirteen more of the original
-  539 attack imitations alarmed (480 to 493). Six ordinary examples newly selected
-  in folder scans kept their scores. No new ordinary alarms. One existing alarm
-  rose from 35 to 95 in an ISO with two RunOnce entries. The expanded strings
-  name a local upgrader. At `1c3ca5e` a startup entry carries 25 points, a shell or remote command 60.
-  The focused group passed 228 tests. No installers, scripts or Windows handlers were run.
-- **Next action:** verify the last item 2 comparison and gates. Item 3 red tests
-  initially failed 27 cases across web delivery and text notes.
-  The numbered list below records the original observations.
+- **Branch:** `fix/detection-gaps` on `origin/main` at `3ed128c`. Draft #166. Last verified remote `dc0933c`.
+  See [section 41](VERIFICATION_MATRIX.md) for commands, deltas and limitations.
+  Keep this draft through item 4. Separate branches and drafts for items 5 and 6.
+- **Items 1 and 2:** CR-64 to CR-68. From 59 to 18 alarms on the original
+  7,681 paths, 480 to 493 of 539 inert attack imitations, four to three of 327
+  ordinary imitations. The independent 16-case review exposed seven lost alarms
+  and one lower score in the first attempt. All 16 original scores restored.
+  Keep `run_probe.py OUT.json cases_review` as a fifth group. Two additional
+  ordinary RunOnce imports alarmed in a separate 284-file check.
+- **Item 3:** CR-69 and CR-70. Web delivery and text-note evidence.
+  Commits `2848175` and `ae14eb7`. Text selection includes the saved default migration. No scripts, hyperlinks,
+  installers or handlers started. No real samples used.
+- **Next action:** finish item 3 comparisons and checks, then item 4 in the
+  order below. Keep both development lists out of the fresh measurement.
 
 ### The work, in this order
 
