@@ -2,7 +2,7 @@
 
 ## Start here (2026-12-26): the rest of the work
 
-- **Agent:** Codex active on the item 3 comparison and item 4 tests. Claude Code has stopped and edits nothing until the next handover.
+- **Agent:** Codex active on item 4 and the RunOnce follow-up. Claude Code has stopped and edits nothing until the next handover.
 - **Goal:** finish the improvement of the program: items 1 to 7 below, in this order. The owner asked on
   2026-12-26 for all of it to be finished: a short report after each item, then on to the next one. What is
   blocked is written down here with its reason, and the work goes on with the next point.
@@ -10,7 +10,7 @@
   workflow on GitHub by hand, real malware samples (never on this Mac).
 - **Allowed already:** correcting missed attacks, false alarms and wrong behaviour, also when a weight, a
   threshold or the inspection coverage has to change for it. Each is a numbered finding (next free number:
-  **CR-71**) with the results before and after. A price that a correction has is first worked on in code.
+  **CR-72**) with the results before and after. A price that a correction has is first worked on in code.
 - **Base:** #165 merged as requested at the unchanged `e46ae74` after 17 successful checks.
   Merge commit `3ed128c` has the same tree. The source branch remains. The historical task
   notes below describe earlier work and do not reopen the decision on #165.
@@ -26,8 +26,14 @@
 - **Item 3:** CR-69 and CR-70. Web delivery and text-note evidence.
   Commits `2848175` and `ae14eb7`. Text selection includes the saved default migration. No scripts, hyperlinks,
   installers or handlers started. No real samples used.
-- **Next action:** finish item 3 comparisons and checks, then item 4 in the
-  order below. Keep both development lists out of the fresh measurement.
+- **Item 4 started:** CR-71 covers destructive encryption commands. The first
+  probe group gained three alarms. Compare this checkpoint before changing
+  RunOnce. Item 3 retained all 18 ordinary alarms and 505 of 539 imitations.
+- **Next action:** CR-72, distinguish one local RunOnce from permanent entries,
+  commands, writable locations, remote targets and co-delivered programs.
+  Inspect the ISO listing first. Preserve the shared persistence score. Repeat
+  all five groups and both ordinary lists. Then resume item 4 with archives
+  (23 failing tests in the draft), links and the separate unused list.
 
 ### The work, in this order
 

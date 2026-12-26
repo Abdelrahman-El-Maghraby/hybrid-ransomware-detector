@@ -351,3 +351,4 @@ files). Runs, tables and limits: [verification matrix](VERIFICATION_MATRIX.md), 
 | CR-68 | gap (missed malicious) | Windows descriptors and spreadsheet formulas could request a launch or a remote resource without a signal, including in archives | checked on `fix/detection-gaps`, two ordinary RunOnce warnings remain |
 | CR-69 | gap (missed malicious) | browser byte arrays, clipboard lures, encoded redirects and external form posts lacked delivery context | corrected on `fix/detection-gaps` for static, literal evidence |
 | CR-70 | gap (missed malicious), wrong behaviour | plain-text recovery demands in five languages were missed, and some readable Unicode files were marked unsupported | corrected on `fix/detection-gaps`, no text execution or translation service |
+| CR-71 | gap (missed malicious) | protector removal with volume encryption and password archives that remove the originals could read as clean | command evidence on `fix/detection-gaps` |

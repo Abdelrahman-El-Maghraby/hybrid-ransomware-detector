@@ -3718,3 +3718,20 @@ with unchanged scores. Neither of the two registry alarms changed. The
 original probes gained 12 alarms (493 to 505). Six web cases rose, of which
 one password form already alarmed. Seven text notes rose from Clean to High.
 The three benign text probes entered folder scans without an alarm.
+
+The complete comparison at `ae14eb7` left all 7,681 ordinary scores unchanged.
+The 16 status-only changes were 15 Unicode JavaScript files and one archive
+containing text, now complete. All four original groups agreed with the
+focused results (505 of 539 and 3 of 327). The 16 review scores stayed the same.
+The four note files in that group are now selected in default folder scans.
+
+#### CR-71. Destructive use of ordinary encryption tools (2026-12-26)
+
+Six static combinations failed to alarm before the change. Twelve ordinary
+controls passed. The command table checks a password archive with source
+removal in one invocation, or nearby removal of volume protectors followed by
+encryption. Ordinary provisioning and protected backups alone did not trigger
+the category. The command, script and mapping group passed 59 tests. In the
+first probe group, two volume-encryption fragments and one archive fragment
+rose from 0 to 70, with no other score change. Full comparison pending.
+See [volume encryption](https://learn.microsoft.com/en-us/windows/win32/secprov/win32-encryptablevolume).

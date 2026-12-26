@@ -6,7 +6,7 @@
 # Change a weight here, run the test suite and the regression corpus, and bump
 # `version` - reports record which registry version scored a file.
 
-version: "2026.12.26-3"
+version: "2026.12.26-4"
 
 caps:            # each category's total is capped, then the total is clamped to max_raw
   technical: 100.0
@@ -108,6 +108,7 @@ weights:         # points when an indicator fires fully
   W_QR_SUSPICIOUS_URL: 35.0   # QR code leads to an IP / shortener / punycode / lure URL
   W_QR_URL: 8.0   # semantic: a QR code carries a web link (quishing pattern)
   W_SCRIPT_BEHAVIOUR:   # script attachments (JS / VBS / HTA / PS1 / BAT / shell), by category
+    destructive_encryption: 70.0   # removes recovery access or originals while encrypting
     recovery: 70.0
     dropper: 65.0        # downloads or unpacks something, or carries a program, and starts one
     shellcode: 65.0      # machine code in the data of the script
