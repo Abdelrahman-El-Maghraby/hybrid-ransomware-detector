@@ -68,9 +68,10 @@ BEFORE_ACTIONS = [*SAVED_BY_4_9, *(
 WITH_ACTIONS = [*BEFORE_ACTIONS, *(
     ".library-ms .settingcontent-ms .scf .iqy .csv .rdp .reg .sct .jnlp .appinstaller").split()]
 WITH_TEXT = [*WITH_ACTIONS, ".txt"]
+WITH_STREAMS = [*WITH_TEXT, *".xz .bz2 .txz .tbz .tbz2 .jar .msix .appx .msixbundle .appxbundle".split()]
 
 
-@pytest.mark.parametrize("saved", [SAVED_BY_4_7, SAVED_BY_4_9, BEFORE_ACTIONS, WITH_ACTIONS, WITH_TEXT])
+@pytest.mark.parametrize("saved", [SAVED_BY_4_7, SAVED_BY_4_9, BEFORE_ACTIONS, WITH_ACTIONS, WITH_TEXT, WITH_STREAMS])
 def test_a_list_that_was_never_a_choice_gets_the_types_added_since(saved):
     """The window saved the whole list, also when nothing was unticked: after an update it
     looked like a choice, and the new types never reached an existing user."""

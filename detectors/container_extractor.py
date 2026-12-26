@@ -42,7 +42,9 @@ FORMATS AND LIBRARIES (all optional, pure Python or prebuilt wheels)
 --------------------------------------------------------------------
   .zip            standard library; AES members need `pyzipper`
   .7z             `py7zr`
-  .iso / .img     `pycdlib` (ISO 9660 images, with Joliet / Rock Ridge names)
+  .iso / .img     pycdlib for ISO and UDF bridges, 7-Zip for UDF-only images
+  .cab .arj       local 7-Zip, single volume only
+  .ace            stored members and file headers, no compressed data
   .tar and aliases   standard library (plain, gzip, bzip2 or xz compressed)
   .gz .bz2 .xz    single-file streams, with a separate limit on the XZ dictionary
   .jar .msix .appx and bundles    ZIP reader, including nested packages
@@ -104,6 +106,7 @@ from typing import (
 from core.tools import trusted_which
 from engine import own_temp
 
+from .legacy_archives import ace_chunks, ace_files
 from .macos_packages import (
     FS_IMAGE_SUFFIXES,
     BudgetExceeded,
@@ -188,6 +191,7 @@ RTLO = "\u202e"   # right-to-left override (escaped: never put the raw character
 _HIDDEN = 0x2     # FILE_ATTRIBUTE_HIDDEN
 _STREAM_CHUNK = 64 * 1024
 _CONTAINER_SUFFIXES = frozenset({".zip", ".7z", ".rar", ".tar", ".gz", ".tgz", ".cab", ".docm",
+                                 ".arj", ".ace",
                                  ".xz", ".bz2", ".txz", ".tbz", ".tbz2", ".appxbundle", ".msixbundle",
                                  ".xlsm", ".pptm", ".doc", ".xls", ".eml", ".msg"})
 _SEVENZIP_MAGIC = b"7z\xbc\xaf\x27\x1c"
@@ -204,16 +208,18 @@ _TAR_HEADER_LIMIT = 8 * 1024 * 1024
 _TAR_COMPRESSORS = ((b"\x1f\x8b", "gzip"), (b"BZh", "bz2"), (b"\xfd7zXZ\x00", "lzma"))
 _STREAM_MAGIC = {".xz": b"\xfd7zXZ\x00", ".bz2": b"BZh", ".gz": _GZIP_MAGIC}
 _FORMAT_EXTENSIONS = {"zip": {".zip", ".jar", ".msix", ".appx", ".appxbundle", ".msixbundle"},
+                      "cab": {".cab"}, "arj": {".arj"}, "ace": {".ace"},
                       "7z": {".7z"}, "iso": {".iso", ".img"},
                       "rar": {".rar"}, "pkg": {".pkg", ".mpkg"}, "dmg": {".dmg"},
                       "tar": {".tar", ".tgz", ".txz", ".tbz", ".tbz2"},
                       "gz": {".gz"}, "xz": {".xz"}, "bz2": {".bz2"}}
 _MISSING_LIBRARY = {"7z": "py7zr", "iso": "pycdlib", "rar": "rarfile", "pkg": "defusedxml",
+                    "archive-tool": "7-Zip (to inspect this archive format)",
                     "rar-tool": "7-Zip, unrar or unar (a RAR decompressor)",
                     "rar-codec": "unrar or unar (this 7-Zip build has no RAR codec)",
                     "dmg-tool": "7-Zip (to open DMG disk images)"}
 # Programs, not Python packages: the advice is "install", not "pip install".
-_MISSING_TOOLS = {_MISSING_LIBRARY["rar-tool"], _MISSING_LIBRARY["rar-codec"],
+_MISSING_TOOLS = {_MISSING_LIBRARY["rar-tool"], _MISSING_LIBRARY["rar-codec"], _MISSING_LIBRARY["archive-tool"],
                   _MISSING_LIBRARY["dmg-tool"]}
 # Installers carry programs and scripts by design: listed, scanned, not scored as such.
 _INSTALLER_FORMATS = ("pkg", "dmg")
@@ -632,6 +638,12 @@ def detect_container(file_path: PathLike) -> Optional[str]:
     try:
         if ext in _FORMAT_EXTENSIONS["zip"]:
             return "zip" if zipfile.is_zipfile(path) else None
+        if ext in (".cab", ".arj", ".ace"):
+            with open(path, "rb") as fh:
+                head = fh.read(14)
+            if ext == ".ace":
+                return "ace" if head[7:] == b"**ACE**" else None
+            return ext[1:] if head.startswith(b"MSCF" if ext == ".cab" else b"\x60\xea") else None
         if ext in _FORMAT_EXTENSIONS["7z"]:
             with open(path, "rb") as fh:
                 return "7z" if fh.read(6) == _SEVENZIP_MAGIC else None
@@ -641,10 +653,15 @@ def detect_container(file_path: PathLike) -> Optional[str]:
             return "rar" if head.startswith(_RAR_MAGICS) else None
         if ext in _FORMAT_EXTENSIONS["iso"]:
             with open(path, "rb") as fh:
+                previous = b""
                 for off in _ISO_DESCRIPTOR_OFFSETS:
                     fh.seek(off)
-                    if fh.read(5) == b"CD001":
+                    marker = fh.read(5)
+                    if marker == b"CD001":
                         return "iso"
+                    if previous == b"BEA01" and marker in (b"NSR02", b"NSR03"):
+                        return "udf"
+                    previous = marker
         if ext in _FORMAT_EXTENSIONS["pkg"]:
             return "pkg" if is_xar(path) else None
         if ext in _FORMAT_EXTENSIONS["dmg"]:
@@ -751,11 +768,17 @@ class ContainerExtractor:
             return
         res.max_depth_reached = max(res.max_depth_reached, depth)
         fmt = detect_container(archive) or "zip"
+        if fmt in {"cab", "arj"}:
+            self._walk_legacy(fmt, archive, display, sandbox, depth, res)
+            return
+        if fmt == "udf":
+            self._typed_archive(fmt, archive, display, sandbox, depth, res)
+            return
         if fmt in _INSTALLER_FORMATS:
             res.installers.append(display)
         walk = {"7z": self._walk_7z, "rar": self._walk_rar, "iso": self._walk_iso, "tar": self._walk_tar,
                 "gz": self._walk_stream, "xz": self._walk_stream, "bz2": self._walk_stream,
-                "pkg": self._walk_pkg, "dmg": self._walk_dmg}.get(fmt, self._walk_zip)
+                "pkg": self._walk_pkg, "dmg": self._walk_dmg, "ace": self._walk_ace}.get(fmt, self._walk_zip)
         walk(archive, display, sandbox, depth, res)
 
     @staticmethod
@@ -959,6 +982,69 @@ class ContainerExtractor:
                  if not member.hidden and windows_name(path).endswith(".lnk")}
         res.hidden_programs = [member.name for member, path in paths if member.hidden and member.executable
                                and not shown.isdisjoint(_folders(path))]
+
+    def _walk_ace(self, archive: Path, display: str, sandbox: Path, depth: int,
+                  res: ContainerResult) -> None:
+        entries: List[_Entry] = []
+        size = archive.stat().st_size
+        with open(archive, "rb") as src:
+            try:
+                for item in ace_files(src, size):
+                    entries.append(_Entry(item.name, item.size, item.packed, item))
+            except ValueError as exc:
+                self._rest(display, str(exc), res)
+            for entry, member in self._chosen(entries, display, size, res):
+                target = self._target(entry.name, sandbox, res)
+                member.encrypted = entry.info.encrypted
+                try:
+                    if self._stream_into(target, ace_chunks(src, entry.info), res) == "ok":
+                        member.extracted, member.path = True, str(target)
+                except ValueError as exc:
+                    target.unlink(missing_ok=True)
+                    member.skipped_reason = str(exc)
+                self._finish(member, target, depth, res)
+
+    def _walk_legacy(self, kind: str, archive: Path, display: str, sandbox: Path,
+                     depth: int, res: ContainerResult) -> None:
+        with open(archive, "rb") as src:
+            header = src.read(36)
+        if len(header) < 36:
+            self._rest(display, "truncated archive header", res)
+            return
+        if (kind == "cab" and header[30] & 3) or (kind == "arj" and header[8] & 4):
+            self._rest(display, "multi-volume archive, related files are not opened", res)
+            return
+        self._typed_archive(kind, archive, display, sandbox, depth, res)
+
+    def _typed_archive(self, kind: str, archive: Path, display: str, sandbox: Path,
+                       depth: int, res: ContainerResult) -> None:
+        """Only the specified decoder may list or stream a file. Never extract to a supplied path."""
+        tool = sevenzip_tool()
+        if not tool:
+            self._missing("archive-tool", res)
+            return
+        work = sandbox / "reader"
+        work.mkdir(exist_ok=True)
+        try:
+            items = sevenzip_list(tool, archive, kind=kind, work_dir=work)
+        except (FormatError, ValueError, OSError, subprocess.SubprocessError):
+            self._rest(display, "archive could not be listed safely", res)
+            return
+        if not items:
+            self._rest(display, "archive contains no readable directory", res)
+            return
+        entries = [_Entry(i.path, i.size, link="" if i.is_link else None) for i in items if not i.is_dir]
+        for entry, member in self._chosen(entries, display, archive.stat().st_size, res):
+            target = self._target(entry.name, sandbox, res)
+            status = self._stream_image_member(tool, archive, entry.name, target, work, res, kind=kind)
+            if status == "too-large":
+                self._too_large(member.name, entry.size, res)
+                return
+            if status == "ok" and target.stat().st_size == entry.size:
+                member.extracted, member.path = True, str(target)
+            else:
+                member.skipped_reason = "archive member failed extraction or size verification"
+            self._finish(member, target, depth, res)
 
     # ---------- ZIP (stdlib; AES through pyzipper)
     def _walk_zip(self, archive: Path, display: str, sandbox: Path, depth: int,
@@ -1340,25 +1426,26 @@ class ContainerExtractor:
             # Prefer the names Windows/Linux show: Rock Ridge, then Joliet, then 8.3.
             key = ("rr_path" if iso.has_rock_ridge() else
                    "joliet_path" if iso.has_joliet() else "iso_path")
-            entries = []
-            for dirname, _dirs, files in iso.walk(**{key: "/"}):
-                for fn in files:
-                    p = dirname.rstrip("/") + "/" + fn
-                    rec = iso.get_record(**{key: p})
-                    name = re.sub(r";\d+$", "", p[1:]) if key == "iso_path" else p[1:]
-                    size = rec.get_data_length()
-                    entries.append(_Entry(name, size, size, p, self._iso_link(rec) if key == "rr_path" else None))
-                if dirname != "/" and self._iso_hides(iso, key, dirname):
-                    res.hide(display, [dirname[1:]])
+            entries: List[_Entry] = []
+            # UDF can expose different files or names on the very same disc.
+            # Preserve both views and apply the member budget to their union.
+            trees = [key, "udf_path"] if iso.has_udf() else [key]
+            for tree in trees:
+                try:
+                    self._iso_directory(iso, tree, entries, display, res)
+                except Exception as exc:
+                    logger.debug("Incomplete %s directory: %s", tree, exc)
+                    self._rest(display, f"could not finish listing {tree}", res)
             for entry, member in self._chosen(entries, display, archive.stat().st_size, res):
-                if self._iso_hides(iso, key, entry.info):
+                key, location = entry.info
+                if self._iso_hides(iso, key, location):
                     res.hide(display, [entry.name])
                 target = self._target(entry.name, sandbox, res)
                 budget = self.max_total_bytes - res.total_uncompressed
                 try:
                     with open(target, "wb") as fh:
                         sink = _BoundedWriter(fh, budget)
-                        iso.get_file_from_iso_fp(cast(BinaryIO, sink), **{key: entry.info})
+                        iso.get_file_from_iso_fp(cast(BinaryIO, sink), **{key: location})
                     res.total_uncompressed += sink.written
                     member.extracted, member.path = True, str(target)
                 except _BudgetExceeded:
@@ -1375,6 +1462,23 @@ class ContainerExtractor:
         finally:
             with contextlib.suppress(Exception):
                 iso.close()
+
+    def _iso_directory(self, iso: Any, key: str, entries: List[_Entry], display: str,
+                       res: ContainerResult) -> None:
+        for index, (dirname, _dirs, files) in enumerate(iso.walk(**{key: "/"})):
+            if index >= 10_000:
+                raise ValueError("disc directory limit")
+            for fn in files:
+                if len(entries) >= 10_000:
+                    raise ValueError("disc listing limit")
+                path = dirname.rstrip("/") + "/" + fn
+                rec = iso.get_record(**{key: path})
+                name = re.sub(r";\d+$", "", path[1:]) if key == "iso_path" else path[1:]
+                size = rec.get_data_length()
+                link = self._iso_link(rec) if key == "rr_path" else None
+                entries.append(_Entry(name, size, size, (key, path), link))
+            if dirname != "/" and self._iso_hides(iso, key, dirname):
+                res.hide(display, [dirname[1:]])
 
     # ---------- tar (stdlib tarfile; plain or compressed)
     def _walk_tar(self, archive: Path, display: str, sandbox: Path, depth: int,
@@ -1672,11 +1776,11 @@ class ContainerExtractor:
             self._finish(member, target, depth, res)
 
     def _stream_image_member(self, tool: str, image: Path, name: str, target: Path,
-                             work: Path, res: ContainerResult) -> str:
+                             work: Path, res: ContainerResult, *, kind: str = "") -> str:
         """'ok' | 'too-large' (past the byte budget while streaming) | 'failed'."""
         budget = self.max_total_bytes - res.total_uncompressed
         written = 0
-        member = SevenZipMember(tool, image, name, work)
+        member = SevenZipMember(tool, image, name, work, kind=kind)
         try:
             with open(target, "wb") as dst:
                 for chunk in member.chunks():

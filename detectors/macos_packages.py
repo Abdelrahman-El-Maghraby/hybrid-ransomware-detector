@@ -346,17 +346,40 @@ class ListedItem:
 
 
 def sevenzip_list(tool: str, archive: Path, timeout: int = 60,
-                  runner: Callable = subprocess.run) -> List[ListedItem]:
+                  runner: Callable = subprocess.run, *, kind: str = "",
+                  work_dir: Optional[Path] = None) -> List[ListedItem]:
     """`7z l -slt` parsed into items (raises FormatError if 7-Zip cannot open it)."""
-    proc = runner([tool, "l", "-slt", "-ba", "-y", "-p", str(archive)],
-                  capture_output=True, timeout=timeout)
-    if proc.returncode != 0:
-        raise FormatError("7-Zip could not open the image")
+    if kind:
+        if work_dir is None:
+            raise ValueError("listing requires a private working directory")
+        listing = SevenZipMember(tool, archive, None, work_dir, timeout, kind=kind)
+        limit = 4 * 1024 * 1024
+        try:
+            output = listing.out.read(limit + 1)
+        finally:
+            ok = listing.close()
+        if len(output) > limit:
+            raise FormatError("7-Zip listing exceeds the limit")
+        if not ok:
+            raise FormatError("7-Zip could not list this archive")
+    else:
+        proc = runner([tool, "l", "-slt", "-ba", "-y", "-p", str(archive)],
+                      capture_output=True, timeout=timeout)
+        if proc.returncode != 0:
+            raise FormatError("7-Zip could not open the image")
+        output = proc.stdout
+    return _listed_items(output, strict=bool(kind))
+
+
+def _listed_items(output: bytes, *, strict: bool) -> List[ListedItem]:
     items: List[ListedItem] = []
-    block: dict = {}
-    for raw in proc.stdout.decode("utf-8", "replace").splitlines() + [""]:
+    block: dict[str, str] = {}
+    for raw in output.decode("utf-8", "strict" if strict else "replace").splitlines() + [""]:
         line = raw.strip()
         if not line:
+            if strict and block and (not block.get("Path") or not block.get("Size", "").isdecimal()
+                                     or len(block["Size"]) > 20 or len(items) >= 10_000):
+                raise FormatError("Invalid or incomplete 7-Zip listing")
             if "Path" in block:
                 attrs = block.get("Attributes", "")
                 items.append(ListedItem(
@@ -365,7 +388,9 @@ def sevenzip_list(tool: str, archive: Path, timeout: int = 60,
                     bool(block.get("Symbolic Link")) or " -l" in attrs or attrs[:1] == "l"))
             block = {}
             continue
-        key, sep, value = line.partition(" = ")
+        key, sep, value = (raw if strict else line).partition(" = ")
+        if strict and (not sep or key in block):
+            raise FormatError("Ambiguous 7-Zip listing")
         if sep:
             block[key] = value
     return items
@@ -387,9 +412,16 @@ class SevenZipMember:
 
     CHUNK = 64 * 1024
 
-    def __init__(self, tool: str, archive: Path, name: str, work_dir: Path,
-                 timeout: float = 120, popen: Optional[Callable] = None):
-        self.proc = (popen or subprocess.Popen)([tool, "e", "-so", "-y", "-p", "-spd", "-bd", "--", str(archive), name],
+    def __init__(self, tool: str, archive: Path, name: Optional[str], work_dir: Path,
+                 timeout: float = 120, popen: Optional[Callable] = None, *, kind: str = ""):
+        self.strict = bool(kind)
+        args = [tool, "l", "-slt", "-ba"] if name is None else [tool, "e", "-so"]
+        if kind:
+            args.extend(["-t" + kind, "-sccUTF-8"])
+        args.extend(["-y", "-p", "-spd", "-bd", "--", str(archive.absolute())])
+        if name is not None:
+            args.append(name)
+        self.proc = (popen or subprocess.Popen)(args,
                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, cwd=str(work_dir))
         self.out: IO[bytes] = cast(IO[bytes], self.proc.stdout)    # stdout=PIPE
@@ -424,7 +456,7 @@ class SevenZipMember:
         except subprocess.TimeoutExpired:
             self._kill()
             code = self.proc.wait()
-        return code in (0, 1) and not self.timed_out
+        return (code == 0 or (code == 1 and not self.strict)) and not self.timed_out
 
 
 def sevenzip_read(tool: str, archive: Path, name: str, work_dir: Path, limit: int,

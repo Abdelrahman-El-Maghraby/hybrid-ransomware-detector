@@ -190,6 +190,7 @@ SUPPORTED_EXTENSIONS = [
     ".eml", ".msg", ".html", ".htm", ".shtml", ".xhtml", ".svg",
     ".zip", ".7z", ".rar", ".tar", ".tgz", ".gz", ".iso", ".img", ".pkg", ".mpkg", ".dmg",
     ".xz", ".bz2", ".txz", ".tbz", ".tbz2", ".jar", ".msix", ".appx", ".msixbundle", ".appxbundle",
+    ".cab", ".arj", ".ace",
     ".js", ".jse", ".vbs", ".vbe", ".wsf", ".wsh", ".hta", ".ps1", ".psm1", ".bat", ".cmd",
     ".sh", ".command",
     ".lnk", ".url", ".msc",
@@ -203,6 +204,7 @@ IMAGE_SCAN_EXTENSIONS = [".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"]
 DEFAULT_EXTENSIONS = [e for e in SUPPORTED_EXTENSIONS if e not in IMAGE_SCAN_EXTENSIONS]
 # What each version added to the default, the newest first: see current_extensions().
 _ADDED_LATER = (
+    ".cab .arj .ace",
     ".xz .bz2 .txz .tbz .tbz2 .jar .msix .appx .msixbundle .appxbundle",
     ".txt",
     ".library-ms .settingcontent-ms .scf .iqy .csv .rdp .reg .sct .jnlp .appinstaller",

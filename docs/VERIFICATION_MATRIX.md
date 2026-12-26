@@ -3860,3 +3860,29 @@ passed with 18 pre-existing win32 diagnostics in the separate Windows
 type check. The strict count was 621. The five parts of `suite.py 5` passed
 (6,318 passed, 60 skipped, 4 deselected). The exclusions in the handoff
 apply. No live malware, remote reputation service or manual workflow was used.
+
+#### CR-74. Legacy archives and UDF (2026-12-26)
+
+Before the changes, ten initial legacy checks failed, then seven more ACE,
+path and budget checks and two listing checks failed. The UDF group failed
+three cases with one control passing. Harmless fixtures include a bridge
+disc with different names in its two trees and a separate UDF-only image.
+No disc was mounted. The combined archive, image, package and selection
+group passed 434 tests, with three skipped and one duplicate-name warning.
+
+For CAB, ARJ and UDF-only images, the reader requests the specific decoder
+from the trusted local 7-Zip command. Listing is capped at 4 MiB and 10,000
+records. Member data goes to a pipe with a deadline and is checked against
+both the listed size and the archive budget. No member is executed and no
+volume names are followed. A missing decoder or unreadable listing leaves
+a partial result. ISO bridges use the original ISO tree and the UDF tree.
+A separate ACE reader validates header checksums and streams stored members
+with data checksums. The installed 7-Zip did not offer ACE. Another local
+reader recognised a synthetic ACE header but returned an empty directory.
+Compressed, split and encrypted ACE data therefore remain explicitly
+uninspected. The two stored-width fixtures are synthetic, without external
+interoperability validation. No software was installed.
+
+Format references include [MS-CAB](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-cab/),
+[ARJ headers](https://www.fileformat.info/format/arj/corion.htm) and
+[ACE header descriptions](https://binref.github.io/lib/thirdparty/acefile.html).

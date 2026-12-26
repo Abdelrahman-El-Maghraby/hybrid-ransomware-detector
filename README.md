@@ -959,6 +959,7 @@ hybrid-ransomware-detector/
 │   ├── prompt_guard.py          # hidden content + prompt-injection detection
 │   ├── relationship_scanner.py  # remote template / Follina / UNC / RTF links
 │   ├── container_extractor.py   # archives, package and disk-image members, limits and lures
+│   ├── legacy_archives.py       # bounded ACE listing and stored-file checks
 │   ├── archive_streams.py       # memory-limited XZ streams for single files and tar archives
 │   ├── software_package.py      # programs in an archive that came with the files of ordinary software
 │   ├── bundle_evidence.py       # check a Mach-O package against its embedded page and metadata hashes

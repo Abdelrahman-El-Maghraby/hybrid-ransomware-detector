@@ -10,11 +10,11 @@
   workflow on GitHub by hand, real malware samples (never on this Mac).
 - **Allowed already:** correcting missed attacks, false alarms and wrong behaviour, also when a weight, a
   threshold or the inspection coverage has to change for it. Each is a numbered finding (next free number:
-  **CR-74**) with the results before and after. A price that a correction has is first worked on in code.
+  **CR-75**) with the results before and after. A price that a correction has is first worked on in code.
 - **Base:** #165 merged as requested at the unchanged `e46ae74` after 17 successful checks.
   Merge commit `3ed128c` has the same tree. The source branch remains. The historical task
   notes below describe earlier work and do not reopen the decision on #165.
-- **Branch:** `fix/detection-gaps` on `origin/main` at `3ed128c`. Draft #166. Last verified remote `ed8ec43`.
+- **Branch:** `fix/detection-gaps` on `origin/main` at `3ed128c`. Draft #166. Last verified remote `8420ff4`.
   See [section 41](VERIFICATION_MATRIX.md) for commands, deltas and limitations.
   Keep this draft through item 4. Separate branches and drafts for items 5 and 6.
 - **Items 1 and 2:** CR-64 to CR-68. From 59 to 18 alarms on the original
@@ -44,9 +44,11 @@
   four deselected. The ordinary lists and review were unchanged. The original
   groups gained six alarms (514 of 539). The three ordinary imitations still
   alarmed. Java bytecode itself is not analysed.
-- **Next action:** continue item 4 with CAB, ARJ, ACE, disk images and UDF.
-  Never mount a disk or resolve a parent image. Report unread or unsupported
-  contents explicitly. Then check document links and run a fresh measurement.
+- **CR-74:** CAB, ARJ, ACE records and UDF. The focused checks passed 434
+  tests, three skipped. Missing readers, multi-volume and compressed ACE
+  contents remain explicit gaps. Repeat the measurements and safe suite.
+- **Next action:** virtual disks for item 4. Never mount a disk or resolve
+  a parent image. Then document links and a separate new measurement.
 
 ### The work, in this order
 
