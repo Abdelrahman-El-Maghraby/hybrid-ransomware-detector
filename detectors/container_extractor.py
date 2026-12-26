@@ -340,7 +340,6 @@ class ArchiveMember:
     path: Optional[str] = None      # sandbox path while the context is open
     nested: bool = False            # a container itself (its members are listed too)
     hidden: bool = False            # Windows does not show it, or the folder that it is in
-    gzip_parent: str = ""           # actual stream origin, never inferred from the display name
 
     def as_dict(self) -> Dict:
         return {"name": self.name, "size": self.size,
@@ -393,7 +392,7 @@ class ContainerResult:
         """Programs that came the way software comes (software_package.py): listed and scanned, and
         no finding by themselves."""
         ordinary = set(names)
-        self.packaged_programs.extend(name for name in self.executable_members if name in ordinary)
+        self.packaged_programs = [name for name in self.executable_members if name in ordinary]
         self.executable_members = [name for name in self.executable_members if name not in ordinary]
         self.detail = ContainerExtractor._summary(self)
 
@@ -1639,8 +1638,6 @@ class ContainerExtractor:
             if outcome == "ok":
                 member.size = target.stat().st_size
                 member.extracted, member.path = True, str(target)
-                if archive.suffix.lower() == ".gz":
-                    member.gzip_parent = display
             self._finish(member, target, depth, res)
 
     def _stream_chunks(self, raw: BinaryIO, src: Any, entry: _Entry, res: ContainerResult) -> Iterator[bytes]:

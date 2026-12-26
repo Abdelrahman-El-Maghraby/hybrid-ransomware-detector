@@ -4064,7 +4064,7 @@ alarm. `pytest -q tests/test_document_links.py` passed all 63 tests twice,
 with and without the external OCR tools. No production change. Both macOS
 jobs had zero steps and runner acquisition failure annotations.
 
-#### CR-77. Java entry points and precompressed web assets (2026-12-27)
+#### CR-77. Java entry points, disguised streams and review of nine alarms (2026-12-27)
 
 The initial regressions failed nine cases. Five manifest or class pairs
 lost to ordinary resources under byte or member limits. A duplicate
@@ -4084,17 +4084,36 @@ A class header does not prove that the program would run. The scanner
 does not interpret bytecode. A ZIP disguised as a compressed stream now
 requires both a ZIP header and the ZIP directory check.
 
-For web packages, require matching gzip copies of a linked page, style
-and script in one directory. Compare extracted bytes to EOF. Both script
-scans must be present and score zero, and the original must already have
-package evidence. A lazy script also needs a corresponding source map.
-A name collision, a lure, a hidden or encrypted member, a truncated
-extraction or a script beyond the scan budget cannot qualify. This only
-removes duplicate program presence. Member results and coverage limits
-remain visible. An author could deliberately package code as a complete
-site with matching copies and metadata. This structure cannot attest
-that the code is safe. Keep independent script and link findings.
+The additional Ubuntu 3.9, Ubuntu 3.13 and coverage job logs at
+`346f1f7` each showed the same seven PDF assertions. Coverage reached
+95.45% against the 93% gate. All tested PDF links reached Medium.
 
-The focused run across streams, software archives, hidden files, the
-pipeline, HTML, document links and the hostile regex shapes passed
-360 tests and skipped two.
+**One focused review of all nine new alarms.** Each row refers to a
+different archive in the frozen draw. None had internal JAR signature
+files or signature blocks. This observation establishes neither origin
+nor intent. Inspection was limited to package structure and static bytes.
+No payload, interpreter, Java class or document handler was started.
+
+| Draw index (zero-based) | Points | Evidence and decision |
+| ---: | ---: | --- |
+| 1666 | 35 | Six identical gzip copies of browser scripts, five source maps and a build descriptor. An author controls both copies and the metadata. Keep the alarm. |
+| 1782 | 45 | Shell script with seven non-comment lines among 980 classes. The shell actions still apply outside that package. Keep the alarm and the limit. |
+| 1813 | 35 | Three CommonJS modules, including process or file access. Import and export syntax cannot exclude executable top-level code. Keep the alarm. |
+| 1846 | 35 | Declared launcher, matching class header, main name and argument descriptor. A service registration cannot explain away startup. Keep the alarm. |
+| 1864 | 35 | Same launch evidence among 44 classes. The build descriptor gives no independent trust. Keep the alarm. |
+| 1867 | 65 | PowerShell with process startup among 1,211 classes. Keep the program, script behaviour and member cap findings. |
+| 1975 | 35 | Two Mach-O dynamic libraries, five ELF shared objects and one PE library. Library loading can execute code. Keep the alarm. |
+| 2040 | 35 | Matched Java launcher, three PE programs and three PE libraries. The descriptor cannot separate their uses. Keep the alarm. |
+| 2044 | 35 | Two native ELF files with entry addresses. Names without extensions and the surrounding classes provide no assurance. Keep the alarm. |
+
+An experiment at `af513bd` reduced the web case to zero after comparing
+the full bytes of both forms and requiring linked HTML, CSS, browser
+context and zero-point scans for both scripts. Five stronger regression
+tests failed, including the same layout with extra script code. The
+experiment was removed. There is no new trust rule or score reduction
+for web copies. A separate archive at index 1772 had a matching launcher
+hidden by general software packaging. Its previous 10 points covered
+only the member limit. The focused check now reports 45. This change
+adds evidence without asserting harmful intent. The focused rerun passed
+368 tests and skipped two. The earlier run including the hostile regex
+shapes passed 360 and skipped two before the stronger assertions.

@@ -299,11 +299,11 @@ def _web_copies(script=SCRIPT):
     return {**assets, **{k + ".gz": gzip.compress(v) for k, v in assets.items()}}
 
 
-def test_byte_identical_web_copies_are_listed_and_scanned(scan, tmp_path):
+def test_byte_identical_web_copies_remain_visible_and_scanned(scan, tmp_path):
     result = scan(tmp_path / "site.jar", zipped(_web_copies()))
     view = result["scan_results"]["archive"]
-    assert "archive_executable" not in points(result)
-    assert len(view["packaged_programs"]) == 2
+    assert points(result)["archive_executable"] == 35
+    assert len(view["packaged_programs"]) == len(view["executable_members"]) == 1
     assert len(view["member_results"]) == 6
 
 
@@ -332,16 +332,16 @@ def test_duplicated_scripts_keep_independent_behaviour(scan, tmp_path):
     assert any(k.startswith("archive_member:") and v >= 50 for k, v in points(result).items())
 
 
-@pytest.mark.parametrize("mapping,expected", [
-    (b'{"version":3,"file":"chunk.js","sources":["view.ts"],"mappings":"AAAA"}', False),
-    (b'{"version":3,"file":"other.js","sources":["view.ts"],"mappings":"AAAA"}', True),
-    (b'{"version":3,"file":"chunk.js","sources":[],"mappings":""}', True),
-    (b'invalid', True),
+@pytest.mark.parametrize("mapping", [
+    b'{"version":3,"file":"chunk.js","sources":["view.ts"],"mappings":"AAAA"}',
+    b'{"version":3,"file":"other.js","sources":["view.ts"],"mappings":"AAAA"}',
+    b'{"version":3,"file":"chunk.js","sources":[],"mappings":""}',
+    b'invalid',
 ])
-def test_lazy_web_copy_needs_its_own_matching_source_map(scan, tmp_path, mapping, expected):
+def test_web_source_map_is_not_a_trust_signal(scan, tmp_path, mapping):
     chunk = b"window.title = document.title;\n//# sourceMappingURL=chunk.js.map\n"
     files = {**_web_copies(), "chunk.js": chunk, "chunk.js.gz": gzip.compress(chunk), "chunk.js.map": mapping}
-    assert ("archive_executable" in points(scan(tmp_path / "chunks.jar", zipped(files)))) == expected
+    assert points(scan(tmp_path / "chunks.jar", zipped(files)))["archive_executable"] == 35
 
 
 def test_web_copy_still_counts_when_the_scan_budget_was_exhausted(tmp_path):
@@ -367,7 +367,7 @@ def test_a_page_comment_cannot_register_a_compressed_copy(scan, tmp_path):
 def test_script_references_and_differences_across_chunks(scan, tmp_path, padding):
     script = b" " * padding + SCRIPT
     result = scan(tmp_path / "large.jar", zipped(_web_copies(script)))
-    assert "archive_executable" not in points(result)
+    assert points(result)["archive_executable"] == 35
     changed = {**_web_copies(script), "app.js.gz": gzip.compress(script[:-1] + b";")}
     assert points(scan(tmp_path / "changed.jar", zipped(changed)))["archive_executable"] == 35
 
@@ -381,3 +381,21 @@ def test_web_copies_with_behaviour_retain_the_program_finding(scan, tmp_path):
 @pytest.mark.parametrize("content", [b"// document.title\nvar a = 1;", b"var text = 'window.name';"])
 def test_text_mention_only_does_not_explain_a_compressed_script(scan, tmp_path, content):
     assert points(scan(tmp_path / "mentions.jar", zipped(_web_copies(content))))["archive_executable"] == 35
+
+
+@pytest.mark.parametrize("resource", [
+    {"assets/task.sh": b"#!/bin/sh\necho 'inventory'\n"},
+    {"assets/setup.ps1": b"Write-Output 'inventory'\n"},
+    {"js/main.js": b"const m = require('path'); module.exports = m.basename;\n"},
+    {"lib/other.so": b"\x7fELF" + bytes(40)},
+    {"bin/entry": b"\x7fELF" + bytes(40)},
+    {"lib/runtime.dylib": b"\xcf\xfa\xed\xfe" + bytes(40)},
+    {"lib/native.dll": b"MZ" + bytes(64)},
+    {"bin/program.exe": b"MZ" + bytes(64)},
+    _web_copies(b"window.name = 'ordinary';\nvar unrelated = 1;"),
+], ids=["shell", "powershell", "module", "shared-object", "elf", "dylib", "dll", "program", "paired-web"])
+def test_packaging_metadata_cannot_attest_to_program_safety(scan, tmp_path, resource):
+    contents = {"META-INF/MANIFEST.MF": b"Manifest-Version: 1.0\r\n\r\n",
+                "META-INF/maven/pom.xml": XML, "org/Example.class": b"\xca\xfe\xba\xbe" + bytes(36)}
+    result = scan(tmp_path / "lib.jar", zipped({**contents, **resource}))
+    assert points(result)["archive_executable"] == 35

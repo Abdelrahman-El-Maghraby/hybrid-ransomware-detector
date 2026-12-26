@@ -962,7 +962,6 @@ hybrid-ransomware-detector/
 │   ├── legacy_archives.py       # bounded ACE listing and stored-file checks
 │   ├── virtual_disks.py         # read standalone VHD and VHDX sectors without attaching a disk
 │   ├── archive_streams.py       # memory-limited XZ streams for single files and tar archives
-│   ├── web_assets.py           # match scanned gzip copies to packaged web assets
 │   ├── software_package.py      # programs in an archive that came with the files of ordinary software
 │   ├── bundle_evidence.py       # check a Mach-O package against its embedded page and metadata hashes
 │   ├── mail_analyzer.py         # MailGuard: auth, spoofing, links, attachments, archive passwords

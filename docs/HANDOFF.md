@@ -77,14 +77,16 @@
   page from the no-OCR case. No production change. Two macOS jobs were
   cancelled before their first step due to runner capacity. Read the
   remaining job logs, then check the new head after the next push.
-- **CR-77:** prioritise Java entry points under extraction limits, check
-  ZIP content with a stream suffix and require matching scanned web
-  copies. Focused run 360 passed, two skipped. The first draw is now
-  development data. An actual launch class now contributes even when
-  software metadata is present.
-- **Next action:** compare the retained lists and first draw, run the
-  five safe parts and measure another independent set after freezing
-  the code. Inspect every change and any CI failure before item 5.
+- **CR-77:** prioritise declared Java launchers and check ZIP content
+  with a stream suffix. Reviewed all nine new JAR alarms in section 41.
+  Keep all nine. A byte-identical web copy discount failed five stronger
+  tests and was removed. Another matching launch class previously hidden
+  by packaging evidence rose from 10 to 45. Focused tests 368 passed,
+  two skipped. The independent 5-to-10 result stays frozen.
+- **Next action:** measure the first draw again as development data,
+  compare all retained lists and the five probe groups, finish the safe
+  suite, verify the new GitHub head, then item 5 on a separate branch.
+  Another independent selection is fixed. Do not tune to its results.
 
 ### The work, in this order
 

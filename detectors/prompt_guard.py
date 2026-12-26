@@ -224,20 +224,16 @@ def _read_attributes(markup: str, pos: int) -> Optional[Tuple[Attrs, int, bool]]
         attrs.append((name.group().lower(), value))         # type: ignore[union-attr]
 
 
-class HtmlReader:
-    """Bounded linear tag reader shared by hidden-text and archive analysis."""
+class _HiddenHtml:
+    """Text inside elements an inline style or the `hidden` attribute conceals,
+    one piece per outermost hidden element. Linear on any input and the same on
+    every Python version."""
 
-    def handle_starttag(self, tag: str, attrs: Attrs) -> None:
-        pass
-
-    def handle_emptytag(self, tag: str, attrs: Attrs) -> None:
-        pass
-
-    def handle_endtag(self, tag: str) -> None:
-        pass
-
-    def handle_data(self, data: str) -> None:
-        pass
+    def __init__(self) -> None:
+        self.stack: List[Tuple[str, str]] = []     # (tag, reason of the hidden ancestor)
+        self.open: Dict[str, int] = {}             # tag -> count in the stack
+        self.pieces: List[Tuple[str, List[str]]] = []
+        self.skip = 0
 
     def feed(self, markup: str) -> None:
         pos, n = 0, len(markup)
@@ -272,9 +268,7 @@ class HtmlReader:
             tag = tag_open.group(2).lower()
             if tag_open.group(1):
                 self.handle_endtag(tag)
-            elif self_closing:
-                self.handle_emptytag(tag, attrs)
-            else:
+            elif not self_closing:                 # <x/> holds no text
                 self.handle_starttag(tag, attrs)
                 raw_end = _RAW_TEXT_END.get(tag)
                 if raw_end is not None:            # script and style text is not markup
@@ -282,18 +276,6 @@ class HtmlReader:
                     if found is None:
                         return
                     pos = found.start()
-
-
-class _HiddenHtml(HtmlReader):
-    """Text inside elements an inline style or the `hidden` attribute conceals,
-    one piece per outermost hidden element. Linear on any input and the same on
-    every Python version."""
-
-    def __init__(self) -> None:
-        self.stack: List[Tuple[str, str]] = []     # (tag, reason of the hidden ancestor)
-        self.open: Dict[str, int] = {}             # tag -> count in the stack
-        self.pieces: List[Tuple[str, List[str]]] = []
-        self.skip = 0
 
     def handle_starttag(self, tag: str, attrs: Attrs) -> None:
         if tag in _HTML_SKIP:
