@@ -26,6 +26,9 @@ def receiver(monkeypatch):
     class Ok:
         status_code = 200
 
+        def close(self):
+            pass
+
     def post(url, data=None, **k):
         got.append(json.loads(data))
         return Ok()

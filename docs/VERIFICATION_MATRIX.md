@@ -4488,3 +4488,31 @@ checks for that revision and `194419d` were each 16 of 16 successful
 on reinspection. No manual workflow or rerun was started here.
 A later focused alert run again logged a spare start warning at exit.
 That message alone does not establish a missed stop or its cause.
+
+### CR-83. Alert delivery and durable queue writes (RV-S5, RV-S6)
+
+Eleven initial failures covered redirects, response reads, missing
+channel receipts and the absence of file sync. The first HTTP stub
+lacked its request reference. After correcting the stub, all five
+redirect statuses reproduced false success. A local in-memory adapter
+exercises real Requests dispatch, without a network call.
+
+Only 2xx from the original receiver counts as delivery. A response
+hook rejects redirects before Requests can read a body to prepare
+its next request. [Streamed responses](https://requests.readthedocs.io/en/latest/user/advanced/#body-content-workflow)
+are closed without reading the body, including error replies.
+A disabled or permanently rejected channel earns no delivery
+receipt. An explicit later enqueue can reach a re-enabled channel
+without duplicating one that succeeded.
+
+Pending files are flushed and synced before replacement. A failed file
+sync kept the prior complete record. Directory sync is best effort on
+POSIX, including for receipt markers. There was no power interruption
+test or guarantee of persistence across all filesystems. The focused
+alert, outbox, output and API checks passed 153 tests.
+
+Three additional cases tested recovery of mixed receipts after
+clearing all in-memory delivery state. All three failed on the old
+implementation at `803d52a`. With the fix, each receiver got exactly
+one test message across both attempts. The four focused modules
+passed 151 tests, with the end-of-run warning noted in CR-82.

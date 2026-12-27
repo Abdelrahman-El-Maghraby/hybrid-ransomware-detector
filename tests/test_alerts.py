@@ -161,11 +161,12 @@ def test_deliver_sends_signed_webhooks_through_the_outbox(tmp_path, monkeypatch)
     from core.outputs import deliver
     posts, up = [], [False]
 
-    def post(url, data=None, headers=None, timeout=None):
+    def post(url, data=None, headers=None, timeout=None, **options):
+        assert options["stream"] and not options["allow_redirects"]
         if not up[0]:
             raise ConnectionError("refused")
         posts.append((url, data, headers))
-        return SimpleNamespace(status_code=204)
+        return SimpleNamespace(status_code=204, close=lambda: None)
     monkeypatch.setattr("requests.post", post)
     cfg = _config(tmp_path, webhook_url="https://siem.example/hook", webhook_secret="s3cret",
                   webhook_min_verdict="High", outbox_dir=str(tmp_path / "outbox"),
@@ -960,9 +961,10 @@ def test_retries_carry_stable_delivery_ids(monkeypatch):
     seen = []
 
     class Session:
-        def post(self, url, data, headers, timeout):
+        def post(self, url, data, headers, timeout, **options):
+            assert options["stream"] and not options["allow_redirects"]
             seen.append(headers)
-            return SimpleNamespace(status_code=200)
+            return SimpleNamespace(status_code=200, close=lambda: None)
     for _ in range(2):
         outputs.post_alert({"alert_id": fields["alert_id"], "verdict": "High"},
                            "https://hooks.example.invalid/x", "s", session=Session())

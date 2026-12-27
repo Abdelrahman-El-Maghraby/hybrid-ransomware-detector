@@ -81,6 +81,15 @@ class WebhookError(RuntimeError):
         self.status = status
 
 
+def _reject_redirect(response: requests.Response, **kwargs: Any) -> None:
+    # Even with redirects disabled, Requests may consume a redirect body
+    # while preparing Response.next. Reject it before that work begins.
+    if 300 <= response.status_code < 400:
+        response.close()
+        raise WebhookError(f"webhook answered HTTP {response.status_code}",
+                           status=response.status_code)
+
+
 def post_alert(payload: Dict[str, Any], url: str, secret: str = "",
                session: Optional[requests.Session] = None,
                timeout: float = 10) -> None:
@@ -95,10 +104,16 @@ def post_alert(payload: Dict[str, Any], url: str, secret: str = "",
     if secret:
         headers["X-Aegis-Signature"] = sign(body, secret)
     try:
-        resp = http.post(url, data=body, headers=headers, timeout=timeout)
+        resp = http.post(url, data=body, headers=headers, timeout=timeout, stream=True,
+                         allow_redirects=False, hooks={"response": _reject_redirect})
+        try:
+            status = resp.status_code
+        finally:
+            resp.close()
+    except WebhookError:
+        raise
     except Exception as e:
         raise RuntimeError(_failure(e, url)) from None
-    status = getattr(resp, "status_code", 0)
     if not 200 <= status < 300:
         raise WebhookError(f"webhook answered HTTP {status}", status=status)
 

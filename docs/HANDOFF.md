@@ -66,10 +66,12 @@
 - **CR-82 follow-up verified** at `803d52a`. Static checks and the safe suite
   passed as detailed in section 42. Windows type diagnostics are
   tracked separately. Both ordinary lists and all five groups matched.
-- **Next action:** verify delivery and queue changes. Canary and extra helper lifetime work remain local with focused checks only.
+- **CR-83 in progress** after the verified push `cc5f2b2`. 151 focused tests passed, with an exit warning recorded in section 42.
+  Full comparison, safe suite and GitHub checks pending.
+- **Next action:** verify and push CR-83. Registry and helper lifetime work remains local with focused checks only.
   Complete the return to #166 before
   starting item 6. Item 6 has its own branch and draft. Item 7 is
-  preparation only. The next free finding is **CR-83**.
+  preparation only. The next free finding is **CR-84**.
 
 ### Remaining work and checks
 

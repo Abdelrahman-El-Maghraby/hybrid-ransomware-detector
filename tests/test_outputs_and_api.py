@@ -54,9 +54,10 @@ class Recorder:
     def __init__(self, status=200):
         self.calls, self.status = [], status
 
-    def post(self, url, data=None, headers=None, timeout=None):
+    def post(self, url, data=None, headers=None, timeout=None, **options):
+        assert options["stream"] and not options["allow_redirects"]
         self.calls.append((url, data, headers))
-        return type("R", (), {"status_code": self.status})()
+        return type("R", (), {"status_code": self.status, "close": lambda self: None})()
 
 
 def test_webhook_sends_signed_alerts_above_the_threshold(corpus_results):

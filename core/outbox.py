@@ -368,13 +368,31 @@ class Outbox:
             except OSError:
                 pass
 
+    @staticmethod
+    def _sync_folder(folder: Path) -> None:
+        """Persist the rename where the filesystem supports directory sync."""
+        if os.name != "posix":
+            return
+        try:
+            fd = os.open(folder, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        except OSError as exc:
+            logger.warning("Alert outbox directory sync failed (%s). Durability is uncertain.",
+                           type(exc).__name__)
+
     def _write(self, path: Path, entry: Dict[str, Any]) -> None:
         fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".alert.", suffix=".tmp")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 json.dump(entry, fh, ensure_ascii=False, indent=1)
+                fh.flush()
+                os.fsync(fh.fileno())
             os.chmod(tmp, 0o600)
             os.replace(tmp, path)
+            self._sync_folder(path.parent)
         except BaseException:
             Path(tmp).unlink(missing_ok=True)
             raise
@@ -535,7 +553,13 @@ class Outbox:
         if entry["channels"]:
             self._write(path, entry)
         else:
-            (self.sent / entry["id"]).touch()
+            # A disabled or rejected channel is removed from the retry queue
+            # without earning a receipt. Keep per-channel deduplication if an
+            # operator later submits the alert with that channel enabled.
+            addressed = [c for c in CHANNELS if c in entry]
+            if addressed and all(self._delivered(entry["id"], c) for c in addressed):
+                (self.sent / entry["id"]).touch()
+                self._sync_folder(self.sent)
             path.unlink(missing_ok=True)
 
     def _delivered(self, alert_id: str, channel: str) -> bool:
@@ -549,6 +573,7 @@ class Outbox:
         _DELIVERED.setdefault(str(self.root), {})[(alert_id, channel)] = self._clock()
         try:
             (self.sent / f"{alert_id}.{channel}").touch()
+            self._sync_folder(self.sent)
         except OSError as e:
             logger.warning("Alert %s: %s delivery could not be recorded (%s); another "
                            "process may send it again.", alert_id, channel, type(e).__name__,
