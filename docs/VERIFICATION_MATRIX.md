@@ -4443,3 +4443,27 @@ On the earlier push `2af1689`, the GitHub macOS 3.9 job
 was cancelled with zero steps. The job log was unavailable. The
 annotations report that no hosted runner took the job after multiple
 attempts and note macOS capacity constraints. This is an unrun check.
+
+### CR-82 follow-up. Closing the API with a replacement worker in flight
+
+Two earlier focused runs (171 and 153 passes) ended with a spare
+worker retry warning after the test summary. There was no diagnostic
+for the failed start. Inspection found that the isolated endpoint
+test left its service open. Separately, shutdown could drain an empty
+queue between a refill thread's last check and insertion. Both new
+checks failed. A simulated queue retained one worker after shutdown.
+
+The endpoint test now completes the application lifespan and checks
+closure. The service uses the same short lock for closing admission
+and for publishing a ready spare. A worker becoming ready after
+closure is stopped outside the lock. The simulated race now leaves
+zero queued workers and stops the one simulated worker once. The
+focused run passed 173 with three deselected. It did not emit the
+warning. The earlier failed start's exact cause was not established.
+
+A separate simulated refusal on the first of two spare shutdown
+requests left the second unvisited. The failing request is now logged
+by exception type. Shutdown attempts each remaining queued worker
+without relying on a liveness query or sharing process information.
+This cannot guarantee that the worker whose request failed stopped.
+The expanded run passed 174 with three deselected.

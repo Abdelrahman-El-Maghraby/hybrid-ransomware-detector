@@ -60,7 +60,13 @@
   passed as detailed in section 42. Windows type diagnostics are
   tracked separately. Both ordinary lists and all five groups matched.
   Check the new push on GitHub separately.
-- **Next action:** verify the CR-82 shutdown follow-up. A late spare and an interrupted drain have focused checks only. Alert, registry and helper changes remain local.
+- **CR-82 follow-up in progress** after the verified push `194419d`.
+  Observed a warning after a test summary and reproduced an open test
+  service, a late idle worker insertion and an interrupted shutdown.
+  The focused run passed 174 with three deselected. The earlier
+  failed start remains unexplained. Full checks pending.
+- **Next action:** verify and push the shutdown fix. Alert, registry
+  and PID lifetime work remains local with focused checks only.
   Complete the return to #166 before
   starting item 6. Item 6 has its own branch and draft. Item 7 is
   preparation only. The next free finding is **CR-83**.

@@ -171,10 +171,12 @@ class _ScanService:
                     METRICS.worker_start(False, reason=f"{type(e).__name__}: {e}")
                     w = None
                 if w is not None and wait_ready(w, self.SPARE_READY_SECONDS):
-                    if self._closed.is_set():
-                        w.kill()
-                    else:
-                        self._spares.put(w)
+                    # No queue insertion may slip past the final drain.
+                    with self._lock:
+                        if not self._closed.is_set():
+                            self._spares.put(w)
+                            return
+                    self._stop_spare(w)
                     return
                 logger.warning("Could not start a spare scan worker; retrying in %.0fs.", pause)
                 self._closed.wait(pause)
@@ -196,11 +198,23 @@ class _ScanService:
     def spare_count(self) -> int:
         return self._spares.qsize()
 
+    @staticmethod
+    def _stop_spare(spare: Any) -> None:
+        try:
+            spare.kill()
+        except Exception as exc:
+            logger.error("Could not stop a spare scan worker (%s).", type(exc).__name__)
+
     def close(self) -> None:
         """Stop the idle spares (their temp folders go with them)."""
-        self._closed.set()
-        while (spare := self._take_spare()) is not None:
-            spare.kill()
+        with self._lock:
+            self._closed.set()
+        while True:
+            try:
+                spare = self._spares.get_nowait()
+            except queue.Empty:
+                return
+            self._stop_spare(spare)
 
     def scan(self, path: str, display: str) -> Dict:
         """One upload; raises IsolationUnavailable when no isolated worker could

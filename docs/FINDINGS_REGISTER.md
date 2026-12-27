@@ -365,4 +365,4 @@ files). Runs, tables and limits: [verification matrix](VERIFICATION_MATRIX.md), 
 | CR-79 | missed warning | encrypted-looking changes silently aged out when no process could be identified | alert-only fallback for the main file watcher on `fix/runtime-safety`, no process or session response |
 | CR-80 | wrong containment | a decoy response could stop neighbouring writers, readers and unrelated children | verify one writable holder per changed file with a process handle or audit token on `fix/runtime-safety` |
 | CR-81 | missed warning | memory inspection failures were visible only at debug level | bounded warnings and aggregate counts on `fix/runtime-safety` |
-| CR-82 | wrong behaviour (SU-2, SU-4) | partial uploads could remain open or dispatch and JSON recursion could escape | close temporary files, require a complete form and report invalid JSON on `fix/runtime-safety` |
+| CR-82 | wrong behaviour (SU-2, SU-4 and CR-21 follow-up) | incomplete uploads, JSON recursion and a worker published after shutdown | close temporary files, require a complete form, report invalid JSON and serialize spare admission with shutdown on `fix/runtime-safety` |

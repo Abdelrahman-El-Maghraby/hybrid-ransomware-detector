@@ -346,3 +346,70 @@ def test_shared_proxy_address_shares_the_bucket_until_source_ip_is_preserved():
     guard.failure(for_peer(first))
     assert guard.locked_for(for_peer(first)) > 0
     assert guard.locked_for(for_peer(second)) == 0
+
+
+def test_spare_publication_cannot_outlive_service_shutdown(tmp_path, monkeypatch):
+    """Hold the last queue insertion open while another thread closes."""
+    import queue
+    import threading
+    from types import SimpleNamespace
+
+    pytest.importorskip("fastapi")
+    import engine.workers as workers
+    from api.server import _ScanService
+
+    service = _ScanService(_config(tmp_path), isolate=True, spares=0)
+    publishing, release, published, closed = (threading.Event() for _ in range(4))
+    stopped = []
+
+    class Queue(queue.SimpleQueue):
+        def put(self, worker):
+            publishing.set()
+            release.wait(5)
+            super().put(worker)
+            published.set()
+
+    worker = SimpleNamespace(proc=SimpleNamespace(is_alive=lambda: True),
+                             kill=lambda: stopped.append(True))
+    monkeypatch.setattr(workers, "start_worker", lambda *_: worker)
+    monkeypatch.setattr(workers, "wait_ready", lambda *_: True)
+    service._spares = Queue()
+
+    def shutdown():
+        service.close()
+        closed.set()
+
+    service._refill()
+    closer = threading.Thread(target=shutdown)
+    try:
+        assert publishing.wait(5)
+        closer.start()
+        closed.wait(0.5)
+    finally:
+        release.set()
+        if closer.ident is not None:
+            closer.join(5)
+    assert published.wait(5) and closed.is_set()
+    assert service.spare_count() == 0 and stopped == [True]
+
+
+def test_one_spare_stop_failure_does_not_abandon_other_workers(tmp_path, caplog):
+    import logging
+    from types import SimpleNamespace
+
+    pytest.importorskip("fastapi")
+    from api.server import _ScanService
+    service = _ScanService(_config(tmp_path), isolate=True, spares=0)
+    called = []
+
+    def failed():
+        called.append("first")
+        raise OSError("private diagnostic")
+
+    proc = SimpleNamespace(is_alive=lambda: True)
+    service._spares.put(SimpleNamespace(proc=proc, kill=failed))
+    service._spares.put(SimpleNamespace(proc=proc, kill=lambda: called.append("second")))
+    with caplog.at_level(logging.WARNING):
+        service.close()
+    assert called == ["first", "second"] and service.spare_count() == 0
+    assert "spare" in caplog.text.lower() and "private diagnostic" not in caplog.text
