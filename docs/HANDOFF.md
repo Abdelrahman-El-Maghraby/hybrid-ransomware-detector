@@ -73,9 +73,12 @@
 - **CR-83 verified after correcting the fixture** at `7764dcb`. Static checks and the safe suite
   passed as detailed in section 42. Windows type diagnostics are
   tracked separately. Both ordinary lists and all five groups matched.
-- **CR-84 in progress** after the verified push `697c528`. 61 focused checks passed. The 41 DMG and package tests passed. S-04 and high-memory trials remain limited as recorded in section 42.
-  Full comparison, safe suite and GitHub checks pending.
-- **Next action:** verify and push CR-84. Extra lifetime, writer and spare readiness changes remain local with focused checks.
+- **CR-84** after the verified push `697c528`. 61 focused checks passed. The 41 DMG and package tests passed. S-04 and high-memory trials remain limited as recorded in section 42.
+- **CR-84 verified** at `ca0e218`. Static checks and the safe suite
+  passed as detailed in section 42. Windows type diagnostics are
+  tracked separately. Both ordinary lists and all five groups matched.
+  Check the new push on GitHub separately.
+- **Next action:** verify helper lifetimes across polls and writer confirmation. Spare readiness changes remain local with focused checks only.
   Complete the return to #166 before
   starting item 6. Item 6 has its own branch and draft. Item 7 is
   preparation only. The next free finding is **CR-85**.
