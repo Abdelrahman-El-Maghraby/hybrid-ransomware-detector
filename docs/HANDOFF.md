@@ -9,7 +9,16 @@
 - **Technical brief:** this file and [section 42](VERIFICATION_MATRIX.md).
   Items 1 through 4 are complete in #166. Section 41 preserves the first
   installed-file draw (5 to 10 alarms), its development repeat (12) and
-  the separate second draw (3 to 10). Do not tune to the second draw.
+  the separate second draw (3 to 10). Both sets are now
+  development data. After this security branch is complete and its
+  draft is open, return to #166 before item 6. Inventory all 22 alarms
+  by type, score, individual contributions and cause. Add inert Java
+  probes before changing any scores. Inspect class files statically and
+  keep alarms on uncertainty, limits, obfuscation or hidden calls. No
+  exemptions by identity or by adding ordinary-looking traits. No loss
+  of an imitation's alarm or band. Freeze the code before a third,
+  content-disjoint draw of already installed ordinary files. Do not tune
+  to that result. Preserve both historical comparisons.
   The retained baselines are 18 alarms across 7,681 paths, zero across
   284 additional paths, 515 of 539 attack imitations, 3 of 327 ordinary
   imitations and all 16 review cases. The source branch of #165 remains.
@@ -24,10 +33,12 @@
   identity checks and error isolation. See section 42 for the initial
   failures. Focused run 98 passed, eight skipped, one deselected.
   The verification baseline is `fb8a0ce`.
-- **Next action:** finish CR-78 verification, push and create the draft.
-  Then handle unassigned writes, decoy response, memory scan failures
-  and the open register items in order. Do not begin item 6 until this
-  branch is pushed. Item 6 has its own branch and draft. Item 7 is
+- **CR-78 verified** at `f6866fe`. Static checks and the safe suite
+  passed as detailed in section 42. Windows type diagnostics are
+  tracked separately. Both ordinary lists and all five groups matched.
+- **Next action:** Push the verified checkpoint, open the draft, then finish CR-79 on unresolved writes.
+  Complete the return to #166 before
+  starting item 6. Item 6 has its own branch and draft. Item 7 is
   preparation only. The next free finding is **CR-79**.
 
 ### Remaining work and checks
@@ -38,7 +49,7 @@
    `stop_writers` stops every program that has a file open in the folder, on Windows also one that only reads
    (off by default). A memory scan that fails is only written to the debug log (`core/fileless.py`). Then the
    suspicions of the [register](FINDINGS_REGISTER.md) that nobody has reproduced or closed yet (SU-1 to SU-4,
-   RV-S5, RV-S6, RV-I1, S-01, S-03, S-04, H-03, OOM-H). S-Y4 (services, P1 to P3) needs the owner's choice.
+   RV-S5, RV-S6, RV-I1, S-01, S-03, S-04, H-03, OOM-H). S-Y4 stays at the current scores.
 6. **The structure of the code.** `RansomwareScanner.py` holds the whole command line (1,595 lines); `build.py` and
    `tools/make_installer.py` each have their own `engine_version()` and write `SHA256SUMS`; `windows_open_files` is
    used by tests only; the desktop app has 208 of the 621 strict type errors; YARA takes 25 of the 33 seconds
