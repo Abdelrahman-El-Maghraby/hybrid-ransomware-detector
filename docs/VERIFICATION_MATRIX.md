@@ -4208,3 +4208,49 @@ intent. The remaining 51 changes were 25 scripts and 25 texts becoming
 complete and one long text reaching an inspection limit. Both generated
 sets are narrow synthetic controls. The installed selection favours
 software packages. Neither estimates performance on an ordinary Windows PC.
+
+## 42. Runtime safety (2026-12-27)
+
+### CR-78. Stopping a helper during a program change (L-E5)
+
+Base `fb8a0ce`. A simulated macOS process table changed between the
+identity check and the kernel's answer. Initially five of eight new
+checks failed. With additional tests, 11 of 15 failed. A refused token
+was forgotten, a group lookup could reintroduce a reused number and
+one failed operation could abandon other helpers. The worker could
+also fall back to signalling the entire macOS process group when the
+identity interface was unavailable.
+
+Apple's [process identity checks](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/kern_proc.c#L3028-L3052)
+distinguish a process lifetime from the version associated with its
+executable. The [libproc signal wrapper](https://github.com/apple-oss-distributions/xnu/blob/main/libsyscall/wrappers/libproc/libproc.c#L2925-L2938)
+reports failure to the caller. Each retry keeps the original lifetime
+and uses a freshly checked version. At most three signal requests per
+helper per stop. No retry after an unchanged version, loss of identity
+or reuse. Persistent refusals remain tracked and warn without process
+arguments or raw diagnostics. A failed request does not prevent
+visiting the remaining verified helpers. The worker itself still stops
+when the macOS helper interface is unavailable.
+
+An initial implementation accessed its identity map too early. The
+first wider run had 18 constructor errors and two missing-tracker or
+cleanup assertions. After correcting initialisation, 74 passed and
+five skipped. Two further tests exposed a non-OS backend exception
+and a missing fallback warning. The final tests use a simulated table
+for the race, and only test-owned children for the macOS integration.
+They do not prove cleanup of descendants missed before discovery or
+under continuous program changes.
+
+**S-Y1 and S-Y4 decision.** The 20 inert administrator examples had
+identical scores, contribution lists and scan status at `e46ae74` and
+`f9eccc7`. Retain 40 for the application log reset, 65 for the backup
+service-stop example and 65 for the encryptor-shaped backup strings.
+The observable evidence is shared with the corresponding attack
+imitations. Keep the current rules pending stronger evidence. No
+change to the signed rule policy or alert threshold.
+
+The focused run of `test_helper_retry.py`, `test_helper_processes_libproc.py`,
+`test_escaped_helpers.py`, `test_worker_limits.py` and `test_workers.py`
+passed 98 tests with eight skipped and the runaway allocation test
+explicitly deselected. The macOS test stopped its two observed helpers
+while its independent child remained alive.

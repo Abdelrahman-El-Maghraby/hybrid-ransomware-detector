@@ -91,6 +91,14 @@ it (L-E5) is not counted, and a burst of allocation between two watchdog reads c
 go above the limit for up to 0.25 s. A determined attacker can still make one file slow up
 to the time limit.
 
+On macOS, teardown checks the helper's lifetime identifier and uses a
+kernel-checked process version for every signal. A refused request is
+retried after a version change within that lifetime, up to three attempts
+per stop. A reused identifier, missing identity, sustained refusals or an
+unavailable native interface can leave a helper unconfirmed. There is no
+fallback to a bare helper PID or macOS group number. A failure to stop
+one verified helper is logged and does not block the other requests.
+
 ### 2. Escape the extraction sandbox (path traversal, links)
 *Archive members named `../../.bashrc`, absolute paths, symlinks, device files.*
 

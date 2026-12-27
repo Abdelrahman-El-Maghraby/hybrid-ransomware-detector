@@ -8,11 +8,15 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.util
+import logging
 import sys
 import time
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
+logger = logging.getLogger("RansomwareScanner.helpers")
 MAX_HELPERS = 128
+_SIGNAL_ATTEMPTS = 3
+_Process = Tuple[int, int, int, int, int]
 
 
 class _BsdInfo(ctypes.Structure):
@@ -53,7 +57,7 @@ class MacProcesses:
         self.lib.proc_signal_with_audittoken.argtypes = [ctypes.c_void_p, ctypes.c_int]
         self.lib.proc_signal_with_audittoken.restype = ctypes.c_int
 
-    def read(self, pid: int) -> Optional[Tuple[int, int, int, int, int]]:
+    def read(self, pid: int) -> Optional[_Process]:
         data = _Identity()
         size = ctypes.sizeof(data)
         if self.lib.proc_pidinfo(pid, 18, 0, ctypes.byref(data), size) != size:
@@ -92,6 +96,27 @@ class Descendants:
         self.root_version = root[3] if root else None
         self.known: Dict[int, int] = {}
         self.last = 0.0
+        # Keep the original identities throughout teardown. A group lookup
+        # must not reintroduce a PID just discarded by the ancestry walk.
+        self._stopping: Dict[int, int] = {}
+
+    def _read(self, pid: int) -> Optional[_Process]:
+        try:
+            info: Optional[_Process] = self.backend.read(pid)
+        except Exception:  # isolate a failed native request from other helpers
+            logger.warning("Could not read a helper identity")
+            return None
+        if info is not None and self._stopping.get(pid, info[0]) != info[0]:
+            return None
+        return info
+
+    @staticmethod
+    def _pids(list_pids: Callable[[int], List[int]], pid: int) -> List[int]:
+        try:
+            return list_pids(pid)
+        except Exception:  # isolate a failed native request from other helpers
+            logger.warning("Could not list helper processes")
+            return []
 
     def collect(self, force: bool = False) -> None:
         now = time.monotonic()
@@ -105,14 +130,14 @@ class Descendants:
             if pid in visited:
                 continue
             visited.add(pid)
-            current = self.backend.read(pid)
+            current = self._read(pid)
             if current is None or current[0] != unique:
                 self.known.pop(pid, None)
                 continue
-            for child in self.backend.children(pid):
+            for child in self._pids(self.backend.children, pid):
                 if child == self.pid or child in self.known or len(self.known) >= MAX_HELPERS:
                     continue
-                info = self.backend.read(child)
+                info = self._read(child)
                 if info is not None and info[1] == unique and info[2] == pid:
                     self.known[child] = info[0]
                     pending.append((child, info[0]))
@@ -123,13 +148,13 @@ class Descendants:
         is left out."""
         live = []
         for pid, unique in list(self.known.items()):
-            current = self.backend.read(pid)
+            current = self._read(pid)
             if current is not None and current[0] == unique:
                 live.append(pid)
         return live
 
     def ready(self) -> None:
-        current = self.backend.read(self.pid)
+        current = self._read(self.pid)
         if current is not None and current[0] == self.root:
             self.root_version = current[3]
 
@@ -138,7 +163,7 @@ class Descendants:
         # candidate list only: require a retained parent unique ID, not the PGID
         # or current PPID alone. Never signal the group by its recyclable number.
         group: Callable[[int], List[int]] = getattr(self.backend, "group", lambda pid: [])
-        candidates = [(pid, self.backend.read(pid)) for pid in group(self.pid)]
+        candidates = [(pid, self._read(pid)) for pid in self._pids(group, self.pid)]
         owned = {self.root, *self.known.values()}
         for _ in range(MAX_HELPERS):
             added = False
@@ -152,13 +177,38 @@ class Descendants:
             if not added:
                 break
 
+    def _stop_one(self, pid: int, unique: int, sig: int) -> bool:
+        """Retry a refused audit token only after exec in the same lifetime.
+
+        A successful signal or a vanished identity ends tracking. The backend
+        rechecks identity and uses the kernel's version check on every attempt.
+        """
+        current = self._read(pid)
+        for _ in range(_SIGNAL_ATTEMPTS):
+            if current is None or current[0] != unique:
+                return True
+            version = current[3]
+            try:
+                if self.backend.signal(pid, unique, sig):
+                    return True
+            except Exception:  # isolate a failed native request from other helpers
+                return False
+            current = self._read(pid)
+            if current is not None and current[0] == unique and current[3] == version:
+                return False
+        return current is None or current[0] != unique
+
     def stop(self, sig: int) -> None:
+        self._stopping.update(self.known)
         self.collect(force=True)
         if self.root is not None:
             self._collect_group()
+        self._stopping.update(self.known)
         for pid, unique in reversed(list(self.known.items())):
-            self.backend.signal(pid, unique, sig)
-        self.known.clear()
+            if self._stop_one(pid, unique, sig):
+                del self.known[pid]
+        if self.known:
+            logger.warning("Could not signal %d verified helper process(es)", len(self.known))
 
 
 def track_descendants(pid: Optional[int]) -> Optional[Descendants]:

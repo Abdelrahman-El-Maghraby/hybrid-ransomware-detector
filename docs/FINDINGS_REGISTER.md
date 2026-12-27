@@ -166,12 +166,15 @@ supported). D10 and D14 (release-state text) are left as they are on purpose.
 All three were re-scored at `b6966f8` with unchanged results. Concrete policy
 options with their coverage and false-positive tradeoffs (P1 to P3) are in the
 [task brief](tasks/review-items-2026-11-17.md#2-detection-policy-proposals-s-y1-s-y4-for-approval-not-implemented);
-none is implemented.
+none is implemented. On 2026-12-27 the decision was to keep the existing
+40, 65 and 65 points until stronger evidence is available. See section 42
+of the [verification matrix](VERIFICATION_MATRIX.md).
 
 ### Residuals of fixed items
 
 - **L-E5:** macOS now tracks observed descendants by native lifetime identity
-  and signals with kernel generation checks, including new sessions. Unobserved
+  and signals with kernel generation checks, including new sessions. CR-78
+  retries a refused token after exec within the same lifetime. Unobserved
   detached/reparented descendants, discovery overflow, unsupported APIs and
   teardown races remain limits. A bounded probe on 2026-11-17 confirmed the
   first: a helper whose parent exits before the first discovery pass survives. Linux session escapes and Windows need platform
@@ -358,3 +361,4 @@ files). Runs, tables and limits: [verification matrix](VERIFICATION_MATRIX.md), 
 | CR-75 | gap (missed content), wrong behaviour | virtual disk contents were skipped and a VHD could appear complete | bounded standalone VHD and VHDX reads on `fix/detection-gaps`. Unsupported layouts stay partial |
 | CR-76 | gap (missed malicious) | a link to a program or archive hosted on a literal IP address was treated like an ordinary page in PDF and Office documents | one static link contribution on `fix/detection-gaps`, no link followed |
 | CR-77 | gap (missed content), suspected false positives | late or repeated JAR launch classes were missed and ZIP contents could be missed with a stream suffix | prioritise declared launchers within existing limits on `fix/detection-gaps`. The nine JAR alarms remain because the packages give no reliable basis for a discount |
+| CR-78 | wrong behaviour (L-E5) | a refused signal after exec was discarded and one failure could interrupt cleanup | bounded retries with the original identity, failure isolation and no macOS group fallback on `fix/runtime-safety` |

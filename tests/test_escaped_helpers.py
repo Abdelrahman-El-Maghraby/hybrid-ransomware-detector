@@ -30,6 +30,8 @@ class Tree:
     def signal(self, pid, unique, sig):
         if self.read(pid) and self.read(pid)[0] == unique:
             self.signals.append(pid)
+            return True
+        return False
 
 
 def test_ownership_survives_reparenting_but_not_pid_reuse():

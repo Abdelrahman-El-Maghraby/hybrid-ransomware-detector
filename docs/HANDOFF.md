@@ -1,16 +1,87 @@
 # Current task handoff
 
-- Status: idle.
-- Active task: none.
-- Active agent: none.
-- Pending steps: none.
-- Pending owner approval for an active task: none.
+## Start here (2026-12-27)
 
-The detection branch records CR-64 through CR-77. The frozen code was `f9eccc7`.
-See [VERIFICATION_MATRIX.md](VERIFICATION_MATRIX.md), section 41, and
-pull request #166 for the results and limitations. Previous technical
-checkpoints remain in the task branch history.
+- **Agent:** Codex active on item 5. Claude Code is stopped. Only one editor.
+- **Branch:** `fix/runtime-safety`, based on `fix/detection-gaps` at
+  `fb8a0ce` (draft #166, verified against origin). First security push
+  and draft pending. No unrelated changes in the starting checkout.
+- **Technical brief:** this file and [section 42](VERIFICATION_MATRIX.md).
+  Items 1 through 4 are complete in #166. Section 41 preserves the first
+  installed-file draw (5 to 10 alarms), its development repeat (12) and
+  the separate second draw (3 to 10). Do not tune to the second draw.
+  The retained baselines are 18 alarms across 7,681 paths, zero across
+  284 additional paths, 515 of 539 attack imitations, 3 of 327 ordinary
+  imitations and all 16 review cases. The source branch of #165 remains.
+- **Boundary:** small reviewed commits, branch pushes and draft PRs.
+  No merges, tags, releases, branch deletion, downloads, host setting
+  changes or manual workflow runs. Use harmless static examples only,
+  never start them. Process tests must use simulated tables or the tests'
+  own children. Use the safe suite specified below before each push.
+- **Policy:** keep the three S-Y1 and S-Y4 tradeoffs at 40, 65 and 65
+  until stronger evidence is available. P1 through P3 are not selected.
+- **CR-78:** bounded retry after a helper changes executable, with
+  identity checks and error isolation. See section 42 for the initial
+  failures. Focused run 98 passed, eight skipped, one deselected.
+  The verification baseline is `fb8a0ce`.
+- **Next action:** finish CR-78 verification, push and create the draft.
+  Then handle unassigned writes, decoy response, memory scan failures
+  and the open register items in order. Do not begin item 6 until this
+  branch is pushed. Item 6 has its own branch and draft. Item 7 is
+  preparation only. The next free finding is **CR-79**.
 
-Follow [AI_WORKFLOW.md](AI_WORKFLOW.md) when starting another authorised
-task on its own branch. Include technical state only, and keep private
-data out of this public repository.
+### Remaining work and checks
+
+5. **The security of the program itself.** A helper process that runs `exec` between the check and the signal
+   survives, because `Descendants.stop` (`engine/helper_processes.py`) ignores the result of the signal (L-E5). A
+   burst of encrypted-looking files whose writer is not known raises no alert. The decoy files' answer
+   `stop_writers` stops every program that has a file open in the folder, on Windows also one that only reads
+   (off by default). A memory scan that fails is only written to the debug log (`core/fileless.py`). Then the
+   suspicions of the [register](FINDINGS_REGISTER.md) that nobody has reproduced or closed yet (SU-1 to SU-4,
+   RV-S5, RV-S6, RV-I1, S-01, S-03, S-04, H-03, OOM-H). S-Y4 (services, P1 to P3) needs the owner's choice.
+6. **The structure of the code.** `RansomwareScanner.py` holds the whole command line (1,595 lines); `build.py` and
+   `tools/make_installer.py` each have their own `engine_version()` and write `SHA256SUMS`; `windows_open_files` is
+   used by tests only; the desktop app has 208 of the 621 strict type errors; YARA takes 25 of the 33 seconds
+   of a 120 MB archive of photos. Behaviour stays the same: the tests and the ordinary files show it.
+7. **Windows, once more.** On GitHub's Windows machines the setup, the installed program, the desktop app and the
+   live protection pass, last on 2026-12-23: `installers` at `1e8b13d`, `desktop-platforms` at `1d0d281` (that run
+   counts as failed only because a macOS job never got a machine). Prepare the repeat for the final state;
+   `desktop-platforms` is started by hand, with the owner's word. A trial on an ordinary Windows PC has not happened
+   yet: write down its steps. This Mac cannot run x86 Windows. Inert simulators only.
+
+### How to check
+
+- **Per item:** a failing test first; then the correction of the cause, never of one file; then the ordinary
+  files and the imitations before and after. Look at every file whose result changed. No new alarm without a
+  reason, and no imitated attack may lose its alarm.
+- **Tools on this Mac, not in the repository:** `~/Projects/aegis-measuring-tools`, with a README. The files that were
+  used for CR-40 to CR-63 were lost with a restart; a new list was drawn on 2026-12-26. The results of
+  `e46ae74` are in `results/`, the state to compare with:
+  - 7,681 ordinary files: 7,375 `Clean`, 247 `Low`, 37 `Medium`, 19 `High`, 3 `Critical`. 52 of them were put in
+    because they had an alarm before. Of the 7,629 others 8 have one: five false alarms (item 1) and three
+    files that hold an attack or the text of one (two logs of this project's tests, `invalid.tar` of tar-fs).
+  - 866 imitations: of 539 attacks 480 have an alarm (`Medium` or more) and 59 have none. 41 of these belong to
+    items 2 to 4; the other 18 are mostly decisions and stated limits of earlier findings (a download that nothing
+    runs, loose shortcuts without a mark, packages that show nothing). Of 327 ordinary ones 4 have an alarm:
+    `convert.pdf.js` (a decision of CR-41), `backup_mail.txt` by `Ransom_Note_Language`, `Package.zip` and
+    `cpu tool.zip` by `archive_executable`.
+- **Before each push:** ruff, bandit and mypy as in [AI_WORKFLOW.md](AI_WORKFLOW.md), but mypy **2.5.0** as on GitHub
+  (`mypy_ci.sh`; the `.venv` has 2.4.0); the strict count may not rise (now 620, baseline 643); the safe suite.
+- **The safe suite** is every test except `tests/test_fuzz_parsers.py`,
+  `tests/test_workers.py::test_memory_limit_stops_runaway_allocation` and, in `tests/test_intel_service.py`,
+  `test_scanner_uses_intel_over_the_socket`, `test_wrong_token_and_unreachable_intel_are_reported` and
+  `test_probe_reports_health`. `suite.py` runs exactly that in five parts. On `e46ae74`: 5,873 passed, 60 skipped, in 5 minutes.
+
+### Rules that have cost time before
+
+- `engine/` stays light: its small modules never import from `detectors` (`tests/test_worker_limits.py`).
+- A scan and the API never load the live protection. A test module that `tests/test_scanner_integration.py` uses
+  may not import it at the top either (`tests/test_privilege_separation.py`).
+- Every pattern at the top of a module in `detectors/` is tried on hostile text (`tests/test_regex_guard.py`): `\A`
+  for `match`, counted repeats, no tail that makes a search quadratic, no `.{0,300}` in a YARA rule.
+- A new module needs a line in the README's "Project structure", a new indicator or YARA rule a row in
+  [ATTACK_MAPPING.md](ATTACK_MAPPING.md), a changed weight a new version in `detectors/indicators.yaml`.
+- The QR and mailbox tests need `DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib` and `.venv/bin/python` started directly.
+- Nobody edits `docs/*.md` in a checkout in which the suite runs: use a second worktree for it.
+- A macOS check on GitHub that is cancelled without a single step never got a machine: check the job annotations
+  and report it. Do not manually trigger a rerun. Read every failure log.

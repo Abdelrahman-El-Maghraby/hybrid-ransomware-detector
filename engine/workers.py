@@ -961,14 +961,16 @@ class _Worker:
 
     def kill(self) -> None:
         """Stop the worker and, on POSIX, the helper programs it started (its
-        process group). On supported macOS versions, use individually verified
-        generations instead, including observed session-escaped descendants.
-        Other POSIX systems retain the existing process-group cleanup."""
+        process group). macOS requires individually verified identities,
+        including for observed session-escaped descendants. When libproc
+        is unavailable, never fall back to a recyclable process group."""
         descendants = getattr(self, "descendants", None)
         if descendants is not None:
             descendants.stop(signal.SIGKILL)
         pgid = getattr(self, "pgid", None)
-        if pgid is not None and descendants is None:
+        if pgid is not None and descendants is None and sys.platform == "darwin":
+            logger.warning("Helper tracking unavailable. Only the worker can be stopped safely.")
+        elif pgid is not None and descendants is None:
             try:
                 os.killpg(pgid, signal.SIGKILL)
             except OSError:
