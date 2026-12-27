@@ -4395,3 +4395,31 @@ passed with 18 pre-existing win32 diagnostics in the separate Windows
 type check. The strict count was 620. The five parts of `suite.py 5` passed
 (6,545 passed, 60 skipped, 4 deselected). The exclusions in the handoff
 apply. No live malware, remote reputation service or manual workflow was used.
+
+### CR-82. Upload cleanup and JSON errors (SU-1 through SU-4 and RV-I1)
+
+Four of 13 initial checks failed. On this installation a truncated form
+could leave a spooled file open, and a complete first part followed by
+an unfinished part reached the scanner. A simulated decoder nesting
+failure escaped the intel service and its client. Disconnect,
+cancellation, timeout and successful upload controls closed their
+spools with the installed parser. The new code also owns cleanup for
+earlier parser versions and requires the final multipart boundary.
+It uses Starlette's parser spool list, an internal dependency covered
+by tests. JSON decoder recursion becomes a 422 response or an intel
+client error. Checks for authorization, upload size, time and slots
+remain. The focused run of API, intel and local example overlay checks
+passed 171 with the three socket tests deselected.
+
+- SU-1. A trailing space, tab or line break in a process environment
+  credential already fails at startup. Files deliberately trim
+  surrounding whitespace. Keep the startup refusal.
+- SU-3. A shared source has a shared limit. Client-controlled addresses
+  cannot restore a missing source address. The example already uses
+  [local traffic policy](https://kubernetes.io/docs/tutorials/services/source-ip/).
+  The address and bucket controls used simulated peers. No new
+  cluster trial was performed.
+- RV-I1. CR-22 already invalidates capabilities after failed contact
+  and refreshes them after 300 seconds. A fake clock and changed
+  model verified refresh at the boundary. Changes inside that interval
+  may be stale. No new cache setting was introduced.

@@ -60,6 +60,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile as FormFile
+from starlette.formparsers import MultiPartParser
 
 from api import SCHEMA_VERSION, load_schema
 from api.limits import SAFE_EXT as _SAFE_EXT
@@ -353,27 +354,49 @@ class _Auth:
         return None
 
 
+class _ScanForm(MultiPartParser):
+    """A returned form can omit the unfinished last part at end of stream."""
+    complete = False
+
+    def on_end(self) -> None:
+        super().on_end()
+        self.complete = True
+
+    def close_spools(self) -> None:
+        # Starlette tracks every opened file here, including files that never
+        # reach FormData. Older versions clean up only some parser failures.
+        for spool in self._files_to_close_on_error:
+            if not spool.closed:
+                spool.close()
+
+
 async def _scan_upload(request: Request, service: _ScanService, alerts: _Alerts) -> Dict:
     """M4: parse the multipart body (after authentication), store the file in a
     work folder of its own and scan it. Starlette's spooled copies are closed
     and the work folder removed whatever happens."""
+    media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+    if media_type != "multipart/form-data":
+        raise HTTPException(status_code=422, detail="a file field named 'file' is required")
+    parser = _ScanForm(request.headers, request.stream(), max_files=1, max_fields=10)
     try:
-        form = await asyncio.wait_for(request.form(max_files=1, max_fields=10), UPLOAD_SECONDS)
-    except asyncio.TimeoutError:
-        METRICS.reject("upload_timeout")
-        raise HTTPException(status_code=408, detail=f"the upload did not arrive within "
-                                                     f"{UPLOAD_SECONDS:g} s") from None
-    except HTTPException:
-        raise
-    except Exception:
-        raise HTTPException(status_code=400, detail="the body is not a multipart form") from None
-    try:
+        try:
+            form = await asyncio.wait_for(parser.parse(), UPLOAD_SECONDS)
+        except asyncio.TimeoutError:
+            METRICS.reject("upload_timeout")
+            raise HTTPException(status_code=408, detail=f"the upload did not arrive within "
+                                                         f"{UPLOAD_SECONDS:g} s") from None
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(status_code=400, detail="the body is not a multipart form") from None
+        if not parser.complete:
+            raise HTTPException(status_code=400, detail="incomplete multipart form")
         upload = form.get("file")
         if not isinstance(upload, FormFile):
             raise HTTPException(status_code=422, detail="a file field named 'file' is required")
         return await run_in_threadpool(_store_and_scan, upload, service, alerts)
     finally:
-        await form.close()
+        parser.close_spools()
 
 
 def _store_and_scan(upload: Any, service: _ScanService, alerts: _Alerts) -> Dict:

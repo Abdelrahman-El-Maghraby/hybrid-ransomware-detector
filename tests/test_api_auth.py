@@ -258,11 +258,13 @@ def test_a_stalled_upload_gives_up_its_slot(monkeypatch):
     import api.server as server
     monkeypatch.setattr(server, "UPLOAD_SECONDS", 0.2)
 
-    class Stalled:
-        async def form(self, **kwargs):
-            await asyncio.sleep(30)
+    async def stalled():
+        await asyncio.sleep(30)
+
+    request = server.Request({"type": "http", "headers": [
+        (b"content-type", b"multipart/form-data; boundary=test")]}, stalled)
     with pytest.raises(HTTPException) as e:
-        asyncio.run(server._scan_upload(Stalled(), None, None))
+        asyncio.run(server._scan_upload(request, None, None))
     assert e.value.status_code == 408
 
 
@@ -317,3 +319,30 @@ def test_the_server_shutdown_closes_the_scan_service(tmp_path):
         assert client.get("/health").status_code == 200
         assert closed == []
     assert closed == [1]
+
+
+@pytest.mark.parametrize("ending", [" ", "\n", "\t"])
+def test_environment_credential_with_trailing_space_is_rejected_at_start(tmp_path, monkeypatch, ending):
+    pytest.importorskip("fastapi")
+    from api.server import create_app
+    monkeypatch.delenv("AEGIS_API_TOKEN_FILE", raising=False)
+    monkeypatch.setenv("AEGIS_API_TOKEN", TOKEN + ending)
+    with pytest.raises(RuntimeError, match="visible ASCII") as problem:
+        create_app(_config(tmp_path), isolate=False)
+    assert TOKEN not in str(problem.value)
+
+
+def test_shared_proxy_address_shares_the_bucket_until_source_ip_is_preserved():
+    def for_peer(peer):
+        return client_ip({"client": None, "headers": [(b"x-forwarded-for", peer)]}, True)
+    guard = AuthGuard(threshold=1, clock=Clock())
+    first, second = b"192.0.2.7", b"192.0.2.8"
+    # Two callers reach the proxy through the same translated source.
+    # Different caller-supplied prefixes must not defeat the shared limit.
+    translated = b", 192.0.2.10"
+    guard.failure(for_peer(first + translated))
+    assert guard.locked_for(for_peer(second + translated)) > 0
+    # Once the proxy sees two sources it can account for them separately.
+    guard.failure(for_peer(first))
+    assert guard.locked_for(for_peer(first)) > 0
+    assert guard.locked_for(for_peer(second)) == 0

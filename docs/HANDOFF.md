@@ -55,10 +55,12 @@
   passed as detailed in section 42. Windows type diagnostics are
   tracked separately. Both ordinary lists and all five groups matched.
   Check the new push on GitHub separately.
-- **Next action:** verify upload and intel changes. Outbox, registry and extra PID lifetime work remain local with focused checks only.
+- **CR-82 in progress** after the verified push `3efd07e`. The API, intel and local example overlay checks passed 171 with three deselected.
+  Full comparison, safe suite and GitHub checks pending.
+- **Next action:** verify and push CR-82. Alert, registry and extra process identity checks are local only.
   Complete the return to #166 before
   starting item 6. Item 6 has its own branch and draft. Item 7 is
-  preparation only. The next free finding is **CR-82**.
+  preparation only. The next free finding is **CR-83**.
 
 ### Remaining work and checks
 
