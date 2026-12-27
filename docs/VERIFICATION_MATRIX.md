@@ -4293,3 +4293,17 @@ guard and source edges, remote sessions and outbox hardening. It passed
 and outbox test files and collected no tests. The corrected run used
 the existing outbox hardening module and exercised mail composition
 in the new tests.
+
+The full safe run at `21b5de8` exposed two test issues. The focused
+filter above also excluded a test with "delivery" in its name. Its
+clock lacked `perf_counter`, so the simulated lookup could not run.
+The other failure saw only two ordinary children alive, below the
+minimum of three. The log showed later children had exited. It did
+not establish why those individual children ended. A controlled slow
+inspection reproduced the shared lifetime problem (one of five
+inspected). The fixture tool now starts, warms up, checks and reaps
+one child at a time. All five controlled inspections run, without
+changing the real test's minimum or its assertions about findings.
+The corrected clock and both fileless checks passed with the earlier
+modules under `-k 'not simulator'` (152 passed, two skipped, two
+deselected). The scanner comparison at `21b5de8` was unchanged.

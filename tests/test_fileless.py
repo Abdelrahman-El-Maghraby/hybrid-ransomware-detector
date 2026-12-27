@@ -393,3 +393,47 @@ def test_no_false_positives_on_ordinary_processes(tmp_path):
     for row in summary["rows"]:
         if row["by_design"] and row["alive"]:
             assert row["medium"] >= 1, row
+
+
+def test_a_slow_memory_check_does_not_consume_the_next_childs_lifetime(monkeypatch):
+    """Simulate a scan longer than the remaining lifetime of another test program."""
+    from types import SimpleNamespace
+
+    from tools import fileless_fp_check as fp
+
+    now = [0.0]
+    started, inspected, reaped = [], [], []
+
+    class Child:
+        def __init__(self, *args, **kwargs):
+            self.pid = 100 + len(started)
+            self.end = now[0] + fp.SECONDS
+            started.append(self.pid)
+
+        def poll(self):
+            return 0 if now[0] >= self.end else None
+
+        def kill(self):
+            self.end = now[0]
+
+        def wait(self, timeout):
+            assert self.poll() == 0
+            reaped.append(self.pid)
+
+    def inspect(pid, name, scanner, deep):
+        inspected.append(pid)
+        now[0] += fp.SECONDS
+        return []
+
+    def advance(seconds):
+        now[0] += seconds
+
+    monkeypatch.setattr(fp, "time", SimpleNamespace(sleep=advance))
+    monkeypatch.setattr(fp, "subprocess", SimpleNamespace(Popen=Child, PIPE=-1, DEVNULL=-3))
+    monkeypatch.setattr(fp, "benign_commands", lambda: [(str(i), ["example"], False)
+                                                        for i in range(5)])
+    monkeypatch.setattr(fp.F, "MemoryScanner", lambda: SimpleNamespace(available=True, error=""))
+    monkeypatch.setattr(fp.F, "inspect", inspect)
+    summary = fp.run()
+    assert summary["processes"] == 5
+    assert started == inspected == reaped

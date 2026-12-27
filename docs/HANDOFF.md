@@ -38,9 +38,13 @@
   tracked separately. Both ordinary lists and all five groups matched.
 - **CR-79:** unresolved bursts now raise an alert without a stop
   request. Initial tests failed six of eight. The focused run passed
-  148, skipped two and deselected four. Full gates and measurement pending.
+  148, skipped two and deselected four. At `21b5de8` the comparison
+  matched, but the suite exposed an incomplete test clock and too few
+  live fixture children. Corrected and checked with a simulated delay
+  and the ordinary child check (152 passed, two skipped, two deselected).
+  Full repeat pending.
 - **Next action:** verify and push CR-79, then narrow the decoy response
-  (22 simulated failures), surface memory scan errors and check the register.
+  (29 initial failures plus additional identity checks), surface memory scan errors and check the register.
   Complete the return to #166 before
   starting item 6. Item 6 has its own branch and draft. Item 7 is
   preparation only. The next free finding is **CR-80**.

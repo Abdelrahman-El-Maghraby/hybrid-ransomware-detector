@@ -20,7 +20,7 @@ def unknown(path, t=10.0, encrypted=True):
 
 def ticks(monkeypatch, source, times):
     """Deliver batches from a fake clock and a scripted file watcher."""
-    clock = SimpleNamespace(monotonic=lambda: now)
+    clock = SimpleNamespace(monotonic=lambda: now, perf_counter=lambda: now)
     monkeypatch.setattr(sources, "time", clock)
     monkeypatch.setattr(source, "available", lambda: True)
     monkeypatch.setattr(source, "_start", lambda: None)
