@@ -4365,3 +4365,19 @@ passed with 18 pre-existing win32 diagnostics in the separate Windows
 type check. The strict count was 620. The five parts of `suite.py 5` passed
 (6,539 passed, 60 skipped, 4 deselected). The exclusions in the handoff
 apply. No live malware, remote reputation service or manual workflow was used.
+
+### CR-81. Incomplete memory checks
+
+Six new warning tests failed before the change. The ordinary-process
+tool also lacked a completed-read count. The first implementation
+omitted a log formatting argument and caused nine failures. After
+correcting it, the focused fileless run passed 85 tests, skipped one
+and deselected three. Failure tests use a simulated memory reader.
+They do not inspect other applications.
+
+The scanner now records completed reads and incomplete reads by
+category, warning once per category per minute. Generic errors stay
+generic. It does not record raw exception text or program names in the
+warning, create a finding or stop a process on a failed read. The
+ordinary-process check separates a successful read with no matches
+from unavailable coverage. No new privileges were requested.

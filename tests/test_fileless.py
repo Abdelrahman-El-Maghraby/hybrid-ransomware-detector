@@ -432,8 +432,11 @@ def test_a_slow_memory_check_does_not_consume_the_next_childs_lifetime(monkeypat
     monkeypatch.setattr(fp, "subprocess", SimpleNamespace(Popen=Child, PIPE=-1, DEVNULL=-3))
     monkeypatch.setattr(fp, "benign_commands", lambda: [(str(i), ["example"], False)
                                                         for i in range(5)])
-    monkeypatch.setattr(fp.F, "MemoryScanner", lambda: SimpleNamespace(available=True, error=""))
+    monkeypatch.setattr(fp.F, "MemoryScanner", lambda: SimpleNamespace(
+        available=True, error="", completed=3, failures={"permission denied": 2}))
     monkeypatch.setattr(fp.F, "inspect", inspect)
     summary = fp.run()
     assert summary["processes"] == 5
     assert started == inspected == reaped
+    assert summary["memory_scans_completed"] == 3
+    assert summary["memory_scan_failures"] == {"permission denied": 2}

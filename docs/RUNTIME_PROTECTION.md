@@ -414,6 +414,14 @@ flagged, and when it writes its first encrypted-looking file (the guard asks for
 a deep look then). Every process is not scanned all the time, which keeps the
 cost low.
 
+When memory scanning is enabled, a missing rule set or a compilation
+failure produces a startup warning. A failed process read logs its
+category and running count at most once per minute per category. It
+does not produce a detection or trigger containment. A skipped read
+leaves that process's memory unassessed. The ordinary-process check
+reports `memory_scans_completed` and `memory_scan_failures` alongside
+the findings so the operator can see how many reads succeeded.
+
 Coverage by OS:
 
 | | Linux | Windows | macOS |

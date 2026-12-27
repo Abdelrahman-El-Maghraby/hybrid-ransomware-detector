@@ -364,3 +364,4 @@ files). Runs, tables and limits: [verification matrix](VERIFICATION_MATRIX.md), 
 | CR-78 | wrong behaviour (L-E5) | a refused signal after exec was discarded and one failure could interrupt cleanup | bounded retries with the original identity, failure isolation and no macOS group fallback on `fix/runtime-safety` |
 | CR-79 | missed warning | encrypted-looking changes silently aged out when no process could be identified | alert-only fallback for the main file watcher on `fix/runtime-safety`, no process or session response |
 | CR-80 | wrong containment | a decoy response could stop neighbouring writers, readers and unrelated children | verify one writable holder per changed file with a process handle or audit token on `fix/runtime-safety` |
+| CR-81 | missed warning | memory inspection failures were visible only at debug level | bounded warnings and aggregate counts on `fix/runtime-safety` |

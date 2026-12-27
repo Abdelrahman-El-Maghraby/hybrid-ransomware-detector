@@ -131,7 +131,9 @@ def run(json_out: Optional[str] = None) -> Dict[str, Any]:
     ordinary = [r for r in rows if not r["by_design"] and r["alive"]]
     summary = {
         "os": sys.platform, "coverage": F.coverage(),
-        "memory_rules": scanner.available, "memory_rules_error": scanner.error,
+        "memory_rules": scanner.available,
+        "memory_rules_error": getattr(scanner, "startup_warning", scanner.error),
+        "memory_scans_completed": scanner.completed, "memory_scan_failures": scanner.failures,
         "processes": len(ordinary),
         "ordinary_with_high_or_medium": sum(1 for r in ordinary if r["high"] or r["medium"]),
         "ordinary_with_low_only": sum(1 for r in ordinary
@@ -148,7 +150,8 @@ def run(json_out: Optional[str] = None) -> Dict[str, Any]:
         for f in r["findings"]:
             print(f"    {f}")
     print(f"coverage: {summary['coverage']}; memory rules: "
-          f"{'yes' if scanner.available else scanner.error}")
+          f"{'yes' if scanner.available else summary['memory_rules_error']}")
+    print(f"memory scans completed: {scanner.completed}, incomplete by cause: {scanner.failures}")
     print(f"ordinary processes: {summary['processes']}, with high/medium: "
           f"{summary['ordinary_with_high_or_medium']}, with low only: "
           f"{summary['ordinary_with_low_only']}")

@@ -363,33 +363,69 @@ class MemoryScanner:
     def __init__(self, rules_dir: Path = RULES_DIR, timeout: int = YARA_TIMEOUT):
         self.timeout = timeout
         self.error = ""
+        self.startup_warning = ""
+        self.completed = 0
+        self._failures: Dict[str, int] = {}
+        self._warned: Dict[str, float] = {}
+        self._lock = threading.Lock()
         self._rules: Any = None
         try:
             import yara
         except ImportError:
-            self.error = "yara-python is not installed"
+            self.error = self.startup_warning = "yara-python is not installed"
             return
         files = sorted(Path(rules_dir).glob("*.yar"))
         if not files:
+            self.startup_warning = "no memory rules"
             self.error = f"no memory rules in {rules_dir}"
             return
         try:
             self._rules = yara.compile(filepaths={p.name: str(p) for p in files})
         except Exception as e:  # yara.Error and friends
+            self.startup_warning = "memory rules did not compile"
             self.error = f"memory rules did not compile: {e}"
 
     @property
     def available(self) -> bool:
         return self._rules is not None
 
+    @property
+    def failures(self) -> Dict[str, int]:
+        """Skipped reads by category, without per-process data."""
+        with self._lock:
+            return self._failures.copy()
+
+    def _incomplete(self, pid: int, reason: str) -> None:
+        now = time.monotonic()
+        with self._lock:
+            count = self._failures.get(reason, 0) + 1
+            self._failures[reason] = count
+            if now - self._warned.get(reason, float("-inf")) < 60:
+                return
+            self._warned[reason] = now
+        logger.warning("Memory scan of pid %d incomplete (%s, %d total in this category)",
+                       pid, reason, count)
+
     def scan(self, pid: int, process: str = "") -> List[Finding]:
         if self._rules is None:
+            self._incomplete(pid, "unavailable")
             return []
         try:
             matches = self._rules.match(pid=int(pid), timeout=self.timeout)
-        except Exception as e:  # gone, no permission, timeout
-            logger.debug("Memory scan of pid %s skipped: %s", pid, e)
+        except Exception as e:
+            # Some bindings have their own TimeoutError. Never log raw error
+            # text or infer a specific cause from an opaque native error.
+            reason = "scan error"
+            if isinstance(e, PermissionError):
+                reason = "permission denied"
+            elif isinstance(e, ProcessLookupError):
+                reason = "process ended"
+            elif isinstance(e, TimeoutError) or type(e).__name__ == "TimeoutError":
+                reason = "timeout"
+            self._incomplete(pid, reason)
             return []
+        with self._lock:
+            self.completed += 1
         out = []
         for m in matches:
             sev = str(m.meta.get("severity", MEDIUM)).lower()
@@ -535,7 +571,8 @@ def watcher_from_config(config: Any, emit: Emit) -> Optional[FilelessWatcher]:
         return None
     scanner = MemoryScanner() if config.get("runtime_fileless_yara", True) else None
     if scanner is not None and not scanner.available:
-        logger.info("Fileless check without memory scanning (%s)", scanner.error)
+        logger.warning("Fileless check without memory scanning (%s)",
+                       getattr(scanner, "startup_warning", scanner.error))
         scanner = None
     return FilelessWatcher(emit, interval=float(config.get("runtime_fileless_interval")
                                                  or POLL_SECONDS), scanner=scanner)
