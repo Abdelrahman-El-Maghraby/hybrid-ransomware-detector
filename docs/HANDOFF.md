@@ -78,9 +78,12 @@
   passed as detailed in section 42. Windows type diagnostics are
   tracked separately. Both ordinary lists and all five groups matched.
   Check the new push on GitHub separately.
-- **CR-85 in progress** after the verified push `b6c2d11`. 72 helper and worker tests passed. The larger focused decoy and identity run passed 131. The two runs overlap.
-  Full comparison, safe suite and GitHub checks pending.
-- **Next action:** verify and push CR-85. Active spare cancellation has focused checks only.
+- **CR-85** after the verified push `b6c2d11`. 72 helper and worker tests passed. The larger focused decoy and identity run passed 131. The two runs overlap.
+- **CR-85 verified** at `8d9f24e`. Static checks and the safe suite
+  passed as detailed in section 42. Windows type diagnostics are
+  tracked separately. Both ordinary lists and all five groups matched.
+  Check the new push on GitHub separately.
+- **Next action:** verify bounded spare shutdown and review the last runtime checks. Only the spare change remains uncommitted.
   Complete the return to #166 before
   starting item 6. Item 6 has its own branch and draft. Item 7 is
   preparation only. The next free finding is **CR-86**.
