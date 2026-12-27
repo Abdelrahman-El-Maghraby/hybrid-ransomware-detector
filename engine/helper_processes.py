@@ -79,7 +79,8 @@ class MacProcesses:
 
     def signal(self, pid: int, unique: int, sig: int, *, version: Optional[int] = None) -> bool:
         current = self.read(pid)
-        if current is None or current[0] != unique or (version is not None and current[3] != version):
+        if (current is None or current[0] != unique or not current[3]
+                or (version is not None and current[3] != version)):
             return False
         token = (ctypes.c_uint32 * 8)()
         token[5], token[7] = pid, current[3]
@@ -96,9 +97,10 @@ class Descendants:
         self.root_version = root[3] if root else None
         self.known: Dict[int, int] = {}
         self.last = 0.0
-        # Keep the original identities throughout teardown. A group lookup
-        # must not reintroduce a PID just discarded by the ancestry walk.
-        self._stopping: Dict[int, int] = {}
+        # Remember the first proven lifetime even after a poll prunes a
+        # disappeared helper. Neither later discovery nor group cleanup may
+        # reinstate a replacement. At most one entry per PID for this worker.
+        self._identities: Dict[int, int] = {}
 
     def _read(self, pid: int) -> Optional[_Process]:
         try:
@@ -106,7 +108,7 @@ class Descendants:
         except Exception:  # isolate a failed native request from other helpers
             logger.warning("Could not read a helper identity")
             return None
-        if info is not None and self._stopping.get(pid, info[0]) != info[0]:
+        if info is not None and self._identities.get(pid, info[0]) != info[0]:
             return None
         return info
 
@@ -139,6 +141,7 @@ class Descendants:
                     continue
                 info = self._read(child)
                 if info is not None and info[1] == unique and info[2] == pid:
+                    self._identities[child] = info[0]
                     self.known[child] = info[0]
                     pending.append((child, info[0]))
 
@@ -169,8 +172,10 @@ class Descendants:
             added = False
             for pid, info in candidates:
                 if (pid != self.pid and pid not in self.known and info is not None
-                        and (info[1] in owned or (len(info) > 4 and info[4] == self.root_version))
+                        and (info[1] in owned or
+                             (self.root_version and len(info) > 4 and info[4] == self.root_version))
                         and len(self.known) < MAX_HELPERS):
+                    self._identities[pid] = info[0]
                     self.known[pid] = info[0]
                     owned.add(info[0])
                     added = True
@@ -199,11 +204,9 @@ class Descendants:
         return current is None or current[0] != unique
 
     def stop(self, sig: int) -> None:
-        self._stopping.update(self.known)
         self.collect(force=True)
         if self.root is not None:
             self._collect_group()
-        self._stopping.update(self.known)
         for pid, unique in reversed(list(self.known.items())):
             if self._stop_one(pid, unique, sig):
                 del self.known[pid]

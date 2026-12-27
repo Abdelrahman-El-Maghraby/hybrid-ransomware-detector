@@ -4626,3 +4626,33 @@ passed with 18 pre-existing win32 diagnostics in the separate Windows
 type check. The strict count was 620. The five parts of `suite.py 5` passed
 (6,602 passed, 60 skipped, 4 deselected). The exclusions in the handoff
 apply. No live malware, remote reputation service or manual workflow was used.
+
+### CR-85. Keep the verified helper lifetime across polls (L-E5)
+
+Two simulated reuse cases failed after additional polls before
+teardown. CR-78 protected the stop itself, but a prior poll could
+already have forgotten a helper and accepted the same number again.
+The expanded set failed four of five, including a missing version
+used as evidence of parentage and a signal attempted with zero as
+the version. The control temporarily hid the original helper.
+
+The tracker now retains the first verified lifetime per observed
+helper number for that worker, even after removing a stale entry from
+the live set. A subsequent process with the same number cannot be
+admitted through discovery or group cleanup. A missing version alone
+cannot establish ancestry or authorize a signal. Verified original
+helpers remain eligible after transient read errors. The focused
+helper and worker tests passed 72, skipped three and deselected the
+runaway allocation test. The new checks use simulated tables only.
+This retains the three-attempt limit and the discovery limitations
+of CR-78. A genuinely new helper reusing a tracked number is skipped.
+
+The CR-80 second lookup also accepted a writer that had moved to a
+different changed decoy. Two new simulated checks failed on Linux
+and macOS. Both controls where the writer retained the original file
+passed. An identity-provider exception could prevent a second verified
+writer from being processed. The new check failed before isolating
+that error. Both observations must concern the same verified file and
+process. The combined decoy, containment, helper retry and libproc
+run passed 131, skipped three and deselected one. The simulations
+sent no real signals.

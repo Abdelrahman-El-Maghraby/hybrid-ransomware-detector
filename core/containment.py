@@ -600,9 +600,9 @@ def _decoy_writers(confirmed: Dict[str, Tuple[int, int]], system: str,
             if len(mine) == 1 and _same_decoy(p, active[p])}
 
 
-def _stop_decoy_writer(holder: Holder, confirmed: Dict[str, Tuple[int, int]], system: str,
-                       runner: Runner, terminate: bool, keep: Set[int],
-                       extra: Iterable[str]) -> str:
+def _stop_decoy_writer(holder: Holder, confirmed: Dict[str, Tuple[int, int]],
+                       initial_files: Set[str], system: str, runner: Runner, terminate: bool,
+                       keep: Set[int], extra: Iterable[str]) -> str:
     """Pin a candidate, repeat the evidence check, then signal by identity only."""
     from engine.helper_processes import MacProcesses
     pid = holder.pid
@@ -619,8 +619,9 @@ def _stop_decoy_writer(holder: Holder, confirmed: Dict[str, Tuple[int, int]], sy
             identity = mac.read(pid)
             if identity is None:
                 return "unknown process identity"
-        fresh = next((h for h in _decoy_writers(confirmed, system, runner).values()
-                      if h.pid == pid), None)
+        # A different changed file cannot confirm the original observation.
+        fresh = next((h for name, h in _decoy_writers(confirmed, system, runner).items()
+                      if h.pid == pid and name in initial_files), None)
         if (fresh is None or not fresh.started or fresh.started != holder.started
                 or fresh.name != holder.name or not fresh.name):
             return "writer could not be confirmed"
@@ -662,9 +663,10 @@ def _contain_decoys(confirmed: Dict[str, Tuple[int, int]], terminate: bool,
         if pid not in table or pid <= 0 or not h.started:
             res.skipped.append(f"{h.label()}: unknown process identity")
             continue
+        initial_files = {name for name, writer in writers.items() if writer.pid == pid}
         try:
-            why = _stop_decoy_writer(h, confirmed, system, runner, terminate, keep, extra)
-        except (OSError, AttributeError, ValueError) as exc:
+            why = _stop_decoy_writer(h, confirmed, initial_files, system, runner, terminate, keep, extra)
+        except Exception as exc:  # an identity provider failure affects this candidate alone
             res.failed.append(f"{h.label()}: verified stop failed ({type(exc).__name__})")
             continue
         if why:

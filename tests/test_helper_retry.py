@@ -147,3 +147,45 @@ def test_no_unverified_group_fallback_on_mac(tmp_path, monkeypatch, platform, ca
         w.kill()
     assert ("helper" in caplog.text.lower()) == (platform == "darwin")
     assert calls == (["worker"] if platform == "darwin" else [(123, 9), "worker"])
+
+
+@pytest.mark.parametrize("gone_between", [True, False])
+def test_reuse_before_teardown_cannot_be_rediscovered_on_a_later_poll(gone_between):
+    lib = FakeLibproc(_tree())
+    tracker = Descendants(10, MacProcesses(lib))
+    tracker.collect(force=True)
+    assert tracker.known == {20: 200, 30: 300}
+    if gone_between:
+        del lib.procs[30]
+        tracker.collect(force=True)
+    lib.procs[30] = (999, 200, 20, 10, 8, 10)
+    tracker.collect(force=True)
+    tracker.collect(force=True)
+    tracker.stop(9)
+    assert lib.sent == [(20, 8, 9)]
+
+
+def test_a_temporary_read_error_before_stop_does_not_hide_the_original_helper():
+    lib = FakeLibproc(_tree())
+    tracker = Descendants(10, MacProcesses(lib))
+    tracker.collect(force=True)
+    lib.short.add(30)
+    tracker.collect(force=True)
+    lib.short.remove(30)
+    tracker.stop(9)
+    assert sorted(lib.sent) == [(20, 8, 9), (30, 9, 9)]
+
+
+def test_two_missing_versions_do_not_prove_parentage():
+    lib = FakeLibproc({10: (100, 1, 1, 0, 0, 10),
+                       20: (200, 100, 10, 8, 0, 10),
+                       40: (400, 900, 1, 9, 0, 10)})
+    Descendants(10, MacProcesses(lib)).stop(9)
+    assert lib.sent == [(20, 8, 9)]
+
+
+def test_a_missing_version_does_not_authorise_a_signal():
+    lib = FakeLibproc(_tree())
+    lib.procs[30] = (300, 200, 20, 0, 8, 10)
+    Descendants(10, MacProcesses(lib)).stop(9)
+    assert lib.sent == [(20, 8, 9)]

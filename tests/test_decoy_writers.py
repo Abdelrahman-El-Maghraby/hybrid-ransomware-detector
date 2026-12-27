@@ -177,3 +177,37 @@ def test_identity_changes_during_second_lookup(scene, monkeypatch):
     monkeypatch.setattr(c, "find_holders", holders)
     act(scene)
     assert not scene.seen and scene.closed == [151]
+
+
+@pytest.mark.parametrize("system", ["Linux", "Darwin"])
+@pytest.mark.parametrize("still_holds_first", [False, True])
+def test_recheck_requires_the_same_changed_decoy(scene, monkeypatch, system, still_holds_first):
+    info = os.stat(scene.other)
+    scene.alert["_verified_decoys"][scene.other] = (info.st_dev, info.st_ino)
+    scene.alert["findings"].append({"path": scene.other, "status": "modified"})
+    holder = scene.holders[0]
+    after = [scene.other, scene.target] if still_holds_first else [scene.other]
+    polls = iter(([scene.target], after))
+
+    def lookup(*args):
+        holder.files = next(polls)
+        return [holder]
+
+    monkeypatch.setattr(c, "find_holders", lookup)
+    act(scene, system)
+    assert scene.seen == ([51] if still_holds_first else [])
+
+
+def test_one_identity_provider_error_does_not_block_the_other_writer(scene):
+    info = os.stat(scene.other)
+    scene.alert["_verified_decoys"][scene.other] = (info.st_dev, info.st_ino)
+    scene.alert["findings"].append({"path": scene.other, "status": "modified"})
+
+    def check_identity(pid):
+        if pid == 51:
+            raise RuntimeError("private diagnostic")
+        return (pid + 100, 1, 1, 2, 1)
+
+    scene.mac.read.side_effect = check_identity
+    result = act(scene, "Darwin")
+    assert scene.seen == [52] and "private diagnostic" not in result.detail
