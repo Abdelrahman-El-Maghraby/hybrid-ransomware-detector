@@ -458,6 +458,7 @@ class SmbSessionSource(_source_base()):  # type: ignore[misc]
     `poll` is replaceable in tests; by default a PowerShell loop (our own child
     process) prints Get-SmbOpenFile every `poll_seconds`."""
     name = "smb-sessions"
+    report_unattributed = False  # the main watcher sees these same local changes
 
     def __init__(self, roots: Sequence[str], poll_seconds: float = DEFAULT_POLL_SECONDS,
                  poll: Optional[Callable[[], List[Dict[str, Any]]]] = None,

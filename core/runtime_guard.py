@@ -134,7 +134,7 @@ SUSPECT_SECONDS = 300.0          # a medium fileless finding marks the process t
 # ------------------------------------------------------------------ events
 @dataclass
 class FileEvent:
-    """One finished write, attributed to a process.
+    """One finished write, or an explicit alert-only observation without a writer.
 
     `encrypted` is the content verdict when the source already read the file
     (fanotify reads through the event's own descriptor); None means the tracker
@@ -164,6 +164,8 @@ class Verdict:
 
     def summary(self) -> str:
         name = f"{self.process} (pid {self.pid})" if self.process else f"pid {self.pid}"
+        if self.pid == 0:
+            name = "Unknown writer"
         if self.command:
             return f"{name} {self.reason}: {self.command[:300]}"
         return (f"{name} {self.reason}: {len(self.encrypted_files)} encrypted-looking "
@@ -189,9 +191,13 @@ class BehaviourTracker:
         self._names: Dict[int, str] = {}
         self._suspects: Dict[int, Tuple[float, str]] = {}   # pid -> (ts, finding)
         self.tripped: Set[int] = set()
+        self._unknown: Deque[Tuple[float, str, str]] = deque(maxlen=MAX_EVENTS_PER_PID)
+        self._next_alert = float("-inf")
 
     def feed(self, event: FileEvent) -> Optional[Verdict]:
         """Record one event; return a Verdict the first time its process trips."""
+        if event.kind == "unattributed":
+            return self._unattributed(event) if event.pid == 0 else None
         if event.pid in self.tripped or event.pid <= 0:
             return None
         if event.kind == "inhibit":                # one such command is enough
@@ -216,6 +222,21 @@ class BehaviourTracker:
         history.append((event.ts, event.path, signal))
         self._expire(history, event.ts)
         return self._judge(event.pid, history, event.ts)
+
+    def _unattributed(self, event: FileEvent) -> Optional[Verdict]:
+        """Use the file thresholds without assigning these writes to any process."""
+        signal = self._signal(event)
+        if signal is None:
+            return None
+        self._unknown.append((event.ts, event.path, signal))
+        self._expire(self._unknown, event.ts)
+        if event.ts < self._next_alert:
+            return None
+        verdict = self._judge(0, self._unknown, event.ts)
+        if verdict:
+            self._next_alert = event.ts + self.window
+            self._unknown.clear()
+        return verdict
 
     def _memory(self, event: FileEvent) -> Optional[Verdict]:
         """A fileless finding: high trips now; medium marks the process, which
@@ -272,16 +293,17 @@ class BehaviourTracker:
             reason = "wrote encrypted-looking files at ransomware speed"
         elif notes and len(encrypted) >= self.note_files:
             reason = "wrote a ransom note and encrypted-looking files"
-        elif len(encrypted) >= self.note_files and self.suspect(pid, now):
+        elif pid and len(encrypted) >= self.note_files and self.suspect(pid, now):
             reason, command = SUSPECT_REASON, self.suspect(pid, now)
         else:
             return None
-        self.tripped.add(pid)
         span = max(now - history[0][0], 0.001)
         verdict = Verdict(pid, self._names.get(pid, ""), reason, encrypted, notes,
                           self.window, len(encrypted) / span, command)
-        self.forget(pid)
-        self._suspects.pop(pid, None)
+        if pid:
+            self.tripped.add(pid)
+            self.forget(pid)
+            self._suspects.pop(pid, None)
         return verdict
 
     def forget(self, pid: int) -> None:
@@ -442,8 +464,10 @@ class RuntimeGuard:
         return out
 
     def _act(self, verdict: Verdict) -> None:
-        if not self.may_stop(verdict.pid):
-            outcome: Dict[str, Any] = {"stopped": [], "skipped": [
+        if verdict.pid <= 0:
+            outcome = _alert_only()
+        elif not self.may_stop(verdict.pid):
+            outcome = {"stopped": [], "skipped": [
                 f"pid {verdict.pid}: outside the processes this guard may stop"],
                 "failed": [], "pids": []}
         else:
@@ -455,7 +479,7 @@ class RuntimeGuard:
         stopped = list(outcome.get("pids") or [])
         if outcome.get("stopped"):             # a remote session has no process of its own
             self.source.forget(stopped or [verdict.pid])
-        if self.recorder is not None:          # its half-encrypted writes are no copy
+        if self.recorder is not None and verdict.pid > 0:
             try:
                 self.recorder.forget([verdict.pid, *stopped])
             except Exception:
@@ -490,6 +514,11 @@ def _outcome_text(outcome: Mapping[str, Any]) -> str:
 
 
 # ------------------------------------------------------------------ wiring
+def _alert_only() -> Dict[str, Any]:
+    return {"stopped": [], "skipped": ["unknown writer, alert only"],
+            "failed": [], "pids": [], "mode": "alert_only"}
+
+
 def make_stopper(config: Mapping[str, Any], system: str = "") -> Stopper:
     """Suspend (or kill) the tripped process tree with the containment rules."""
     terminate = str(config.get("runtime_guard_mode") or "suspend").lower() == "terminate"
@@ -499,6 +528,8 @@ def make_stopper(config: Mapping[str, Any], system: str = "") -> Stopper:
     keep = ancestors(os.getpid(), process_table(system))    # this tool and its parents
 
     def stop(verdict: Verdict) -> Dict[str, Any]:
+        if verdict.pid <= 0:
+            return _alert_only()
         from core.containment import contain_pids, record_suspended
         if config.get("remote_guard", True):
             # The writer is a file server (an smbd child, an SMB session on
@@ -525,6 +556,8 @@ def make_on_trip(config: Mapping[str, Any]) -> Callable[[Verdict, Dict[str, Any]
     def on_trip(verdict: Verdict, outcome: Dict[str, Any]) -> None:
         from core.outbox import queue_and_send, runtime_alert
         queue_and_send([runtime_alert(verdict, outcome)], config)
+        if verdict.pid <= 0:
+            return
         actions = str(config.get("runtime_guard_response") or "").strip()
         if actions:
             from core.response import respond

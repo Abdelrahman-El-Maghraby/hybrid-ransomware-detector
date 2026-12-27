@@ -235,6 +235,8 @@ def runtime_alert(verdict: Any, outcome: Mapping[str, Any]) -> Dict[str, Any]:
                           for k in ("stopped", "skipped", "failed")},
                "mode": str(outcome.get("mode") or ""),
                "files": files[:200], "notes": notes[:20]}
+    if pid <= 0:
+        email["reason_codes"].append("runtime_writer_unknown")
     remote = [{k: clean_text(str(r.get(k) or ""), 120) for k in
                ("protocol", "client", "user", "session_id", "machine")}
               for r in list(outcome.get("remote") or [])[:10] if isinstance(r, Mapping)]

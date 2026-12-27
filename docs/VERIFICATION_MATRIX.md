@@ -4268,3 +4268,28 @@ passed with 18 pre-existing win32 diagnostics in the separate Windows
 type check. The strict count was 620. The five parts of `suite.py 5` passed
 (6,498 passed, 60 skipped, 4 deselected). The exclusions in the handoff
 apply. No live malware, remote reputation service or manual workflow was used.
+
+### CR-79. Unidentified bursts
+
+Six of eight new tests failed on the CR-78 checkpoint. Ten observed,
+encrypted-looking changes produced no alert, even with a delayed poll.
+A simulated direct stop also reached containment with PID zero.
+The main best-effort source now hands unresolved changes to a separate,
+bounded history after the two-second attribution period. It counts
+distinct paths using the original change times and existing file and
+note thresholds. The parallel SMB observer does not repeat the alert.
+The change remains available for later attribution.
+
+This warning cannot call the stopper, run configured response actions,
+inspect a process or discard recovery copies. Both mail and webhook
+identify the uncertainty. Unrelated jobs can contribute to a burst.
+Files that change again before observation or never generate a file
+event can still be missed.
+
+The focused run covered unknown writers, writer attribution, runtime
+guard and source edges, remote sessions and outbox hardening. It passed
+148 tests, skipped two and deselected four with
+`-k 'not simulator and not live'`. A first command named absent mail
+and outbox test files and collected no tests. The corrected run used
+the existing outbox hardening module and exercised mail composition
+in the new tests.

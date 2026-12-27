@@ -4,8 +4,8 @@
 
 - **Agent:** Codex active on item 5. Claude Code is stopped. Only one editor.
 - **Branch:** `fix/runtime-safety`, based on `fix/detection-gaps` at
-  `fb8a0ce` (draft #166, verified against origin). First security push
-  and draft pending. No unrelated changes in the starting checkout.
+  `fb8a0ce` (draft #166, verified against origin). Security draft #167 opened
+  at `faeaf71` after verifying the remote tip. No unrelated changes in the starting checkout.
 - **Technical brief:** this file and [section 42](VERIFICATION_MATRIX.md).
   Items 1 through 4 are complete in #166. Section 41 preserves the first
   installed-file draw (5 to 10 alarms), its development repeat (12) and
@@ -36,10 +36,14 @@
 - **CR-78 verified** at `f6866fe`. Static checks and the safe suite
   passed as detailed in section 42. Windows type diagnostics are
   tracked separately. Both ordinary lists and all five groups matched.
-- **Next action:** Push the verified checkpoint, open the draft, then finish CR-79 on unresolved writes.
+- **CR-79:** unresolved bursts now raise an alert without a stop
+  request. Initial tests failed six of eight. The focused run passed
+  148, skipped two and deselected four. Full gates and measurement pending.
+- **Next action:** verify and push CR-79, then narrow the decoy response
+  (22 simulated failures), surface memory scan errors and check the register.
   Complete the return to #166 before
   starting item 6. Item 6 has its own branch and draft. Item 7 is
-  preparation only. The next free finding is **CR-79**.
+  preparation only. The next free finding is **CR-80**.
 
 ### Remaining work and checks
 

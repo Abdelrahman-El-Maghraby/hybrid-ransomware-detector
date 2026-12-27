@@ -138,6 +138,20 @@ worked out from the files that programs have open:
    Windows also tells how many bytes a process has written: when that cannot be all, only
    the files of the proofs are its work. A look that failed is no proof against anybody.
 
+5. After two seconds without attribution, the main watcher also reports the
+   change once to a separate history, using its original time. The same rules
+   for distinct encrypted-looking paths, notes and the configured window apply.
+   A burst raises an **alert only** (at most one per window). The webhook uses
+   PID 0 to mean unknown and mode `alert_only`. No process or session is stopped,
+   no response action runs and no recovery copy is removed for this alert.
+   Later proof can still identify a writer and trigger normal containment.
+   The parallel Windows SMB observer does not duplicate these local alerts.
+
+Unrelated writers can contribute to the same unidentified burst, including
+legitimate jobs producing headerless random data. Missing file events and files
+changed back before observation can still hide activity. This fallback cannot
+identify the writer on its own.
+
 Who has a file open comes from `/proc` on Linux, `lsof` on macOS (3.5 replaces it) and
 `core/open_files.py` on Windows, through the lookup that the canary containment uses too
 (`core/containment.look_up_holders`). Processes the guard would never stop (critical, system,
@@ -161,7 +175,7 @@ too. On Windows the guard's thread therefore comes one step before those of ordi
 rounds the simulator was not found (0 of 210 with it). And whether a file was changed right after
 it was seen open is read from the times of the file, not only from when the guard came to look.
 
-What this source cannot see:
+What can prevent this source from identifying the writer:
 
 - An encryptor that gives itself a higher priority than the guard, on a computer it keeps busy.
 - An encryptor that is never seen with an open file: one that has each file open for a
