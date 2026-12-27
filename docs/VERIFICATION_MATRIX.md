@@ -4167,3 +4167,44 @@ Both classes also contained the main method name and string-array
 argument descriptor. Both results remain partial. This is an increase
 in alarms on installed software. Execution potential is evidence worth
 reviewing, not evidence that these are malicious programs.
+
+#### Item 4. Second independent draw (2026-12-27)
+
+A second seeded selection (2026122677, fixed before the final correction
+and first scanned after it) excluded the first draw and retained lists
+by path and content. It contains 4,450 distinct installed files across
+nine extensions, selected from 50,771 remaining eligible paths with the
+same size and per-extension caps. Another 30 reports in eight formats
+gave 240 additional new files. The two draws share no file digests.
+The same historical exclusions and limitations apply. All digests were
+stable, both `fp_fast.py` passes completed without file errors and the
+rules were not adjusted in response.
+
+| Set and revision | Clean | Low | Medium | High | Critical | Complete | Partial | Unsupported |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Installed, `e46ae74` | 4,442 | 5 | 2 | 1 | 0 | 3,813 | 553 | 84 |
+| Installed, `f9eccc7` | 4,376 | 64 | 8 | 1 | 1 | 3,924 | 337 | 189 |
+| Generated, both | 240 | 0 | 0 | 0 | 0 | 240 | 0 | 0 |
+
+Installed alarms went from **3 to 10**. The 75-second and 76-second
+runs differed on 338 files. Reviewed the changed records by index and
+checked the package evidence. Two DLLs lost a payment or PowerShell
+alarm. A gzip archive with scripts retained 35. Of the 285 changed JARs,
+156 exposed members lacking readers, 61 became complete and 59 reached
+the member cap with ten points. The other nine were new alarms.
+
+| Draw indices | Points | Static evidence |
+| --- | ---: | --- |
+| 1645, 1919 | 35 | JavaScript members |
+| 1675, 1850 | 35 | Declared Java launcher with matching class bytes. One also had internal signature files, not verified. |
+| 1728, 1752 | 45 | JavaScript or a Java launcher plus the member limit |
+| 1745 | 30 | PowerShell behaviour plus the member limit |
+| 1991 | 55 | Program presence and a JavaScript behaviour finding |
+| 2003 | 100 | Two `.html.js` names, program presence and 3,198 skipped members. The score is capped. |
+
+All nine were partial. These are potential false alarms on installed
+software, including the Critical result. None establishes malicious
+intent. The remaining 51 changes were 25 scripts and 25 texts becoming
+complete and one long text reaching an inspection limit. Both generated
+sets are narrow synthetic controls. The installed selection favours
+software packages. Neither estimates performance on an ordinary Windows PC.
