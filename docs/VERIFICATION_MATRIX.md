@@ -4168,6 +4168,13 @@ argument descriptor. Both results remain partial. This is an increase
 in alarms on installed software. Execution potential is evidence worth
 reviewing, not evidence that these are malicious programs.
 
+#### CR-87. Follow-up on both draws
+
+[The alarm review](ALARM_REVIEW.md) identifies each contributor, the
+contents and both member limits on the 22 remaining alarms. It also
+tracks the six historical alarms that had already cleared. Both draws
+are development data for this follow-up. The original results stand.
+
 #### Item 4. Second independent draw (2026-12-27)
 
 A second seeded selection (2026122677, fixed before the final correction
