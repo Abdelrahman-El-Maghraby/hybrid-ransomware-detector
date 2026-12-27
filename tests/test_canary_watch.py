@@ -130,3 +130,42 @@ def test_refresh_follows_new_deployments(tmp_path):
     mgr.deploy([tmp_path / "Desk"])
     assert w.refresh() and w.running
     w.stop()
+
+
+def test_lost_observer_is_detected_and_refresh_starts_a_replacement(tmp_path, monkeypatch):
+    from core import canary_watch as watch
+
+    observers = []
+
+    class Observer:
+        def __init__(self):
+            self.live = False
+            self.observed = []
+            observers.append(self)
+
+        def schedule(self, handler, folder, recursive):
+            self.observed.append(folder)
+
+        def start(self):
+            self.live = True
+
+        def is_alive(self):
+            return self.live
+
+        def stop(self):
+            self.live = False
+
+        def join(self, timeout):
+            pass
+
+    monkeypatch.setattr(watch, "WATCHDOG_AVAILABLE", True)
+    monkeypatch.setattr(watch, "Observer", Observer)
+    mgr, folder = deployed(tmp_path)
+    watcher = CanaryWatcher(mgr, lambda: None)
+    assert watcher.start() and watcher.running
+    observers[0].live = False
+    assert not watcher.running
+    assert watcher.refresh() and watcher.running
+    assert len(observers) == 2 and observers[1].observed == [str(folder.resolve())]
+    watcher.stop()
+    assert not watcher.running

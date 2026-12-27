@@ -30,10 +30,7 @@ class ProtectionMixin:
     canaries: CanaryManager
     _vault: Optional[QuarantineVault]
     _last_canary_signature: Optional[tuple]
-    # S-03: the scheduled check, the real-time watcher and a scan's own check can
-    # run at once (I-4 runs the scheduled one on its own thread). The compare and
-    # set of the last signature is atomic under this lock, not by bytecode luck.
-    _canary_lock = threading.Lock()
+    _canary_lock: threading.Lock
 
     @property
     def quarantine_vault(self) -> QuarantineVault:
@@ -94,8 +91,10 @@ class ProtectionMixin:
         actions (core/response.py), write an alert file next to the reports and
         raise a desktop notification (repeat findings stay quiet). `touched` are
         the paths the real-time watcher saw change."""
-        report = self.canaries.verify()
+        # A slow older clean result must not clear a newer trip. Serialize
+        # observation and comparison per scanner. Deliver outside the lock.
         with self._canary_lock:
+            report = self.canaries.verify()
             if not report.triggered:
                 self._last_canary_signature = None
                 return report

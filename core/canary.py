@@ -182,7 +182,7 @@ class CanaryReport:
         return bool(self.findings)
 
     def summary(self) -> str:
-        if not self.deployed:
+        if not self.deployed and not self.triggered:
             return "No canaries deployed."
         if not self.triggered:
             return f"{self.intact}/{self.deployed} canaries intact."
@@ -208,40 +208,60 @@ class CanaryManager:
 
     # -- registry ------------------------------------------------------------
     @staticmethod
-    def _read(path: Path) -> List[Dict[str, Any]]:
-        """The entries of a registry file; raises when it is missing or damaged."""
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or not isinstance(data.get("canaries"), list):
-            raise ValueError("not a canary registry")
-        return [e for e in data["canaries"] if isinstance(e, dict) and e.get("path")]
+    def _read(path: Optional[Path]) -> Tuple[List[Dict[str, Any]], str]:
+        """Keep usable rows even when part of the only remaining list is bad."""
+        if path is None:
+            return [], "is missing"
+        try:
+            opened = open_regular(str(path))
+            if opened is None:
+                return [], "is not a regular file"
+            with opened:
+                data = json.load(opened)
+            if not isinstance(data, dict) or not isinstance(data.get("canaries"), list):
+                return [], "has an invalid structure"
+        except FileNotFoundError:
+            return [], "is missing"
+        except (OSError, ValueError, RecursionError) as exc:
+            return [], f"is unreadable ({type(exc).__name__})"
+
+        rows: List[Dict[str, Any]] = []
+        seen: Set[str] = set()
+        for entry in data["canaries"]:
+            if not isinstance(entry, dict):
+                continue
+            name, digest = entry.get("path"), entry.get("sha256")
+            # The registry also controls removal. A deployed file has a
+            # specific name and format, an absolute path and a SHA-256.
+            if (not isinstance(name, str) or "\0" in name or not Path(name).is_absolute()
+                    or (Path(name).name, entry.get("kind")) not in CANARY_TEMPLATES
+                    or not isinstance(digest, str) or len(digest) != 64
+                    or any(c not in "0123456789abcdef" for c in digest)
+                    or os.path.normcase(name) in seen):
+                continue
+            seen.add(os.path.normcase(name))
+            rows.append(entry)
+        return rows, "has invalid or repeated entries" if len(rows) != len(data["canaries"]) else ""
 
     def _load_checked(self) -> Tuple[List[Dict[str, Any]], str]:
-        """(entries, problem). problem is "" unless the registry is missing or
-        unreadable while the last good list or the copy still names canaries;
-        those entries are returned instead."""
-        try:
-            entries = self._read(self.registry_path)
-        except FileNotFoundError:
-            problem = "is missing"
-        except Exception as e:
-            logger.error("Canary registry unreadable (%s): %s", self.registry_path, e)
-            problem = f"is unreadable ({type(e).__name__})"
-        else:
-            self._last_good = entries
-            return entries, ""
-        known = self._last_good or self._read_copy()
-        return known, (problem if known else "")
-
-    def _read_copy(self) -> List[Dict[str, Any]]:
-        if self.copy_path is None:
-            return []
-        try:
-            return self._read(self.copy_path)
-        except FileNotFoundError:
-            return []
-        except Exception as e:
-            logger.error("Canary registry copy unreadable (%s): %s", self.copy_path, e)
-            return []
+        """Do not silently forget known decoys after a lost or shortened list."""
+        entries, problem = self._read(self.registry_path)
+        known = self._last_good
+        if not known:
+            known, copy_problem = self._read(self.copy_path)
+            if problem == "is missing" and not known:
+                # Nothing was deployed, unless the only record is damaged.
+                problem = "" if copy_problem in ("", "is missing") else f"copy {copy_problem}"
+        if known and not problem:
+            present = {e["path"]: e["sha256"] for e in entries}
+            unchanged = all(present.get(e["path"]) == e["sha256"] for e in known)
+            # A second manager may deploy additional canaries. Require
+            # confirmation before expanding this manager's list.
+            if not unchanged or (len(entries) > len(known)
+                                 and self._read(self.copy_path) != (entries, "")):
+                problem = "disagrees with the last known list" if entries else "is empty"
+        self._last_good = known if problem and known else entries
+        return self._last_good, problem
 
     def _load(self) -> List[Dict[str, Any]]:
         return self._load_checked()[0]
@@ -312,10 +332,11 @@ class CanaryManager:
         report = CanaryReport(deployed=len(entries),
                               checked_at=time.strftime("%Y-%m-%d %H:%M:%S"))
         if problem:
+            coverage = (f"Checked {len(entries)} known canaries." if entries
+                        else "No canary list could be recovered.")
             report.findings.append(CanaryFinding(
                 str(self.registry_path), "registry",
-                f"The canary registry {problem}, but {len(entries)} canaries were deployed: "
-                f"it may have been encrypted or deleted. The last known list was checked. "
+                f"The canary registry {problem}. {coverage} "
                 f"Remove canaries with --remove-canaries, never by deleting the registry."))
         note_dirs: Set[str] = set()
         for e in entries:
@@ -398,8 +419,20 @@ class CanaryManager:
         neither is deleted, they may be evidence."""
         entries = self._load()
         out = CanaryRemoval()
+        # A recovery list is useful for checking suspected changes. It
+        # cannot override conflicting evidence when deleting files.
+        confirmations = []
+        for registry in (self.registry_path, self.copy_path):
+            rows, problem = self._read(registry)
+            if problem != "is missing":
+                confirmations.append({row["path"]: row["sha256"] for row in rows})
         for e in entries:
             path = Path(e["path"])
+            if not confirmations or any(record.get(e["path"]) != e["sha256"]
+                                        for record in confirmations):
+                logger.warning("Canary %s kept because its deployment could not be confirmed.", path)
+                out.kept.append(str(path))
+                continue
             try:
                 if path.is_symlink() or _inspect_canary(path)[0] != e.get("sha256"):
                     logger.warning("Canary %s not removed: it is no longer the file that "

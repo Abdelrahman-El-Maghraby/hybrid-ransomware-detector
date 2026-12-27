@@ -4545,3 +4545,70 @@ parts finished successfully, part 1 reported the retry failure and
 part 3 stopped logging at 95% without a summary. The launcher log
 was empty. The interruption was not attributed to a specific cause.
 The complete repeat above used the corrected test.
+
+### CR-84. Decoy registry recovery and concurrent checks (RV-S6 and S-03)
+
+The first ten checks failed, including a test setup missing its parent
+folders. With setup corrected all ten still failed. Expanding to 13
+exposed invalid paths and losing the restored list on the next read.
+A delayed clean check could erase a later trip and cause two alerts
+for one event. Verification and comparison now share a lock per
+scanner. Delivery happens outside it. The same race now gives one
+alert, and independent scanners do not share that lock. Watcher
+status asks whether the thread is alive. Refresh can replace a dead
+observer even if the target folders are unchanged.
+
+Two further tests changed a deployed file and its digest in the main
+registry. All three files had appeared intact, even after restart
+with the other copy still available. A subsequent set exposed three
+failures involving bad type metadata and added paths. Two more
+checks covered an extra well-formed row and an ordinary file added to
+the backup. In the latter case the old removal command removed four
+test files instead of the three it deployed. All files used for
+removal tests were created by those tests.
+
+Both readers now validate the deployment format. The manager checks
+existing paths and digests against memory or the second list, requires
+confirmation to expand a known list and retains recovered records in
+memory. Three failures with a single damaged registry led to reporting
+unrecoverable lists and retaining good rows. A simulated non-regular
+registry failed one more check before switching to the existing
+regular-file reader. The focused run passed 58 tests.
+
+Repeating the added-row and changed-digest tests with the backup as
+the altered list exposed two failures in four checks. The backup
+could authorize removal of an extra file or a rewritten one. Removal
+now requires agreement on path and digest from each remaining list
+and a matching file. Two of three deployed files were removed in the
+changed-file case, and the extra file was kept in the other case.
+The two-thread test also checks that both verifications finish.
+The expanded focused run passed 61 tests.
+
+A registry finding alone can alert but cannot trigger response actions.
+The two lists are recovery copies, not authenticated storage. Neither
+a loss of both records before startup nor coordinated changes to both
+can be reliably distinguished from legitimate state. A separate live
+manager can still remember a deployment after deliberate removal by
+another instance. Verify with the removing instance or restart the
+monitor in that case.
+
+#### Other item 5 checks and limits
+
+- S-01. The 41 DMG streaming and macOS package edge tests passed,
+  including the local 7-Zip path. Existing extraction streams members
+  to standard output. The inert cases produced no file outside their
+  work area. This does not cover every disk image parser.
+- S-04. Of 78 pins applicable on this platform for Python 3.9.13, 71
+  had matching installed metadata and 30 of those required a newer
+  Python. An offline, hash-checked dry run targeting scratch space
+  refused `annotated-types==0.8.0`. A first dry run had instead stopped
+  at the externally managed interpreter guard. Offline replacement
+  resolution lacked compatible cached packages including cryptography
+  and Pillow. All eight historical lock revisions checked have the
+  same annotated-types pin. No install, download, change to supported versions or
+  lock rewrite. A validated 3.9 lock remains blocked. The documented
+  CI exception still tests available releases on 3.9.
+- H-03 and OOM-H. The existing XAR table checks are not measurements
+  of peak memory. Nested-container, XAR and PDF high-memory work needs
+  a separate isolated environment. No runaway allocation, parser fuzzing
+  or resource-exhaustion trial ran on this host.
