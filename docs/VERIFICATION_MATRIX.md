@@ -4525,3 +4525,23 @@ The corrected stub also checks streaming, redirect refusal and
 exactly one close. The original exit codes, queue status and delivery
 count assertions remain. The focused flush, output failure and
 outbox checks passed 53 tests. No production code changed for this fix.
+
+At `7764dcb`, the offline comparison with the preceding code on 7,681
+paths and 284 additional paths showed no result changes (18 and zero
+alarms). All four probe groups and `cases_review` matched, including
+515 of 539 attack imitations, 3 of 327 ordinary imitations and 16 of
+16 review cases at Medium or above. Timings are excluded.
+
+Verification on `7764dcb` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 620. The five parts of `suite.py 5` passed
+(6,574 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
+
+The `503329d` run cannot serve as a complete suite result. Three
+parts finished successfully, part 1 reported the retry failure and
+part 3 stopped logging at 95% without a summary. The launcher log
+was empty. The interruption was not attributed to a specific cause.
+The complete repeat above used the corrected test.

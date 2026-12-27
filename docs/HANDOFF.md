@@ -66,11 +66,14 @@
 - **CR-82 follow-up verified** at `803d52a`. Static checks and the safe suite
   passed as detailed in section 42. Windows type diagnostics are
   tracked separately. Both ordinary lists and all five groups matched.
-- **CR-83 in progress** after the verified push `cc5f2b2`. 151 focused tests passed, with an exit warning recorded in section 42.
+- **CR-83** after the verified push `cc5f2b2`. 151 focused tests passed, with an exit warning recorded in section 42.
   At `503329d` the comparisons matched. The first safe suite exposed
   a flush test stub without response cleanup. The corrected fixture
-  and 52 related checks passed. Repeat the safe suite before push.
-- **Next action:** verify and push CR-83. Registry, process lifetime and active spare cancellation work remains local with focused checks only.
+  and 52 related checks passed. See the complete repeat below.
+- **CR-83 verified after correcting the fixture** at `7764dcb`. Static checks and the safe suite
+  passed as detailed in section 42. Windows type diagnostics are
+  tracked separately. Both ordinary lists and all five groups matched.
+- **Next action:** verify registry and observer changes. Extra process identity and spare readiness checks remain local with focused tests only.
   Complete the return to #166 before
   starting item 6. Item 6 has its own branch and draft. Item 7 is
   preparation only. The next free finding is **CR-84**.
