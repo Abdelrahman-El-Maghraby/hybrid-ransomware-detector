@@ -4516,3 +4516,12 @@ clearing all in-memory delivery state. All three failed on the old
 implementation at `803d52a`. With the fix, each receiver got exactly
 one test message across both attempts. The four focused modules
 passed 151 tests, with the end-of-run warning noted in CR-82.
+
+At `503329d`, the ordinary and imitation comparisons matched. The first
+safe suite found that `test_flush_alerts_delivers_the_outbox_and_exits_4_while_any_is_left`
+returned 4 after a simulated successful retry. The logged
+`AttributeError` followed the test's missing response close method.
+The corrected stub also checks streaming, redirect refusal and
+exactly one close. The original exit codes, queue status and delivery
+count assertions remain. The focused flush, output failure and
+outbox checks passed 53 tests. No production code changed for this fix.

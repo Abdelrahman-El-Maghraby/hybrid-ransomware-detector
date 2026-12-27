@@ -67,8 +67,10 @@
   passed as detailed in section 42. Windows type diagnostics are
   tracked separately. Both ordinary lists and all five groups matched.
 - **CR-83 in progress** after the verified push `cc5f2b2`. 151 focused tests passed, with an exit warning recorded in section 42.
-  Full comparison, safe suite and GitHub checks pending.
-- **Next action:** verify and push CR-83. Registry and helper lifetime work remains local with focused checks only.
+  At `503329d` the comparisons matched. The first safe suite exposed
+  a flush test stub without response cleanup. The corrected fixture
+  and 52 related checks passed. Repeat the safe suite before push.
+- **Next action:** verify and push CR-83. Registry, process lifetime and active spare cancellation work remains local with focused checks only.
   Complete the return to #166 before
   starting item 6. Item 6 has its own branch and draft. Item 7 is
   preparation only. The next free finding is **CR-84**.
