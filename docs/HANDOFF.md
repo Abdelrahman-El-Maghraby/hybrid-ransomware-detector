@@ -23,7 +23,12 @@
   extra package metadata. Review each changed result. At least 515 of 539 attack
   imitations and all 16 review cases must retain their alarm and band.
   Starting controls are 18 alarms across 7,681 paths, zero across 284
-  extra paths and 3 across 327 ordinary imitations. Full gates pending on this checkpoint.
+  extra paths and 3 across 327 ordinary imitations.
+  The inventory checkpoint had identical results across all controls,
+  probes and review cases. The suite found the new page absent from
+  the documentation map. The link was added. Repeat all checks before
+  push. Inert test cases and a class reader are in progress separately,
+  with no scoring changes in this checkpoint.
 - Freeze the implementation before one more content-disjoint draw from
   unused local ordinary files. Record the result without tuning on it.
   Then address structure on a separate branch and draft PR. Prepare
