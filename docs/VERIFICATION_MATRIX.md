@@ -4307,3 +4307,17 @@ changing the real test's minimum or its assertions about findings.
 The corrected clock and both fileless checks passed with the earlier
 modules under `-k 'not simulator'` (152 passed, two skipped, two
 deselected). The scanner comparison at `21b5de8` was unchanged.
+
+At `c972fe9`, the offline comparison with the preceding code on 7,681
+paths and 284 additional paths showed no result changes (18 and zero
+alarms). All four probe groups and `cases_review` matched, including
+515 of 539 attack imitations, 3 of 327 ordinary imitations and 16 of
+16 review cases at Medium or above. Timings are excluded.
+
+Verification on `c972fe9` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 620. The five parts of `suite.py 5` passed
+(6,507 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.

@@ -42,9 +42,14 @@
   matched, but the suite exposed an incomplete test clock and too few
   live fixture children. Corrected and checked with a simulated delay
   and the ordinary child check (152 passed, two skipped, two deselected).
-  Full repeat pending.
-- **Next action:** verify and push CR-79, then narrow the decoy response
-  (29 initial failures plus additional identity checks), surface memory scan errors and check the register.
+  The repeat passed on the revision below.
+- **CR-79 verified** at `c972fe9`. Static checks and the safe suite
+  passed as detailed in section 42. Windows type diagnostics are
+  tracked separately. Both ordinary lists and all five groups matched.
+- **Next action:** save this checkpoint. Local work on decoy response,
+  memory scanning, upload handling and the outbox has focused tests
+  only. Review and commit each separately, starting with decoys.
+  No unrelated edits are known.
   Complete the return to #166 before
   starting item 6. Item 6 has its own branch and draft. Item 7 is
   preparation only. The next free finding is **CR-80**.
