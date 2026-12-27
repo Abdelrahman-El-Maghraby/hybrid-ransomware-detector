@@ -4696,3 +4696,35 @@ checks passed 181, with three socket tests deselected. With the same
 trace, the replacement stop preceded close returning and the
 isolated endpoint check passed. Timing in two local runs is not a
 performance guarantee.
+
+At `f729adc`, the offline comparison with the preceding code on 7,681
+paths and 284 additional paths showed no result changes (18 and zero
+alarms). All four probe groups and `cases_review` matched, including
+515 of 539 attack imitations, 3 of 327 ordinary imitations and 16 of
+16 review cases at Medium or above. Timings are excluded.
+
+Verification on `f729adc` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 620. The five parts of `suite.py 5` passed
+(6,616 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
+
+Two more unassigned jobs affected the intermediate push `697c528`.
+The [macOS 3.14 lock check](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/actions/runs/52158719660/job/161286362922)
+and the [macOS 3.9 test job](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/actions/runs/52158719626/job/161286363277)
+were cancelled with no job steps or available logs. The GitHub
+annotations say a hosted runner was never assigned and cite limited
+macOS capacity. Neither attempt ran its checks.
+
+#### Scope of the final local run
+
+The process and service changes leave the scanner's file scoring
+policy unchanged. The local worker and decoy integrations involved
+only test children. Simulated process tables cover identity changes
+and refused requests. The two ordinary file lists and all probe
+comparisons exclude timing. They do not measure live ransomware or
+the success of real-world containment. The S-04 lockfile and H-03
+and OOM-H memory limits above remain open. The last reviewed state
+of the three detection tradeoffs is unchanged at 40, 65 and 65.

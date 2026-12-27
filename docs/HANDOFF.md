@@ -83,9 +83,12 @@
   passed as detailed in section 42. Windows type diagnostics are
   tracked separately. Both ordinary lists and all five groups matched.
   Check the new push on GitHub separately.
-- **CR-86 in progress** after the verified push `757e36d`. The expanded API and worker checks passed 181 with three deselected.
-  Full comparison, safe suite and GitHub checks pending.
-- **Next action:** verify and push CR-86. Review the final draft on GitHub. See section 42 for the Python 3.9 lock and memory measurement limits.
+- **CR-86** after the verified push `757e36d`. The expanded API and worker checks passed 181 with three deselected.
+- **CR-86 verified** at `f729adc`. Static checks and the safe suite
+  passed as detailed in section 42. Windows type diagnostics are
+  tracked separately. Both ordinary lists and all five groups matched.
+  Check the new push on GitHub separately.
+- **Next action:** review the final checks for draft 167. Resume the installed-file investigation on the original detection branch.
   Complete the return to #166 before
   starting item 6. Item 6 has its own branch and draft. Item 7 is
   preparation only. The next free finding is **CR-87**.
