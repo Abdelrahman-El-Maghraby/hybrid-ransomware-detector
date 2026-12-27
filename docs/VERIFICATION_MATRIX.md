@@ -4351,3 +4351,17 @@ writer was suspended and resumed. The neighbouring writer kept
 running. Simulated failures used no OS signals. A writable handle
 cannot prove which program wrote each byte. See the threat model for
 residual risks. Windows and Linux branches were simulated locally.
+
+At `474586f`, the offline comparison with the preceding code on 7,681
+paths and 284 additional paths showed no result changes (18 and zero
+alarms). All four probe groups and `cases_review` matched, including
+515 of 539 attack imitations, 3 of 327 ordinary imitations and 16 of
+16 review cases at Medium or above. Timings are excluded.
+
+Verification on `474586f` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 620. The five parts of `suite.py 5` passed
+(6,539 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
