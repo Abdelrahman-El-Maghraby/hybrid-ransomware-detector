@@ -4084,9 +4084,12 @@ A class header does not prove that the program would run. The scanner
 does not interpret bytecode. A ZIP disguised as a compressed stream now
 requires both a ZIP header and the ZIP directory check.
 
-The additional Ubuntu 3.9, Ubuntu 3.13 and coverage job logs at
-`346f1f7` each showed the same seven PDF assertions. Coverage reached
-95.45% against the 93% gate. All tested PDF links reached Medium.
+The Ubuntu 3.9 and 3.13, Windows 3.9 and 3.12 and coverage job logs
+at `346f1f7` each showed the same seven PDF assertions as Ubuntu 3.12
+and 3.14. Every affected job logged seven page-count failures in the
+OCR fallback. All seven links reached Medium in each job. Coverage
+reached 95.45% against the 93% gate. The two macOS jobs had no test
+results because the hosted runners were never acquired.
 
 **One focused review of all nine new alarms.** Each row refers to a
 different archive in the frozen draw. None had internal JAR signature
@@ -4117,3 +4120,50 @@ only the member limit. The focused check now reports 45. This change
 adds evidence without asserting harmful intent. The focused rerun passed
 368 tests and skipped two. The earlier run including the hostile regex
 shapes passed 360 and skipped two before the stronger assertions.
+
+On `f9eccc7`, the isolated worker with caching enabled returned the
+same four scores on both passes. The disguised ZIP scored 35, the JAR
+with a late launcher 45, the same layout without matching class bytes
+10 and the site with paired scripts 35. A separate two-pass check of
+six PDF and DOCX links without external OCR programs kept the two
+direct downloads at 35 and the four controls at zero, all complete.
+
+On the retained comparison, `fp_fast.py` completed 7,681 paths in
+192 seconds (7,665 distinct scan keys), with 7,414 Clean, 249 Low,
+five Medium, 11 High and two Critical. The 284-file supplement kept
+282 Clean and two Low. Comparing all recorded fields other than timing
+with `540e9d9` found zero changed entries on both lists, the four probe
+groups (176, 229, 244 and 217) and `run_probe.py OUT.json cases_review`
+(16). At 25 points, the counts remain 515/539 attack imitations,
+3/327 ordinary imitations and 16/16 review cases. The differences from
+`e46ae74` are the same as for CR-76. None of the 20 additional synthetic
+admin-rule fixtures changed scores, contributions or status in the
+separate comparison with `e46ae74`. No example was started.
+
+Verification on `f9eccc7` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 620. The five parts of `suite.py 5` passed
+(6,482 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
+
+#### CR-77. Development comparison on the first draw
+
+Do not replace the original **5 to 10** observation above. Rechecking
+the same 5,382 installed files on `f9eccc7` gave **12 alarms** (5,280
+Clean, 90 Low, 11 Medium and one High), with 4,811 complete, 383 partial,
+188 unsupported and zero scan errors. The 240 generated files were still
+complete and Clean. Both sets kept their digests. The passes took 103
+and three seconds respectively. Every score or status change since
+`540e9d9` is below. The nine reviewed alarms were unchanged.
+
+| Draw index | Before | After | Review of the change |
+| ---: | ---: | ---: | --- |
+| 1697 | 0 | 35 | 328 records including 275 classes. Matching launch declaration and class bytes. Package metadata previously hid startup. |
+| 1772 | 10 | 45 | 1,155 records including 1,141 classes. Same launch evidence plus the existing 10-point limit for 655 skipped members. |
+
+Both classes also contained the main method name and string-array
+argument descriptor. Both results remain partial. This is an increase
+in alarms on installed software. Execution potential is evidence worth
+reviewing, not evidence that these are malicious programs.

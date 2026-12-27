@@ -74,19 +74,24 @@
   PDF assertions each. Without optional OCR helpers, the blank fixture
   correctly reports partial. Reproduced locally. The 63 focused tests pass
   both with and without external OCR programs after separating the text
-  page from the no-OCR case. No production change. Two macOS jobs were
-  cancelled before their first step due to runner capacity. Read the
-  remaining job logs, then check the new head after the next push.
+  page from the no-OCR case. No production change. The other five failed
+  jobs had the same seven page-count failures in their logs. Two macOS
+  jobs were cancelled before their first step due to runner capacity.
 - **CR-77:** prioritise declared Java launchers and check ZIP content
   with a stream suffix. Reviewed all nine new JAR alarms in section 41.
   Keep all nine. A byte-identical web copy discount failed five stronger
   tests and was removed. Another matching launch class previously hidden
   by packaging evidence rose from 10 to 45. Focused tests 368 passed,
   two skipped. The independent 5-to-10 result stays frozen.
-- **Next action:** measure the first draw again as development data,
-  compare all retained lists and the five probe groups, finish the safe
-  suite, verify the new GitHub head, then item 5 on a separate branch.
-  Another independent selection is fixed. Do not tune to its results.
+- **Verification at `f9eccc7`:** 6,482 passed, 60 skipped, four
+  deselected. Strict count 620. All 7,681 + 284 recorded results and the
+  four probe groups plus 16 review cases matched CR-76. No lost alarm.
+  The first draw, now development data, reached 12 alarms after two
+  previously hidden launch declarations at 0 and 10 reached 35 and 45.
+  All 240 generated controls stayed Clean. Preserve the original 5 to 10.
+- **Next action:** finish the second independent comparison and push
+  item 4. Continue on the separate security branch with helper signalling
+  first. Keep the existing S-Y1 and S-Y4 scores until stronger evidence.
 
 ### The work, in this order
 
