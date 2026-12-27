@@ -4670,3 +4670,29 @@ passed with 18 pre-existing win32 diagnostics in the separate Windows
 type check. The strict count was 620. The five parts of `suite.py 5` passed
 (6,612 passed, 60 skipped, 4 deselected). The exclusions in the handoff
 apply. No live malware, remote reputation service or manual workflow was used.
+
+### CR-86. Wait for a spare that is still starting (CR-82 follow-up)
+
+The isolated upload check sometimes ended with a retry warning. A
+local timing trace showed that the replacement worker was still
+waiting for readiness after the service closed. In one run its stop
+request arrived 1.09 seconds after close returned. The trace alone
+does not explain every earlier start failure.
+
+Both simulations failed before this change. Shutdown returned with
+an unfinished spare, and a failed start announced a retry after
+shutdown. The service now counts active refills and cancels pending
+readiness waits. It allows up to six seconds total for the refill
+threads to finish, based on a 0.5 second readiness poll and the
+existing five second worker join. A blocked start is reported and a
+worker returned late is stopped. A start that never returns remains
+outside that guarantee. The count does not include active scans.
+
+A separate simulated pipe closure during cancellation failed its
+control before the cancellation check was added at the point of
+recording worker health. Genuine failed starts still count and retry.
+The focused API, intel, worker readiness, restart, reply and deployment
+checks passed 181, with three socket tests deselected. With the same
+trace, the replacement stop preceded close returning and the
+isolated endpoint check passed. Timing in two local runs is not a
+performance guarantee.

@@ -142,6 +142,7 @@ class _ScanService:
 
     SPARE_READY_SECONDS = 120.0
     SPARE_RETRY_MAX_SECONDS = 60.0
+    SPARE_CLOSE_SECONDS = 6.0  # one readiness poll and the worker's bounded join
 
     def __init__(self, config: Dict, isolate: bool = True, spares: int = 0):
         from engine.scanner import RansomwareScanner
@@ -149,7 +150,8 @@ class _ScanService:
         self.config = dict(config, _uploads=True)
         self.scanner = RansomwareScanner(self.config)
         self.isolate = isolate
-        self._lock = threading.Lock()
+        self._lock = threading.Condition()
+        self._starting = 0
         self._closed = threading.Event()
         self._spares: queue.SimpleQueue[Any] = queue.SimpleQueue()
         self._warm: Tuple[bool, str] = (True, "not checked yet")
@@ -162,6 +164,18 @@ class _ScanService:
 
     def _refill(self) -> None:
         def start() -> None:
+            with self._lock:
+                if self._closed.is_set():
+                    return
+                self._starting += 1
+            try:
+                fill()
+            finally:
+                with self._lock:
+                    self._starting -= 1
+                    self._lock.notify_all()
+
+        def fill() -> None:
             from engine.workers import start_worker, wait_ready
             pause = 1.0
             while not self._closed.is_set():
@@ -170,13 +184,15 @@ class _ScanService:
                 except Exception as e:      # counted like any failed start
                     METRICS.worker_start(False, reason=f"{type(e).__name__}: {e}")
                     w = None
-                if w is not None and wait_ready(w, self.SPARE_READY_SECONDS):
+                if w is not None and wait_ready(w, self.SPARE_READY_SECONDS, self._closed):
                     # No queue insertion may slip past the final drain.
                     with self._lock:
                         if not self._closed.is_set():
                             self._spares.put(w)
                             return
                     self._stop_spare(w)
+                    return
+                if self._closed.is_set():
                     return
                 logger.warning("Could not start a spare scan worker; retrying in %.0fs.", pause)
                 self._closed.wait(pause)
@@ -209,6 +225,8 @@ class _ScanService:
         """Stop the idle spares (their temp folders go with them)."""
         with self._lock:
             self._closed.set()
+            if not self._lock.wait_for(lambda: not self._starting, self.SPARE_CLOSE_SECONDS):
+                logger.warning("%d spare worker start(s) still pending at shutdown.", self._starting)
         while True:
             try:
                 spare = self._spares.get_nowait()

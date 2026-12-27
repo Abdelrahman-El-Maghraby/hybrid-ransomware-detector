@@ -413,3 +413,117 @@ def test_one_spare_stop_failure_does_not_abandon_other_workers(tmp_path, caplog)
         service.close()
     assert called == ["first", "second"] and service.spare_count() == 0
     assert "spare" in caplog.text.lower() and "private diagnostic" not in caplog.text
+
+
+def test_shutdown_waits_for_the_spare_still_starting(tmp_path, monkeypatch, caplog):
+    """A spare accepted by the OS can still be waiting for its first reply."""
+    import logging
+    import threading
+    from types import SimpleNamespace
+
+    pytest.importorskip("fastapi")
+    import engine.workers as workers
+    from api.server import _ScanService
+
+    service = _ScanService(_config(tmp_path), spares=0)
+    waiting, release, stopped = (threading.Event() for _ in range(3))
+    starts = []
+
+    def poll(timeout):
+        waiting.set()
+        release.wait(min(0.05, timeout))
+        return False
+
+    worker = SimpleNamespace(parent=SimpleNamespace(poll=poll), kill=stopped.set,
+                             proc=SimpleNamespace(is_alive=lambda: not release.is_set(), exitcode=0))
+    monkeypatch.setattr(workers, "start_worker", lambda *_: worker)
+    monkeypatch.setattr(workers.METRICS, "worker_start", lambda ok, **kw: starts.append(ok))
+    with caplog.at_level(logging.WARNING):
+        try:
+            service._refill()
+            assert waiting.wait(5)
+            service.close()
+            assert stopped.is_set() and service.spare_count() == 0
+        finally:
+            release.set()
+            assert stopped.wait(5)
+    assert not starts and "retrying" not in caplog.text
+
+
+def test_a_failed_spare_does_not_schedule_a_retry_after_shutdown(tmp_path, monkeypatch, caplog):
+    import logging
+    import threading
+
+    pytest.importorskip("fastapi")
+    import engine.workers as workers
+    from api.server import _ScanService
+
+    service = _ScanService(_config(tmp_path), spares=0)
+    attempted = threading.Event()
+    starters = []
+
+    def begin(*_):
+        starters.append(threading.current_thread())
+        attempted.set()
+        service._closed.wait(5)
+        return None
+
+    monkeypatch.setattr(workers, "start_worker", begin)
+    with caplog.at_level(logging.WARNING):
+        service._refill()
+        assert attempted.wait(5)
+        service.close()
+        starters[0].join(5)
+    assert len(starters) == 1 and not starters[0].is_alive()
+    assert "retrying" not in caplog.text
+
+
+def test_shutdown_reports_a_blocked_start_and_stops_it_when_it_returns(tmp_path, monkeypatch, caplog):
+    import logging
+    import threading
+    from types import SimpleNamespace
+
+    pytest.importorskip("fastapi")
+    import engine.workers as workers
+    from api.server import _ScanService
+
+    service = _ScanService(_config(tmp_path), spares=0)
+    service.SPARE_CLOSE_SECONDS = 0.01
+    entered, release, stopped = (threading.Event() for _ in range(3))
+
+    def delayed(*_):
+        entered.set()
+        release.wait(5)
+        return SimpleNamespace(kill=stopped.set)
+
+    monkeypatch.setattr(workers, "start_worker", delayed)
+    service._refill()
+    try:
+        assert entered.wait(5)
+        with caplog.at_level(logging.WARNING):
+            service.close()
+        assert "still pending" in caplog.text and not stopped.is_set()
+    finally:
+        release.set()
+    assert stopped.wait(5)
+    service.close()
+    assert service.spare_count() == 0
+
+
+def test_cancelling_a_spare_during_a_failed_poll_is_not_a_health_failure(monkeypatch):
+    import threading
+    from types import SimpleNamespace
+
+    import engine.workers as workers
+    cancel = threading.Event()
+    status, stops = [], []
+
+    def interrupted(timeout):
+        cancel.set()
+        raise OSError("pipe closed")
+
+    monkeypatch.setattr(workers.METRICS, "worker_start", lambda *a, **k: status.append(a))
+    worker = SimpleNamespace(parent=SimpleNamespace(poll=interrupted),
+                             proc=SimpleNamespace(exitcode=None), kill=lambda: stops.append(1))
+    assert not workers.wait_ready(worker, 10, cancel)
+    assert not status and stops == [1]
