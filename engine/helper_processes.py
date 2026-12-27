@@ -77,9 +77,9 @@ class MacProcesses:
         count = self.lib.proc_listpgrppids(pgid, buf, ctypes.sizeof(buf))
         return [int(p) for p in buf[:max(0, min(count, MAX_HELPERS))] if p > 0]
 
-    def signal(self, pid: int, unique: int, sig: int) -> bool:
+    def signal(self, pid: int, unique: int, sig: int, *, version: Optional[int] = None) -> bool:
         current = self.read(pid)
-        if current is None or current[0] != unique:
+        if current is None or current[0] != unique or (version is not None and current[3] != version):
             return False
         token = (ctypes.c_uint32 * 8)()
         token[5], token[7] = pid, current[3]

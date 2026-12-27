@@ -213,13 +213,19 @@ the account.
   worker's memory limit; its result files are parsed as untrusted JSON.
 - **Canary response scripts** run with the user's rights when an attack is under
   way: only an absolute path, owned by the user, not writable by group/others.
-- **Process containment** (`stop_writers`) could be aimed at a legitimate program
-  by touching a canary while that program has a file open in the same folder.
-  It suspends rather than kills by default (undo: `--resume-pid`), only processes
-  with files open *for writing* there (Linux, macOS), never this tool or its
-  ancestors, system, indexing or antivirus processes, or other users' processes.
-  On Windows reading cannot be told from writing, so any open file counts there and
-  the protected list matters more; add sync clients to `CANARY_CONTAIN_EXCLUDE` if needed.
+- **Process containment** (`stop_writers`) is opt-in. Only a content mismatch
+  with a known file identity can authorize a stop. The guard verifies a unique
+  writable holder of that exact decoy twice and applies process protections.
+  It uses a Linux process descriptor or a macOS audit token with the observed
+  process version. An unrelated open document, child process, registry warning,
+  unreadable decoy, rename or note cannot authorize a stop. On Windows this
+  lookup cannot distinguish readers, so this action reports only. Other configured
+  actions still run. The runtime writer tracker operates separately.
+  This is best effort. Closing a handle quickly can leave no candidate. A
+  legitimate editor holding the changed decoy open for writing could be blamed
+  after the actual writer leaves. The handle lookup and signal are separate
+  operations. Use `CANARY_CONTAIN_EXCLUDE` for sensitive programs. Suspension
+  is the default and can be undone with `--resume-pid`.
 - **Runtime protection without administrator rights** has to work out who wrote a file from
   the files that programs have open. An open file alone names nobody (CR-50); a program is
   stopped when two files are shown to be its work. A program that writes encrypted-looking

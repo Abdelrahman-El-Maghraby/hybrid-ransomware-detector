@@ -4321,3 +4321,33 @@ passed with 18 pre-existing win32 diagnostics in the separate Windows
 type check. The strict count was 620. The five parts of `suite.py 5` passed
 (6,507 passed, 60 skipped, 4 deselected). The exclusions in the handoff
 apply. No live malware, remote reputation service or manual workflow was used.
+
+### CR-80. Stop only the identified writable holder of a changed decoy
+
+The first 22 simulated checks failed. The expanded set failed 29
+checks before repair. One example selected a writer, a neighbouring
+editor and a child. Windows included a reader. Another test reproduced
+a missing access mode inheriting the previous process's permission in
+the macOS listing. A later simulation changed the file during the
+second lookup. Rechecking the file identity after the lookup closed
+that gap. Three version checks failed before requiring the same
+program version in macOS decoy stops.
+
+Hash, header and file identity now come from one open handle. The
+response requires a unique writable holder of a verified, changed,
+single-link regular file, checked again after pinning the process.
+Linux uses a [process descriptor](https://docs.python.org/3/library/os.html#os.pidfd_open)
+and [descriptor-based signalling](https://docs.python.org/3/library/signal.html#signal.pidfd_send_signal).
+macOS uses the version-bound token in CR-78. No child inherits the
+decision. The Windows holder lookup supplies no proof of writing and
+this action only reports there. Other configured actions and the
+separate runtime writer tracker are unaffected. The private file
+identity stays out of the report and the script payload.
+
+The focused run passed 133 tests and deselected 16 across decoy
+writers, containment, canaries and helper signalling. One integration
+check used only two test-owned children in a private directory. The
+writer was suspended and resumed. The neighbouring writer kept
+running. Simulated failures used no OS signals. A writable handle
+cannot prove which program wrote each byte. See the threat model for
+residual risks. Windows and Linux branches were simulated locally.

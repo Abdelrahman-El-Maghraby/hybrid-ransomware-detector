@@ -1,0 +1,179 @@
+"""CR-80. The decoy response may signal only a verified writer of a changed decoy.
+
+All process inspection and signals in this file are simulated.
+"""
+
+import os
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from core import containment as c
+from core.response import StopWritersAction
+from engine import helper_processes as helpers
+
+
+@pytest.fixture
+def scene(tmp_path, monkeypatch):
+    target = tmp_path / "target"
+    other = tmp_path / "draft"
+    for path in (target, other):
+        path.write_text("ordinary text", encoding="utf-8")
+    target, other = str(target), str(other)
+    uid = os.getuid() if hasattr(os, "getuid") else 1000
+    holders = [c.Holder(51, "writer", files=[target], uid=uid, started="10"),
+               c.Holder(52, "editor", files=[other], uid=uid, started="11")]
+    table = {os.getpid(): (1, "guard"), 51: (1, "writer"), 52: (1, "editor"),
+             53: (51, "unrelated child")}
+    monkeypatch.setattr(c, "signal", SimpleNamespace(SIGSTOP=19, SIGKILL=9))
+    seen = []
+    monkeypatch.setattr(c, "find_holders", lambda *args: holders)
+    monkeypatch.setattr(c, "process_table", lambda *args: table)
+    monkeypatch.setattr(c, "process_start", lambda pid, *a: {51: "10", 52: "11"}.get(pid))
+    monkeypatch.setattr(c, "_ps_uid", lambda *args: uid)
+    monkeypatch.setattr(c, "process_exe", lambda *args: "/opt/ordinary")
+    monkeypatch.setattr(c, "signal_processes", lambda pids, *a: seen.extend(pids) or [])
+    opened, closed = [], []
+    def pin(pid):
+        opened.append(pid)
+        return 100 + pid
+    def send(fd, sig):
+        assert fd >= 100 and fd - 100 in opened
+        seen.append(fd - 100)
+    # Do not patch os.close or os.kill globally.
+    monkeypatch.setattr(c, "_pidfd_open", pin, raising=False)
+    monkeypatch.setattr(c, "_pidfd_send", send, raising=False)
+    monkeypatch.setattr(c, "_pidfd_close", closed.append, raising=False)
+    mac = Mock()
+    mac.read.side_effect = lambda pid: (pid + 100, 1, 1, 2, 1)
+    mac.signal.side_effect = lambda pid, unique, sig, **kw: seen.append(pid) or True
+    monkeypatch.setattr(helpers, "MacProcesses", lambda: mac)
+    info = os.stat(target)
+    alert = {"findings": [{"path": target, "status": "modified"}], "touched": [other],
+             "_verified_decoys": {target: (info.st_dev, info.st_ino)}}
+    return SimpleNamespace(alert=alert, target=target, other=other, seen=seen,
+                           holders=holders, opened=opened, closed=closed, mac=mac, table=table)
+
+
+def act(scene, system="Linux", **config):
+    return StopWritersAction(config, system=system).run(scene.alert)
+
+
+@pytest.mark.parametrize("system", ["Linux", "Darwin"])
+@pytest.mark.parametrize("status", ["modified", "encrypted"])
+def test_exact_decoy_and_no_bystanders(scene, system, status):
+    scene.alert["findings"][0]["status"] = status
+    result = act(scene, system)
+    assert scene.seen == [51] and scene.alert["contained_pids"] == [51]
+    assert "suspended writer" in result.detail
+    if system == "Linux":
+        assert scene.opened == [51] and scene.closed == [151]
+    else:
+        assert scene.mac.signal.call_args.args[:2] == (51, 151)
+        assert scene.mac.signal.call_args.kwargs == {"version": 2}
+
+
+@pytest.mark.parametrize("status", ["registry", "ransom_note", "renamed", "deleted", "unknown", ""])
+def test_unconfirmed_paths_do_not_authorize_a_stop(scene, status):
+    scene.alert["findings"][0]["status"] = status
+    act(scene, canary_contain_mode="terminate")
+    assert not scene.seen and not scene.opened
+
+
+def test_windows_file_open_is_not_proof_of_writing(scene):
+    result = act(scene, "Windows")
+    assert scene.seen == [] and "alert only" in result.detail
+
+
+@pytest.mark.parametrize("state", ["absent", "changed", "no table", "excluded", "missing",
+                                   "linked", "mixed", "unknown owner"])
+def test_ambiguous_evidence_authorizes_nothing(scene, state):
+    if state == "absent":
+        scene.holders[0].started = None
+    if state == "changed":
+        scene.holders[0].started = "1"
+    if state == "no table":
+        scene.table.clear()
+    if state == "missing":
+        os.remove(scene.target)
+    if state == "linked":
+        os.remove(scene.target)
+        try:
+            os.symlink(scene.other, scene.target)
+        except OSError:
+            pytest.skip("host cannot create a link")
+    if state == "mixed":
+        scene.holders[1].files.append(scene.target)
+    if state == "unknown owner":
+        scene.holders[0].uid = None
+    act(scene, canary_contain_exclude="writer" if state == "excluded" else "")
+    assert scene.seen == []
+
+
+def test_no_numeric_signal_if_process_handle_fails(scene, monkeypatch):
+    monkeypatch.setattr(c, "_pidfd_open", Mock(side_effect=PermissionError()), raising=False)
+    result = act(scene)
+    assert not scene.seen and not result.ok
+
+
+def test_recheck_after_pinning_before_stop(scene, monkeypatch):
+    def pin(pid):
+        scene.holders[0].files.clear()
+        return 151
+    monkeypatch.setattr(c, "_pidfd_open", pin, raising=False)
+    act(scene)
+    assert not scene.seen and scene.closed == [151]
+
+
+def test_declined_mac_identity_is_not_retried_by_number(scene):
+    scene.mac.signal.side_effect = None
+    scene.mac.signal.return_value = False
+    result = act(scene, "Darwin")
+    assert not scene.seen and not result.ok
+
+
+@pytest.mark.parametrize("change", ["unverified", "replacement", "hardlink", "no signal API"])
+def test_no_stop_on_stale_or_incomplete_evidence(scene, tmp_path, change, monkeypatch):
+    if change == "unverified":
+        del scene.alert["_verified_decoys"]
+    elif change == "replacement":
+        os.replace(scene.other, scene.target)
+    elif change == "hardlink":
+        os.link(scene.target, tmp_path / "another")
+    else:
+        monkeypatch.setattr(c, "_pidfd_send", None, raising=False)
+    act(scene)
+    assert not scene.seen
+
+
+def test_handle_closes_when_stop_fails_and_no_pid_is_recorded(scene, monkeypatch):
+    monkeypatch.setattr(c, "_pidfd_send", Mock(side_effect=PermissionError()), raising=False)
+    result = act(scene)
+    assert not result.ok and scene.closed == [151] and not scene.seen
+    assert scene.alert["contained_pids"] == []
+
+
+def test_decoy_identity_stays_inside_the_guard(scene, monkeypatch):
+    from core import response
+    monkeypatch.setattr(response, "_script_problem", lambda _: "")
+    run = Mock(return_value=SimpleNamespace(returncode=0))
+    response.ScriptAction({"canary_response_script": "/example"}, runner=run).run(scene.alert)
+    assert "_verified_decoys" not in run.call_args.kwargs["input"]
+
+
+def test_a_new_holder_has_no_inherited_write_mode():
+    text = "p51\ncwriter\naw\nn/d/first\np52\ncreader\nn/d/second\n"
+    assert [h.pid for h in c._parse_lsof(text, [os.path.normcase("/d")])] == [51]
+
+
+def test_identity_changes_during_second_lookup(scene, monkeypatch):
+    calls = []
+    def holders(*args):
+        calls.append(1)
+        if len(calls) == 2:
+            os.replace(scene.other, scene.target)
+        return scene.holders
+    monkeypatch.setattr(c, "find_holders", holders)
+    act(scene)
+    assert not scene.seen and scene.closed == [151]

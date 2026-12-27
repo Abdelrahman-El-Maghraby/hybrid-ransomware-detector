@@ -10,14 +10,15 @@ encryption after a canary changed, so what it can do is shorten the damage:
     - Linux:   /proc/<pid>/fd and fdinfo - only handles open for writing count;
     - macOS:   lsof (-F output) - only handles opened 'w' or 'u' count;
     - Windows: core/open_files.py, which opens the files for their attributes
-               only and so disturbs no other program; it cannot tell reads
-               from writes, so the protected-process list matters more there.
+               only and so disturbs no other program. A Windows holder alone
+               cannot authorise a decoy stop.
   Ransomware that opens, encrypts and closes each file quickly may have no
   handle open at the moment of the check; then nothing is found and the other
   actions (folder lock, network off) still apply.
-* **Stop it.** The process and every process it started are suspended
-  (SIGSTOP / NtSuspendProcess) - reversible, so a false alarm costs a
-  `--resume-pid` - or, with CANARY_CONTAIN_MODE=terminate, killed.
+* **Stop it.** The decoy response requires a single writable holder of the
+  changed file, confirmed again with a process handle or identity token.
+  It targets only that process. Runtime protection separately handles trees
+  after attributing writes.
 * **Never stop the system or this tool.** Skipped: this process and its
   ancestors (the GUI, the terminal), process IDs 0/1/4, a list of system,
   indexing and antivirus processes that open files on their own (search
@@ -369,6 +370,7 @@ def _parse_lsof(text: str, roots: Sequence[str]) -> List[Holder]:
         tag, value = line[:1], line[1:]
         if tag == "p" and value.isdigit():
             cur = holders.setdefault(int(value), Holder(int(value), ""))
+            mode = ""
         elif cur is None:
             continue
         elif tag == "c":
@@ -565,11 +567,124 @@ def resume(pid: int, system: str = "") -> str:
         return str(e)
 
 
+_pidfd_open = getattr(os, "pidfd_open", None)
+_pidfd_send = getattr(signal, "pidfd_send_signal", None)
+_pidfd_close = os.close
+
+
+def _same_decoy(name: str, identity: Tuple[int, int]) -> bool:
+    try:
+        info = os.lstat(name)
+    except OSError:
+        return False
+    return (stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_ino != 0
+            and (info.st_dev, info.st_ino) == identity)
+
+
+def _decoy_writers(confirmed: Dict[str, Tuple[int, int]], system: str,
+                   runner: Runner) -> Dict[str, Holder]:
+    """One writable holder per changed decoy, with the original file identity."""
+    from core.canary import norm_path
+    active = {norm_path(name): ident for name, ident in confirmed.items()
+              if _same_decoy(name, ident)}
+    if not active:
+        return {}
+    roots = sorted({os.path.dirname(p) for p in active})
+    candidates: Dict[str, Dict[int, Holder]] = {}
+    for h in find_holders(roots, list(active), system, runner):
+        for name in h.files:
+            key = os.path.normcase(name)
+            if key in active:
+                candidates.setdefault(key, {})[h.pid] = h
+    return {p: next(iter(mine.values())) for p, mine in candidates.items()
+            if len(mine) == 1 and _same_decoy(p, active[p])}
+
+
+def _stop_decoy_writer(holder: Holder, confirmed: Dict[str, Tuple[int, int]], system: str,
+                       runner: Runner, terminate: bool, keep: Set[int],
+                       extra: Iterable[str]) -> str:
+    """Pin a candidate, repeat the evidence check, then signal by identity only."""
+    from engine.helper_processes import MacProcesses
+    pid = holder.pid
+    fd = None
+    mac = None
+    identity = None
+    try:
+        if system == "Linux":
+            if _pidfd_open is None or _pidfd_send is None:
+                raise OSError("process handles unavailable")
+            fd = _pidfd_open(pid)
+        else:
+            mac = MacProcesses()
+            identity = mac.read(pid)
+            if identity is None:
+                return "unknown process identity"
+        fresh = next((h for h in _decoy_writers(confirmed, system, runner).values()
+                      if h.pid == pid), None)
+        if (fresh is None or not fresh.started or fresh.started != holder.started
+                or fresh.name != holder.name or not fresh.name):
+            return "writer could not be confirmed"
+        if system == "Darwin":
+            fresh.uid = _ps_uid(pid, system, runner)
+            fresh.exe = process_exe(pid, system, runner)
+        if fresh.uid is None:
+            return "unknown process owner"
+        why = protection_reason(fresh, keep, extra, system=system, runner=runner)
+        if why:
+            return why
+        if process_start(pid, system, runner) != fresh.started:
+            return "process identity changed"
+        sig = getattr(signal, "SIGKILL" if terminate else "SIGSTOP")
+        if fd is not None and _pidfd_send is not None:
+            _pidfd_send(fd, sig)
+        elif mac is None or identity is None or not mac.signal(
+                pid, identity[0], sig, version=identity[3]):
+            raise OSError("identity-checked stop refused")
+        return ""
+    finally:
+        if fd is not None:
+            _pidfd_close(fd)
+
+
+def _contain_decoys(confirmed: Dict[str, Tuple[int, int]], terminate: bool,
+                    extra: Iterable[str], system: str, runner: Runner) -> ContainmentResult:
+    res = ContainmentResult()
+    if not confirmed or system not in ("Linux", "Darwin"):
+        res.skipped.append("no confirmed writable decoy handle, alert only")
+        return res
+    table = process_table(system)
+    if os.getpid() not in table:
+        res.skipped.append("cannot verify the process tree, alert only")
+        return res
+    keep = ancestors(os.getpid(), table)
+    writers = _decoy_writers(confirmed, system, runner)
+    for pid, h in {h.pid: h for h in writers.values()}.items():
+        if pid not in table or pid <= 0 or not h.started:
+            res.skipped.append(f"{h.label()}: unknown process identity")
+            continue
+        try:
+            why = _stop_decoy_writer(h, confirmed, system, runner, terminate, keep, extra)
+        except (OSError, AttributeError, ValueError) as exc:
+            res.failed.append(f"{h.label()}: verified stop failed ({type(exc).__name__})")
+            continue
+        if why:
+            res.skipped.append(f"{h.label()}: {why}")
+        else:
+            res.stopped.append(h.label())
+            res.pids.append(pid)
+    if not writers:
+        res.skipped.append("no unique writer of a changed decoy, alert only")
+    return res
+
+
 def contain(dirs: Sequence[str], files: Sequence[str] = (), terminate: bool = False,
             extra_protected: Iterable[str] = (), system: str = "",
-            runner: Runner = subprocess.run) -> ContainmentResult:
-    """Find the processes writing in `dirs` and stop each with its process tree."""
+            runner: Runner = subprocess.run, *,
+            confirmed: Optional[Dict[str, Tuple[int, int]]] = None) -> ContainmentResult:
+    """The decoy response always supplies confirmed files, even when empty."""
     system = system or platform.system()
+    if confirmed is not None:
+        return _contain_decoys(confirmed, terminate, extra_protected, system, runner)
     res = ContainmentResult()
     holders = find_holders(dirs, files, system, runner)
     if not holders:

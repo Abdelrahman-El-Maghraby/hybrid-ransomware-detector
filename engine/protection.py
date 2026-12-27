@@ -114,6 +114,7 @@ class ProtectionMixin:
         tripped = [f for f in report.findings if f.status != "registry"]
         actions = respond(self.config, {"summary": report.summary(),
                                         "checked_at": report.checked_at,
+                                        "_verified_decoys": getattr(report, "verified_decoys", {}),
                                         "touched": sorted(set(touched)),
                                         "findings": [{"path": f.path, "status": f.status,
                                                       "evidence": f.evidence}

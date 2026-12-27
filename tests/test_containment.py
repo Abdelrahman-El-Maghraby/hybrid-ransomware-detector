@@ -494,8 +494,9 @@ def test_canary_dirs():
 def test_stop_writers_action(monkeypatch):
     seen = {}
 
-    def fake(dirs, files, terminate, extra_protected, system, runner):
-        seen.update(dirs=dirs, files=files, terminate=terminate, extra=extra_protected)
+    def fake(dirs, files, terminate, extra_protected, system, runner, *, confirmed):
+        seen.update(dirs=dirs, files=files, terminate=terminate, extra=extra_protected,
+                    confirmed=confirmed)
         r = C.ContainmentResult(stopped=["evil (pid 9)"], pids=[9])
         return r
     monkeypatch.setattr(C, "contain", fake)
@@ -503,6 +504,7 @@ def test_stop_writers_action(monkeypatch):
     res = StopWritersAction({"canary_contain_exclude": "SyncApp"}, system="Linux").run(alert)
     assert res.ok and "suspended evil (pid 9)" in res.detail and "--resume-pid 9" in res.detail
     assert seen["terminate"] is False and seen["extra"] == ["SyncApp"]
+    assert seen["confirmed"] == {}  # file-system events alone never authorise a stop
     assert "/home/u/Docs/x.docx.lock" in seen["files"] and alert["contained_pids"] == [9]
     res = StopWritersAction({"canary_contain_mode": "terminate"}, system="Linux").run(dict(ALERT))
     assert "killed" in res.detail and "--resume-pid" not in res.detail
@@ -585,6 +587,9 @@ def test_scanner_passes_touched_paths_to_the_response(tmp_path, monkeypatch):
     Path(entry["path"]).write_bytes(b"encrypted")
     report = scanner.check_canaries(notify=False, touched=[entry["path"] + ".lock"])
     assert report.triggered and seen["touched"] == [entry["path"] + ".lock"]
+    identity = os.stat(entry["path"])
+    assert seen["_verified_decoys"] == {entry["path"]: (identity.st_dev, identity.st_ino)}
+    assert set(report.as_dict()["findings"][0]) == {"path", "status", "evidence"}
     alert = next(Path(scanner.report_dir).glob("canary_alert_*.txt")).read_text()
     assert "rapid containment" in alert and "[done] stop_writers: suspended evil" in alert
 
@@ -805,3 +810,30 @@ def test_contain_stops_a_writer_that_borrows_a_system_name(monkeypatch):
     monkeypatch.setattr(C, "signal_processes", lambda pids, t, s: sent.append(list(pids)) or [])
     res = contain(["/docs"], system="Linux")
     assert sent == [[100]] and any("systemd" in s for s in res.skipped)
+
+
+@pytest.mark.skipif(sys.platform != "darwin" and not (
+    sys.platform.startswith("linux") and hasattr(os, "pidfd_open") and C._pidfd_send is not None),
+    reason="identity-bound signals")
+def test_stop_writers_with_own_writer_and_neighbour(tmp_path, monkeypatch):
+    target, other = tmp_path / "changed", tmp_path / "draft"
+    writer, editor = _child(target), _child(other)
+    own = {writer.pid, editor.pid}
+    lookup = C.find_holders
+    monkeypatch.setattr(C, "find_holders", lambda *a: [h for h in lookup(*a) if h.pid in own])
+    try:
+        info = target.stat()
+        alert = {"touched": [str(other)], "findings": [{"path": str(target), "status": "modified"}],
+                 "_verified_decoys": {str(target): (info.st_dev, info.st_ino)}}
+        result = StopWritersAction({}).run(alert)
+        assert alert["contained_pids"] == [writer.pid], result.detail
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and _state(writer.pid) != "T":
+            time.sleep(0.05)
+        assert _state(writer.pid) == "T" and _state(editor.pid) != "T"
+        assert C.resume(writer.pid) == ""
+    finally:
+        for child in (writer, editor):
+            child.kill()
+            child.wait(timeout=10)
+            child.stdout.close()

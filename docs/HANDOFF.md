@@ -46,13 +46,12 @@
 - **CR-79 verified** at `c972fe9`. Static checks and the safe suite
   passed as detailed in section 42. Windows type diagnostics are
   tracked separately. Both ordinary lists and all five groups matched.
-- **Next action:** save this checkpoint. Local work on decoy response,
-  memory scanning, upload handling and the outbox has focused tests
-  only. Review and commit each separately, starting with decoys.
-  No unrelated edits are known.
+- **CR-80 in progress** after the verified push `61b237d`. The decoy change passed 133 focused tests, 16 deselected.
+  Full comparison, safe suite and GitHub checks pending.
+- **Next action:** verify and push CR-80. Memory, API and outbox edits remain local with focused tests only.
   Complete the return to #166 before
   starting item 6. Item 6 has its own branch and draft. Item 7 is
-  preparation only. The next free finding is **CR-80**.
+  preparation only. The next free finding is **CR-81**.
 
 ### Remaining work and checks
 

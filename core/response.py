@@ -8,9 +8,9 @@ stops exfiltration - the step every incident-response playbook starts with.
 
 Configured with CANARY_RESPONSE (comma-separated, off when empty). Whatever
 the order there, actions run fastest-containment first:
-  stop_writers   suspend (CANARY_CONTAIN_MODE=terminate: kill) the processes
-                 that have files open for writing in the canary folders, with
-                 their child processes (core/containment.py)
+  stop_writers   suspend the verified writer of a changed decoy on Linux
+                 and macOS (terminate to kill). Skip ambiguous holders and
+                 Windows readers. Other actions are independent.
   lock_folders   remove write access to CANARY_LOCK_DIRS (default: the canary
                  folders); undo with --unlock-folders
   controlled_folder_access
@@ -87,7 +87,7 @@ def canary_dirs(alert: Dict[str, Any]) -> List[str]:
 
 
 class StopWritersAction(ResponseAction):
-    """Suspend or kill the processes writing in the canary folders."""
+    """Act only on a verified writer of a changed decoy."""
     name = "stop_writers"
     priority = 10
 
@@ -97,8 +97,12 @@ class StopWritersAction(ResponseAction):
         extra = str(self.config.get("canary_contain_exclude") or "").split(",")
         touched = [p for p in alert.get("touched") or []]
         touched += [f.get("path", "") for f in alert.get("findings") or []]
+        changed = {f.get("path") for f in alert.get("findings") or []
+                   if f.get("status") in ("modified", "encrypted")}
+        confirmed = {p: ident for p, ident in (alert.get("_verified_decoys") or {}).items()
+                     if p in changed}
         res = contain(canary_dirs(alert), touched, terminate=terminate, extra_protected=extra,
-                      system=self.system, runner=self.runner)
+                      system=self.system, runner=self.runner, confirmed=confirmed)
         alert.setdefault("contained_pids", []).extend(res.pids)
         state_file = self.config.get("containment_state_file")
         if res.pids and not terminate and state_file:
@@ -206,7 +210,8 @@ class ScriptAction(ResponseAction):
         problem = _script_problem(script)
         if problem:
             return ActionResult(self.name, False, problem)
-        done = self._exec([script], stdin=json.dumps(alert))
+        public = {k: value for k, value in alert.items() if k != "_verified_decoys"}
+        done = self._exec([script], stdin=json.dumps(public))
         if done.returncode != 0:
             return ActionResult(self.name, False,
                                 f"exit code {done.returncode}: {(done.stderr or '').strip()[:200]}")

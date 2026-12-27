@@ -77,15 +77,19 @@ def norm_path(path: PathLike) -> str:
     return os.path.normcase(os.path.join(os.path.realpath(folder), name))
 
 
-def _sha256(path: Path) -> str:
+def _inspect_canary(path: Path) -> Tuple[str, bytes, Tuple[int, int]]:
+    """Read digest, header and identity from the same regular file."""
     h = hashlib.sha256()
     fh = open_regular(str(path))       # a canary swapped for a FIFO must not hang the check
     if fh is None:
         raise OSError("not a regular file")
     with fh:
+        info = os.fstat(fh.fileno())
+        head = fh.read(65536)
+        h.update(head)
         for chunk in iter(lambda: fh.read(65536), b""):
             h.update(chunk)
-    return h.hexdigest()
+    return h.hexdigest(), head, (info.st_dev, info.st_ino)
 
 
 # --------------------------------------------------------------- generators
@@ -170,6 +174,8 @@ class CanaryReport:
     intact: int = 0
     findings: List[CanaryFinding] = field(default_factory=list)
     checked_at: str = ""
+    # Local stop_writers evidence, excluded from reports and response scripts.
+    verified_decoys: Dict[str, Tuple[int, int]] = field(default_factory=dict, repr=False)
 
     @property
     def triggered(self) -> bool:
@@ -327,7 +333,7 @@ class CanaryManager:
                         str(path), "deleted", "Canary file was deleted."))
                 continue
             try:
-                digest = _sha256(path)
+                digest, head, identity = _inspect_canary(path)
             except OSError as ex:
                 report.findings.append(CanaryFinding(str(path), "modified",
                                                      f"Canary unreadable: {ex}"))
@@ -335,11 +341,7 @@ class CanaryManager:
             if digest == e.get("sha256"):
                 report.intact += 1
                 continue
-            try:
-                with path.open("rb") as fh:
-                    head = fh.read(65536)
-            except OSError:
-                head = b""
+            report.verified_decoys[str(path)] = identity
             expected = EXPECTED_FORMAT.get(e.get("kind", ""), "")
             fmt = detect_format(head)
             # Random-looking bytes, or a document that turned into an
@@ -399,7 +401,7 @@ class CanaryManager:
         for e in entries:
             path = Path(e["path"])
             try:
-                if path.is_symlink() or _sha256(path) != e.get("sha256"):
+                if path.is_symlink() or _inspect_canary(path)[0] != e.get("sha256"):
                     logger.warning("Canary %s not removed: it is no longer the file that "
                                    "was deployed (changed or replaced); check it and delete "
                                    "it yourself if it is not yours.", path)
