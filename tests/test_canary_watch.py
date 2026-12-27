@@ -1,6 +1,7 @@
 """v4.2: canary tripwires are verified within about a second of being touched,
 instead of waiting for the next interval check."""
 
+import os
 import threading
 import time
 from pathlib import Path
@@ -144,6 +145,7 @@ def test_lost_observer_is_detected_and_refresh_starts_a_replacement(tmp_path, mo
             observers.append(self)
 
         def schedule(self, handler, folder, recursive):
+            assert recursive is False
             self.observed.append(folder)
 
         def start(self):
@@ -166,6 +168,10 @@ def test_lost_observer_is_detected_and_refresh_starts_a_replacement(tmp_path, mo
     observers[0].live = False
     assert not watcher.running
     assert watcher.refresh() and watcher.running
-    assert len(observers) == 2 and observers[1].observed == [str(folder.resolve())]
+    # The manager normalizes each registered path before the watcher
+    # extracts its directory. On Windows the stored key is case-folded.
+    expected = os.path.normcase(str(folder.resolve()))
+    assert len(observers) == 2
+    assert observers[0].observed == observers[1].observed == [expected]
     watcher.stop()
     assert not watcher.running

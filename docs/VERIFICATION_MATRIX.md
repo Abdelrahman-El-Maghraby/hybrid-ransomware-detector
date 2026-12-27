@@ -4728,3 +4728,16 @@ comparisons exclude timing. They do not measure live ransomware or
 the success of real-world containment. The S-04 lockfile and H-03
 and OOM-H memory limits above remain open. The last reviewed state
 of the three detection tradeoffs is unchanged at 40, 65 and 65.
+
+### CR-84 follow-up. Windows watcher path assertion
+
+The local repeat on `3a46473` passed 6,616 tests with 60 skipped
+and four deselected. The [Windows 3.12 job on the earlier registry change](https://github.com/Abdelrahman-El-Maghraby/hybrid-ransomware-detector/actions/runs/52159797093/job/161289828099)
+reported one failure. Both observers existed. The watcher had
+scheduled the normalized directory, but the test expected the original
+letter case. A local simulated case-folding check failed at the same
+assertion. The corrected test checks both observers against the single
+expected native directory key and also checks that registration is
+nonrecursive. The simulation and 61 focused checks passed locally.
+This is a test-only correction. The scanner is unchanged since
+`f729adc`. Final hosted results are attached to the PR revision.
