@@ -4467,3 +4467,24 @@ by exception type. Shutdown attempts each remaining queued worker
 without relying on a liveness query or sharing process information.
 This cannot guarantee that the worker whose request failed stopped.
 The expanded run passed 174 with three deselected.
+
+At `803d52a`, the offline comparison with the preceding code on 7,681
+paths and 284 additional paths showed no result changes (18 and zero
+alarms). All four probe groups and `cases_review` matched, including
+515 of 539 attack imitations, 3 of 327 ordinary imitations and 16 of
+16 review cases at Medium or above. Timings are excluded.
+
+Verification on `803d52a` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 620. The five parts of `suite.py 5` passed
+(6,560 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
+
+The earlier runner cancellation on `2af1689` was followed by a
+successful second attempt of the same GitHub run. The reported
+checks for that revision and `194419d` were each 16 of 16 successful
+on reinspection. No manual workflow or rerun was started here.
+A later focused alert run again logged a spare start warning at exit.
+That message alone does not establish a missed stop or its cause.

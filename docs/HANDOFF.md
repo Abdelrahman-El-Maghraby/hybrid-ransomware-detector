@@ -54,19 +54,19 @@
 - **CR-81 verified** at `c99b6ea`. Static checks and the safe suite
   passed as detailed in section 42. Windows type diagnostics are
   tracked separately. Both ordinary lists and all five groups matched.
-  Check the new push on GitHub separately.
 - **CR-82** after the verified push `3efd07e`. The API, intel and local example overlay checks passed 171 with three deselected.
 - **CR-82 verified** at `fad1ba1`. Static checks and the safe suite
   passed as detailed in section 42. Windows type diagnostics are
   tracked separately. Both ordinary lists and all five groups matched.
-  Check the new push on GitHub separately.
-- **CR-82 follow-up in progress** after the verified push `194419d`.
+- **CR-82 follow-up** after the verified push `194419d`.
   Observed a warning after a test summary and reproduced an open test
   service, a late idle worker insertion and an interrupted shutdown.
   The focused run passed 174 with three deselected. The earlier
-  failed start remains unexplained. Full checks pending.
-- **Next action:** verify and push the shutdown fix. Alert, registry
-  and PID lifetime work remains local with focused checks only.
+  failed start remains unexplained. Check for late starts during shutdown.
+- **CR-82 follow-up verified** at `803d52a`. Static checks and the safe suite
+  passed as detailed in section 42. Windows type diagnostics are
+  tracked separately. Both ordinary lists and all five groups matched.
+- **Next action:** verify delivery and queue changes. Canary and extra helper lifetime work remain local with focused checks only.
   Complete the return to #166 before
   starting item 6. Item 6 has its own branch and draft. Item 7 is
   preparation only. The next free finding is **CR-83**.
