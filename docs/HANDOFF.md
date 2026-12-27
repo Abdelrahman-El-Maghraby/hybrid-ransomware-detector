@@ -50,9 +50,12 @@
 - **CR-80 verified** at `474586f`. Static checks and the safe suite
   passed as detailed in section 42. Windows type diagnostics are
   tracked separately. Both ordinary lists and all five groups matched.
-- **CR-81 in progress** after the verified push `2af1689`. Memory checks passed 85 with one skipped and three deselected.
-  Full comparison, safe suite and GitHub checks pending.
-- **Next action:** verify and push CR-81. API, outbox and registry edits remain local with partial tests.
+- **CR-81** after the verified push `2af1689`. Memory checks passed 85 with one skipped and three deselected.
+- **CR-81 verified** at `c99b6ea`. Static checks and the safe suite
+  passed as detailed in section 42. Windows type diagnostics are
+  tracked separately. Both ordinary lists and all five groups matched.
+  Check the new push on GitHub separately.
+- **Next action:** verify upload and intel changes. Outbox, registry and extra PID lifetime work remain local with focused checks only.
   Complete the return to #166 before
   starting item 6. Item 6 has its own branch and draft. Item 7 is
   preparation only. The next free finding is **CR-82**.
