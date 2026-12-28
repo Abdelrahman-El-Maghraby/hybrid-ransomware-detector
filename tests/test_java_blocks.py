@@ -117,3 +117,30 @@ def test_a_missing_value_cannot_be_substituted_by_an_empty_builder():
     code = rec.string("demo.") + b"\x2a\x03\x32"
     code += rec.call("java/lang/String", "concat", f"({TEXT}){TEXT}", 182) + lookup(rec)
     assert not action(review(rec.main(code)), "reflection")["resolved"]
+
+
+@pytest.mark.parametrize("wide", [False, True])
+def test_return_address_subroutines_preserve_later_site_evidence(wide):
+    rec = Record()
+    after = rec.string("demo.Next") + lookup(rec) + b"\xb1"
+    target = len(after) + (5 if wide else 3)
+    call = b"\xc9" + target.to_bytes(4, "big") if wide else b"\xa8" + u2(target)
+    end = b"\xc4\xa9\x00\x01" if wide else b"\xa9\x01"
+    result = review(rec.main(call + after + b"\x4c" + end))
+    assert result["values_complete"] and not result["stop"]
+    assert action(result, "reflection")["value"] == "demo.Next"
+
+
+def test_return_address_never_promises_an_unchanged_caller_local():
+    rec = Record()
+    after = b"\x2c" + lookup(rec) + b"\xb1"
+    start = rec.string("demo.Before") + b"\x4d\xa8" + u2(3 + len(after))
+    subroutine = b"\x4c\x2a\x03\x32\x4d\xa9\x01"
+    result = review(rec.main(start + after + subroutine))
+    assert result["values_complete"] and not action(result, "reflection")["resolved"]
+
+
+def test_invalid_subroutine_address_remains_incomplete():
+    rec = Record()
+    result = review(rec.main(b"\xa8\x00\x02" + rec.string("demo.Next") + lookup(rec)))
+    assert not result["values_complete"] and result["limited"]
