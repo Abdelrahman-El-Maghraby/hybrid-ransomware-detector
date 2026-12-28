@@ -75,7 +75,22 @@ def _known(target: Key) -> bool:
             "<init>", "append", "concat", "toString"):
         return True
     signs = jvm.capabilities(owner, name)
-    return bool(signs and not signs.intersection({"reflection", "code loading", "native", "script"}))
+    return bool(signs and not signs.intersection({
+        "reflection", "type inspection", "array access", "code loading", "native", "script"}))
+
+
+def _priority(kind: str, target: Key) -> int:
+    """At equal reachability show invocation before lookup and loading before setup."""
+    owner, name, _ = target
+    if kind == "reflection":
+        return int((owner, name) in {("java/lang/reflect/Method", "invoke"),
+                                     ("java/lang/reflect/Constructor", "newInstance")}
+                   or (owner.startswith("java/lang/invoke/MethodHandle") and name.startswith("invoke")))
+    if kind == "code loading":
+        return int(name in ("defineClass", "defineHiddenClass", "loadClass", "findClass"))
+    if kind == "file output":
+        return int(name != "<init>")
+    return 0
 
 
 class CallGraph:
@@ -268,7 +283,7 @@ class CallGraph:
         self._walk(launchers, complete)
         # A finite witness per capability keeps the public result small.
         evidence: Dict[str, Dict[str, Any]] = {}
-        ranks: Dict[str, int] = {}
+        ranks: Dict[str, Tuple[int, int]] = {}
         reachable: Set[str] = set()
         for key, method in self.methods.items():
             self.budget.check()
@@ -279,8 +294,9 @@ class CallGraph:
                 for kind in sorted(kinds):
                     if rank > 1:
                         reachable.add(kind)
-                    if rank > ranks.get(kind, 0):
-                        ranks[kind] = rank
+                    priority = rank, _priority(kind, edge.target)
+                    if priority > ranks.get(kind, (0, 0)):
+                        ranks[kind] = priority
                         evidence[kind] = {
                             "capability": kind, "level": ("", "instruction", "possible", "reachable")[rank],
                             "class": label(key[0]), "method": label(key[1]),

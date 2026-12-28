@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Mapping, Optional, Set
 
 from . import java_class
-from .java_graph import CallGraph
+from .java_graph import CallGraph, label
 from .java_limits import Budget, Stopped
 from .java_limits import Limits as Limits
 from .java_values import Program
@@ -28,21 +28,24 @@ class _Coverage:
     size: int = 0
     extra: int = 0
     stop: str = ""
+    failed_class: str = ""
     simple: bool = False
     references: Set[str] = field(default_factory=set)
     calls: Set[str] = field(default_factory=set)
     names: Set[str] = field(default_factory=set)
 
-    def damaged(self, reason: str) -> None:
+    def damaged(self, reason: str, member: str) -> None:
         self.unreadable += 1
         self.stop = self.stop or reason
+        self.failed_class = self.failed_class or label(member.removesuffix(".class"))
 
     def report(self, limited: bool) -> Dict[str, Any]:
         complete = not self.stop and self.total == self.checked
         return {
             "class_count": self.total, "checked": self.checked, "unreadable": self.unreadable,
             "class_bytes": self.size, "additional_bytes": self.extra,
-            "class_complete": complete, "stop": self.stop, "limited": limited or not complete,
+            "class_complete": complete, "stop": self.stop, "failed_class": self.failed_class,
+            "limited": limited or not complete,
             "references": sorted(java_class.related(self.references)), "calls": sorted(self.calls),
             "simple": self.simple and not limited and complete and self.total == 1,
         }
@@ -103,6 +106,7 @@ def read_archive(zf: Any, launchers: Set[str], *, extracted: Optional[Mapping[in
     graph_report: Dict[str, Any] = {}
     paths = extracted or {}
     remaining = limits.bytes if allowance is None else max(0, allowance)
+    current = ""
     try:
         if blocked:
             raise Stopped("unsafe archive")
@@ -119,15 +123,16 @@ def read_archive(zf: Any, launchers: Set[str], *, extracted: Optional[Mapping[in
                 values.resource(item.filename)
         result.total = len(records)
         for i, item in enumerate(records):
+            current = item.filename
             if i >= limits.classes:
                 raise Stopped("class count limit")
-            name = item.filename
+            name = current
             if len(name) > 1024:
                 raise Stopped("class name limit")
             budget.keep(512 + 12 * len(name))
             key = name.casefold()
             if key in result.names:
-                result.damaged("ambiguous class identity")
+                result.damaged("ambiguous class identity", name)
                 continue
             result.names.add(key)
             try:
@@ -136,7 +141,7 @@ def read_archive(zf: Any, launchers: Set[str], *, extracted: Optional[Mapping[in
                 info = java_class.inspect_class(data, check=budget.check, details=details)
                 del data
                 if not _identity(name, info.name):
-                    result.damaged("class name mismatch")
+                    result.damaged("class name mismatch", name)
                     continue
                 graph.add(info, details)
                 values.add(info.name, details)
@@ -144,7 +149,7 @@ def read_archive(zf: Any, launchers: Set[str], *, extracted: Optional[Mapping[in
             except (Stopped, MemoryError):
                 raise
             except Exception:  # ZIP implementations have different CRC and stream exceptions
-                result.damaged("unreadable class")
+                result.damaged("unreadable class", name)
                 continue
             finally:
                 budget.scratch = 0
@@ -152,6 +157,7 @@ def read_archive(zf: Any, launchers: Set[str], *, extracted: Optional[Mapping[in
             result.references.update(info.references)
             result.calls.update(info.calls)
             result.simple = info.passive and name == info.name + ".class" and launchers == {name}
+        current = ""
         budget.check()
         class_complete = not result.stop and result.checked == result.total
         graph_report = graph.report(launchers, class_complete)
@@ -168,5 +174,9 @@ def read_archive(zf: Any, launchers: Set[str], *, extracted: Optional[Mapping[in
         result.stop = str(stop)
     except MemoryError:
         result.stop = "memory limit"
-    return {**result.report(limited), **graph_report, "class_complete": class_complete,
+    if current:
+        result.failed_class = label(current.removesuffix(".class"))
+    launcher = min((path for path in launchers if path), default="")
+    return {**result.report(limited), **graph_report, "main_class": label(launcher.removesuffix(".class")),
+            "class_complete": class_complete,
             "graph_complete": graph_complete, "values_complete": values_complete}

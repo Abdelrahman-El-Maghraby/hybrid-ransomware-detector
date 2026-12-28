@@ -151,12 +151,26 @@ def capabilities(owner: str, method: str) -> Set[str]:
             or (owner == "java/lang/ProcessBuilder" and method in ("start", "startPipeline"))
             or (owner == "java/awt/Desktop" and method in ("open", "browse"))):
         signs.add("process")
-    if owner.startswith(("java/net/", "javax/net/")) and method in (
+    if owner in ("java/net/DatagramSocket", "java/net/MulticastSocket") and method == "send":
+        signs.add("network send")
+    elif owner.startswith(("java/net/", "javax/net/")) and method in (
             "openStream", "openConnection", "getInputStream", "getContent", "send", "sendAsync"):
         signs.add("download")
     if method in ("defineClass", "defineHiddenClass", "loadClass", "findClass") or owner == "java/net/URLClassLoader":
         signs.add("code loading")
-    if owner.startswith(("java/lang/reflect/", "java/lang/invoke/MethodHandle")) or (
+    if owner == "java/lang/reflect/Array":
+        signs.add("array access")
+    elif (owner == "java/lang/reflect/Modifier"
+          or (owner == "java/lang/invoke/MethodHandles" and method in ("lookup", "publicLookup"))
+          or (owner == "java/lang/invoke/MethodHandles$Lookup" and method in ("lookupClass", "lookupModes"))):
+        signs.add("type inspection")
+    elif owner.startswith("java/lang/reflect/") and method in (
+            "getName", "getTargetException", "getCause", "getModifiers", "getDeclaringClass",
+            "getParameterTypes", "getReturnType", "getType", "getGenericType", "getTypeName",
+            "getGenericReturnType", "getGenericParameterTypes", "getExceptionTypes", "isSynthetic",
+            "isBridge", "isVarArgs", "toString", "toGenericString"):
+        signs.add("type inspection")
+    elif owner.startswith(("java/lang/reflect/", "java/lang/invoke/MethodHandle")) or (
             owner == "java/lang/Class" and method.startswith(("forName", "getDeclared", "getMethod", "newInstance"))):
         signs.add("reflection")
     if owner.startswith("javax/script/") and method in ("eval", "invokeFunction", "invokeMethod", "compile"):
@@ -170,9 +184,12 @@ def capabilities(owner: str, method: str) -> Set[str]:
     if owner in ("java/io/File", "java/nio/file/Files") and method in (
             "list", "listFiles", "walk", "walkFileTree", "find", "newDirectoryStream"):
         signs.add("file enumeration")
-    if ((owner == "java/nio/file/Files" and method in ("write", "writeString", "move", "copy", "newOutputStream"))
-            or owner in ("java/io/FileOutputStream", "java/io/FileWriter", "java/io/RandomAccessFile")):
+    if owner == "java/nio/file/Files" and method in ("write", "writeString", "move", "copy", "newOutputStream"):
         signs.add("file output")
+    if owner in ("java/io/FileOutputStream", "java/io/FileWriter", "java/io/RandomAccessFile"):
+        writes = method.startswith("write") or method in ("append", "setLength")
+        creates = method == "<init>" and owner != "java/io/RandomAccessFile"
+        signs.add("file output" if writes or creates else "file access")
     if owner == "java/util/prefs/Preferences" and method.startswith("put"):
         signs.add("persistence")
     return signs
