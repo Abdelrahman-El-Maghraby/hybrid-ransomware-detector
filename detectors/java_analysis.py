@@ -14,45 +14,9 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Mapping, Optional, Set
 
 from . import java_class
-
-
-@dataclass(frozen=True)
-class Limits:
-    entries: int = 16384
-    classes: int = 4096
-    bytes: int = 32 << 20
-    memory: int = 96 << 20
-    seconds: float = 12.0
-
-
-class Stopped(Exception):
-    """A fixed limit ended inspection. Only constant reason labels are exposed."""
-
-
-class Budget:
-    """Bound both retained data and the largest temporary record.
-
-    Charges allow space for Python objects as well as their contents. This
-    is a conservative work-space estimate, separate from the scanner's
-    process memory limit. The input ZIP directory belongs to the parent.
-    """
-
-    def __init__(self, limits: Limits, clock: Callable[[], float]) -> None:
-        self.limits = limits
-        self.clock = clock
-        self.end = clock() + limits.seconds
-        self.retained = 0
-        self.scratch = 0
-
-    def check(self) -> None:
-        if self.clock() >= self.end:
-            raise Stopped("time limit")
-        if self.retained + self.scratch > self.limits.memory:
-            raise Stopped("memory limit")
-
-    def keep(self, size: int) -> None:
-        self.retained += size
-        self.check()
+from .java_graph import CallGraph
+from .java_limits import Budget, Stopped
+from .java_limits import Limits as Limits
 
 
 @dataclass
@@ -131,6 +95,9 @@ def read_archive(zf: Any, launchers: Set[str], *, extracted: Optional[Mapping[in
     limits = limits or Limits(bytes=java_class.MAX_PACKAGE_BYTES)
     budget = Budget(limits, clock)
     result = _Coverage()
+    graph = CallGraph(budget)
+    class_complete = False
+    graph_report: Dict[str, Any] = {}
     paths = extracted or {}
     remaining = limits.bytes if allowance is None else max(0, allowance)
     try:
@@ -160,11 +127,14 @@ def read_archive(zf: Any, launchers: Set[str], *, extracted: Optional[Mapping[in
             result.names.add(key)
             try:
                 data = _read(zf, item, paths.get(item.header_offset), result, budget, remaining, ratio)
-                info = java_class.inspect_class(data, check=budget.check)
+                details = java_class.ClassCode(reserve=budget.temporary)
+                info = java_class.inspect_class(data, check=budget.check, details=details)
                 del data
                 if not _identity(name, info.name):
                     result.damaged("class name mismatch")
                     continue
+                graph.add(info, details)
+                del details
             except (Stopped, MemoryError):
                 raise
             except Exception:  # ZIP implementations have different CRC and stream exceptions
@@ -177,8 +147,14 @@ def read_archive(zf: Any, launchers: Set[str], *, extracted: Optional[Mapping[in
             result.calls.update(info.calls)
             result.simple = info.passive and name == info.name + ".class" and launchers == {name}
         budget.check()
+        class_complete = not result.stop and result.checked == result.total
+        graph_report = graph.report(launchers, class_complete)
+        budget.check()
+        if graph_report["unresolved"]:
+            result.simple = False
     except Stopped as stop:
         result.stop = str(stop)
     except MemoryError:
         result.stop = "memory limit"
-    return result.report(limited)
+    return {**result.report(limited), **graph_report, "class_complete": class_complete,
+            "graph_complete": class_complete and bool(graph_report) and not result.stop}

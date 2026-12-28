@@ -959,6 +959,8 @@ hybrid-ransomware-detector/
 │   ├── prompt_guard.py          # hidden content + prompt-injection detection
 │   ├── relationship_scanner.py  # remote template / Follina / UNC / RTF links
 │   ├── java_analysis.py         # budgeted archive class pass, independent of general member selection
+│   ├── java_limits.py           # per-package work, time and memory accounting
+│   ├── java_graph.py            # conservative JVM entry paths, virtual dispatch, lambdas and threads
 │   ├── java_class.py            # bounded Java class and method reference inspection, without a JVM
 │   ├── container_extractor.py   # archives, package and disk-image members, limits and lures
 │   ├── legacy_archives.py       # bounded ACE listing and stored-file checks

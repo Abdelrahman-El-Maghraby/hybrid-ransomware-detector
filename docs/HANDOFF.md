@@ -77,12 +77,13 @@
      statuses, including the 40 new controls. The safe suite passed
      6,694 with 60 skipped and four deselected. Strict count 620, 18
      existing Windows diagnostics. Duplicate ZIP warnings were expected.
-  2. CR-92 is in progress locally. The uncommitted graph, budgets,
-     parser, reader, README and graph tests distinguish references,
-     invocation instructions and reachability. There were 13 initial
-     failing tests. The latest focused run passed 146. Check larger
-     archive budgets separately, repeat measurements and all gates
-     before publication. No unrelated work.
+     Verified the CR-91 push at `75762bd`.
+  2. CR-92 graph tests and implementation distinguish references,
+     invocation instructions and reachability. The first run had 13
+     failures. Two more tests exposed an inherited interface method
+     and an overridden thread start. The focused repeat passed 149.
+     Check larger general archive budgets separately, repeat measurements
+     and run all gates. No unrelated work.
   3. Resolve arguments and follow values from source to action. Separate
      analysis, scoring and explanations. Retain evidence on opaque calls,
      unknown script and native launches, incomplete inspection or damage.

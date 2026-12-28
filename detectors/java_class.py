@@ -7,7 +7,7 @@ in full. This reader never loads, verifies with a JVM or invokes a class.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, FrozenSet, List, NamedTuple, Optional, Set, Tuple
 
 MAX_CLASS_BYTES = 2 * 1024 * 1024
@@ -25,7 +25,7 @@ class ClassInfo:
     passive: bool
 
 
-class _Reader:
+class Cursor:
     def __init__(self, raw: bytes, check: Optional[Callable[[], None]] = None):
         self.check = check
         self.data = raw
@@ -54,7 +54,7 @@ class _Entry(NamedTuple):
     text: str = ""
 
 
-def _constant(src: _Reader) -> _Entry:
+def _constant(src: Cursor) -> _Entry:
     tag = src.number(1)
     if tag == 1:
         data = src.read(src.number())
@@ -73,8 +73,8 @@ def _constant(src: _Reader) -> _Entry:
     raise ValueError("unknown constant")
 
 
-class _Pool:
-    def __init__(self, src: _Reader):
+class ConstantPool:
+    def __init__(self, src: Cursor):
         self.check = src.check
         count = src.number()
         if not 1 < count <= _MAX_POOL:
@@ -120,7 +120,7 @@ class _Pool:
             elif e.tag in (9, 10, 11):
                 owner, method, _ = self.member(e)
                 if e.tag != 9:
-                    signs.update(_method(owner, method))
+                    signs.update(capabilities(owner, method))
             elif e.tag == 15:
                 if not 1 <= e.first <= 9:
                     raise ValueError("unknown handle kind")
@@ -143,7 +143,7 @@ def _startup(value: str) -> bool:
                                           "/launchagents/", "/launchdaemons/", "/autostart/", "/cron."))
 
 
-def _method(owner: str, method: str) -> Set[str]:
+def capabilities(owner: str, method: str) -> Set[str]:
     signs = set()
     if ((owner == "java/lang/Runtime" and method == "exec")
             or (owner == "java/lang/ProcessBuilder" and method in ("start", "startPipeline"))
@@ -190,11 +190,11 @@ def related(signs: Set[str]) -> FrozenSet[str]:
     return frozenset(result)
 
 
-def _attributes(src: _Reader, pool: _Pool) -> List[Tuple[str, bytes]]:
+def _attributes(src: Cursor, pool: ConstantPool) -> List[Tuple[str, bytes]]:
     return [(pool.text(src.number()), src.read(src.number(4))) for _ in range(src.number())]
 
 
-def _console(code: bytes, pool: _Pool) -> bool:
+def _console(code: bytes, pool: ConstantPool) -> bool:
     # getstatic System.out, ldc string, invokevirtual println(String), return.
     if len(code) != 9 or (code[0], code[3], code[5], code[8]) != (178, 18, 182, 177):
         return False
@@ -213,7 +213,7 @@ _FOUR = frozenset((185, 186, 200, 201))
 _WIDE = frozenset((*range(21, 26), *range(54, 59), 132, 169))
 
 
-def _switch(src: _Reader, op: int) -> None:
+def _switch(src: Cursor, op: int) -> None:
     src.read((-src.at) % 4 + 4)  # alignment and default branch
     first = int.from_bytes(src.read(4), "big", signed=True)
     if op == 170:
@@ -227,10 +227,38 @@ def _switch(src: _Reader, op: int) -> None:
         src.read(8 * first)
 
 
-def _calls(code: bytes, pool: _Pool, calls: Set[str]) -> None:
+@dataclass
+class MethodCode:
+    name: str
+    descriptor: str
+    flags: int
+    reserve: Optional[Callable[[int], None]] = None
+    code: bytes = b""
+    handlers: int = 0
+    sites: List[Tuple[int, int, int]] = field(default_factory=list)
+
+    def site(self, offset: int, opcode: int, index: int) -> None:
+        if self.reserve:
+            self.reserve(192)
+        self.sites.append((offset, opcode, index))
+
+
+@dataclass
+class ClassCode:
+    """Temporary per-class index. A package never retains the entire constant pool."""
+    reserve: Optional[Callable[[int], None]] = None
+    pool: Optional[ConstantPool] = None
+    parent: str = ""
+    interfaces: List[str] = field(default_factory=list)
+    methods: List[MethodCode] = field(default_factory=list)
+    attributes: List[Tuple[str, bytes]] = field(default_factory=list)
+
+
+def _calls(code: bytes, pool: ConstantPool, calls: Set[str], detail: Optional[MethodCode]) -> None:
     """Walk instruction boundaries. A call site does not establish reachability."""
-    src = _Reader(code)
+    src = Cursor(code)
     while src.at < len(code):
+        offset = src.at
         op = src.number(1)
         if op > 201:
             raise ValueError("reserved opcode")
@@ -242,13 +270,19 @@ def _calls(code: bytes, pool: _Pool, calls: Set[str]) -> None:
                 raise ValueError("invalid wide opcode")
             src.read(4 if modified == 132 else 2)
         elif 182 <= op <= 185:
-            target = pool.get(src.number(), 10, 11)
+            index = src.number()
+            if detail is not None:
+                detail.site(offset, op, index)
+            target = pool.get(index, 10, 11)
             owner, method, _ = pool.member(target)
-            calls.update(_method(owner, method))
+            calls.update(capabilities(owner, method))
             if op == 185:
                 src.read(2)
         elif op == 186:
-            pool.get(src.number(), 18)
+            index = src.number()
+            if detail is not None:
+                detail.site(offset, op, index)
+            pool.get(index, 18)
             calls.add("dynamic dispatch")
             src.read(2)
         elif op in _ONE:
@@ -266,7 +300,7 @@ def _lines(attrs: List[Tuple[str, bytes]], size: int) -> bool:
         return True
     if len(attrs) != 1 or attrs[0][0] != "LineNumberTable":
         return False
-    src = _Reader(attrs[0][1])
+    src = Cursor(attrs[0][1])
     count = src.number()
     if not 0 < count <= size:
         return False
@@ -278,15 +312,18 @@ def _lines(attrs: List[Tuple[str, bytes]], size: int) -> bool:
     return True
 
 
-def _body(data: bytes, pool: _Pool, calls: Set[str], initializer: bool) -> bool:
-    src = _Reader(data)
+def _body(data: bytes, pool: ConstantPool, calls: Set[str], initializer: bool,
+          detail: Optional[MethodCode]) -> bool:
+    src = Cursor(data)
     stack, slots = src.number(), src.number()
     length = src.number(4)
     if not 1 <= length <= 65535:
         raise ValueError("invalid code length")
     code = src.read(length)
-    _calls(code, pool, calls)
+    _calls(code, pool, calls, detail)
     handlers = src.number()
+    if detail is not None:
+        detail.code, detail.handlers = code, handlers
     src.read(8 * handlers)
     attrs = _attributes(src, pool)
     src.finish()
@@ -301,7 +338,8 @@ def _body(data: bytes, pool: _Pool, calls: Set[str], initializer: bool) -> bool:
     return (stack == 0 and code == b"\xb1") or (stack == 2 and _console(code, pool))
 
 
-def _methods(src: _Reader, pool: _Pool, signs: Set[str], calls: Set[str]) -> Tuple[bool, bool]:
+def _methods(src: Cursor, pool: ConstantPool, signs: Set[str], calls: Set[str],
+             details: Optional[ClassCode]) -> Tuple[bool, bool]:
     main = initializer = False
     simple = True
     for _ in range(src.number()):
@@ -310,6 +348,12 @@ def _methods(src: _Reader, pool: _Pool, signs: Set[str], calls: Set[str]) -> Tup
         flags = src.number()
         identity = pool.text(src.number()), pool.text(src.number())
         attrs = _attributes(src, pool)
+        detail = None
+        if details is not None:
+            if details.reserve:
+                details.reserve(512)
+            detail = MethodCode(identity[0], identity[1], flags, details.reserve)
+            details.methods.append(detail)
         if flags & 0x0100:
             signs.add("native")
         init = identity == ("<init>", "()V")
@@ -324,13 +368,13 @@ def _methods(src: _Reader, pool: _Pool, signs: Set[str], calls: Set[str]) -> Tup
         simple &= len(attrs) == 1
         for name, data in attrs:
             if name == "Code":
-                simple &= _body(data, pool, calls, init)
+                simple &= _body(data, pool, calls, init, detail)
             else:
                 simple = False
     return main, main and simple
 
 
-def _source(attrs: List[Tuple[str, bytes]], pool: _Pool) -> bool:
+def _source(attrs: List[Tuple[str, bytes]], pool: ConstantPool) -> bool:
     if not attrs:
         return True
     if len(attrs) != 1 or attrs[0][0] != "SourceFile" or len(attrs[0][1]) != 2:
@@ -339,15 +383,16 @@ def _source(attrs: List[Tuple[str, bytes]], pool: _Pool) -> bool:
     return len(source) <= 128 and source.isascii() and source.isprintable()
 
 
-def inspect_class(raw: bytes, *, check: Optional[Callable[[], None]] = None) -> ClassInfo:
+def inspect_class(raw: bytes, *, check: Optional[Callable[[], None]] = None,
+                  details: Optional[ClassCode] = None) -> ClassInfo:
     """Reject structural errors. A successful reference walk alone never earns a lower score."""
     if len(raw) > MAX_CLASS_BYTES:
         raise ValueError("class inspection limit")
-    src = _Reader(raw, check)
+    src = Cursor(raw, check)
     if src.read(4) != b"\xca\xfe\xba\xbe":
         raise ValueError("missing class header")
     minor, major = src.number(), src.number()
-    pool = _Pool(src)
+    pool = ConstantPool(src)
     signs = pool.evidence()
     access = src.number()
     name = pool.owner(src.number())
@@ -355,7 +400,9 @@ def inspect_class(raw: bytes, *, check: Optional[Callable[[], None]] = None) -> 
     base = pool.owner(parent) if parent else ""
     interfaces = src.number()
     for _ in range(interfaces):
-        pool.owner(src.number())
+        interface = pool.owner(src.number())
+        if details is not None:
+            details.interfaces.append(interface)
     fields = src.number()
     for _ in range(fields):
         src.number()
@@ -363,8 +410,10 @@ def inspect_class(raw: bytes, *, check: Optional[Callable[[], None]] = None) -> 
         pool.text(src.number())
         _attributes(src, pool)
     calls: Set[str] = set()
-    main, simple = _methods(src, pool, signs, calls)
+    main, simple = _methods(src, pool, signs, calls, details)
     attrs = _attributes(src, pool)
+    if details is not None:
+        details.pool, details.parent, details.attributes = pool, base, attrs
     src.finish()
     passive = (simple and not signs and access == 33 and minor == 0 and 49 <= major <= 65
                and not interfaces and not fields and _source(attrs, pool) and base == "java/lang/Object"
