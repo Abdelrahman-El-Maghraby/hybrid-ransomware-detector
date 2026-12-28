@@ -118,9 +118,19 @@
      publish that candidate alone. New failing controls exercised URL
      observation, repeated calls, recursion, multiple callers and frame
      lifetime. The revised bounded walk passed 120 focused tests.
-     Run all comparisons and gates on the corrected candidate.
-     Next separate capability, linked action and incomplete reading in
-     reports. Uncommitted report changes are for CR-95.
+     At `0b83618` all 10,557 class records and all 20 value passes
+     completed. A1975, A2040 and A2044 have possible resource paths.
+     No named member was established. The JARs took 56.092 s, peak
+     349.7 MiB. The 20 JARs and both tar archives retained their scores.
+     Matching bytes on three revisions verified the updated installed
+     archives A543, A807 and B872 (35, 0 and 35). Use the revised
+     digest lists for stability checks and exclude both histories from
+     the third draw. All comparison groups retained their bands. The
+     safe suite passed 6,922 with 60 skipped and four deselected.
+     Strict count 620. CR-93 passed 17 hosted checks. The last two
+     CR-92 cancellations had no runner or steps.
+     CR-95 is next. Separate capability, linked action and incomplete
+     reading in reports. No change to scores.
   4. Exercise the five requested combinations directly and with the
      different indirections. Match each residual alarm to an inert
      control with the same observable evidence. Record a second approach

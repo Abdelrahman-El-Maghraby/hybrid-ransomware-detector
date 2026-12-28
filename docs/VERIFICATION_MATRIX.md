@@ -4495,6 +4495,152 @@ type check. The strict count was 620. The five parts of `suite.py 5` passed
 (6,774 passed, 60 skipped, 4 deselected). The exclusions in the handoff
 apply. No live malware, remote reputation service or manual workflow was used.
 
+#### CR-94. JVM sources and actions (2026-12-28)
+
+There were 29 failures before the data-flow pass. A connection, a file
+API and a process API can belong to three unrelated parts of a library.
+For a linked finding, identify the source value, follow the relevant
+operand through modeled transformations and local calls, and track
+writes and subsequent uses of that same file in order. The model
+distinguishes fresh temporary files, explicit overwrite, deletion and
+rename. It discards pending writes at uncertain control-flow joins.
+Its output consists of bounded call locations, separately from scores.
+
+The pass checks a network read followed by a write and start, decoded
+or decrypted data passed as code, output from encryption of a traversed
+item followed by a move or deletion of that item, shell concealment
+options, and writes to startup locations. A traversed item does not
+establish the number of files affected. A separate path checks for an
+archive asset read through a resource API and delivered to execution.
+Missing, ambiguous and external resources cannot establish that link.
+No matching chain does not establish the absence of such a path.
+
+Seven additional controls failed against the first implementation.
+Local or unrecognized URL streams were counted as downloads. A rename
+could leave stale provenance or discard the moved file's provenance.
+The name argument of a loader was confused with the bytes argument.
+An embedded stream wrapped in a reader was lost. Tests cover those
+cases, overwritten files, mixed inputs, unrelated operations, different
+branches, helper calls and matching names in separate traces.
+
+The 40 linked controls retain the earlier 35 or 45 points. Each of
+the five families has a direct case, a split constant, helper, static
+initializer, thread, indirect lookup, nested archive and padded archive.
+An indirect target remains possible. The nested body is tested separately
+as well as through the scanner. A count limit of 32 stops the padded
+body before the final class. A separate 4,097-record case also stops at
+the production budget and cannot earn a lower score.
+
+The first value pass linked no complete resource copy and launch on
+the 20 JARs. A second approach searches the bounded control-flow graph
+for a path through resource input, output and use, then checks argument
+identities on that path. Seven initial controls covered matching and
+distinct files and buffers, separate branches, a loop without exit and
+a returned file. The first search connected two JARs. A shorter catch
+path discarded incoming operands in A2040. One new test failed. Trying
+normal entry before isolated exception handlers restored the third path.
+These are possible paths, independent of the score. The search can miss
+other routes. It neither solves branch conditions nor infers the host
+filesystem or the runtime choice of resource.
+
+Two tests exposed a missing link through an interface or override with
+only one package implementation. Ambiguous dispatch keeps all possible
+calls in the graph and does not supply a unique operand. Two further
+failures showed that an unknown writer could change a large buffer or a
+decoded array before use. Both now lose their definite origin.
+
+At `246a33c`, the full suite passed 6,911 tests (60 skipped, four
+deselected). The 20 installed JARs still took 58.027 s with 349.6 MiB
+peak resident memory. Looking past the scores showed a regression.
+The value pass stopped at the memory bound in A1697 and B1728, and
+at the step limit in A1846. All three had complete class reads. A2040
+also lost its possible resource path. Invalidating a mutable receiver
+at an unknown call had treated URL inspection as a possible rewrite.
+One of two new URL controls failed. Observing the URL now preserves
+its origin without passing the bytes to the displayed string. An
+unknown receiver with a similarly named method still loses provenance.
+
+Re-expanding repeated helpers exhausted the work budget. Two new tests
+failed under smaller memory and instruction bounds. The first approach
+reused calls on equal scalar inputs, excluding mutable objects and file
+state. Two of the three JARs then completed. On A1697 even a separate
+256 MiB, five-million-step diagnostic stopped on memory. Including
+every ancestor in the key avoided reusing results across different
+recursion decisions but two packages then exceeded one million steps.
+
+Four more failures led to a second approach. Share the immutable
+branch layout. Release frame and call-index charges when the frame
+ends. Require the same remaining depth, arguments and recursion
+decisions for every transitive call examined before sharing a result.
+Fall back to another walk on uncertainty. Resource paths, mutable
+inputs or results, writes in progress and changed inputs cannot reuse
+a cached result. Limiting only the retained call summaries does not
+stop the analysis. In the enlarged diagnostic A1697 now finished in
+1,542,266 steps before removing irrelevant ancestors from the check.
+With the original bounds, the three isolated repeats took 874,147
+(A1697), 156,836 (A1846) and 192,517 (B1728) steps. The focused repeat
+passed 120 tests.
+
+A1975 and A2044 had possible paths from class resource input through
+file output to a native load. A2040 had a possible path from a class
+loader resource URL through a stream copy to a native load. In all
+three the resource name remains unknown. None establishes which
+archived program was selected or what it would do.
+
+The input stability check stopped the first repeat of both development
+draws. Three installed gzip archives had changed since the previous run.
+Preserve the old digest lists. The new digests were measured on
+`f9eccc7`, `246a33c` and the corrected implementation. All three versions
+on matching bytes returned 35 for A543, zero for A807 and 35 for B872.
+The exact contribution sets and partial statuses matched the historical
+ones. A543 and B872 each gained one byte of member content in total.
+A543 still forwards arguments seven times with two variable targets.
+B872 still has a 933,600-byte native executable with 23 load commands
+and an entry point. The repeat checked the revised content lists before
+and after each scan. Retain both histories for exclusion from later
+unseen measurements.
+
+The final two cancellations on `b9d1ad3` on macOS reported no available
+hosted runner, zero steps and no job log. The later `6bc36d6` passed all
+17 hosted checks without a manual start.
+
+Against CR-93 the same 1,030 process, network, code loading, native
+and reflection argument sites were inspected. In A1772 one additional
+reflection argument was constant (64 instead of 63), giving 155 in
+total. No fully constant process command appeared. On this repeat the
+slowest scans were A1666 (21.413 s) and B1991 (11.71 s), both with zero
+class records. B2003 grew from 3.03 s to 5.60 s since the initial timing
+and A1697 from 0.53 s to 2.40 s. The peak on JARs containing classes
+rose from 225.7 MiB. These are observations on this machine.
+
+At `0b83618` the scanner reviewed 10,557 class records. The 20
+JAR scans took 56.092 s in total, with a median of 1.160 s and
+a maximum of 21.413 s. Peak resident memory was 349.7 MiB across
+all 20 and 275.3 MiB for packages containing classes. The two
+tar scans took 0.754 s together, with a peak of 222.3 MiB.
+The same alarms remained at the same scores.
+
+- JARs in draw A were 1666, 1697, 1772, 1782, 1813, 1846, 1864,
+  1867, 1975, 2040 and 2044. A543 was the tar launcher.
+- JARs in draw B were 1645, 1675, 1728, 1745, 1752, 1850, 1919,
+  1991 and 2003. B872 was the tar executable.
+
+No score, contribution, status, verdict or rule differences on the
+7,681 and 284 paths, the two development draws or 480 generated
+reports. The four probe groups and all 16 review cases matched. There
+were 515 of 539 attack imitations, 3 of 327 ordinary imitations and
+16 of 16 review cases at Medium or higher. The 40 Java imitations
+matched the original scores. No attack or review case dropped a band.
+The 40 additional data-linked Java controls also retained their original scores.
+
+Verification on `0b83618` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 620. The five parts of `suite.py 5` passed
+(6,922 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
+
 #### Item 4. Second independent draw (2026-12-27)
 
 A second seeded selection (2026122677, fixed before the final correction
