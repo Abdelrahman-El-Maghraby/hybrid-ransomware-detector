@@ -46,14 +46,26 @@ def plan(code: bytes, handlers: bytes, budget: Budget) -> Plan:
     reset: Set[int] = set()
     budget.temporary(len(code) + 512)
     starts = bytearray(len(code))
+    returns = subroutines = False
     while src.at < len(code):
         budget.step()
         start = src.at
         starts[start] = 1
         op = jvm.instruction(src)
-        if op in (168, 169, 201) or (op == 196 and code[start + 1] == 169):
-            raise ValueError("subroutine requires a return address")
-        if 153 <= op <= 167 or op in (198, 199, 200):
+        if op in (168, 201):  # jsr and jsr_w in older class versions
+            # Return addresses can be shared by several callers. Explore
+            # each continuation with unknown values instead of inlining a
+            # subroutine or carrying the first caller's locals into it.
+            target = start + _offset(code[start + 1:src.at])
+            if src.at == len(code):
+                raise ValueError("missing subroutine continuation")
+            reset.update((src.at, target))
+            subroutines = True
+            jumps[start] = Jump((target,), 0, False)
+        elif op == 169 or (op == 196 and code[start + 1] == 169):
+            returns = True
+            jumps[start] = Jump((), 0, False)
+        elif 153 <= op <= 167 or op in (198, 199, 200):
             target = start + _offset(code[start + 1:src.at])
             falls = op not in (167, 200)
             discard = (2 if 159 <= op <= 166 else 1) if falls else 0
@@ -65,6 +77,8 @@ def plan(code: bytes, handlers: bytes, budget: Budget) -> Plan:
         else:
             continue
         budget.temporary(320)
+    if returns and not subroutines:
+        raise ValueError("return without subroutine")
     for offset, jump in jumps.items():
         for dst in jump.targets:
             if not 0 <= dst < len(code) or not starts[dst]:

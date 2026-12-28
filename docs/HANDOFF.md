@@ -94,12 +94,17 @@
   3. CR-93 tracks values. The first 25 tests failed before implementation.
      Six more failures for branches and exceptions led to a second
      approach that resolved 145 argument sites against four initially.
-     The focused repeat after the command-list changes passed 197. Run
-     all comparisons and gates on this candidate before publishing.
-     Then trace data from source to action. Keep analysis, scoring and
-     explanations separate. Retain evidence on opaque calls, unknown
-     script and native launches, incomplete inspection or damage.
-     No unrelated work.
+     The focused repeat after the command-list changes passed 197.
+     Candidate `c8ec6bd` marked 32 old return-address subroutines in
+     A1772 invalid. Three tests failed. Marking both subroutine entry and
+     continuation as unknown restored coverage of 1,141 records there.
+     Publish only after repeating the measurements and gates. An updated
+     ordinary script at index 5576 scored 65 instead of 0. All eight
+     paths newer than the prior run gave identical scores under
+     `71be40b` and `c8ec6bd` on matching current bytes, including that
+     script (65 on both). Record 19 current versus 18 historical alarms.
+     CR-94 source tracking is in progress locally. The 29 new controls
+     failed before implementation. No score change. No unrelated work.
   4. Exercise the five requested combinations directly and with the
      different indirections. Match each residual alarm to an inert
      control with the same observable evidence. Record a second approach
