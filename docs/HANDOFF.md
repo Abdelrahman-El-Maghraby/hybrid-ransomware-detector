@@ -129,8 +129,15 @@
      safe suite passed 6,922 with 60 skipped and four deselected.
      Strict count 620. CR-93 passed 17 hosted checks. The last two
      CR-92 cancellations had no runner or steps.
-     CR-95 is next. Separate capability, linked action and incomplete
-     reading in reports. No change to scores.
+     Verified CR-94 on origin at `db676f7`.
+     CR-95 separates the entry point, connected code paths, capability
+     and incomplete inspection. The first 19 tests had 18 failures.
+     Eight more failures covered attribution, missing source and load
+     locations, address redaction and worker status. Four more failed
+     for simple metadata queries. The repeat passed 578 with five
+     skipped. No change to scores. Run comparisons and gates before
+     publication. Then verify a read-only operation and the limits
+     of a single-ability reduction using the same eight carriers.
   4. Exercise the five requested combinations directly and with the
      different indirections. Match each residual alarm to an inert
      control with the same observable evidence. Record a second approach

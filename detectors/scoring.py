@@ -431,11 +431,13 @@ def _archive(m: ScoringMatrix, s: Signals) -> List[Contribution]:
                      + ", ".join(a.hidden_programs[:3]) + "."))
     if a.simple_java_launcher and len(a.executable_members) == 1 and not a.skipped_members and not a.worst:
         out.append(C("archive_java_launcher", "technical", m.W_ARCHIVE_JAVA_LAUNCHER,
-                     "Java launcher only returns or prints a fixed line: " + a.executable_members[0] + "."))
+                     reasons.get("java") or "Java launcher only returns or prints a fixed line."))
     elif a.executable_members:
+        detail = "Executable/script/shortcut inside the archive: " + ", ".join(a.executable_members[:3]) + "."
+        if reasons.get("java"):
+            detail += " " + reasons["java"]
         out.append(C("archive_executable", "technical", m.W_ARCHIVE_EXECUTABLE,
-                     "Executable/script/shortcut inside the archive: "
-                     + ", ".join(a.executable_members[:3]) + "."))
+                     detail))
     if a.skipped_members:
         out.append(C("archive_partially_scanned", "technical", m.W_ARCHIVE_PARTIAL,
                      f"{a.skipped_members} archive member(s) past the limits were not "

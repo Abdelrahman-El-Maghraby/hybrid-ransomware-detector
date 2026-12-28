@@ -487,6 +487,7 @@ def _archive(sr: Dict[str, Any]) -> Lines:
     if not arc:
         return []
     out = [f"  [Archive]   {arc.get('detail', '')}"]
+    out.extend(f"  [Java]      {line}" for line in ((arc.get("java") or {}).get("explanations") or [])[:16])
     shown: Set[str] = set()
     for label, key in (("double extension", "double_extension_members"),
                        ("RTLO spoof", "rtlo_members"), ("hidden program", "hidden_programs"),

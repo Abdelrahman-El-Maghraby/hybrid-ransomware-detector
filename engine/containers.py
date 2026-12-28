@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Tuple
 
 from detectors.container_extractor import member_priority
 from detectors.embedded_content import DOCUMENTS
+from detectors.java_report import explain as explain_java
 from detectors.signals import ArchiveSignal, EmbeddedSignal, MailSignal, WebSignal, WorstMember
 from detectors.software_package import packaged
 from detectors.windows_actions import archive_programs
@@ -238,6 +239,10 @@ class ArchiveHandler(ContainerHandler):
                       and len(d.get("executable_members", [])) == 1
                       and all(m.get("scan_status") in ("complete", "unsupported") and not m.get("risk_score")
                               for m in d.get("member_results", [])))
+        reasons = {"zip_slip": d["zip_slip_reason"], "zip_bomb": d["zip_bomb_reason"]}
+        if java:
+            java["explanations"] = explain_java(java, d, simple)
+            reasons["java"] = java["explanations"][0]
         return ArchiveSignal(
             simple_java_launcher=simple,
             zip_slip=d["zip_slip"], zip_bomb=d["zip_bomb"],
@@ -246,7 +251,7 @@ class ArchiveHandler(ContainerHandler):
             executable_members=d["executable_members"],
             double_extension_members=d["double_extension_members"],
             rtlo_members=d["rtlo_members"], hidden_programs=d["hidden_programs"],
-            reasons={"zip_slip": d["zip_slip_reason"], "zip_bomb": d["zip_bomb_reason"]})
+            reasons=reasons)
 
 
 class WebHandler(ContainerHandler):
