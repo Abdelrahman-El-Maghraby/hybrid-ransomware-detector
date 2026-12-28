@@ -215,3 +215,33 @@ def test_metadata_cannot_cover_a_runtime_method_choice(scanner, tmp_path):
     body += rec.call(owner, "findVirtual") + rec.call("java/lang/invoke/MethodHandle", "invokeExact")
     score, lines, reason = inspect(scanner, tmp_path, packed(rec.main(body)))
     assert score == 35 and "MethodHandle.invokeExact" in reason and "Dangerous behaviour" not in " ".join(lines)
+
+
+@pytest.mark.parametrize("query", ["isDefault", "isAccessible", "getParameterCount", "isAnnotationPresent"])
+def test_method_property_query_is_not_invocation(query):
+    assert capabilities("java/lang/reflect/Method", query) == {"type inspection"}
+
+
+def test_possible_launch_remains_visible_among_reachable_capabilities(scanner, tmp_path):
+    rec = Record()
+    helper = Record(OTHER)
+    helper.method("copy", helper.call(*EXEC))
+    calls = (("java/lang/Class", "forName"), ("javax/crypto/Cipher", "doFinal"),
+             ("java/io/FileOutputStream", "write"), ("java/net/URL", "openStream"),
+             ("java/lang/ClassLoader", "loadClass"), ("java/nio/file/Files", "walk"))
+    body = b"".join(rec.call(*target) for target in calls)
+    points, lines, _ = inspect(scanner, tmp_path, packed(rec.main(body), helper))
+    assert points == 35
+    assert any("Possible" in line and "start programs" in line and "java.lang.Runtime.exec" in line
+               for line in lines)
+    assert "Dangerous behaviour" not in " ".join(lines)
+
+
+def test_member_started_but_incomplete_is_distinct_from_an_unread_class():
+    from detectors.java_report import explain
+
+    archive = {"skipped_members": 0, "deep_scanned": 2, "member_count": 2,
+               "member_results": [{"scan_status": "complete"}, {"scan_status": "partial"}]}
+    lines = explain({"class_count": 1, "checked": 1}, archive, False)
+    assert any("1 incomplete member scan" in s and "1 of 1 classes inspected" in s for s in lines)
+    assert "Java code could not" not in " ".join(lines)
