@@ -70,12 +70,19 @@
      change (35 at 35 points and five at 45). Original scanner timing
      on the 20 JARs was 46.876 s, with 4,304 class records read. The
      new reader in isolation read 10,557. A larger budget added zero
-     records. The focused repeat passed 299 tests. Next run all
-     measurements, the 22-file timing check and gates on the candidate,
-     then inspect results. No score change intended. No unrelated work.
-  2. Separate method references, invocation instructions and reachability
-     from main and static initialization. Cover overrides, interfaces,
-     lambda targets and threads. Treat unresolved dispatch as possible.
+     records. The focused repeat passed 299 tests. At `fe993a5` the scanner
+     read all 10,557 class records. Total scan time was 50.395 s and
+     peak RSS 349.6 MiB. The 22 files, both draws, 480 generated reports,
+     all original and extra paths and probes held their scores and
+     statuses, including the 40 new controls. The safe suite passed
+     6,694 with 60 skipped and four deselected. Strict count 620, 18
+     existing Windows diagnostics. Duplicate ZIP warnings were expected.
+  2. CR-92 is in progress locally. The uncommitted graph, budgets,
+     parser, reader, README and graph tests distinguish references,
+     invocation instructions and reachability. There were 13 initial
+     failing tests. The latest focused run passed 146. Check larger
+     archive budgets separately, repeat measurements and all gates
+     before publication. No unrelated work.
   3. Resolve arguments and follow values from source to action. Separate
      analysis, scoring and explanations. Retain evidence on opaque calls,
      unknown script and native launches, incomplete inspection or damage.

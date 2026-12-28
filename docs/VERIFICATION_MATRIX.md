@@ -4258,6 +4258,75 @@ type check. The strict count was 620. The five parts of `suite.py 5` passed
 (6,633 passed, 60 skipped, 4 deselected). The exclusions in the handoff
 apply. No live malware, remote reputation service or manual workflow was used.
 
+#### CR-91. Independent Java class coverage (2026-12-28)
+
+The general 500-member extraction and 25-member deep scan are separate
+limits. On the 20 JARs only 4,304 of 10,557 available class records
+were read by the original scanner. The first test on a small extractor
+budget read 2 of 522 and missed the final call. Of 17 new checks, 15
+failed. The archive bomb and unsafe path controls held. The first fix
+charged a refused record to the class byte count (638 against 600).
+A monitored reader now confirms the refused member is never opened.
+The focused run passed 299 tests. The duplicate name warning is expected.
+
+The independent reader streams one class at a time. It reuses already
+extracted bytes and charges additional inflation to the parent. The
+normal limits are 16,384 directory records, 4,096 classes, 2 MiB per
+class, 32 MiB in total, a 96 MiB estimated workspace and 12 seconds
+per JAR. The existing archive expansion and path checks still apply.
+The estimate bounds data structures and temporary allocations. It is
+not a ceiling on whole-process resident memory. Damaged, ambiguous,
+encrypted and unsupported entries cannot qualify for a reduction.
+
+The isolated reader covered all 10,557 classes in 6.52 s, including
+3,456 in the largest JAR. A second trial doubled count, aggregate bytes,
+directory and time limits and raised workspace to 128 MiB. It read the
+same 10,557 in 5.92 s. Two JARs contained no classes. A completed class
+read does not settle other members or explain the invocations. The
+next step is to follow calls from the entry point and initializers.
+
+The 40 new inert records combine five behaviours with eight routes
+(direct, indirect lookup, split data, nested package, helper class,
+static initializer, thread and padding). They contain symbolic data
+and intentionally unusable method descriptions. Before the change 35
+scored 35 and five scored 45. No Java process was used.
+
+For this and the following measurements each file gets a fresh offline
+scanner process on macOS with Python 3.14.2. Times cover one scan after
+initialization. Peak RSS is the process high-water mark including imports
+and initialization. These are paired observations, subject to scheduling
+and cache noise. The original 20 JARs took 46.876 s (median 0.715 s,
+maximum 21.226 s), peak 350.2 MiB or 225.7 MiB for those with classes.
+A1666 and B1991 account for the two slowest scans and have no classes.
+The two earlier tar archives took 0.754 s and peaked at 219.8 MiB.
+
+At `fe993a5` the scanner reviewed 10,557 class records. The 20
+JAR scans took 50.395 s in total, with a median of 0.738 s and
+a maximum of 21.294 s. Peak resident memory was 349.6 MiB across
+all 20 and 226.0 MiB for packages containing classes. The two
+tar scans took 0.756 s together, with a peak of 220.4 MiB.
+The same alarms remained at the same scores.
+
+- JARs in draw A were 1666, 1697, 1772, 1782, 1813, 1846, 1864,
+  1867, 1975, 2040 and 2044. A543 was the tar launcher.
+- JARs in draw B were 1645, 1675, 1728, 1745, 1752, 1850, 1919,
+  1991 and 2003. B872 was the tar executable.
+
+No score, contribution, status, verdict or rule differences on the
+7,681 and 284 paths, the two development draws or 480 generated
+reports. The four probe groups and all 16 review cases matched. There
+were 515 of 539 attack imitations, 3 of 327 ordinary imitations and
+16 of 16 review cases at Medium or higher. The 40 Java imitations
+matched the original scores. No attack or review case dropped a band.
+
+Verification on `fe993a5` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 620. The five parts of `suite.py 5` passed
+(6,694 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
+
 #### Item 4. Second independent draw (2026-12-27)
 
 A second seeded selection (2026122677, fixed before the final correction

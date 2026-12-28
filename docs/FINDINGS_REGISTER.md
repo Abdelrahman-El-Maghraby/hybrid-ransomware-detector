@@ -326,6 +326,7 @@ files). Runs, tables and limits: [verification matrix](VERIFICATION_MATRIX.md), 
 | CR-88 | false positive risk | a Java launch declaration alone cannot distinguish an immediate return from a program with system calls | [static class review](ALARM_REVIEW.md) on `fix/detection-gaps`. Score only fully accounted return or fixed console output at 10. Retain program evidence on other code and incomplete scans. |
 | CR-89 | false positive | a JavaScript tool label and a separate URL property were scored as a download | [Review of link fields](ALARM_REVIEW.md) on `fix/detection-gaps`. Recheck isolated claims against the original fields and other commands. The script finding remains. |
 | CR-90 | gap (missed content) | project evidence could hide standalone launchers, including when one file counted twice | [Archive program review](ALARM_REVIEW.md) on `fix/detection-gaps`. Count distinct supporting kinds for programs. Keep forwarding batch files and standalone Mach-O executables visible. |
+| CR-91 | gap (missed content) | ordinary archive selection omitted 6,253 Java class records across two installed-file draws | Stream classes under an independent count, byte, time and workspace budget. The parent archive limits and findings remain in force. |
 
 ### Detection and runtime work
 
