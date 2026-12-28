@@ -63,17 +63,21 @@ def _ability(site: Record, actions: List[Record]) -> str:
     if site["level"] == "possible":
         description = f"Possible call on an unresolved path ({description.lower()})"
     detail = ""
-    if kind in ("process", "native", "code loading", "script", "download", "reflection"):
+    if kind in ("process", "native", "code loading", "script", "download", "network send", "reflection"):
         action = next((a for a in actions if a["kind"] == kind and a["class"] == site["class"]
                        and a["method"] == site["method"] and a["offset"] == site["offset"]
                        and a["target"] == target), {})
         if action.get("value"):
             target_name = action["value"]
-            detail = " targeting " + (defang(target_name) if kind == "download" else target_name)
+            detail = " targeting " + (defang(target_name) if kind in ("download", "network send") else target_name)
             if not action.get("resolved"):
                 detail += " with unknown arguments"
-        elif not action.get("resolved") and kind != "reflection":
+        elif action and not action.get("resolved") and kind != "reflection":
             detail = " with an unknown target"
+        other = next((a for a in actions if a["kind"] == kind and a["level"] in ("possible", "reachable")
+                      and not a["resolved"] and a != action), None)
+        if other and (not action or action.get("resolved")):
+            detail += f". Another target is unknown in {_caller(other)} via {other['target']}"
     return f"{description} in {caller} via {target}{detail}."
 
 

@@ -11,9 +11,9 @@ from collections import defaultdict
 from typing import AbstractSet, Any, Dict, FrozenSet, List, NamedTuple, Optional, Set, Tuple, Union
 from urllib.parse import urlsplit
 
-from . import java_blocks
+from . import java_blocks, java_network
 from . import java_class as jvm
-from .java_flow import Flow, Value
+from .java_flow import Flow, Point, Source, Value
 from .java_graph import CallGraph, Edge, Key, bootstrap, label
 from .java_limits import Budget
 from .java_paths import Paths
@@ -135,6 +135,8 @@ def _display(kind: str, value: Value) -> Optional[str]:
     if not words or not words[0] or any(not word.isprintable() for word in words):
         return None
     text = words[0]
+    if kind in ("download", "network send") and value.destination:
+        return text
     if kind == "download":
         try:
             addr = urlsplit(text)
@@ -161,6 +163,10 @@ def _display(kind: str, value: Value) -> Optional[str]:
 
 def _argument(target: Key, receiver: Value, args: List[Value]) -> Value:
     owner, name, _ = target
+    if owner.startswith(("java/net/", "javax/net/")):
+        address = java_network.operand(target, receiver, args)
+        if address is not None:
+            return address
     if owner == "java/lang/ProcessBuilder" and name == "start":
         return receiver
     if owner.startswith(("java/net/", "javax/net/")) and name not in {"send", "sendAsync", "<init>"}:
@@ -279,7 +285,7 @@ class _Scalar(NamedTuple):
     @classmethod
     def capture(cls, value: Value) -> Optional[_Scalar]:
         if (value.mutable or value.path is not None or value.source or value.elements is not None
-                or value.mode is not None):
+                or value.mode is not None or value.destination is not None):
             return None
         return cls(value.text, value.number)
 
@@ -400,6 +406,12 @@ class _Analysis:
                 except Opaque:
                     pass
         elif target not in self.graph.methods:
+            if target[0].startswith(("java/net/", "javax/net/")):
+                if java_network.reads_socket(target):
+                    return Value(mutable=True, source=Source("network", Point(key, edge)))
+                network = java_network.observe(target, obj, args)
+                if network is not None:
+                    return network
             model = self.flow.observe(key, edge, obj, args)
             if model is None:
                 model = _modeled(target, obj, args, self.budget)
@@ -526,7 +538,7 @@ def _literal(item: Value) -> Value:
 
 def _agree(a: Value, b: Value) -> Value:
     if (a.mutable or b.mutable or a.text != b.text or a.number != b.number
-            or a.source != b.source or a.path != b.path):
+            or a.source != b.source or a.path != b.path or a.destination != b.destination):
         return Value()
     return a
 
@@ -632,6 +644,9 @@ class _Frame:
         elif op == 187:
             src.read(2)
             stack.append(Value(mutable=True))
+        elif op == 190:
+            items = stack.pop().elements
+            stack.append(Value(number=len(items) if items is not None else None))
         elif op == 192:
             src.read(2)
         else:

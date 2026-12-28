@@ -39,6 +39,11 @@ class Source(NamedTuple):
     via: Optional[Point] = None
 
 
+class Destination(NamedTuple):
+    host: str
+    port: Optional[int] = None
+
+
 @dataclass(eq=False)
 class Value:
     text: Optional[str] = None
@@ -48,11 +53,12 @@ class Value:
     path: Optional[Identity] = None
     source: Optional[Source] = None
     mode: Optional[int] = None
+    destination: Optional[Destination] = None
 
     def escape(self) -> None:
         if self.mutable:
             self.text = self.number = self.elements = None
-            self.path = self.source = self.mode = None
+            self.path = self.source = self.mode = self.destination = None
 
     def words(self) -> Optional[List[str]]:
         if self.elements is not None and all(v is not None for v in self.elements):

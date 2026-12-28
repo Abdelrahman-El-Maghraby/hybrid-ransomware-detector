@@ -965,6 +965,7 @@ hybrid-ransomware-detector/
 │   ├── java_values.py           # symbolic JVM argument tracking, with bounded output
 │   ├── java_paths.py            # possible resource paths across copy loops and local helpers
 │   ├── java_flow.py             # data sources, file identities and related actions
+│   ├── java_network.py          # socket and packet destinations of Java calls, without opening a connection
 │   ├── java_report.py           # explanations of code paths, capabilities and scan limits
 │   ├── java_class.py            # bounded Java class and method reference inspection, without a JVM
 │   ├── container_extractor.py   # archives, package and disk-image members, limits and lures
