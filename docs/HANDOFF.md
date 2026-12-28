@@ -98,13 +98,20 @@
      Candidate `c8ec6bd` marked 32 old return-address subroutines in
      A1772 invalid. Three tests failed. Marking both subroutine entry and
      continuation as unknown restored coverage of 1,141 records there.
-     Publish only after repeating the measurements and gates. An updated
-     ordinary script at index 5576 scored 65 instead of 0. All eight
-     paths newer than the prior run gave identical scores under
-     `71be40b` and `c8ec6bd` on matching current bytes, including that
-     script (65 on both). Record 19 current versus 18 historical alarms.
-     CR-94 source tracking is in progress locally. The 29 new controls
-     failed before implementation. No score change. No unrelated work.
+     `d0fdcd1` resolved 154 argument sites. The safe suite passed 6,774
+     with 60 skipped and four deselected. The 80 Java controls retained
+     their points. All comparisons against `c8ec6bd` were identical.
+     An updated script at index 5576 had changed from 0 to 65. All
+     eight newer paths gave identical scores on `71be40b` and `c8ec6bd`
+     with matching current bytes, including the script (65 on both).
+     There are 19 current versus 18 historical alarms on 7,681 paths.
+     Two macOS jobs on `b9d1ad3` had no runner and zero steps. The
+     replacement jobs were queued on attempt 2. No manual rerun.
+     CR-94 is in progress locally. The first 29 data-flow controls failed.
+     Added 40 linked archive controls in addition to the 40 symbolic
+     controls, all measured before a scoring change. The latest focused
+     repeat passed 339. No unrelated work. Run all comparisons and gates
+     on the source-tracking candidate before publication.
   4. Exercise the five requested combinations directly and with the
      different indirections. Match each residual alarm to an inert
      control with the same observable evidence. Record a second approach

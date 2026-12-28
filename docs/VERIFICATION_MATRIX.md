@@ -4401,6 +4401,100 @@ type check. The strict count was 620. The five parts of `suite.py 5` passed
 (6,721 passed, 60 skipped, 4 deselected). The exclusions in the handoff
 apply. No live malware, remote reputation service or manual workflow was used.
 
+#### CR-93. What reaches a Java call (2026-12-28)
+
+All 25 initial argument tests failed. The first pass recovered straight
+line literals, object aliases, concatenation recipes, array elements,
+and arguments and return values across unambiguous internal calls.
+On the installed JARs it explained only four of 1,030 call sites under
+review. Of the 853 reflection-related sites, 554 occurred in methods
+with exception handlers. The first implementation discarded those
+methods. It also retained a first-iteration value at a loop header.
+
+Six more failures in twelve controls led to a second approach. Decode
+instruction boundaries, join agreeing values from forward paths, and
+reset values at loop and exception entries. Both switch forms include
+the default path. After an unknown instruction only fresh values can
+supply new facts. Unmodeled code is never a reason to remove points.
+One test exposed a malformed jump incorrectly reported as complete.
+Three further failures concerned launch settings, a command list and a
+fixed program with unknown arguments. A program name can now be shown
+while its invocation remains unresolved. Origins omit credentials, paths
+and queries. Neither command arguments nor raw bytecode enter the result.
+
+The second isolated pass resolved 145 of the same 1,030 sites. Of these,
+135 were related to reflection, seven to loading and three to native
+libraries. These totals include method inspection and network operations
+that may have no relevant argument. They are not counts of dangerous
+actions. The second pass still had no complete process command among 13
+sites or network target among 64. Intermediate results were measured
+before the command-list correction. A fixed million-step budget and a
+maximum internal call depth of eight bound the extra work. The workspace
+limit is now 128 MiB for both graph and value analysis. The largest
+graph consumed 80.6 MiB of the estimate and the corresponding initial
+value index raised this to 97.7 MiB. Parent inflation limits did not
+change. No constant by itself reduces any score.
+
+In the first integrated run at `c8ec6bd`, the 20 JARs took 55.325 s,
+peak RSS 349.3 MiB. A1772 had 32 visits to legacy subroutine instructions
+reported as invalid control flow. All 1,141 records were read, but value
+analysis was incomplete. Three additional tests failed. The revised
+pass explores each return-address target and continuation with unknown
+locals, without guessing a caller or recursively expanding subroutines.
+Malformed offsets still invalidate the reading.
+
+An installed script in the original list changed between runs. The saved
+`71be40b` run had 18 alarms, the next run had 19 of 7,681. File 5576
+went from 0 to 65 with download and execution markers. Rechecked all
+eight newer paths on both revisions with matching content digests
+before and after each scan. The script scored 65 on both and indices
+6533, 6929, 7183, 7189, 7195, 7197 and 7206 all scored zero on both.
+The historical bytes have not been reconstructed. The following
+comparison uses the current file set.
+
+Another 40 inert controls explicitly link sources, destinations and
+actions in the same five families and eight routes. The initial scan
+at `c8ec6bd` found 35 cases at 35 and five at 45. In the nested
+cases the inner records are separate and the outer archive retains
+its program finding.
+
+With legacy continuations supported, the same analysis resolved 154
+sites, up from 145. This includes 140 reflection-related lookups, 11
+loaders and three native operations. The first safe suite on `c8ec6bd`
+passed 6,770 before the subroutine repair, with 60 skipped and four
+deselected. A focused repeat of the expanded member experiment found
+two PNG-named members in A1697 with the same 1,633 leading ASCII bytes
+and no intact PNG signature. Both contributed the same type mismatch.
+Only one member's 15 points counted. No format exception was added.
+
+At `d0fdcd1` the scanner reviewed 10,557 class records. The 20
+JAR scans took 55.063 s in total, with a median of 1.095 s and
+a maximum of 21.420 s. Peak resident memory was 349.5 MiB across
+all 20 and 275.7 MiB for packages containing classes. The two
+tar scans took 0.752 s together, with a peak of 221.2 MiB.
+The same alarms remained at the same scores.
+
+- JARs in draw A were 1666, 1697, 1772, 1782, 1813, 1846, 1864,
+  1867, 1975, 2040 and 2044. A543 was the tar launcher.
+- JARs in draw B were 1645, 1675, 1728, 1745, 1752, 1850, 1919,
+  1991 and 2003. B872 was the tar executable.
+
+No score, contribution, status, verdict or rule differences on the
+7,681 and 284 paths, the two development draws or 480 generated
+reports. The four probe groups and all 16 review cases matched. There
+were 515 of 539 attack imitations, 3 of 327 ordinary imitations and
+16 of 16 review cases at Medium or higher. The 40 Java imitations
+matched the original scores. No attack or review case dropped a band.
+The 40 additional data-linked Java controls also retained their original scores.
+
+Verification on `d0fdcd1` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 620. The five parts of `suite.py 5` passed
+(6,774 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
+
 #### Item 4. Second independent draw (2026-12-27)
 
 A second seeded selection (2026122677, fixed before the final correction
