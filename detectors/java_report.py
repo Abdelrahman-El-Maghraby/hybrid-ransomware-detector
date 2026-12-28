@@ -61,7 +61,7 @@ def _ability(site: Record, actions: List[Record]) -> str:
     kind = site["capability"]
     description = _ABILITIES[kind]
     if site["level"] == "possible":
-        description = "Possible call on an unresolved path"
+        description = f"Possible call on an unresolved path ({description.lower()})"
     detail = ""
     if kind in ("process", "native", "code loading", "script", "download", "reflection"):
         action = next((a for a in actions if a["kind"] == kind and a["class"] == site["class"]
@@ -94,6 +94,11 @@ def _coverage(java: Record, archive: Record) -> List[str]:
                          f"{counts}).")
         elif java.get("limited") and not lines:
             lines.append(f"Archive could not be read completely ({counts}).")
+        incomplete = sum(m.get("scan_status") not in ("complete", "unsupported")
+                         for m in archive.get("member_results", []))
+        if incomplete:
+            noun = "scan" if incomplete == 1 else "scans"
+            lines.append(f"Archive has {incomplete} incomplete member {noun} ({counts}).")
     return lines
 
 
@@ -116,8 +121,10 @@ def explain(java: Record, archive: Record, simple: bool) -> List[str]:
     if java.get("stop"):
         lines.extend(coverage)
     evidence = {item["capability"]: item for item in java.get("evidence", [])}
-    sites = [evidence[k] for level in ("reachable", "possible", "instruction", "reference")
-             for k in _ABILITIES if k in evidence and evidence[k]["level"] == level]
+    # Keep potential launches visible even with many lower-impact calls.
+    # Each capability already has its strongest available witness.
+    sites = [evidence[k] for levels in (("reachable", "possible"), ("instruction",), ("reference",))
+             for k in _ABILITIES if k in evidence and evidence[k]["level"] in levels]
     lines.extend(_ability(s, java.get("actions", [])) for s in sites[:5])
     for problem in java.get("unknown_sites", []):
         if problem["reason"] in ("reflection", "missing implementation", "dynamic dispatch", "native"):

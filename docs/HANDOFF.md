@@ -135,9 +135,14 @@
      Eight more failures covered attribution, missing source and load
      locations, address redaction and worker status. Four more failed
      for simple metadata queries. The repeat passed 578 with five
-     skipped. No change to scores. Run comparisons and gates before
-     publication. Then verify a read-only operation and the limits
-     of a single-ability reduction using the same eight carriers.
+     skipped. The first comparison at `7f64662` found no score changes
+     but the five-call summary omitted a possible launch in A1772.
+     B2003 had a method property described as reflection. The next
+     six tests failed at `9234cf4`, including a partial member report.
+     Prioritize possible launches, describe metadata separately and
+     distinguish an unfinished member from an unread class. Repeat all
+     comparisons and gates before publication. Keep the subsequent
+     read-only operation policy separate from the explanation change.
   4. Exercise the five requested combinations directly and with the
      different indirections. Match each residual alarm to an inert
      control with the same observable evidence. Record a second approach

@@ -168,7 +168,8 @@ def capabilities(owner: str, method: str) -> Set[str]:
             "getName", "getTargetException", "getCause", "getModifiers", "getDeclaringClass",
             "getParameterTypes", "getReturnType", "getType", "getGenericType", "getTypeName",
             "getGenericReturnType", "getGenericParameterTypes", "getExceptionTypes", "isSynthetic",
-            "isBridge", "isVarArgs", "toString", "toGenericString"):
+            "isBridge", "isVarArgs", "isDefault", "isAccessible", "getParameterCount",
+            "isAnnotationPresent", "toString", "toGenericString"):
         signs.add("type inspection")
     elif owner.startswith(("java/lang/reflect/", "java/lang/invoke/MethodHandle")) or (
             owner == "java/lang/Class" and method.startswith(("forName", "getDeclared", "getMethod", "newInstance"))):
