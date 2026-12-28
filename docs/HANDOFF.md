@@ -82,11 +82,23 @@
      invocation instructions and reachability. The first run had 13
      failures. Two more tests exposed an inherited interface method
      and an overridden thread start. The focused repeat passed 149.
-     Check larger general archive budgets separately, repeat measurements
-     and run all gates. No unrelated work.
-  3. Resolve arguments and follow values from source to action. Separate
-     analysis, scoring and explanations. Retain evidence on opaque calls,
-     unknown script and native launches, incomplete inspection or damage.
+     At `71be40b`, 27,851 of 92,016 methods were on modeled paths.
+     No scores or statuses moved across any of the normal comparisons
+     or 40 Java controls. The safe suite passed 6,721 with 60 skipped and
+     four deselected. Strict count 620. A separate 4,096-member diagnostic
+     left 19 JAR alarms. B1745 dropped below Medium when the count
+     penalty disappeared. A1697 gained a member format finding. Review
+     the actual evidence for each. Keep the normal limits in place.
+     See CR-92 for every difference. CR-91 passed 17 hosted checks.
+  3. CR-93 is in progress locally. The Java values and control-flow
+     implementation and tests are uncommitted. There were 25 initial
+     failures and six more for branches and handlers. The second
+     approach resolved 145 argument sites against four initially.
+     After additional fixes the Java run passed 197. Repeat the full
+     measurements and gates, then trace data from source to action.
+     Keep analysis, scoring and explanations separate. Retain evidence
+     on opaque calls, unknown script and native launches, incomplete
+     inspection or damage. No unrelated work.
   4. Exercise the five requested combinations directly and with the
      different indirections. Match each residual alarm to an inert
      control with the same observable evidence. Record a second approach

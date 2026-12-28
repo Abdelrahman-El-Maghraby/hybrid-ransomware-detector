@@ -4327,6 +4327,80 @@ type check. The strict count was 620. The five parts of `suite.py 5` passed
 (6,694 passed, 60 skipped, 4 deselected). The exclusions in the handoff
 apply. No live malware, remote reputation service or manual workflow was used.
 
+#### CR-92. JVM call sites and possible entry paths (2026-12-28)
+
+Of 27 new graph tests the first 13 failed before implementation.
+Later failures exposed inherited implementations, versioned bodies
+overwriting earlier evidence, missing thread and callback targets,
+unbounded work, and missing locations on opaque calls. Two final
+fixtures exposed an overridden thread start and an interface fulfilled
+through a different ancestor. The focused repeat passed 149 tests.
+
+The static graph starts at each declared main method and conservatively
+includes all class initializers. It considers overrides, interfaces,
+lambda targets, threads and submitted tasks. A reference only, an
+invocation instruction and a call on a potential entry path are
+different observations. Unknown dispatch keeps other bodies possible.
+A bounded example gives the class, method, byte offset and target.
+This overapproximation establishes neither actual execution nor safety.
+The implementation uses the JVM specification for
+[method selection](https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-5.html#jvms-5.4.6)
+and [instruction encodings](https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-6.html).
+
+Across 92,016 methods, 27,851 were on modeled paths from these roots.
+The eight launchers reached 2,956 of 4,576 (A1697), 3,566 of 10,232
+(A1772), 1,279 of 1,788 (A1846), 152 of 228 (A1864), 41 of 85
+(A2040), 73 of 317 (B1675), 1,570 of 4,905 (B1752) and 401 of 1,020
+(B1850). All eight still had at least one unresolved path. Doubling the
+class, byte, directory, time and two-million edge budgets and allowing
+128 MiB of workspace read the same 10,557 records in 7.52 s in isolation.
+
+A separate diagnostic raised the general member budgets to 4,096 in
+private scanner instances only, retaining the 100 MiB aggregate byte
+ceiling and bomb checks. The 6,396 extraction omissions in seven files
+and 4,478 deep-scan omissions in 18 files fell to zero. This did not
+make all formats supported. JAR wall time was 77.991 s, median 1.607 s,
+peak 349.3 MiB. The two tar scans took 0.870 s. Every change was reviewed.
+
+- A1772, A1782, B1728 and B1752 went from 45 to 35. A1867 went from
+  65 to 55 and B1745 from 30 to 20. Only the ten-point omission reason
+  disappeared. Script execution evidence remained in A1867 and B1745.
+  B2003 went from a capped 100 to 95, retaining both program and name
+  evidence. A1697 went from 35 to 50 with a member format mismatch.
+- The status changed from partial to unsupported on A1697, A1772, A1782,
+  A1813, A1846, A1864, A1867, A1975, B1645, B1675, B1728, B1745 and
+  B1752 as the count limits were removed. No other statuses changed.
+  B1745 was the only alarm crossing below Medium in the diagnostic.
+  The production member limits and all points remain unchanged. Investigate
+  the script evidence and the new format finding separately.
+
+At `71be40b` the scanner reviewed 10,557 class records. The 20
+JAR scans took 52.570 s in total, with a median of 0.802 s and
+a maximum of 21.335 s. Peak resident memory was 349.4 MiB across
+all 20 and 263.9 MiB for packages containing classes. The two
+tar scans took 0.752 s together, with a peak of 221.0 MiB.
+The same alarms remained at the same scores.
+
+- JARs in draw A were 1666, 1697, 1772, 1782, 1813, 1846, 1864,
+  1867, 1975, 2040 and 2044. A543 was the tar launcher.
+- JARs in draw B were 1645, 1675, 1728, 1745, 1752, 1850, 1919,
+  1991 and 2003. B872 was the tar executable.
+
+No score, contribution, status, verdict or rule differences on the
+7,681 and 284 paths, the two development draws or 480 generated
+reports. The four probe groups and all 16 review cases matched. There
+were 515 of 539 attack imitations, 3 of 327 ordinary imitations and
+16 of 16 review cases at Medium or higher. The 40 Java imitations
+matched the original scores. No attack or review case dropped a band.
+
+Verification on `71be40b` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 620. The five parts of `suite.py 5` passed
+(6,721 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
+
 #### Item 4. Second independent draw (2026-12-27)
 
 A second seeded selection (2026122677, fixed before the final correction
