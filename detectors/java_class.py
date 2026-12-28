@@ -131,7 +131,7 @@ class ConstantPool:
             elif e.tag in (17, 18):
                 self.get(e.second, 12)
                 signs.add("dynamic dispatch")
-            elif e.tag == 1 and _startup(e.text):
+            elif e.tag == 1 and startup_path(e.text):
                 signs.add("startup location")
         # Only accesses made by the subsequent body walk can account for
         # constants in a fully understood launcher.
@@ -139,7 +139,7 @@ class ConstantPool:
         return signs
 
 
-def _startup(value: str) -> bool:
+def startup_path(value: str) -> bool:
     value = value.lower().replace("\\", "/")
     return any(term in value for term in ("currentversion/run", "start menu/programs/startup",
                                           "/launchagents/", "/launchdaemons/", "/autostart/", "/cron."))

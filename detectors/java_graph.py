@@ -7,7 +7,7 @@ all remaining bodies possible, but never turns them into proven edges.
 from __future__ import annotations
 
 from collections import Counter, defaultdict, deque
-from typing import Any, Dict, List, NamedTuple, Set, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Set, Tuple
 
 from . import java_class as jvm
 from .java_limits import Budget
@@ -171,6 +171,20 @@ class CallGraph:
         self.budget.keep(192)
         self.dispatch[target] = tuple(found)
         return self.dispatch[target]
+
+    def implementation(self, edge: Edge) -> Optional[Key]:
+        """A single local callee for argument transfer, if dispatch permits it.
+
+        The reachability graph still keeps every target. A lambda factory
+        does not call its implementation with the factory's own arguments.
+        """
+        if edge.opcode in (183, 184) and edge.target in self.methods:
+            return edge.target
+        if edge.opcode in (182, 185):
+            targets = self.dispatch.get(edge.target, ())
+            if len(targets) == 1:
+                return targets[0]
+        return None
 
     def _unknown(self, caller: Key, edge: Edge, reason: str) -> None:
         self.problems.add(reason)
