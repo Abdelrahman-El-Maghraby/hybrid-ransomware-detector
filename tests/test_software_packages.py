@@ -410,6 +410,21 @@ def test_script_link_fields_and_a_command_in_an_identical_package(scan, tmp_path
     assert points(b)["archive_member:script_behaviour"] == 20
 
 
+@pytest.mark.parametrize(("member", "data"), [
+    ("folder/runner.cmd", b'@echo off\r\nif defined TOOL "%TOOL%" %*\r\n'),
+    ("folder/program", b"\xcf\xfa\xed\xfe" + bytes(8) + b"\x02" + bytes(98)),
+], ids=["argument forwarding", "extensionless Mach-O"])
+def test_a_module_and_project_file_do_not_explain_an_independent_tar_launcher(scan, tmp_path, member, data):
+    path = tmp_path / "example.tar.gz"
+    files = {"folder/package.json": JSON, "folder/library.mjs": b"export const value = 3;", member: data}
+    with tarfile.open(path, "w:gz") as archive:
+        for name, raw in files.items():
+            entry = tarfile.TarInfo(name)
+            entry.size = len(raw)
+            archive.addfile(entry, io.BytesIO(raw))
+    assert points(scan(path))["archive_executable"] == 35
+
+
 def test_a_display_script_and_hex_lines_do_not_settle_a_limited_scan(scan, tmp_path):
     sources = {f"lib/Other{n}.class": b"unreadable" for n in range(501)}
     sources.update({"type/template.html.js": b"function view(x) { return x; } register(view);",
@@ -419,3 +434,64 @@ def test_a_display_script_and_hex_lines_do_not_settle_a_limited_scan(scan, tmp_p
     assert points(r) == {"archive_executable": 35, "archive_partially_scanned": 10,
                          "archive_double_extension": 60}
     assert r["risk_score"] == 100 and r["scan_status"] == "partial"
+
+
+@pytest.mark.parametrize("companions", [
+    {"manifest.json": JSON, "help.md": b"header"},
+    {"config/tsconfig.json": JSON, "app.css": b"body{}"},
+    {"package.json": JSON, "composer.json": JSON},
+])
+@pytest.mark.parametrize("program", ["start.exe", "install.ps1", "action.cmd"])
+def test_a_single_project_marker_does_not_also_supply_a_settings_file(scan, tmp_path, companions, program):
+    files = {program: PROGRAM if program.endswith(".exe") else b"echo Hello", **companions}
+    assert points(scan(tmp_path / "project.zip", zipped(files)))["archive_executable"] == 35
+
+
+@pytest.mark.parametrize(("member", "data"), [
+    ("job.bat", b'@echo off\r\n"%TOOL%" %*\r\n'),
+    ("job.CMD", '"%TOOL%" "%~1"'.encode("utf-16")),
+    ("helper", b"\xce\xfa\xed\xfe" + bytes(8) + b"\x02" + bytes(48)),
+    ("addon.node", b"\xcf\xfa\xed\xfe" + bytes(8) + b"\x02" + bytes(48)),
+], ids=["bat", "cmd", "32-bit", "64-bit"])
+def test_generic_project_files_do_not_explain_independent_launchers(scan, tmp_path, member, data):
+    files = {member: data, "package.json": JSON, "a.js": SCRIPT, "lib.mjs": b"export const n = 3;",
+             "README.md": b"notes", "x.ini": INI, "LICENSE": LICENCE}
+    assert points(scan(tmp_path / "project.zip", zipped(files)))["archive_executable"] == 35
+
+
+def test_a_long_command_file_cannot_hide_its_arguments_beyond_the_package_read(scan, tmp_path):
+    files = {"start.cmd": b"rem note\r\n" * (MAX_READ // 8) + b'"%TOOL%" %*', "LICENSE": LICENCE}
+    assert points(scan(tmp_path / "project.zip", zipped(files)))["archive_executable"] == 35
+
+
+def test_a_separate_json_file_and_two_other_kinds_still_count(scan, tmp_path):
+    files = {"package.json": JSON, "settings.json": JSON, "lib.mjs": b"export const n = 1;",
+             "script.cmd": b"@echo hello"}
+    assert points(scan(tmp_path / "project.zip", zipped(files))) == {}
+
+
+@pytest.mark.parametrize("batch", [
+    b'@echo off\r\nrem Tool.exe %*\r\necho Done\r\n',
+    b'echo https://example.invalid/guide%20one\r\n',
+    b'echo The parameter was %1\r\n',
+])
+def test_display_and_remark_lines_alone_are_not_argument_forwarders(scan, tmp_path, batch):
+    files = {"readme.cmd": batch, "LICENSE": LICENCE}
+    assert points(scan(tmp_path / "display.zip", zipped(files))) == {}
+
+
+@pytest.mark.parametrize("batch", [
+    b'echo Done & "%TOOL%" %*',
+    b'rem Message\r\n"%TOOL%" %1',
+    b'echo OK | "%TOOL%" %~f1',
+    b'echo OK\r\n"%TOOL%" %2',
+])
+def test_remarks_and_display_text_cannot_hide_argument_forwarding(scan, tmp_path, batch):
+    files = {"program.cmd": batch, "LICENSE": LICENCE}
+    assert points(scan(tmp_path / "display.zip", zipped(files)))["archive_executable"] == 35
+
+
+@pytest.mark.parametrize("data", [PROGRAM, b"\x7fELF" + bytes(12) + b"\x02\x00" + bytes(96)], ids=["PE", "ELF"])
+def test_a_developer_resource_suffix_does_not_hide_a_native_program(scan, tmp_path, data):
+    files = {"manifest.json": JSON, "guide.md": b"title", "lib.node": data}
+    assert points(scan(tmp_path / "resources.zip", zipped(files)))["archive_executable"] == 35
