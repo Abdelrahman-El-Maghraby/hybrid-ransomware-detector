@@ -331,6 +331,8 @@ files). Runs, tables and limits: [verification matrix](VERIFICATION_MATRIX.md), 
 | CR-93 | gap (explanation) | Invocation evidence lacked arguments and mistook one loop iteration for all of them | Track bounded JVM values, join agreeing paths, retain unknown arguments and show only limited summaries. |
 | CR-94 | gap (explanation) | Java API co-occurrence did not show a shared value or the order of operations | Trace bounded operand and file provenance. Report connected operations separately from capabilities, including unresolved execution routes. |
 | CR-95 | gap (explanation) | Java reports confused method references and supporting operations with actual actions, and omitted coverage detail | Attribute program points separately from linked code, abilities and incomplete reads. Keep legacy result fields and points. |
+| CR-96 | not adopted | a lower score for a small launcher that only lists a folder | None of the 20 packages that alarm meets the rule, so it would add code without a use. Kept outside the repository. |
+| CR-97 | gap (evidence) | the destination of a datagram and a file saved from a socket were not followed in Java code | Follow literal addresses and ports through packets and connected sockets, and treat socket input like a download. No points changed. |
 
 ### Detection and runtime work
 

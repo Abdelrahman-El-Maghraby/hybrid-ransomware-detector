@@ -4696,6 +4696,43 @@ count was 620. The five parts of `suite.py 5` passed (6,960 passed, 60
 skipped, 4 deselected). The logs were read again at the change of agent
 before the push.
 
+#### CR-97. Network destinations and socket data in Java calls (2026-12-28)
+
+A datagram can carry its own destination, or none when its socket is
+connected. The reader did not keep the two apart, and a file written from
+a socket was not linked to a later launch of that file. Of 36 new tests
+17 failed at `9a8c78e`; the other 19 hold conditions that already applied.
+
+The reader now follows literal hosts, addresses and ports through address
+objects, packets and `connect`. A packet that contradicts the connected
+peer, a changed component, an unknown field and a received address remain
+unknown. The stream of a socket counts as network input, so "read, save,
+start" is a connected path in the same way as a download. Nothing is
+resolved or contacted. No weight or indicator was changed.
+
+There were no score, status, verdict or rule differences between `9a8c78e`
+and `abf91d7` on the 7,681 and 284 paths, the two development draws
+(12 of 5,382 and 10 of 4,450 at Medium or higher) or the 480 generated
+reports. 515 of 539 attack imitations, 3 of 327 ordinary imitations and
+16 of 16 review cases stayed at Medium or higher, all in the same band.
+All 80 Java controls kept their points. The connected paths, abilities and
+resource paths of the 20 packages are identical, so this change clears no
+alarm. The explanations of nine of them now also name a call whose target is
+unknown when another call of the same kind has a known one. The 20 scans
+took 56.091 s in total, with a median of 1.165 s, a maximum of 21.296 s and
+a peak of 351.6 MiB.
+
+The gates passed on `abf91d7`: links, bidirectional characters, ruff,
+bandit, the Linux and Darwin type checks with 18 pre-existing win32
+diagnostics, and a strict count of 620. The first run of the suite had one
+failure in 6,996 tests: `test_a_stopped_or_dead_worker_takes_its_helpers_with_it`
+for a `helperexit` worker that died, because the helper process still
+existed after five seconds. CR-97 does not touch that code. The scenario
+did not fail again in 65 repeats on this branch or in 65 on
+`fix/runtime-safety`, and the repeated suite passed (6,996 passed, 60
+skipped, 4 deselected). The cause of the single failure is not proven. It
+is examined together with the review of #166 and #167.
+
 #### Item 4. Second independent draw (2026-12-27)
 
 A second seeded selection (2026122677, fixed before the final correction

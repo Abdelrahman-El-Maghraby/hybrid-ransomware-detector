@@ -4,30 +4,34 @@
 
 - **Claude Code is the active agent. Codex has stopped** and will not continue.
   Only one editor.
-- Branch `fix/detection-gaps`, draft #166 against `main`. The five commits of
-  CR-95 up to `9a8c78e` were checked against their logs, pushed and compared
-  with the remote tip at the change of agent. The separate runtime safety work
-  through CR-86 is on `fix/runtime-safety`, draft #167, stacked on #166, at
-  `5089005` (6,616 passed locally, 16 of 16 hosted checks).
-- The evidence for CR-87 to CR-95 is in
+- Branch `fix/detection-gaps`, draft #166 against `main`. The last tested
+  code is `abf91d7` (CR-97): 6,996 tests passed, 60 skipped, strict type count
+  620. The separate runtime safety work through CR-86 is on
+  `fix/runtime-safety`, draft #167, stacked on #166, at `5089005` (6,616 passed
+  locally, 16 of 16 hosted checks).
+- The evidence for CR-87 to CR-97 is in
   [section 41](VERIFICATION_MATRIX.md) and in the
-  [alarm review](ALARM_REVIEW.md). No scores moved in CR-91 to CR-95: the
+  [alarm review](ALARM_REVIEW.md). No scores moved in CR-91 to CR-97: the
   Java reader explains the 20 packages that alarm, it does not clear one.
 - Not in the repository: CR-96, a lower score for a launcher that only lists a
   folder. None of the 20 packages meets it, so it stays a patch outside the
-  repository. CR-97 (network destinations of Java calls, and "read from a
-  socket, save, start") is in progress and not measured yet.
+  repository.
+- Open question for item 3: one run of the suite at `abf91d7` had a scan helper
+  that outlived its dead worker (`tests/test_helper_cleanup.py`). It did not
+  happen again in 130 repeats and in the repeated suite. The cause is not
+  proven; CR-78 on `fix/runtime-safety` changes the code in question.
 
 ### Work order
 
-1. Take over. Done with this commit.
-2. Java, at the cause. Finish CR-97. Then test that a `.jar` scanned as itself
-   gets its points from what its code does, not from the flat 35 points for "a
-   program inside an archive", which is about a person who opens an archive and
-   starts something in it. It keeps them when a launch class cannot be read,
-   when the reading is incomplete, or when dangerous actions are connected or
-   combined. A `.jar` inside an archive or a mail stays as it is. Try one
-   alternative too. What still alarms keeps its alarm, with its evidence in the
+1. Take over. Done.
+2. Java, at the cause. CR-97 is finished. **In progress, nothing committed
+   yet:** the test that a `.jar` scanned as itself gets its points from what
+   its code does, not from the flat 35 points for "a program inside an
+   archive", which is about a person who opens an archive and starts something
+   in it. It keeps them when a launch class cannot be read, when the reading is
+   incomplete, or when dangerous actions are connected or combined. A `.jar`
+   inside an archive or a mail stays as it is. Try one alternative too. What
+   still alarms keeps its alarm, with its evidence in the
    [alarm review](ALARM_REVIEW.md).
 3. Review the code of #166 and #167, which nobody but Codex has read:
    corrections that an attacker can switch off, wrong alarms, slow or dead
@@ -45,10 +49,11 @@
 - At least 515 of 539 attack imitations and 16 of 16 review cases keep their
   alarm and band, and so do all 80 Java controls (`tests/test_java_probes.py`).
   No new alarm on ordinary files. No allowance by name, vendor or metadata.
-- Numbers to compare with, all at `9a8c78e`: 7,681 ordinary files with 19
-  alarms, 284 more with none, 3 of 327 ordinary imitations, development draws
-  12 of 5,382 and 10 of 4,450, 480 generated reports with none, 10,557 Java
-  class records read. Both draws count as development data.
+- Numbers to compare with, all at `abf91d7` and unchanged since `9a8c78e`:
+  7,681 ordinary files with 19 alarms, 284 more with none, 3 of 327 ordinary
+  imitations, development draws 12 of 5,382 and 10 of 4,450, 480 generated
+  reports with none, 10,557 Java class records read. Both draws count as
+  development data.
 - The scores for clearing the log (40), stopping services (65) and a backup
   program with encryption (65) stay until there is stronger evidence.
 - Small commits, full gates before every push. No merges, tags, releases,
