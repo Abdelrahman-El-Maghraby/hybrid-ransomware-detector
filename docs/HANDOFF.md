@@ -107,11 +107,14 @@
      There are 19 current versus 18 historical alarms on 7,681 paths.
      Two macOS jobs on `b9d1ad3` had no runner and zero steps. The
      replacement jobs were queued on attempt 2. No manual rerun.
-     CR-94 is in progress locally. The first 29 data-flow controls failed.
-     Added 40 linked archive controls in addition to the 40 symbolic
-     controls, all measured before a scoring change. The latest focused
-     repeat passed 339. No unrelated work. Run all comparisons and gates
-     on the source-tracking candidate before publication.
+     Verified the CR-93 push at `6bc36d6`. The draft records that evidence.
+     CR-94 connects values to file actions. The first 29 controls failed.
+     Seven initial path tests led to a second approach for resource
+     copy loops. There are 40 linked archive controls in addition to
+     the 40 symbolic controls. The focused repeat passed 339.
+     Run all comparisons and gates on this candidate before publication.
+     Next separate capability, linked action and incomplete reading in
+     reports. No unrelated work.
   4. Exercise the five requested combinations directly and with the
      different indirections. Match each residual alarm to an inert
      control with the same observable evidence. Record a second approach

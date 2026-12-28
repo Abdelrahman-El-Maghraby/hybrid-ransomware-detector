@@ -8,14 +8,15 @@ the same API has a literal. These facts alone do not establish safety.
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass
 from typing import Any, Dict, List, NamedTuple, Optional, Set, Tuple, Union
 from urllib.parse import urlsplit
 
 from . import java_blocks
 from . import java_class as jvm
+from .java_flow import Flow, Value
 from .java_graph import CallGraph, Edge, Key, bootstrap, label
 from .java_limits import Budget
+from .java_paths import Paths
 
 _TEXT = 1024
 _OPERANDS = 64
@@ -40,23 +41,6 @@ class Body(NamedTuple):
     handlers: bytes
     literals: Dict[int, Literal]
     recipes: Dict[int, Recipe]
-
-
-@dataclass(eq=False)
-class Value:
-    text: Optional[str] = None
-    number: Optional[int] = None
-    elements: Optional[List[Optional[str]]] = None
-    mutable: bool = False
-
-    def escape(self) -> None:
-        if self.mutable:
-            self.text = self.number = self.elements = None
-
-    def words(self) -> Optional[List[str]]:
-        if self.elements is not None and all(v is not None for v in self.elements):
-            return [v for v in self.elements if v is not None]
-        return [self.text] if self.text is not None else None
 
 
 def _signature(desc: str) -> Tuple[int, bool]:
@@ -234,6 +218,12 @@ class Program:
         self.budget = graph.budget
         self.bodies: Dict[Key, Body] = {}
         self.duplicates: Set[Key] = set()
+        self.resources: Dict[str, int] = {}
+
+    def resource(self, path: str) -> None:
+        if len(path) <= _TEXT:
+            self.budget.keep(160 + 4 * len(path))
+            self.resources[path] = self.resources.get(path, 0) + 1
 
     def add(self, owner: str, record: jvm.ClassCode) -> None:
         pool = record.pool
@@ -290,6 +280,9 @@ class _Analysis:
         self.observed: Dict[Site, _Observation] = {}
         self.active: Set[Key] = set()
         self.damaged = False
+        self.paths: Optional[Paths] = None
+        self.flow = Flow(self.graph)
+        self.flow.resources = {name for name, count in program.resources.items() if count == 1}
 
     def _observe(self, key: Key, edge: Edge, receiver: Value, args: List[Value]) -> None:
         for kind in jvm.capabilities(*edge.target[:2]):
@@ -312,17 +305,23 @@ class _Analysis:
             self.observed[site] = _Observation(shown, operands)
 
     def _invoke(self, key: Key, edge: Edge, obj: Value, args: List[Value]) -> Value:
-        self._observe(key, edge, obj, args)
+        if not self.paths:
+            self._observe(key, edge, obj, args)
         target = edge.target
-        if target in self.graph.methods:
-            if edge.opcode in (183, 184) and target not in self.active and len(self.active) < _DEPTH:
+        callee = self.graph.implementation(edge)
+        if callee is not None:
+            if self.paths and callee not in self.paths.roles:
+                return Value()
+            if callee not in self.active and len(self.active) < _DEPTH:
                 given = args if edge.opcode == 184 else [obj] + args
                 try:
-                    return self._walk(target, given)
+                    return self._walk(callee, given)
                 except Opaque:
                     pass
-        else:
-            model = _modeled(target, obj, args, self.budget)
+        elif target not in self.graph.methods:
+            model = self.flow.observe(key, edge, obj, args)
+            if model is None:
+                model = _modeled(target, obj, args, self.budget)
             if model is not None:
                 return model
         for v in [obj] + args:
@@ -337,6 +336,8 @@ class _Analysis:
         self.active.add(key)
         try:
             frame = _Frame(self, key, body)
+            if self.paths:
+                return frame.possible(self.paths, given)
             return frame.evaluate(given)
         except (ValueError, IndexError, StopIteration) as exc:
             self.damaged = True
@@ -356,14 +357,15 @@ class _Analysis:
                     self.budget.keep(320)
                     sites.append((key, edge, kind))
                     selected.add(key)
-                if edge.target in self.graph.methods:
-                    if edge.target in parents or edge.opcode not in (183, 184):
-                        parents[edge.target] = None
+                child = self.graph.implementation(edge)
+                if child:
+                    if child in parents:
+                        parents[child] = None
                     else:
                         self.budget.keep(144)
-                        parents[edge.target] = key
+                        parents[child] = key
         # Prefer a single static caller to a free parameter. Stop at any
-        # alternative caller or dynamic edge. Do not guess a predecessor.
+        # alternative caller or ambiguous edge. Do not guess a predecessor.
         roots: Set[Key] = set()
         for key in sorted(selected):
             for _ in range(_DEPTH - 1):
@@ -375,6 +377,7 @@ class _Analysis:
         return sites, roots
 
     def _trace(self, key: Key) -> None:
+        self.flow.boundary()
         saved = self.budget.scratch
         try:
             self._walk(key, [])
@@ -383,6 +386,23 @@ class _Analysis:
             pass
         finally:
             self.budget.scratch = saved
+
+    def _resources(self) -> List[Dict[str, Any]]:
+        if not self.flow.resources or "embedded launch" in self.flow.findings:
+            return []
+        saved, first = self.budget.scratch, self.flow
+        try:
+            self.paths = Paths(self.graph)
+            self.flow = Flow(self.graph, possible=True)
+            self.flow.resources = first.resources
+            for key in self.paths.roots():
+                self._trace(key)
+                if self.flow.findings:
+                    break
+            return list(self.flow.findings.values())
+        finally:
+            self.budget.scratch = saved
+            self.flow, self.paths = first, None
 
     def report(self) -> Dict[str, Any]:
         sites, roots = self._targets()
@@ -409,6 +429,8 @@ class _Analysis:
                 else "possible" if self.graph.problems else "instruction",
             }
         return {"arguments": dict(counts), "actions": list(examples.values())[:_MAX_SITES],
+                "flows": [self.flow.findings[k] for k in sorted(self.flow.findings)],
+                "resource_paths": self._resources(),
                 "argument_error": "invalid control flow" if self.damaged else ""}
 
 
@@ -417,7 +439,8 @@ def _literal(item: Value) -> Value:
 
 
 def _agree(a: Value, b: Value) -> Value:
-    if a.mutable or b.mutable or a.text != b.text or a.number != b.number:
+    if (a.mutable or b.mutable or a.text != b.text or a.number != b.number
+            or a.source != b.source or a.path != b.path):
         return Value()
     return a
 
@@ -485,7 +508,9 @@ class _Frame:
                 self.budget.temporary(96 + size * 8)
                 stack.append(Value(elements=[None] * size, mutable=True))
             else:
-                stack.append(Value())
+                # The contents need no allocation, but another method
+                # can still replace them through an alias.
+                stack.append(Value(mutable=True))
 
     def _operate(self, slots: Dict[int, Value], op: int, offset: int) -> None:
         stack, src = self.stack, self.src
@@ -532,6 +557,30 @@ class _Frame:
         return _State([_literal(item) for item in self.stack],
                       {i: _literal(value) for i, value in slots.items()})
 
+    def possible(self, paths: Paths, given: List[Value]) -> Value:
+        slots = dict(enumerate(given))
+        path = paths.offsets(self.key, self.body.code, self.body.handlers, self.calls)
+        if not path:
+            raise Opaque
+        if path[0] != 0:
+            # A handler starts with an opaque exception, not a caller's arguments.
+            self.stack, slots = [Value()], {}
+        for pc in path:
+            self.budget.step()
+            if len(self.stack) > _OPERANDS or len(slots) > _OPERANDS:
+                raise Opaque
+            self.src.at = pc
+            op = self.src.number(1)
+            if 172 <= op <= 177:
+                return self.stack.pop() if op == 176 else Value()
+            if op in (167, 200):
+                continue
+            if 153 <= op <= 166 or op in (170, 171, 198, 199):
+                del self.stack[-2 if 159 <= op <= 166 else -1:]
+                continue
+            self._operate(slots, op, pc)
+        raise Opaque
+
     def evaluate(self, given: List[Value]) -> Value:
         plan = java_blocks.plan(self.body.code, self.body.handlers, self.budget)
         pending: Dict[int, _State] = {}
@@ -545,6 +594,8 @@ class _Frame:
                 raise Opaque
             offset = src.at
             incoming = pending.pop(offset, None)
+            if offset in plan.reset or incoming is not None:
+                self.analysis.flow.boundary()
             if offset in plan.reset:
                 self.stack, slots, live = [], {}, True
             elif incoming is not None:
@@ -559,6 +610,8 @@ class _Frame:
                 if 172 <= op <= 177:
                     returned = self.stack[-1] if op in (172, 176) and self.stack else Value()
                     result = returned if result is None else _agree(result, returned)
+                if jump.targets or op == 191:
+                    self.analysis.flow.boundary()
                 if jump.discard:
                     del self.stack[-jump.discard:]
                 for target in jump.targets:
@@ -573,6 +626,7 @@ class _Frame:
             except (IndexError, Opaque):
                 # After an unknown transformation no stack prefix, alias
                 # or local can establish a constant. New literals still can.
+                self.analysis.flow.boundary()
                 for item in given:
                     item.escape()
                 self.stack, slots = [], {}

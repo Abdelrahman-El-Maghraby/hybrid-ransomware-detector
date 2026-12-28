@@ -115,6 +115,8 @@ def read_archive(zf: Any, launchers: Set[str], *, extracted: Optional[Mapping[in
             if item.filename.lower().endswith(".class"):
                 budget.keep(24)
                 records.append(item)
+            elif not item.is_dir():
+                values.resource(item.filename)
         result.total = len(records)
         for i, item in enumerate(records):
             if i >= limits.classes:

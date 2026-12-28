@@ -963,6 +963,8 @@ hybrid-ransomware-detector/
 │   ├── java_graph.py            # conservative JVM entry paths, virtual dispatch, lambdas and threads
 │   ├── java_blocks.py           # bounded control-flow joins and exception boundaries
 │   ├── java_values.py           # symbolic JVM argument tracking, with bounded output
+│   ├── java_paths.py            # possible resource paths across copy loops and local helpers
+│   ├── java_flow.py             # data sources, file identities and related actions
 │   ├── java_class.py            # bounded Java class and method reference inspection, without a JVM
 │   ├── container_extractor.py   # archives, package and disk-image members, limits and lures
 │   ├── legacy_archives.py       # bounded ACE listing and stored-file checks
