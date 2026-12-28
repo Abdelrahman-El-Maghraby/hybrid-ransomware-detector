@@ -13,7 +13,7 @@ from core.outputs import alert_payload
 from engine import completeness as C
 from engine.capabilities import DISABLED, DOWN, UP
 from engine.validation import ConfigError, check_config, validate_config
-from tests.helpers import make_docx, make_pdf, make_zipcrypto_zip
+from tests.helpers import make_docx, make_pdf, make_zipcrypto_zip, rewrite_zip
 from tests.test_scanner_integration import _config
 
 # ZipCrypto checks a password against one header byte, so a wrong delivery password
@@ -375,6 +375,9 @@ def test_containers_that_could_not_be_opened_are_never_complete(scanner, tmp_pat
     truncated = _write(tmp_path, "invoice.zip", buf.getvalue()[: len(buf.getvalue()) // 2])
     r = scanner.scan_file(str(truncated))
     assert r["scan_status"] == "partial" and r["verdict_label"].endswith("(partial scan)")
+    # CR-98: what is left of the program is unpacked and checked, as 7-Zip and macOS do.
+    assert any("directory is missing or damaged" in g["reason"] for g in r["incomplete_reasons"])
+    r = scanner.scan_file(str(_write(tmp_path, "nothing.zip", b"PK\x03\x04" + b"\0" * 100)))
     assert any("zip content was not opened" in g["reason"] for g in r["incomplete_reasons"])
 
     broken_7z = _write(tmp_path, "bundle.7z", b"7z\xbc\xaf\x27\x1c" + b"\0" * 100)
@@ -414,6 +417,11 @@ def test_documents_that_could_not_be_parsed_are_never_complete(scanner, tmp_path
                    for g in r["incomplete_reasons"])
     raw = make_docx(tmp_path / "full.docx").read_bytes()
     r = scanner.scan_file(str(_write(tmp_path, "cut.docx", raw[: len(raw) // 2])))
+    # CR-98: the parts that are left are read. That others can be missing is still said.
+    assert r["scan_status"] == "partial"
+    assert any("parts can be missing" in g["reason"] for g in r["incomplete_reasons"])
+    r = scanner.scan_file(str(rewrite_zip(tmp_path / "full.docx", tmp_path / "bad.docx",
+                                          {"word/document.xml": b"<w:document"})))
     assert any("Office document could not be parsed" in g["reason"] for g in r["incomplete_reasons"])
 
     r = scanner.scan_file(str(_write(tmp_path, "broken.doc", bytes.fromhex("D0CF11E0A1B11AE1")

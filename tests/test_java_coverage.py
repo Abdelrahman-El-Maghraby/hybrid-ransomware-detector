@@ -126,9 +126,9 @@ def test_parent_refusal_happens_before_reading_the_member(monkeypatch):
     with zipfile.ZipFile(data) as archive:
         real_open = archive.open
 
-        def monitor(item, mode):
+        def monitor(item):
             touched.append(item.filename)
-            return real_open(item, mode)
+            return real_open(item)
 
         monkeypatch.setattr(archive, "open", monitor)
         result = read_archive(archive, {"demo/Example.class"}, allowance=len(sample()))

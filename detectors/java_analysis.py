@@ -74,7 +74,7 @@ def _read(zf: Any, item: Any, path: Optional[str], result: _Coverage, budget: Bu
     else:
         # Charge before touching the compressed data, including failed reads.
         result.extra += size
-        with zf.open(item, "r") as src:
+        with zf.open(item) as src:
             data = src.read(size + 1)
     if len(data) != size or len(data) < 10:
         raise ValueError("truncated record")

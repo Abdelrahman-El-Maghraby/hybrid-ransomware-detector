@@ -24,6 +24,7 @@ from detectors.web_content import MAX_READ as WEB_MAX_READ
 from detectors.web_content import WEB_EXTENSIONS, visible_text
 
 from .office_types import ZIPPED
+from .zip_reader import ZipReader
 
 logger = logging.getLogger("RansomwareScanner")
 
@@ -343,11 +344,12 @@ class TextExtractionMixin:
         other Office formats: python-docx reads the whole main part, so a part
         declared over OOXML_PART_MAX is left to the bounded reader (which skips
         it), and the text is cut at OOXML_MAX_CHARS. zipfile reads no more than
-        a part's declared size."""
+        a part's declared size. The bounded reader also gets a file that python-docx
+        cannot open, or could understand in another way than Word does."""
         try:
-            import zipfile
-            with zipfile.ZipFile(file_path) as zf:
-                if zf.getinfo("word/document.xml").file_size > self.OOXML_PART_MAX:
+            with ZipReader(file_path) as zf:
+                parts = zf.named("word/document.xml")
+                if zf.odd or len(parts) != 1 or parts[0].file_size > self.OOXML_PART_MAX:
                     return ""
             doc = docx.Document(file_path)
             text = "\n".join([paragraph.text for paragraph in doc.paragraphs])
@@ -368,19 +370,27 @@ class TextExtractionMixin:
         skipped here and named by the hidden-content check (prompt_guard)."""
         if not DEFUSEDXML_AVAILABLE:
             return ""
-        import zipfile
-
         import defusedxml.ElementTree as DET
         part_re = re.compile(r"(word/(document|header\d*|footer\d*)\.xml"
-                             r"|xl/sharedStrings\.xml|ppt/slides/slide\d+\.xml)$")
+                             r"|xl/sharedStrings\.xml|ppt/slides/slide\d+\.xml)$", re.I)
+        part_max = TextExtractionMixin.OOXML_PART_MAX
         chunks: List[str] = []
         length = -1                     # of the " "-joined text so far
+        broken = ""
         try:
-            with zipfile.ZipFile(file_path) as zf:
+            with ZipReader(file_path) as zf:
                 for info in zf.infolist():
-                    if not part_re.match(info.filename) or info.file_size > 20 * 1024 * 1024:
+                    if not part_re.match(info.filename):
                         continue
-                    root = DET.fromstring(zf.read(info))
+                    try:                          # one broken part loses only itself
+                        data = zf.read(info, part_max + 1)
+                        if len(data) > part_max:
+                            continue
+                        root = DET.fromstring(data)
+                    except Exception as e:
+                        logger.debug("%s of %s not parsed: %s", info.filename, file_path, e)
+                        broken = broken or type(e).__name__
+                        continue
                     for el in root.iter():
                         tag = str(el.tag)
                         if (tag.endswith("}t") or tag == "t") and el.text:
@@ -393,8 +403,9 @@ class TextExtractionMixin:
                                 return " ".join(chunks)[:max_chars]
         except Exception as e:
             logger.debug("OOXML text extraction failed for %s: %s", file_path, e)
-            if errors is not None:
-                errors.append(f"Office document could not be parsed ({type(e).__name__})")
+            broken = type(e).__name__
+        if broken and errors is not None:
+            errors.append(f"Office document could not be parsed ({broken})")
         return " ".join(chunks)[:max_chars]      # anything after the limit is white space
 
 

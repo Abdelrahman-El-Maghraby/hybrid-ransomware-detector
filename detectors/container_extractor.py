@@ -106,6 +106,7 @@ from typing import (
 
 from core.tools import trusted_which
 from engine import own_temp
+from engine.zip_reader import ZipReader, is_zip
 
 from . import java_analysis
 from .legacy_archives import ace_chunks, ace_files
@@ -337,6 +338,7 @@ class ArchiveMember:
     encrypted: bool = False
     extracted: bool = False
     executable: bool = False
+    damaged: bool = False           # what came out does not fit its sizes and its checksum
     skipped_reason: str = ""
     path: Optional[str] = None      # sandbox path while the context is open
     nested: bool = False            # a container itself (its members are listed too)
@@ -346,7 +348,7 @@ class ArchiveMember:
         return {"name": self.name, "size": self.size,
                 "compressed_size": self.compressed_size, "encrypted": self.encrypted,
                 "extracted": self.extracted, "executable": self.executable,
-                "hidden": self.hidden, "skipped_reason": self.skipped_reason}
+                "hidden": self.hidden, "damaged": self.damaged, "skipped_reason": self.skipped_reason}
 
 
 @dataclass
@@ -643,7 +645,7 @@ def detect_container(file_path: PathLike) -> Optional[str]:
     ext = path.suffix.lower()
     try:
         if ext in _FORMAT_EXTENSIONS["zip"]:
-            return "zip" if zipfile.is_zipfile(path) else None
+            return "zip" if is_zip(path) else None
         if ext in (".vhd", ".vhdx"):
             return disk_kind(path)
         if ext in (".cab", ".arj", ".ace"):
@@ -680,7 +682,7 @@ def detect_container(file_path: PathLike) -> Optional[str]:
             with open(path, "rb") as fh:
                 head = fh.read(6)
             if not head.startswith(_STREAM_MAGIC[ext]):
-                return "zip" if head.startswith(b"PK\x03\x04") and zipfile.is_zipfile(path) else None
+                return "zip" if head.startswith(b"PK\x03\x04") and is_zip(path) else None
             if path.stem.lower().endswith(".tar") and _is_tar(path):
                 return "tar"
             return ext[1:]
@@ -689,8 +691,8 @@ def detect_container(file_path: PathLike) -> Optional[str]:
     return None
 
 
-def _open_zip(path: Path):
-    return _pyzipper.AESZipFile(path) if AES_ZIP_AVAILABLE else zipfile.ZipFile(path)
+def _open_zip(path: Path) -> ZipReader:
+    return ZipReader(path, _pyzipper.AESZipFile if AES_ZIP_AVAILABLE else zipfile.ZipFile)
 
 
 _MANIFEST_LIMIT = 64 * 1024
@@ -709,7 +711,7 @@ def _jar_main(raw: bytes) -> str:
     return ""
 
 
-def _plain_jar(archive: Path, zf: Any, manifest: bytes) -> bool:
+def _plain_jar(archive: Path, zf: ZipReader, manifest: bytes) -> bool:
     """Two ordinary ZIP records with no other data or launch options.
 
     The ZIP reader has already checked the extracted bytes. Also exclude
@@ -718,7 +720,7 @@ def _plain_jar(archive: Path, zf: Any, manifest: bytes) -> bool:
     """
     lines = manifest.replace(b"\r\n", b"\n").split(b"\n")
     items = zf.infolist()
-    if (len(items) != 2 or zf.comment or len(lines) != 4 or any(lines[2:])
+    if (len(items) != 2 or zf.odd or zf.damaged or zf.comment or len(lines) != 4 or any(lines[2:])
             or lines[0].lower() != b"manifest-version: 1.0" or not lines[1].lower().startswith(b"main-class: ")
             or not lines[1].isascii() or not all(32 <= ch <= 126 for ch in lines[1])):
         return False
@@ -1169,6 +1171,9 @@ class ContainerExtractor:
             logger.debug("Unreadable archive %s: %s", display, e)
             return
         with zf:
+            if zf.more or zf.cut:
+                self._rest(display, "too many records that contradict each other" if zf.more else
+                           "its directory is missing or damaged", res)
             res.hide(display, (i.filename for i in zf.infolist() if i.external_attr & _HIDDEN))
             entries = [_Entry(i.filename, i.file_size, i.compress_size, i) for i in zf.infolist() if not i.is_dir()]
             self._read_zip_links(zf, entries, archive)
@@ -1223,7 +1228,7 @@ class ContainerExtractor:
                 passwords = [pwd] if target else []
             entries[n] = entry._replace(link=target)
 
-    def _zip_member(self, zf, info, member: ArchiveMember, archive: Path, sandbox: Path, depth: int,
+    def _zip_member(self, zf: ZipReader, info, member: ArchiveMember, archive: Path, sandbox: Path, depth: int,
                     res: ContainerResult) -> None:
         member.encrypted = bool(info.flag_bits & 0x1)
         target = self._target(info.filename, sandbox, res)
@@ -1235,6 +1240,9 @@ class ContainerExtractor:
             if outcome == "ok":
                 member.extracted = True
                 member.path = str(target)
+                member.damaged = not zf.whole(info)
+                if member.damaged:
+                    member.size, member.compressed_size = target.stat().st_size, zf.damaged[info.header_offset]
                 if pwd:
                     res.password_used = pwd
                 break
@@ -1248,12 +1256,25 @@ class ContainerExtractor:
                 break
         self._finish(member, target, depth, res)
 
-    def _extract_zip_member(self, zf, info, target: Path, pwd: Optional[str],
+    def _extract_zip_member(self, zf: ZipReader, info, target: Path, pwd: Optional[str],
                             res: ContainerResult) -> str:
         try:
             with zf.open(info, pwd=pwd.encode() if pwd else None) as src:
-                return self._stream_into(target, iter(lambda: src.read(_STREAM_CHUNK), b""),
-                                         res)
+                outcome = self._stream_into(target, iter(lambda: src.read(_STREAM_CHUNK), b""),
+                                            res)
+            if outcome != "ok" or zf.whole(info):
+                return outcome
+            size, packed = target.stat().st_size, zf.damaged[info.header_offset]
+            if self._filled_up(info.filename, size, packed):
+                res.zip_bomb = True
+                res.zip_bomb_reason = (f"'{visible_name(info.filename)}' expands {size / packed:,.0f}x "
+                                       f"(limit {self.max_ratio:.0f}x), and says something else.")
+                target.unlink()
+                return "bomb"
+            if size:
+                return "ok"
+            target.unlink()
+            return "failed"
         except NotImplementedError:
             target.unlink(missing_ok=True)
             return "unsupported"

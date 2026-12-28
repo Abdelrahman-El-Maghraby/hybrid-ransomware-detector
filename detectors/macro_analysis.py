@@ -44,16 +44,20 @@ NOTE: this is purely *static* analysis. No macro is ever executed.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
+import shutil
 import sys
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, Iterator, List, Optional, Tuple
 
 from detectors import macro_code
+from engine import own_temp
 from engine.office_types import ADD_INS, OFFICE
+from engine.zip_reader import ZipReader, is_zip
 
 logger = logging.getLogger("RansomwareScanner.macro")
 
@@ -169,9 +173,21 @@ class MacroAnalyzer:
                 detail="Not an Office document; macro analysis skipped.",
             )
 
-        parser = None
         try:
-            parser = VBA_Parser(file_path)
+            with _readable(file_path) as (path, left_out):
+                result = self._analyze(path, file_path)
+            result.error = result.error or left_out
+            return result
+        except Exception as e:
+            logger.warning("Macro analysis failed for %s: %s", file_path, e)
+            return MacroResult(available=True, has_macros=False,
+                               detail=f"Macro analysis error: {e}",
+                               error=f"{type(e).__name__}: {e}"[:200])
+
+    def _analyze(self, path: str, file_path: str) -> MacroResult:
+        """What olevba finds in `path`: the document itself, or a copy that it can read."""
+        parser = VBA_Parser(path)
+        try:
             if getattr(parser, "type", None) == TYPE_TEXT:
                 # olevba takes every text for the source of a macro; Office only shows it.
                 return MacroResult(available=True, has_macros=False,
@@ -189,17 +205,9 @@ class MacroAnalyzer:
                            + ", ".join(xlm_evidence[:4]) + ".")
 
             return self._vba_result(parser, file_path, xlm_evidence)
-        except Exception as e:
-            logger.warning("Macro analysis failed for %s: %s", file_path, e)
-            return MacroResult(available=True, has_macros=False,
-                               detail=f"Macro analysis error: {e}",
-                               error=f"{type(e).__name__}: {e}"[:200])
         finally:
-            if parser is not None:
-                try:
-                    parser.close()
-                except Exception:  # pragma: no cover
-                    pass
+            with contextlib.suppress(Exception):
+                parser.close()
 
     def _vba_result(self, parser, file_path: str, xlm_evidence: List[str]) -> MacroResult:
         """Classify the VBA keywords olevba reports and check for VBA stomping."""
@@ -282,13 +290,72 @@ class MacroAnalyzer:
         except Exception as e:
             logger.debug("XLM detection failed for %s: %s", file_path, e)
         try:
-            if zipfile.is_zipfile(file_path):        # OOXML workbooks
-                with zipfile.ZipFile(file_path) as zf:
-                    evidence.extend(n for n in zf.namelist()
-                                    if n.lower().startswith("xl/macrosheets/"))
+            if is_zip(file_path):                    # OOXML workbooks
+                with ZipReader(file_path) as zf:
+                    evidence.extend(dict.fromkeys(
+                        info.filename for info in zf.infolist()
+                        if info.filename.lower().startswith("xl/macrosheets/")))
         except Exception as e:  # pragma: no cover
             logger.debug("OOXML macrosheet check failed for %s: %s", file_path, e)
         return evidence
+
+
+_OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+_MAX_COPIED = 64 * 1024 * 1024        # OLE files of one document, together
+
+
+@contextlib.contextmanager
+def _readable(file_path: str) -> Iterator[Tuple[str, str]]:
+    """(what olevba gets to read, why that is not everything). It opens the parts of a document with
+    zipfile and by name, so a part that zipfile refuses, or a second one of the same name, hid the macros
+    from it (CR-98). Such a document is given to it as an archive that holds only its OLE files."""
+    parts, left_out = _ole_parts(file_path)
+    if parts is None:
+        yield file_path, ""
+        return
+    folder = own_temp.make("hrd_vba_")
+    try:
+        copy = folder / f"document{Path(file_path).suffix}"
+        with zipfile.ZipFile(copy, "w") as zf:
+            for name, data in parts:
+                zf.writestr(name, data)
+        yield str(copy), left_out
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def _ole_parts(file_path: str) -> Tuple[Optional[List[Tuple[str, bytes]]], str]:
+    """(the parts that olevba needs of this document, what was left out); None: it finds them itself."""
+    with open(file_path, "rb") as fh:
+        if fh.read(8) == _OLE_MAGIC or not is_zip(file_path):
+            return None, ""
+    try:
+        archive = ZipReader(file_path)
+    except zipfile.BadZipFile:            # not one part in it
+        return None, ""
+    found: List[Tuple[str, bytes]] = []
+    left, unusual, names = _MAX_COPIED, False, set()
+    with archive as zf:
+        for info in zf.infolist():
+            try:
+                data = zf.read(info, 8)
+                if data == _OLE_MAGIC:
+                    data = zf.read(info, left + 1)
+                    unusual |= info.filename in names
+                    names.add(info.filename)
+                    if len(data) <= left:
+                        left -= len(data)
+                        found.append((f"{len(found)}.bin", data))
+                    else:
+                        left = -1
+            except Exception:             # encrypted, or packed in a way Office cannot read
+                unusual = True
+            unusual |= not zf.whole(info)
+        if not (unusual or zf.odd):
+            return None, ""
+        for name in ("[Content_Types].xml", "_rels/.rels"):       # they say which program it is for
+            found += [(name, zf.read(info)) for info in zf.named(name)[:1]]
+        return found, "" if left >= 0 else f"macros after the first {_MAX_COPIED >> 20} MiB not checked"
 
 
 def _dedup(items: List[str]) -> List[str]:

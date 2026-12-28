@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 from .capabilities import DOWN, layer_states
 from .office_types import ZIPPED
+from .zip_reader import is_package
 
 if TYPE_CHECKING:  # pragma: no cover
     from .layers import ScanContext
@@ -149,9 +150,12 @@ def _archive_gaps(sr: Dict, ctx: ScanContext, out: List[Reason]) -> None:
     for lib in arc.get("missing_support") or []:
         out.append(reason(PARTIAL, ctx.display, "archive", f"needs {lib}"))
     for m in arc.get("members") or []:
+        name = str(m.get("name") or ctx.display)
+        if m.get("damaged"):
+            out.append(reason(PARTIAL, name, "archive", "damaged: its content does not fit its size or its "
+                                                        "checksum, only what could be unpacked was checked"))
         if m.get("extracted"):
             continue
-        name = str(m.get("name") or ctx.display)
         if m.get("encrypted"):
             out.append(reason(LOCKED, name, "archive", "encrypted member not opened "
                               "(password unknown)"))
@@ -288,14 +292,7 @@ def _head(path: str, limit: int = 64 * 1024 * 1024) -> bytes:
 
 def _office_package(ctx: ScanContext) -> bool:
     """An OOXML document is a ZIP the document layers read, not an archive to open."""
-    if _ext(ctx) in ZIPPED:
-        return True
-    try:
-        import zipfile
-        with zipfile.ZipFile(ctx.path) as z:
-            return "[Content_Types].xml" in z.namelist()
-    except Exception:          # damaged: not shown to be a document
-        return False
+    return _ext(ctx) in ZIPPED or is_package(ctx.path)
 
 
 def _format_gaps(ctx: ScanContext, out: List[Reason]) -> None:

@@ -28,13 +28,13 @@ from __future__ import annotations
 import io
 import ipaddress
 import logging
-import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Dict, List, Optional, Tuple, Union
 from urllib.parse import urlsplit
 
 from engine.office_types import ZIPPED
+from engine.zip_reader import ZipReader, is_zip
 
 from .prompt_guard import release_decoded_streams
 
@@ -244,26 +244,37 @@ class QRScanner:
 
     def _ooxml_images(self, path: Path, notes: List[str]) -> List[Tuple[str, bytes]]:
         out: List[Tuple[str, bytes]] = []
-        if not zipfile.is_zipfile(path):
+        if not is_zip(path):
             return out
-        big = over = 0
-        with zipfile.ZipFile(path) as z:
+        big = over = damaged = 0
+        with ZipReader(path) as z:
             for info in z.infolist():
                 name = info.filename
                 if not (name.startswith(_OOXML_MEDIA)
-                        and PurePosixPath(name).suffix.lower() in IMAGE_EXTENSIONS
-                        and info.file_size > 0):
+                        and PurePosixPath(name).suffix.lower() in IMAGE_EXTENSIONS):
                     continue
-                if info.file_size > self.max_image_bytes:
+                full, data = len(out) >= self.max_images, b""
+                if not full:
+                    try:
+                        data = z.read(info, self.max_image_bytes + 1)
+                    except Exception as e:         # encrypted, or packed in a way Office cannot read
+                        logger.debug("Image %s unreadable: %s", name, e)
+                        damaged += 1
+                        continue
+                    damaged += not z.whole(info)
+                size = info.file_size if full else len(data)       # what the file says can be a trick
+                if size > self.max_image_bytes:
                     big += 1
-                elif len(out) >= self.max_images:
-                    over += 1
-                else:
-                    out.append((name, z.read(info)))
+                elif full:
+                    over += size > 0
+                elif data:
+                    out.append((name, data))
         if big:
             notes.append(self._over_size(big))
         if over:
             notes.append(f"{over} image(s) over the {self.max_images}-image limit not decoded")
+        if damaged:
+            notes.append(f"{damaged} damaged image(s) checked only as far as they can be read")
         return out
 
     def _pdf_images(self, path: Path, notes: List[str]) -> List[Tuple[str, bytes]]:

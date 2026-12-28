@@ -45,13 +45,13 @@ import math
 import os
 import re
 import struct
-import zipfile
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple, Union
 
 from engine.office_types import COMPOUND, ZIPPED
+from engine.zip_reader import is_package
 
 from . import partial_encryption
 from .entropy import byte_counts, shannon_entropy
@@ -840,7 +840,7 @@ class FileIntegrityAnalyzer:
 
         if fmt in expected:
             res.magic_ok = True
-            if fmt == "zip" and ext in ZIPPED and not self._is_ooxml(path):
+            if fmt == "zip" and ext in ZIPPED and not is_package(path):
                 res.format_mismatch = True
                 res.notes.append("ZIP archive without [Content_Types].xml - not a real "
                                  "Office document despite its extension.")
@@ -934,11 +934,3 @@ class FileIntegrityAnalyzer:
         else:
             res.notes.append(f"{len(tail):,} bytes after the end of the image (often camera "
                              f"or editor metadata; not scored).")
-
-    @staticmethod
-    def _is_ooxml(path: Path) -> bool:
-        try:
-            with zipfile.ZipFile(path) as zf:
-                return "[Content_Types].xml" in zf.namelist()
-        except Exception:
-            return False

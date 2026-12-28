@@ -32,12 +32,12 @@ from __future__ import annotations
 
 import logging
 import re
-import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Union
 
 from engine.office_types import ZIPPED
+from engine.zip_reader import ZipReader, is_zip
 
 from .launch_targets import download_link
 
@@ -129,21 +129,22 @@ class RelationshipScanner:
 
     # ---------------------------------------------------------------- OOXML
     def _scan_ooxml(self, path: Path) -> RelationshipResult:
-        if not zipfile.is_zipfile(path):
+        if not is_zip(path):
             return RelationshipResult(checked=False, detail="Not a ZIP-based Office file.")
         findings: List[RelationshipFinding] = []
         skipped: List[str] = []
         broken: List[str] = []
-        with zipfile.ZipFile(path) as zf:
+        with ZipReader(path) as zf:
             for info in zf.infolist():
                 if not info.filename.lower().endswith(".rels"):
                     continue
-                if info.file_size > _MAX_RELS_BYTES:
-                    logger.debug("Skipping oversized rels part %s", info.filename)
-                    skipped.append(info.filename)
-                    continue
                 try:                          # M31: one broken part loses only itself
-                    findings.extend(self.in_part(info.filename, zf.read(info)))
+                    data = zf.read(info, _MAX_RELS_BYTES + 1)
+                    if len(data) > _MAX_RELS_BYTES:
+                        logger.debug("Skipping oversized rels part %s", info.filename)
+                        skipped.append(info.filename)
+                        continue
+                    findings.extend(self.in_part(info.filename, data))
                 except Exception as e:
                     logger.debug("Relationship part %s not parsed: %s", info.filename, e)
                     broken.append(f"{info.filename} ({type(e).__name__})")
@@ -163,6 +164,10 @@ class RelationshipScanner:
                                               if len(skipped) > 3 else "")
             result.not_checked = (f"{len(skipped)} relationship part(s) over "
                                   f"{_MAX_RELS_BYTES // (1024 * 1024)} MiB not checked: {shown}")
+        if zf.more or zf.cut:                 # said here because this layer opens every such document
+            result.not_checked = "; ".join(filter(None, (
+                result.not_checked, "too many records that contradict each other: not every part was listed"
+                if zf.more else "the directory of the file is missing or damaged, and parts can be missing")))
         return result
 
     @classmethod

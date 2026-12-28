@@ -24,15 +24,34 @@
 ### Work order
 
 1. Take over. Done.
-2. Java, at the cause. CR-97 is finished. **In progress, nothing committed
-   yet:** the test that a `.jar` scanned as itself gets its points from what
-   its code does, not from the flat 35 points for "a program inside an
-   archive", which is about a person who opens an archive and starts something
-   in it. It keeps them when a launch class cannot be read, when the reading is
-   incomplete, or when dangerous actions are connected or combined. A `.jar`
-   inside an archive or a mail stays as it is. Try one alternative too. What
-   still alarms keeps its alarm, with its evidence in the
-   [alarm review](ALARM_REVIEW.md).
+2. Java, at the cause. CR-97 is finished. **In progress: CR-98, committed on
+   this Mac only, not pushed and not finished.** While hidden launch classes
+   were tested, a general gap showed up: Python's `zipfile` refuses or misreads
+   a ZIP file whose two halves disagree, and 7-Zip, bsdtar, unzip or macOS
+   unpack it all the same. 13 of 20 such forms cost attack imitations their
+   alarm. `engine/zip_reader.py` is now the one reader for archives and zipped
+   documents.
+   - Seen to pass: 138 form tests (101 failed before), 5 document tests (4
+     failed before), 2,332 related tests, 1,629 ordinary ZIP files read exactly
+     as `zipfile` reads them.
+   - **Not run on this state:** full suite, full comparison, gates, the forms
+     probe against its baseline.
+   - Left for CR-98: tests of the reader itself (hostile input with time limits,
+     false sizes, encrypted members), the 5,000-part limit in
+     `document_objects.py` (a note says so now), the README line, section 41, the
+     register.
+   - Next, measured and not implemented: a `.jar` scanned as itself. The rule as
+     first worded (35 points only for connected or combined actions) loses 32 of
+     44 new runnable attack controls and 1 of the 80 older ones. The strict rule
+     loses none of either: a runnable `.jar` stays as it is, a library gets 10
+     instead of 35 unless its reading is incomplete or it names any way to start,
+     load or hide code. It settles 7 of the 20 packages.
+   - Then: launch classes that a `.jar` hides from the reader (folder entry,
+     version folder, repeated attribute), classes that use up the member places,
+     and connected paths in a `.jar` without a program member.
+     `tests/java_patterns.py` holds the 22 new attack patterns.
+   - What still alarms keeps its alarm, with its evidence in the
+     [alarm review](ALARM_REVIEW.md).
 3. Review the code of #166 and #167, which nobody but Codex has read:
    corrections that an attacker can switch off, wrong alarms, slow or dead
    code, missing tests. Repeat the main figures. Failing test first.
