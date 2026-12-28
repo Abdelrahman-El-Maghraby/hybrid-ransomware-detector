@@ -39,10 +39,14 @@
   development draws, 480 generated files and all controls and probes
   agreed with the baseline. The safe suite passed 6,542 with 60 skipped
   and four deselected. Strict count 620, Windows diagnostics unchanged.
-  Next action is CR-89. Separate JavaScript command and metadata tests
-  are in progress in the script detectors and their tests. Check dynamic
-  runner arguments, repeat the measurements, review the remaining
-  cases and record the evidence before freezing the code.
+  Verified the CR-88 push at `ef3b810`. Three macOS jobs on an earlier
+  inventory revision had no runner and no test steps. No manual rerun.
+- CR-89 separates link fields from commands. Tests at `fe3756a` preceded
+  the fix. The single B1991 rescan changed from 55 to 35. B2003 retained
+  the capped score of 100 in the archive control. Repeat all lists, probes
+  and gates. Two independent tar launcher controls also failed when a
+  project file and one module were present. Investigate those in CR-90
+  before freezing. Keep the two real launcher alarms.
 - Freeze the implementation before one more content-disjoint draw from
   unused local ordinary files. Record the result without tuning on it.
   Then address structure on a separate branch and draft PR. Prepare

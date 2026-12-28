@@ -160,3 +160,35 @@ depth-limit flag and acceptance of a four-byte sequence outside Java's
 modified UTF-8. All 60 Java checks and 289 related checks passed together.
 The new fixtures contain data and symbolic references only. They are
 never started.
+
+## CR-89. A label beside a link
+
+B1991 contains two JavaScript members and no classes. A command window
+extended from a tool label to a link in a different string property.
+The 20-point download claim made the score 55. Removing that claim
+leaves the 35-point script finding. No script was trusted on the basis
+of its package, its name, the property names or its destination.
+
+For a single curl or wget finding in JavaScript the second pass checks
+the original record, the command views and references to its fields.
+Only independent URL literals in a named all-string record qualify.
+The same name and URL must be present in the source. A separate command,
+program switch, recognized launcher, field access, simple alias,
+ambiguous runner argument, encoded URL or exhausted budget retains the
+evidence. Only the disputed URL schemes are masked for a second command
+scan. The 400-character rule for finding commands is unchanged.
+
+The initial checks failed on six data examples and one packaged script.
+Further red tests covered incomplete inspections, dynamic callers,
+distant and nested arguments, option strings, function definitions,
+templates, decoded text, indirect use and the repeated-record limit.
+A package with the same fields plus a separate command retains at least
+55. The check distinguishes syntax within a bounded scan. It cannot
+resolve arbitrary JavaScript data flow or prove the script harmless.
+
+B2003 remains at 100. Both names have a document extension before the
+script extension. The four lines of hexadecimal data in one member say
+nothing about the other, which registers a function. Both are callable
+as scripts by name. The extraction and deep inspection limits are
+independent. An inert copy with both shapes and more than 500 additional
+members kept all three findings (60, 35 and 10 before the cap).
