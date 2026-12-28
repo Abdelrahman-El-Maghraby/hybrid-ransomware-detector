@@ -61,7 +61,9 @@ def _constant(src: Cursor) -> _Entry:
         if b"\x00" in data or (not data.isascii() and max(data) >= 0xF0):
             raise ValueError("invalid modified UTF-8")
         return _Entry(tag, text=data.replace(b"\xc0\x80", b"\x00").decode("utf-8", "surrogatepass"))
-    if tag in (3, 4, 5, 6):
+    if tag == 3:
+        return _Entry(tag, int.from_bytes(src.read(4), "big", signed=True))
+    if tag in (4, 5, 6):
         src.read(8 if tag in (5, 6) else 4)
         return _Entry(tag)
     if tag in (7, 8, 16, 19, 20):
@@ -234,8 +236,9 @@ class MethodCode:
     flags: int
     reserve: Optional[Callable[[int], None]] = None
     code: bytes = b""
-    handlers: int = 0
+    handlers: bytes = b""
     sites: List[Tuple[int, int, int]] = field(default_factory=list)
+    literals: Set[int] = field(default_factory=set)
 
     def site(self, offset: int, opcode: int, index: int) -> None:
         if self.reserve:
@@ -254,45 +257,51 @@ class ClassCode:
     attributes: List[Tuple[str, bytes]] = field(default_factory=list)
 
 
+def instruction(src: Cursor) -> int:
+    """Advance over exactly one instruction, including switch padding."""
+    op = src.number(1)
+    if op > 201:
+        raise ValueError("reserved opcode")
+    if op in (170, 171):
+        _switch(src, op)
+    elif op == 196:
+        modified = src.number(1)
+        if modified not in _WIDE:
+            raise ValueError("invalid wide opcode")
+        src.read(4 if modified == 132 else 2)
+    elif op in _ONE:
+        src.read(1)
+    elif op in _TWO:
+        src.read(2)
+    elif op in _FOUR:
+        src.read(4)
+    elif op == 197:
+        src.read(3)
+    return op
+
+
 def _calls(code: bytes, pool: ConstantPool, calls: Set[str], detail: Optional[MethodCode]) -> None:
     """Walk instruction boundaries. A call site does not establish reachability."""
     src = Cursor(code)
     while src.at < len(code):
         offset = src.at
-        op = src.number(1)
-        if op > 201:
-            raise ValueError("reserved opcode")
-        if op in (170, 171):
-            _switch(src, op)
-        elif op == 196:
-            modified = src.number(1)
-            if modified not in _WIDE:
-                raise ValueError("invalid wide opcode")
-            src.read(4 if modified == 132 else 2)
-        elif 182 <= op <= 185:
-            index = src.number()
+        op = instruction(src)
+        if 182 <= op <= 186:
+            index = int.from_bytes(code[offset + 1:offset + 3], "big")
             if detail is not None:
                 detail.site(offset, op, index)
-            target = pool.get(index, 10, 11)
-            owner, method, _ = pool.member(target)
-            calls.update(capabilities(owner, method))
-            if op == 185:
-                src.read(2)
-        elif op == 186:
-            index = src.number()
-            if detail is not None:
-                detail.site(offset, op, index)
-            pool.get(index, 18)
-            calls.add("dynamic dispatch")
-            src.read(2)
-        elif op in _ONE:
-            src.read(1)
-        elif op in _TWO:
-            src.read(2)
-        elif op in _FOUR:
-            src.read(4)
-        elif op == 197:
-            src.read(3)
+            if op == 186:
+                pool.get(index, 18)
+                calls.add("dynamic dispatch")
+            else:
+                target = pool.get(index, 10, 11)
+                owner, method, _ = pool.member(target)
+                calls.update(capabilities(owner, method))
+        elif detail is not None and op in (18, 19):
+            operand = int.from_bytes(code[offset + 1:src.at], "big")
+            if detail.reserve and operand not in detail.literals:
+                detail.reserve(96)
+            detail.literals.add(operand)
 
 
 def _lines(attrs: List[Tuple[str, bytes]], size: int) -> bool:
@@ -322,9 +331,9 @@ def _body(data: bytes, pool: ConstantPool, calls: Set[str], initializer: bool,
     code = src.read(length)
     _calls(code, pool, calls, detail)
     handlers = src.number()
+    exceptions = src.read(8 * handlers)
     if detail is not None:
-        detail.code, detail.handlers = code, handlers
-    src.read(8 * handlers)
+        detail.code, detail.handlers = code, exceptions
     attrs = _attributes(src, pool)
     src.finish()
     if handlers or slots != 1 or not _lines(attrs, length):

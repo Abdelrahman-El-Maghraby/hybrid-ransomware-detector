@@ -36,7 +36,7 @@ class Method(NamedTuple):
     calls: List[Edge]
 
 
-def _bootstrap(data: jvm.ClassCode) -> List[Tuple[int, Tuple[int, ...]]]:
+def bootstrap(data: jvm.ClassCode) -> List[Tuple[int, Tuple[int, ...]]]:
     tables = [blob for name, blob in data.attributes if name == "BootstrapMethods"]
     if not tables:
         return []
@@ -109,7 +109,7 @@ class CallGraph:
                 ref = pool.member(entry)
                 for kind in jvm.capabilities(*ref[:2]):
                     self.origins.setdefault(kind, (owner, ref))
-        table = _bootstrap(data)
+        table = bootstrap(data)
         for body in data.methods:
             key = owner, body.name, body.descriptor
             if key in self.methods:

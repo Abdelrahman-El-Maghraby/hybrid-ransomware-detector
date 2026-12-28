@@ -10,9 +10,10 @@ class Limits:
     entries: int = 16384
     classes: int = 4096
     bytes: int = 32 << 20
-    memory: int = 96 << 20
+    memory: int = 128 << 20
     seconds: float = 12.0
     edges: int = 2_000_000
+    steps: int = 1_000_000
 
 
 class Stopped(Exception):
@@ -34,6 +35,14 @@ class Budget:
         self.retained = 0
         self.scratch = 0
         self.edges = limits.edges
+        self.steps = limits.steps
+
+    def step(self) -> None:
+        self.steps -= 1
+        if self.steps < 0:
+            raise Stopped("value step limit")
+        if self.steps % 128 == 0:
+            self.check()
 
     def edge(self) -> None:
         self.edges -= 1
