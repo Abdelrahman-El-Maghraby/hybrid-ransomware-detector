@@ -1,0 +1,397 @@
+"""Bounded symbolic inspection of JVM class records (JVMS chapter 4).
+
+A constant pool can describe actions that are never reached. Report those
+references separately from the very small set of method bodies understood
+in full. This reader never loads, verifies with a JVM or invokes a class.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import FrozenSet, List, NamedTuple, Set, Tuple
+
+MAX_CLASS_BYTES = 2 * 1024 * 1024
+MAX_PACKAGE_BYTES = 16 * 1024 * 1024
+_MAX_POOL = 32768
+_MAIN = ("main", "([Ljava/lang/String;)V")
+
+
+@dataclass(frozen=True)
+class ClassInfo:
+    name: str
+    main: bool
+    references: FrozenSet[str]
+    calls: FrozenSet[str]
+    passive: bool
+
+
+class _Reader:
+    def __init__(self, raw: bytes):
+        self.data = raw
+        self.at = 0
+
+    def read(self, count: int) -> bytes:
+        end = self.at + count
+        if end > len(self.data):
+            raise ValueError("truncated class")
+        data = self.data[self.at:end]
+        self.at = end
+        return data
+
+    def number(self, size: int = 2) -> int:
+        return int.from_bytes(self.read(size), "big")
+
+    def finish(self) -> None:
+        if self.at != len(self.data):
+            raise ValueError("unparsed class data")
+
+
+class _Entry(NamedTuple):
+    tag: int
+    first: int = 0
+    second: int = 0
+    text: str = ""
+
+
+def _constant(src: _Reader) -> _Entry:
+    tag = src.number(1)
+    if tag == 1:
+        data = src.read(src.number())
+        if b"\x00" in data or (not data.isascii() and max(data) >= 0xF0):
+            raise ValueError("invalid modified UTF-8")
+        return _Entry(tag, text=data.replace(b"\xc0\x80", b"\x00").decode("utf-8", "surrogatepass"))
+    if tag in (3, 4, 5, 6):
+        src.read(8 if tag in (5, 6) else 4)
+        return _Entry(tag)
+    if tag in (7, 8, 16, 19, 20):
+        return _Entry(tag, src.number())
+    if tag in (9, 10, 11, 12, 17, 18):
+        return _Entry(tag, src.number(), src.number())
+    if tag == 15:
+        return _Entry(tag, src.number(1), src.number())
+    raise ValueError("unknown constant")
+
+
+class _Pool:
+    def __init__(self, src: _Reader):
+        count = src.number()
+        if not 1 < count <= _MAX_POOL:
+            raise ValueError("invalid or excessive constant count")
+        self.entries = [_Entry(0)]
+        self.used: Set[int] = set()
+        while len(self.entries) < count:
+            entry = _constant(src)
+            self.entries.append(entry)
+            if entry.tag in (5, 6):  # Long and double reserve the next slot.
+                self.entries.append(_Entry(0))
+        if len(self.entries) != count:
+            raise ValueError("missing reserved slot")
+
+    def get(self, index: int, *tags: int) -> _Entry:
+        if index >= len(self.entries) or self.entries[index].tag not in tags:
+            raise ValueError("bad constant reference")
+        self.used.add(index)
+        return self.entries[index]
+
+    def text(self, index: int) -> str:
+        return self.get(index, 1).text
+
+    def owner(self, index: int) -> str:
+        return self.text(self.get(index, 7).first)
+
+    def member(self, ref: _Entry) -> Tuple[str, str, str]:
+        target = self.get(ref.second, 12)
+        return self.owner(ref.first), self.text(target.first), self.text(target.second)
+
+    def evidence(self) -> Set[str]:
+        signs: Set[str] = set()
+        for e in self.entries:
+            if e.tag in (7, 8, 16, 19, 20):
+                self.text(e.first)
+            elif e.tag == 12:
+                self.text(e.first)
+                self.text(e.second)
+            elif e.tag in (9, 10, 11):
+                owner, method, _ = self.member(e)
+                if e.tag != 9:
+                    signs.update(_method(owner, method))
+            elif e.tag == 15:
+                if not 1 <= e.first <= 9:
+                    raise ValueError("unknown handle kind")
+                self.get(e.second, 9, 10, 11)
+                signs.add("method handle")
+            elif e.tag in (17, 18):
+                self.get(e.second, 12)
+                signs.add("dynamic dispatch")
+            elif e.tag == 1 and _startup(e.text):
+                signs.add("startup location")
+        # Only accesses made by the subsequent body walk can account for
+        # constants in a fully understood launcher.
+        self.used.clear()
+        return signs
+
+
+def _startup(value: str) -> bool:
+    value = value.lower().replace("\\", "/")
+    return any(term in value for term in ("currentversion/run", "start menu/programs/startup",
+                                          "/launchagents/", "/launchdaemons/", "/autostart/", "/cron."))
+
+
+def _method(owner: str, method: str) -> Set[str]:
+    signs = set()
+    if ((owner == "java/lang/Runtime" and method == "exec")
+            or (owner == "java/lang/ProcessBuilder" and method in ("start", "startPipeline"))
+            or (owner == "java/awt/Desktop" and method in ("open", "browse"))):
+        signs.add("process")
+    if owner.startswith(("java/net/", "javax/net/")) and method in (
+            "openStream", "openConnection", "getInputStream", "getContent", "send", "sendAsync"):
+        signs.add("download")
+    if method in ("defineClass", "defineHiddenClass", "loadClass", "findClass") or owner == "java/net/URLClassLoader":
+        signs.add("code loading")
+    if owner.startswith(("java/lang/reflect/", "java/lang/invoke/MethodHandle")) or (
+            owner == "java/lang/Class" and method.startswith(("forName", "getDeclared", "getMethod", "newInstance"))):
+        signs.add("reflection")
+    if owner.startswith("javax/script/") and method in ("eval", "invokeFunction", "invokeMethod", "compile"):
+        signs.add("script")
+    if owner in ("java/lang/System", "java/lang/Runtime") and method in ("load", "loadLibrary"):
+        signs.add("native")
+    if owner.startswith("javax/crypto/Cipher"):
+        signs.add("cipher")
+    if owner in ("java/util/Base64$Decoder", "java/util/zip/Inflater", "java/util/zip/GZIPInputStream"):
+        signs.add("decode")
+    if owner in ("java/io/File", "java/nio/file/Files") and method in (
+            "list", "listFiles", "walk", "walkFileTree", "find", "newDirectoryStream"):
+        signs.add("file enumeration")
+    if ((owner == "java/nio/file/Files" and method in ("write", "writeString", "move", "copy", "newOutputStream"))
+            or owner in ("java/io/FileOutputStream", "java/io/FileWriter", "java/io/RandomAccessFile")):
+        signs.add("file output")
+    if owner == "java/util/prefs/Preferences" and method.startswith("put"):
+        signs.add("persistence")
+    return signs
+
+
+def related(signs: Set[str]) -> FrozenSet[str]:
+    """Co-occurrence across classes does not establish order or data flow."""
+    result = set(signs)
+    if {"download", "process"} <= signs:
+        result.add("download and launch")
+    if "code loading" in signs and signs & {"cipher", "decode"}:
+        result.add("decoded code loading")
+    if {"file enumeration", "file output", "cipher"} <= signs:
+        result.add("bulk encryption")
+    if {"file output", "startup location"} <= signs:
+        result.add("persistence")
+    return frozenset(result)
+
+
+def _attributes(src: _Reader, pool: _Pool) -> List[Tuple[str, bytes]]:
+    return [(pool.text(src.number()), src.read(src.number(4))) for _ in range(src.number())]
+
+
+def _console(code: bytes, pool: _Pool) -> bool:
+    # getstatic System.out, ldc string, invokevirtual println(String), return.
+    if len(code) != 9 or (code[0], code[3], code[5], code[8]) != (178, 18, 182, 177):
+        return False
+    field = pool.member(pool.get(int.from_bytes(code[1:3], "big"), 9))
+    literal = pool.text(pool.get(code[4], 8).first)
+    call = pool.member(pool.get(int.from_bytes(code[6:8], "big"), 10))
+    return (field == ("java/lang/System", "out", "Ljava/io/PrintStream;")
+            and len(literal) <= 256 and literal.isascii() and literal.isprintable()
+            and call == ("java/io/PrintStream", "println", "(Ljava/lang/String;)V"))
+
+
+# JVMS section 6.5. Operand lengths, excluding the opcode itself.
+_ONE = frozenset((16, 18, *range(21, 26), *range(54, 59), 169, 188))
+_TWO = frozenset((17, 19, 20, 132, *range(153, 169), *range(178, 185), 187, 189, 192, 193, 198, 199))
+_FOUR = frozenset((185, 186, 200, 201))
+_WIDE = frozenset((*range(21, 26), *range(54, 59), 132, 169))
+
+
+def _switch(src: _Reader, op: int) -> None:
+    src.read((-src.at) % 4 + 4)  # alignment and default branch
+    first = int.from_bytes(src.read(4), "big", signed=True)
+    if op == 170:
+        high = int.from_bytes(src.read(4), "big", signed=True)
+        if high < first:
+            raise ValueError("invalid table switch")
+        src.read(4 * (high - first + 1))
+    else:
+        if first < 0:
+            raise ValueError("invalid lookup switch")
+        src.read(8 * first)
+
+
+def _calls(code: bytes, pool: _Pool, calls: Set[str]) -> None:
+    """Walk instruction boundaries. A call site does not establish reachability."""
+    src = _Reader(code)
+    while src.at < len(code):
+        op = src.number(1)
+        if op > 201:
+            raise ValueError("reserved opcode")
+        if op in (170, 171):
+            _switch(src, op)
+        elif op == 196:
+            modified = src.number(1)
+            if modified not in _WIDE:
+                raise ValueError("invalid wide opcode")
+            src.read(4 if modified == 132 else 2)
+        elif 182 <= op <= 185:
+            target = pool.get(src.number(), 10, 11)
+            owner, method, _ = pool.member(target)
+            calls.update(_method(owner, method))
+            if op == 185:
+                src.read(2)
+        elif op == 186:
+            pool.get(src.number(), 18)
+            calls.add("dynamic dispatch")
+            src.read(2)
+        elif op in _ONE:
+            src.read(1)
+        elif op in _TWO:
+            src.read(2)
+        elif op in _FOUR:
+            src.read(4)
+        elif op == 197:
+            src.read(3)
+
+
+def _lines(attrs: List[Tuple[str, bytes]], size: int) -> bool:
+    if not attrs:
+        return True
+    if len(attrs) != 1 or attrs[0][0] != "LineNumberTable":
+        return False
+    src = _Reader(attrs[0][1])
+    count = src.number()
+    if not 0 < count <= size:
+        return False
+    for _ in range(count):
+        if src.number() >= size:
+            return False
+        src.read(2)
+    src.finish()
+    return True
+
+
+def _body(data: bytes, pool: _Pool, calls: Set[str], initializer: bool) -> bool:
+    src = _Reader(data)
+    stack, slots = src.number(), src.number()
+    length = src.number(4)
+    if not 1 <= length <= 65535:
+        raise ValueError("invalid code length")
+    code = src.read(length)
+    _calls(code, pool, calls)
+    handlers = src.number()
+    src.read(8 * handlers)
+    attrs = _attributes(src, pool)
+    src.finish()
+    if handlers or slots != 1 or not _lines(attrs, length):
+        return False
+    if initializer:
+        # aload_0, invokespecial Object.<init>(), return.
+        if len(code) != 5 or code[:2] != b"\x2a\xb7" or code[-1] != 177 or stack != 1:
+            return False
+        ref = pool.get(int.from_bytes(code[2:4], "big"), 10)
+        return pool.member(ref) == ("java/lang/Object", "<init>", "()V")
+    return (stack == 0 and code == b"\xb1") or (stack == 2 and _console(code, pool))
+
+
+def _methods(src: _Reader, pool: _Pool, signs: Set[str], calls: Set[str]) -> Tuple[bool, bool]:
+    main = initializer = False
+    simple = True
+    for _ in range(src.number()):
+        flags = src.number()
+        identity = pool.text(src.number()), pool.text(src.number())
+        attrs = _attributes(src, pool)
+        if flags & 0x0100:
+            signs.add("native")
+        init = identity == ("<init>", "()V")
+        if identity == _MAIN and (flags & 9) == 9:
+            simple &= not main and flags == 9
+            main = True
+        elif init:
+            simple &= not initializer and flags == 1
+            initializer = True
+        else:
+            simple = False
+        simple &= len(attrs) == 1
+        for name, data in attrs:
+            if name == "Code":
+                simple &= _body(data, pool, calls, init)
+            else:
+                simple = False
+    return main, main and simple
+
+
+def _source(attrs: List[Tuple[str, bytes]], pool: _Pool) -> bool:
+    if not attrs:
+        return True
+    if len(attrs) != 1 or attrs[0][0] != "SourceFile" or len(attrs[0][1]) != 2:
+        return False
+    source = pool.text(int.from_bytes(attrs[0][1], "big"))
+    return len(source) <= 128 and source.isascii() and source.isprintable()
+
+
+def inspect_class(raw: bytes) -> ClassInfo:
+    """Reject structural errors. A successful reference walk alone never earns a lower score."""
+    if len(raw) > MAX_CLASS_BYTES:
+        raise ValueError("class inspection limit")
+    src = _Reader(raw)
+    if src.read(4) != b"\xca\xfe\xba\xbe":
+        raise ValueError("missing class header")
+    minor, major = src.number(), src.number()
+    pool = _Pool(src)
+    signs = pool.evidence()
+    access = src.number()
+    name = pool.owner(src.number())
+    parent = src.number()
+    base = pool.owner(parent) if parent else ""
+    interfaces = src.number()
+    for _ in range(interfaces):
+        pool.owner(src.number())
+    fields = src.number()
+    for _ in range(fields):
+        src.number()
+        pool.text(src.number())
+        pool.text(src.number())
+        _attributes(src, pool)
+    calls: Set[str] = set()
+    main, simple = _methods(src, pool, signs, calls)
+    attrs = _attributes(src, pool)
+    src.finish()
+    passive = (simple and not signs and access == 33 and minor == 0 and 49 <= major <= 65
+               and not interfaces and not fields and _source(attrs, pool) and base == "java/lang/Object"
+               and name.isascii() and all(len(part) >= 3 and part.isidentifier() for part in name.split("/"))
+               and len(pool.used) == len(pool.entries) - 1)
+    return ClassInfo(name, main, related(signs), frozenset(calls), passive)
+
+
+def review(classes: List[Tuple[str, str]], launchers: Set[str], limited: bool) -> dict[str, object]:
+    """Read extracted classes within one shared byte budget. Never return raw constants."""
+    checked = unreadable = 0
+    budget = MAX_PACKAGE_BYTES
+    references: Set[str] = set()
+    calls: Set[str] = set()
+    simple = False
+    for member, path in classes:
+        if budget <= 0:
+            limited = True
+            break
+        try:
+            with open(path, "rb") as src:
+                raw = src.read(min(MAX_CLASS_BYTES, budget) + 1)
+            budget -= len(raw)
+            if budget < 0 or len(raw) > MAX_CLASS_BYTES:
+                limited = True
+                continue
+            info = inspect_class(raw)
+        except (ValueError, OSError):
+            unreadable += 1
+            continue
+        checked += 1
+        references.update(info.references)
+        calls.update(info.calls)
+        simple = (len(classes) == 1 and info.passive and member == info.name + ".class"
+                  and launchers == {member})
+    return {"checked": checked, "unreadable": unreadable, "limited": limited,
+            "references": sorted(related(references)), "calls": sorted(calls),
+            "simple": simple and not limited and not unreadable}

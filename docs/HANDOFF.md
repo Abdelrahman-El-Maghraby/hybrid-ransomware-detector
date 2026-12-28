@@ -29,10 +29,13 @@
   probes and review cases. The suite found the new page absent from
   the documentation map. The link was added before the passing repeat.
   The initial 43 inert Java tests had 33 failures. Two simple launchers
-  scored 35 and structured method evidence was absent. The class reader,
-  integration and docs are local work in progress. Next action is to
-  checkpoint those files, measure both installed draws and run all gates.
-  Do not use this test-only intermediate commit by itself.
+  scored 35 and structured method evidence was absent. The bounded class reader now distinguishes
+  resolved references from invocation instructions. A separate offline
+  audit read 10,557 installed classes without executing them. The reader
+  and integration passed 349 focused cases together in the working tree.
+  Next action is to checkpoint the archive integration and audit docs,
+  measure both installed draws and run all gates. Intermediate commits
+  are not for review in isolation.
 - Freeze the implementation before one more content-disjoint draw from
   unused local ordinary files. Record the result without tuning on it.
   Then address structure on a separate branch and draft PR. Prepare

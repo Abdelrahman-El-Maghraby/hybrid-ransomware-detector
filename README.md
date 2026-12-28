@@ -958,6 +958,7 @@ hybrid-ransomware-detector/
 │   ├── payment_address.py      # local address and checksum validation for payment evidence
 │   ├── prompt_guard.py          # hidden content + prompt-injection detection
 │   ├── relationship_scanner.py  # remote template / Follina / UNC / RTF links
+│   ├── java_class.py            # bounded Java class and method reference inspection, without a JVM
 │   ├── container_extractor.py   # archives, package and disk-image members, limits and lures
 │   ├── legacy_archives.py       # bounded ACE listing and stored-file checks
 │   ├── virtual_disks.py         # read standalone VHD and VHDX sectors without attaching a disk
