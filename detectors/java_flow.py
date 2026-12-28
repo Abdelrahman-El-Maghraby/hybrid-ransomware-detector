@@ -279,10 +279,14 @@ class Flow:
 
     def observe(self, caller: Key, edge: Edge, obj: Value, args: List[Value]) -> Optional[Value]:
         point = Point(caller, edge)
-        owner, name, _ = edge.target
+        owner, name, desc = edge.target
         arg = args[0] if args else Value()
         if owner in ("java/lang/Class", "java/lang/ClassLoader") and name in ("getResourceAsStream", "getResource"):
             return self._resource(point, arg)
+        if owner == "java/net/URL" and name == "toExternalForm" and desc == "()Ljava/lang/String;":
+            # Observing the address neither consumes the URL nor transfers
+            # the resource's bytes to the returned string.
+            return Value()
         if owner.startswith(("java/net/", "javax/net/")) and name in (
                 "openStream", "getInputStream", "getContent"):
             if obj.source and obj.source.kind in ("embedded", "resource"):
