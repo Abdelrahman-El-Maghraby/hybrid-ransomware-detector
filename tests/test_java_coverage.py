@@ -1,0 +1,117 @@
+"""Independent class coverage using generated, inert JVM records. No Java tool is required."""
+import io
+import zipfile
+
+import pytest
+
+from detectors.container_extractor import ContainerExtractor
+from tests.test_java_class import PROCESS, sample
+
+
+def jar(path, records, compressed=zipfile.ZIP_DEFLATED):
+    with zipfile.ZipFile(path, "w", compressed) as out:
+        out.writestr("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0\r\nMain-Class: demo.Example\r\n\r\n")
+        out.writestr("demo/Example.class", sample())
+        for name, raw in records:
+            out.writestr(name, raw)
+    return path
+
+
+def classes(count):
+    return [(f"lib/Part{i}.class", sample(name=f"lib/Part{i}")) for i in range(count)]
+
+
+def test_an_independent_budget_reads_classes_beyond_normal_extraction(tmp_path):
+    tail = sample(PROCESS, name="other/Last", body=bytes.fromhex("b6000db1"))
+    items = classes(520) + [("other/Last.class", tail)]
+    p = jar(tmp_path / "large.jar", items)
+    with ContainerExtractor(max_members=3).open(p) as r:
+        assert len(r.members) == 3 and r.skipped_members == 520
+        assert r.java["checked"] == 522
+        assert r.java["class_complete"] and r.java["limited"] and not r.java["simple"]
+        assert r.java["class_bytes"] == len(sample()) + sum(len(data) for _, data in items)
+        assert r.java["class_count"] == 522
+        assert "process" in r.java["calls"]
+        assert r.unrolled >= sum(len(data) for _, data in items[1:])
+
+
+def test_failure_past_the_general_limit_is_not_measured_as_complete(tmp_path):
+    p = jar(tmp_path / "tail.jar", classes(3) + [("other/Last.class", sample()[:-1])])
+    with ContainerExtractor(max_members=2).open(p) as r:
+        assert r.java["unreadable"] == 1
+        assert not r.java["class_complete"] and not r.java["simple"]
+        assert r.java["checked"] == 4 and r.executable_members
+
+
+@pytest.mark.parametrize("bad", [
+    ("demo/Example.class", sample()),
+    ("DEMO/EXAMPLE.class", sample(name="DEMO/EXAMPLE")),
+    ("demo/Other.class", sample()),
+    ("demo/Truncated.class", b"truncated"),
+    ("demo/Missing.class", b""),
+], ids=["duplicate", "ambiguous", "wrong declared name", "invalid magic", "empty"])
+def test_damage_and_ambiguous_identities_are_not_safety_evidence(tmp_path, bad):
+    p = jar(tmp_path / "bad.jar", [bad])
+    with ContainerExtractor().open(p) as r:
+        assert r.executable_members and not r.java["simple"]
+        assert not r.java["class_complete"] and r.java["stop"]
+
+
+def test_unsupported_compression_does_not_get_a_second_decompressor(tmp_path):
+    p = jar(tmp_path / "mixed.jar", [])
+    with zipfile.ZipFile(p, "a", compression=zipfile.ZIP_BZIP2) as out:
+        out.writestr(*classes(1)[0])
+    with ContainerExtractor(max_members=2).open(p) as r:
+        assert r.java["checked"] == 1
+        assert not r.java["class_complete"] and r.java["limited"]
+
+
+def test_no_java_preview_bypasses_the_archive_expansion_limit(tmp_path):
+    p = jar(tmp_path / "filled.jar", [("filler.class", bytes(2 << 20))])
+    with ContainerExtractor(max_total_bytes=100000).open(p) as r:
+        assert r.zip_bomb and not r.java.get("checked") and not r.java.get("simple")
+
+
+def test_class_reads_use_the_remaining_parent_budget(tmp_path):
+    p = jar(tmp_path / "small.jar", classes(13))
+    with ContainerExtractor(max_members=2, max_total_bytes=600).open(p) as r:
+        assert not r.java["class_complete"] and r.java["limited"]
+        assert 0 < r.java["class_bytes"] <= 600
+        assert not r.java["simple"] and r.executable_members
+
+
+@pytest.mark.parametrize(("limit", "reason"), [
+    ({"classes": 3}, "class count"), ({"seconds": 0}, "time"),
+    ({"memory": 500}, "memory"), ({"bytes": 76}, "bytes"),
+    ({"entries": 2}, "directory"),
+])
+def test_explicit_class_budgets_return_structured_partial_evidence(limit, reason):
+    from detectors.java_analysis import Limits, read_archive
+
+    data = io.BytesIO()
+    jar(data, classes(8))
+    with zipfile.ZipFile(data) as z:
+        report = read_archive(z, {"demo/Example.class"}, limits=Limits(**limit))
+    assert not report["class_complete"] and not report["simple"] and report["limited"]
+    assert reason in report["stop"]
+
+
+def test_independent_read_cannot_hide_other_archive_findings(tmp_path):
+    p = jar(tmp_path / "unsafe.jar", [("../outside.class", sample())])
+    with ContainerExtractor().open(p) as r:
+        assert r.zip_slip and not r.java.get("simple") and not r.java.get("class_complete")
+
+
+def test_limits_are_checked_during_the_read_and_damage_does_not_abort_other_classes(tmp_path):
+    from detectors.java_analysis import Limits, read_archive
+
+    items = classes(25) + [("damaged.class", sample()[:-1]), *classes(1)]
+    items[-1] = ("lib/Last.class", sample(PROCESS, name="lib/Last"))
+    p = jar(tmp_path / "damaged.jar", items)
+    clock = iter(range(1000))
+    with zipfile.ZipFile(p) as z:
+        partial = read_archive(z, {"demo/Example.class"}, limits=Limits(seconds=9), clock=lambda: next(clock))
+        assert 0 <= partial["checked"] < len(items) and "time" in partial["stop"]
+        report = read_archive(z, {"demo/Example.class"})
+    assert not report["class_complete"] and report["unreadable"] == 1
+    assert "process" in report["references"]
