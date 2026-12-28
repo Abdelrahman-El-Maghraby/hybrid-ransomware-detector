@@ -33,12 +33,16 @@
   resolved references from invocation instructions. A separate offline
   audit read 10,557 installed classes without executing them. The reader
   and integration passed 349 focused cases together in the working tree.
-  The reader at `fb840c0` now feeds the archive signal. Two restricted
+  The implementation at `81ee76a` includes the reader and archive signal. Two restricted
   launchers scored 35 before and 10 after. The 20 JAR decisions and
-  method evidence are in [the alarm review](ALARM_REVIEW.md). Next
-  action is to compare both development draws, all controls and probes,
-  then run all gates. No remaining local changes to preserve. Review the
-  JavaScript command false match and all remaining alarms before freeze.
+  method evidence are in [the alarm review](ALARM_REVIEW.md). Both
+  development draws, 480 generated files and all controls and probes
+  agreed with the baseline. The safe suite passed 6,542 with 60 skipped
+  and four deselected. Strict count 620, Windows diagnostics unchanged.
+  Next action is CR-89. Separate JavaScript command and metadata tests
+  are in progress in the script detectors and their tests. Check dynamic
+  runner arguments, repeat the measurements, review the remaining
+  cases and record the evidence before freezing the code.
 - Freeze the implementation before one more content-disjoint draw from
   unused local ordinary files. Record the result without tuning on it.
   Then address structure on a separate branch and draft PR. Prepare

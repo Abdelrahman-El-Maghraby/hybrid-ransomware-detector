@@ -4189,6 +4189,23 @@ in the constant pool from invocation instructions. Two inert launcher
 controls changed from 35 to 10. A separate ordinary-member inspection
 limit, extra payload or unrecognized code prevents a reduction.
 
+On `81ee76a` there were no score, contribution, status, verdict or
+rule differences from `f9eccc7` on either installed draw (12 of
+5,382 and 10 of 4,450) or either set of 240 generated reports. All
+their digests were stable. The 7,681-path and 284-path lists were
+unchanged at 18 and zero alarms. All four probe groups and the 16
+review cases matched. No attack imitation or review case dropped a
+band (515 of 539 and 16 of 16 at Medium or above). Three of 327
+ordinary imitations were at least Medium.
+
+Verification on `81ee76a` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 620. The five parts of `suite.py 5` passed
+(6,542 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
+
 #### Item 4. Second independent draw (2026-12-27)
 
 A second seeded selection (2026122677, fixed before the final correction
