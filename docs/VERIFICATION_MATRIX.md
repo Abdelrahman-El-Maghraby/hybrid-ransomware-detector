@@ -4206,6 +4206,32 @@ type check. The strict count was 620. The five parts of `suite.py 5` passed
 (6,542 passed, 60 skipped, 4 deselected). The exclusions in the handoff
 apply. No live malware, remote reputation service or manual workflow was used.
 
+#### CR-89. Script link fields and the limited JAR (2026-12-28)
+
+On `86ba05b` only one of the two development draws' 9,832 results
+changed. B1991 went from 55 to 35. The erroneous download contribution
+disappeared, the executable contribution remained and the status stayed
+partial. B2003 kept its 100. The [evidence review](ALARM_REVIEW.md)
+describes both cases and the limits of the second pass. All 744 focused
+checks passed. The development counts remained 12 of 5,382 and 10 of
+4,450. The two sets of 240 generated files remained at zero. All four
+sets had stable content digests.
+
+The main and additional lists still had 18 of 7,681 and zero of 284
+at Medium or above. Contributions, verdicts, scores, statuses and rules
+matched the previous measurement. The four probe groups and the 16
+review cases also matched. There were 515 of 539 attack imitations,
+16 of 16 review cases and 3 of 327 ordinary imitations at Medium or
+above. No attack or review case dropped a band.
+
+Verification on `86ba05b` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 620. The five parts of `suite.py 5` passed
+(6,607 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
+
 #### Item 4. Second independent draw (2026-12-27)
 
 A second seeded selection (2026122677, fixed before the final correction

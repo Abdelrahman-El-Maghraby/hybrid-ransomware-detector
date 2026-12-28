@@ -42,11 +42,18 @@
   Verified the CR-88 push at `ef3b810`. Three macOS jobs on an earlier
   inventory revision had no runner and no test steps. No manual rerun.
 - CR-89 separates link fields from commands. Tests at `fe3756a` preceded
-  the fix. The single B1991 rescan changed from 55 to 35. B2003 retained
-  the capped score of 100 in the archive control. Repeat all lists, probes
-  and gates. Two independent tar launcher controls also failed when a
-  project file and one module were present. Investigate those in CR-90
-  before freezing. Keep the two real launcher alarms.
+  the fix at `86ba05b`. Only B1991 changed across both draws, from 55
+  to 35. B2003 retained 100. No change on either original list, four
+  probe groups, 16 review cases or 480 generated reports. The safe suite
+  passed 6,607 with 60 skipped and 4 deselected. Strict count 620 with
+  18 existing Windows diagnostics. Hosted checks now pass 17 of 17
+  on both `368e166` and `ef3b810` after earlier runner shortages.
+- Next action is CR-90. Two independent tar launcher controls failed
+  when a project file and one module were present. Further tests cover
+  direct programs with extra metadata, ordinary output and remarks.
+  Work in `detectors/software_package.py` and its tests is uncommitted.
+  Measure the candidate and inspect every difference before freezing.
+  Keep the two real launcher alarms. No unrelated edits to preserve.
 - Freeze the implementation before one more content-disjoint draw from
   unused local ordinary files. Record the result without tuning on it.
   Then address structure on a separate branch and draft PR. Prepare
