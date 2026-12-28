@@ -143,6 +143,7 @@ class ArchiveSignal:
     hidden_programs: List[str] = _list()
     reasons: Dict[str, str] = field(default_factory=dict)
     worst: Optional[WorstMember] = None
+    simple_java_launcher: bool = False
 
 
 @dataclass

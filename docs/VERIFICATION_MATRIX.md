@@ -4175,6 +4175,20 @@ contents and both member limits on the 22 remaining alarms. It also
 tracks the six historical alarms that had already cleared. Both draws
 are development data for this follow-up. The original results stand.
 
+The new page was initially missing from the README documentation
+map. The suite on `6d3c961` failed one documentation test. After the
+link correction, all five safe parts passed at `368e166` (6,482 passed,
+60 skipped, four deselected). Both ordinary lists, the four probe groups
+and 16 review cases matched the previous detection baseline.
+
+#### CR-88. Java class evidence (2026-12-28)
+
+See the [read-only class audit](ALARM_REVIEW.md) for the 10,557 records,
+the limits and all eight declared launchers. Tests distinguish observations
+in the constant pool from invocation instructions. Two inert launcher
+controls changed from 35 to 10. A separate ordinary-member inspection
+limit, extra payload or unrecognized code prevents a reduction.
+
 #### Item 4. Second independent draw (2026-12-27)
 
 A second seeded selection (2026122677, fixed before the final correction

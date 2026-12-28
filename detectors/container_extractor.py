@@ -107,6 +107,7 @@ from typing import (
 from core.tools import trusted_which
 from engine import own_temp
 
+from . import java_class
 from .legacy_archives import ace_chunks, ace_files
 from .macos_packages import (
     FS_IMAGE_SUFFIXES,
@@ -374,6 +375,7 @@ class ContainerResult:
     rtlo_members: List[str] = field(default_factory=list)
     installer_executables: List[str] = field(default_factory=list)  # pkg/dmg contents
     packaged_programs: List[str] = field(default_factory=list)     # came with the files that belong to them
+    java: Dict[str, object] = field(default_factory=dict)
     hidden_names: Set[str] = field(default_factory=set)            # files and folders with that mark
     hidden_programs: List[str] = field(default_factory=list)       # ... beside a shortcut that is shown
     detail: str = ""
@@ -413,6 +415,7 @@ class ContainerResult:
             "skipped_members": self.skipped_members,
             "encrypted_unreadable": self.encrypted_unreadable,
             "password_used": self.password_used,
+            **({"java": dict(self.java)} if self.java else {}),
             "executable_members": self.executable_members[:50],
             "double_extension_members": self.double_extension_members[:50],
             "rtlo_members": self.rtlo_members[:50],
@@ -704,6 +707,53 @@ def _jar_main(raw: bytes) -> str:
         if colon and name.lower() == b"main-class":
             return value.strip().decode("utf-8").replace(".", "/") + ".class"
     return ""
+
+
+def _plain_jar(archive: Path, zf: Any, manifest: bytes) -> bool:
+    """Two ordinary ZIP records with no other data or launch options.
+
+    The ZIP reader has already checked the extracted bytes. Also exclude
+    archive prefixes and trailers, extra records, ambiguous lengths and
+    unused compressed data before reducing a program finding.
+    """
+    lines = manifest.replace(b"\r\n", b"\n").split(b"\n")
+    items = zf.infolist()
+    if (len(items) != 2 or zf.comment or len(lines) != 4 or any(lines[2:])
+            or lines[0].lower() != b"manifest-version: 1.0" or not lines[1].lower().startswith(b"main-class: ")
+            or not lines[1].isascii() or not all(32 <= ch <= 126 for ch in lines[1])):
+        return False
+    offset, directory = 0, 0
+    try:
+        with archive.open("rb") as src:
+            for item in sorted(items, key=lambda i: i.header_offset):
+                if (item.header_offset != offset or item.extra or item.comment or item.flag_bits
+                        or not item.filename.isascii() or item.file_size > 65536 or item.compress_size > 65536):
+                    return False
+                header = src.read(30)
+                name = item.filename.encode("ascii")
+                if (len(header) != 30 or not header.startswith(b"PK\x03\x04") or header[6:8] != b"\0\0"
+                        or int.from_bytes(header[8:10], "little") != item.compress_type
+                        or int.from_bytes(header[18:22], "little") != item.compress_size
+                        or int.from_bytes(header[22:26], "little") != item.file_size
+                        or int.from_bytes(header[26:], "little") != len(name) or src.read(len(name)) != name):
+                    return False
+                packed = src.read(item.compress_size)
+                if item.compress_type == zipfile.ZIP_DEFLATED:
+                    reader = zlib.decompressobj(-15)
+                    data = reader.decompress(packed, item.file_size + 1)
+                    if not reader.eof or reader.unused_data or len(data) != item.file_size:
+                        return False
+                elif item.compress_type != zipfile.ZIP_STORED or len(packed) != item.file_size:
+                    return False
+                offset = src.tell()
+                directory += 46 + len(name)
+            src.seek(directory, 1)
+            end = src.read(23)
+            return (offset == zf.start_dir and len(end) == 22 and end[:12] == b"PK\x05\x06" + bytes(4) + b"\x02\0\x02\0"
+                    and int.from_bytes(end[12:16], "little") == directory
+                    and int.from_bytes(end[16:20], "little") == offset and end[20:] == b"\0\0")
+    except (OSError, zlib.error):
+        return False
 
 
 class _BoundedWriter:
@@ -1125,13 +1175,15 @@ class ContainerExtractor:
             jar = archive.suffix.lower() == ".jar"
             classes: List[Tuple[str, ArchiveMember]] = []
             mains: Set[str] = set()
+            manifest = b""
             for entry, member in self._chosen(entries, display, archive.stat().st_size, res, zf if jar else None):
                 self._zip_member(zf, entry.info, member, archive, sandbox, depth, res)
                 if jar and member.extracted and member.path:
                     if entry.name.upper() == _MANIFEST:
                         try:
                             with open(member.path, "rb") as src:
-                                mains.add(_jar_main(src.read(_MANIFEST_LIMIT + 1)))
+                                manifest = src.read(_MANIFEST_LIMIT + 1)
+                                mains.add(_jar_main(manifest))
                         except (OSError, ValueError):
                             self._rest(display, "could not read the JAR main section", res)
                     elif entry.name.endswith(".class"):
@@ -1142,6 +1194,11 @@ class ContainerExtractor:
                         if f.read(4) == b"\xca\xfe\xba\xbe":
                             member.executable = True
                             res.executable_members.append(member.name)
+            if depth == 1 and classes and res.executable_members:
+                limited = bool(res.skipped_members or res.unreadable_members or res.zip_bomb or res.zip_slip)
+                res.java = java_class.review([(n, m.path) for n, m in classes if m.path], mains, limited)
+                if res.java["simple"]:
+                    res.java["simple"] = _plain_jar(archive, zf, manifest)
 
     def _read_zip_links(self, zf: Any, entries: List[_Entry], archive: Path) -> None:
         """Where the links of a ZIP point is their content."""

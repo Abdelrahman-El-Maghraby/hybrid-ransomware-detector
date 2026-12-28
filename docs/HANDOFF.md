@@ -4,7 +4,7 @@
 
 - Codex is active on the item 4 follow-up. Claude Code is stopped. Only one editor.
 - Branch `fix/detection-gaps`, draft #166 against `main`. Started clean at
-  `fb8a0ce`, verified against origin. Last implementation was `f9eccc7`.
+  `fb8a0ce`, verified against origin. Previous implementation was `f9eccc7`.
   No unrelated changes. The separate runtime safety work through CR-86
   is in draft #167, verified against origin at `5089005`. Its local
   safe suite passed 6,616 with 60 skipped and four deselected. All 16 hosted
@@ -33,9 +33,12 @@
   resolved references from invocation instructions. A separate offline
   audit read 10,557 installed classes without executing them. The reader
   and integration passed 349 focused cases together in the working tree.
-  Next action is to checkpoint the archive integration and audit docs,
-  measure both installed draws and run all gates. Intermediate commits
-  are not for review in isolation.
+  The reader at `fb840c0` now feeds the archive signal. Two restricted
+  launchers scored 35 before and 10 after. The 20 JAR decisions and
+  method evidence are in [the alarm review](ALARM_REVIEW.md). Next
+  action is to compare both development draws, all controls and probes,
+  then run all gates. No remaining local changes to preserve. Review the
+  JavaScript command false match and all remaining alarms before freeze.
 - Freeze the implementation before one more content-disjoint draw from
   unused local ordinary files. Record the result without tuning on it.
   Then address structure on a separate branch and draft PR. Prepare

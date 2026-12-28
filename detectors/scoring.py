@@ -429,7 +429,10 @@ def _archive(m: ScoringMatrix, s: Signals) -> List[Contribution]:
         out.append(C("archive_hidden_program", "technical", m.W_ARCHIVE_HIDDEN,
                      "Shows a shortcut and hides a program beside it: "
                      + ", ".join(a.hidden_programs[:3]) + "."))
-    if a.executable_members:
+    if a.simple_java_launcher and len(a.executable_members) == 1 and not a.skipped_members and not a.worst:
+        out.append(C("archive_java_launcher", "technical", m.W_ARCHIVE_JAVA_LAUNCHER,
+                     "Java launcher only returns or prints a fixed line: " + a.executable_members[0] + "."))
+    elif a.executable_members:
         out.append(C("archive_executable", "technical", m.W_ARCHIVE_EXECUTABLE,
                      "Executable/script/shortcut inside the archive: "
                      + ", ".join(a.executable_members[:3]) + "."))

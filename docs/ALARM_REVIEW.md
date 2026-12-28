@@ -83,3 +83,80 @@ archive limit.
 | A4752 | SVG | 40 | 0 | Active-content finding |
 | B168 | DLL | 40 | 0 | Payment-context rule |
 | B420 | DLL | 65 | 0 | PowerShell download rule |
+
+## CR-88. What a Java launcher says
+
+A launch declaration identifies a possible entry point. To test the
+difference from behaviour, the reader resolves the class, name and type
+of method references in the constant pool and walks instruction
+boundaries in method bodies. It distinguishes unused references from
+invocation instructions. It also records combinations across classes,
+such as a network API and a process API, a decoder and a class loader,
+or file enumeration, output and a cipher. These combinations describe
+capabilities. They do not establish shared data, ordering, reachability,
+actual execution or intent.
+
+The reader follows the [JVM class format](https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-4.html)
+and [instruction layouts](https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-6.html).
+It runs inside existing extraction bounds, with additional limits of
+2 MiB per class, 16 MiB per package and 32,768 constant-pool slots.
+No class loader, compiler or Java process is involved. A separate
+read-only audit reviewed every class across the 20 installed JARs,
+including those beyond default inspection. Of 10,557 records, 42 had
+a public static main method with the string-array descriptor. All eight
+declared targets had that method. No record passed the restricted test
+below. The separate audit does not make a limited product scan complete.
+
+| ID | Classes | Selected instruction evidence from the separate audit |
+| --- | ---: | --- |
+| A1697 | 275 | Process, network, decoding, class loading and reflection |
+| A1772 | 1,141 | Process, network, decoding, class loading and reflection |
+| A1846 | 162 | Class loading, network, file access and reflection |
+| A1864 | 44 | Network and reflection |
+| A2040 | 13 | Process, network, file output and native loading |
+| B1675 | 64 | Process, reflection and dynamic dispatch |
+| B1752 | 572 | File enumeration, file output, cipher, class loading and reflection |
+| B1850 | 133 | Native loading, class loading, network and reflection |
+| A1782 | 980 | File enumeration, network, reflection and dynamic dispatch |
+| A1813 | 111 | Dynamic dispatch |
+| A1867 | 1,211 | Process, reflection and file output |
+| A1975 | 80 | Native loading, class loading and reflection |
+| A2044 | 6 | Native loading and file output |
+| B1645 | 97 | Dynamic dispatch |
+| B1728 | 542 | Process, network, class loading and reflection |
+| B1745 | 1,612 | File enumeration, reflection and dynamic dispatch |
+| B1919 | 58 | Dynamic dispatch |
+| B2003 | 3,456 | File enumeration, file output, reflection and dynamic dispatch |
+| A1666, B1991 | 0 | Neither contains classes. Their findings concern scripts. |
+
+### Decision
+
+Keep the program finding on all eight declared launchers. A general
+discount for a main method, a matching class, ordinary-looking metadata,
+or an absence of known calls would also reduce evidence on imitations.
+No existing JavaScript or native program gets a discount from its Java
+neighbours. Dynamic dispatch may be entirely ordinary and an API call
+can be unreachable. They cannot establish harmless behaviour.
+
+For a fully inspected, standalone two-record JAR, the scanner can
+recognize a much narrower case. The manifest declares only its version
+and target. The only class extends Object and has no fields or interfaces.
+Every method, instruction and constant must be accounted for. The permitted
+operations are a standard object constructor, return, and printing a
+short fixed console line. Simple line and source metadata are optional.
+The launcher stays visible for 10 points. Any unrecognized call or
+instruction, added member, dispatch, unexplained constant, ambiguous
+layout, truncated input, hidden entry point, inspection limit or other
+member finding preserves the normal program score. The general integrity
+reader can still report unsupported content. This is a restricted
+semantic check, not a JVM verifier or a general test of package safety.
+
+The first 43 inert tests produced 33 failures. Two ordinary controls
+scored 35, 14 cases lacked structured Java evidence and 17 lacked the
+class reader. Six further failures covered constructors, invocation sites
+and instruction lengths. Three failures covered unreadable or over-budget
+records and a compressed control. Two later failures exposed a missing
+depth-limit flag and acceptance of a four-byte sequence outside Java's
+modified UTF-8. All 60 Java checks and 289 related checks passed together.
+The new fixtures contain data and symbolic references only. They are
+never started.

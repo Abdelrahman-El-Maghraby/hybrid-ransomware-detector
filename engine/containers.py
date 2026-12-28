@@ -190,6 +190,8 @@ class ArchiveHandler(ContainerHandler):
         return scanner.container_extractor.open(path)
 
     def opened(self, view: Any, ctx: ScanContext) -> None:
+        if ctx.depth and view.java:
+            view.java["simple"] = False
         if ctx.depth == 0:       # software does not come by mail, or in a page or a document
             view.set_apart(packaged(view, Path(ctx.path)))
 
@@ -226,7 +228,18 @@ class ArchiveHandler(ContainerHandler):
                 if any(str(n).split("!/", 1)[-1] == inner for n in view_dict.get(key, []))]
 
     def signals(self, d: Dict[str, Any]) -> ArchiveSignal:
+        java = d.get("java") or {}
+        # An early worker snapshot has no member results. Only a finished
+        # scan can narrow the finding. Generic integrity may lack a JVM
+        # reader even when the dedicated class walk succeeded.
+        if java and "deep_scanned" in d and (d.get("not_scanned_budget") or d["deep_scanned"] != d["member_count"]):
+            java.update(limited=True, simple=False)
+        simple = bool(java.get("simple") and d.get("deep_scanned") == d.get("member_count") == 2
+                      and len(d.get("executable_members", [])) == 1
+                      and all(m.get("scan_status") in ("complete", "unsupported") and not m.get("risk_score")
+                              for m in d.get("member_results", [])))
         return ArchiveSignal(
+            simple_java_launcher=simple,
             zip_slip=d["zip_slip"], zip_bomb=d["zip_bomb"],
             encrypted_unreadable=d["encrypted_unreadable"],
             skipped_members=d.get("skipped_members", 0),
