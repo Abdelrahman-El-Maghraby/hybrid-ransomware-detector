@@ -64,10 +64,15 @@
   No score reduction from metadata, an inspection limit or an unresolved
   call. Keep at least 515 of 539 attack imitations and 16 of 16 review
   cases with no lower band. Never execute a package or an imitation.
-  1. First measure elapsed time and peak memory for all 20 JARs and
-     both older tar archives. Add inert controls before changing scores.
-     Give classes an independent bounded read, including count, bytes,
-     memory and time. Keep existing archive bomb protections.
+  1. Verified CR-90 push `d87413c`. CR-91 adds the independent class
+     reader. Coverage tests at `7f57c94` had 15 failures. The 40 new
+     inert combination controls at `351459b` all alarmed before the
+     change (35 at 35 points and five at 45). Original scanner timing
+     on the 20 JARs was 46.876 s, with 4,304 class records read. The
+     new reader in isolation read 10,557. A larger budget added zero
+     records. The focused repeat passed 299 tests. Next run all
+     measurements, the 22-file timing check and gates on the candidate,
+     then inspect results. No score change intended. No unrelated work.
   2. Separate method references, invocation instructions and reachability
      from main and static initialization. Cover overrides, interfaces,
      lambda targets and threads. Treat unresolved dispatch as possible.

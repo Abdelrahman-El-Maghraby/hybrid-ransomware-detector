@@ -8,10 +8,10 @@ in full. This reader never loads, verifies with a JVM or invokes a class.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import FrozenSet, List, NamedTuple, Set, Tuple
+from typing import Callable, FrozenSet, List, NamedTuple, Optional, Set, Tuple
 
 MAX_CLASS_BYTES = 2 * 1024 * 1024
-MAX_PACKAGE_BYTES = 16 * 1024 * 1024
+MAX_PACKAGE_BYTES = 32 * 1024 * 1024
 _MAX_POOL = 32768
 _MAIN = ("main", "([Ljava/lang/String;)V")
 
@@ -26,7 +26,8 @@ class ClassInfo:
 
 
 class _Reader:
-    def __init__(self, raw: bytes):
+    def __init__(self, raw: bytes, check: Optional[Callable[[], None]] = None):
+        self.check = check
         self.data = raw
         self.at = 0
 
@@ -74,12 +75,15 @@ def _constant(src: _Reader) -> _Entry:
 
 class _Pool:
     def __init__(self, src: _Reader):
+        self.check = src.check
         count = src.number()
         if not 1 < count <= _MAX_POOL:
             raise ValueError("invalid or excessive constant count")
         self.entries = [_Entry(0)]
         self.used: Set[int] = set()
         while len(self.entries) < count:
+            if self.check and len(self.entries) % 256 == 0:
+                self.check()
             entry = _constant(src)
             self.entries.append(entry)
             if entry.tag in (5, 6):  # Long and double reserve the next slot.
@@ -105,7 +109,9 @@ class _Pool:
 
     def evidence(self) -> Set[str]:
         signs: Set[str] = set()
-        for e in self.entries:
+        for i, e in enumerate(self.entries):
+            if self.check and i % 256 == 0:
+                self.check()
             if e.tag in (7, 8, 16, 19, 20):
                 self.text(e.first)
             elif e.tag == 12:
@@ -299,6 +305,8 @@ def _methods(src: _Reader, pool: _Pool, signs: Set[str], calls: Set[str]) -> Tup
     main = initializer = False
     simple = True
     for _ in range(src.number()):
+        if pool.check:
+            pool.check()
         flags = src.number()
         identity = pool.text(src.number()), pool.text(src.number())
         attrs = _attributes(src, pool)
@@ -331,11 +339,11 @@ def _source(attrs: List[Tuple[str, bytes]], pool: _Pool) -> bool:
     return len(source) <= 128 and source.isascii() and source.isprintable()
 
 
-def inspect_class(raw: bytes) -> ClassInfo:
+def inspect_class(raw: bytes, *, check: Optional[Callable[[], None]] = None) -> ClassInfo:
     """Reject structural errors. A successful reference walk alone never earns a lower score."""
     if len(raw) > MAX_CLASS_BYTES:
         raise ValueError("class inspection limit")
-    src = _Reader(raw)
+    src = _Reader(raw, check)
     if src.read(4) != b"\xca\xfe\xba\xbe":
         raise ValueError("missing class header")
     minor, major = src.number(), src.number()
@@ -363,35 +371,3 @@ def inspect_class(raw: bytes) -> ClassInfo:
                and name.isascii() and all(len(part) >= 3 and part.isidentifier() for part in name.split("/"))
                and len(pool.used) == len(pool.entries) - 1)
     return ClassInfo(name, main, related(signs), frozenset(calls), passive)
-
-
-def review(classes: List[Tuple[str, str]], launchers: Set[str], limited: bool) -> dict[str, object]:
-    """Read extracted classes within one shared byte budget. Never return raw constants."""
-    checked = unreadable = 0
-    budget = MAX_PACKAGE_BYTES
-    references: Set[str] = set()
-    calls: Set[str] = set()
-    simple = False
-    for member, path in classes:
-        if budget <= 0:
-            limited = True
-            break
-        try:
-            with open(path, "rb") as src:
-                raw = src.read(min(MAX_CLASS_BYTES, budget) + 1)
-            budget -= len(raw)
-            if budget < 0 or len(raw) > MAX_CLASS_BYTES:
-                limited = True
-                continue
-            info = inspect_class(raw)
-        except (ValueError, OSError):
-            unreadable += 1
-            continue
-        checked += 1
-        references.update(info.references)
-        calls.update(info.calls)
-        simple = (len(classes) == 1 and info.passive and member == info.name + ".class"
-                  and launchers == {member})
-    return {"checked": checked, "unreadable": unreadable, "limited": limited,
-            "references": sorted(related(references)), "calls": sorted(calls),
-            "simple": simple and not limited and not unreadable}

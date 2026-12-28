@@ -115,3 +115,53 @@ def test_limits_are_checked_during_the_read_and_damage_does_not_abort_other_clas
         report = read_archive(z, {"demo/Example.class"})
     assert not report["class_complete"] and report["unreadable"] == 1
     assert "process" in report["references"]
+
+
+def test_parent_refusal_happens_before_reading_the_member(monkeypatch):
+    from detectors.java_analysis import read_archive
+
+    data = io.BytesIO()
+    jar(data, classes(2))
+    touched = []
+    with zipfile.ZipFile(data) as archive:
+        real_open = archive.open
+
+        def monitor(item, mode):
+            touched.append(item.filename)
+            return real_open(item, mode)
+
+        monkeypatch.setattr(archive, "open", monitor)
+        result = read_archive(archive, {"demo/Example.class"}, allowance=len(sample()))
+    assert touched == ["demo/Example.class"]
+    assert result["additional_bytes"] == result["class_bytes"] == len(sample())
+    assert result["limited"] and not result["simple"]
+
+
+def test_bad_crc_in_a_late_class_keeps_the_partial_result(tmp_path):
+    p = jar(tmp_path / "corrupt.jar", classes(3), compressed=zipfile.ZIP_STORED)
+    last = classes(3)[-1][1]
+    data = p.read_bytes()
+    at = data.index(last) + len(last) - 1
+    p.write_bytes(data[:at] + bytes([data[at] ^ 1]) + data[at + 1:])
+    with ContainerExtractor(max_members=2).open(p) as r:
+        assert r.java["unreadable"] == 1 and r.java["checked"] == 3
+        assert r.java["limited"] and not r.java["class_complete"] and not r.java["simple"]
+
+
+def test_a_class_count_limit_cannot_be_bypassed_by_late_padding(tmp_path):
+    from detectors.java_analysis import Limits, read_archive
+
+    records = classes(12)
+    p = jar(tmp_path / "padded.jar", records)
+    with zipfile.ZipFile(p) as z:
+        small = read_archive(z, {"demo/Example.class"}, limits=Limits(classes=12))
+        large = read_archive(z, {"demo/Example.class"}, limits=Limits(classes=20))
+    assert small["checked"] == 12 and small["limited"] and not small["simple"]
+    assert large["checked"] == 13 and large["class_complete"] and not large["simple"]
+
+
+def test_each_record_is_subject_to_the_expansion_ratio(tmp_path):
+    p = jar(tmp_path / "ratio.jar", [("extra.class", bytes(256 << 10))])
+    with ContainerExtractor(max_members=2).open(p) as r:
+        assert r.java["stop"] == "expansion ratio"
+        assert r.java["limited"] and r.java["additional_bytes"] == 0

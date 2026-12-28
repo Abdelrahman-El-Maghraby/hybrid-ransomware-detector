@@ -107,7 +107,7 @@ from typing import (
 from core.tools import trusted_which
 from engine import own_temp
 
-from . import java_class
+from . import java_analysis
 from .legacy_archives import ace_chunks, ace_files
 from .macos_packages import (
     FS_IMAGE_SUFFIXES,
@@ -1174,6 +1174,7 @@ class ContainerExtractor:
             self._read_zip_links(zf, entries, archive)
             jar = archive.suffix.lower() == ".jar"
             classes: List[Tuple[str, ArchiveMember]] = []
+            paths: Dict[int, str] = {}
             mains: Set[str] = set()
             manifest = b""
             for entry, member in self._chosen(entries, display, archive.stat().st_size, res, zf if jar else None):
@@ -1188,15 +1189,21 @@ class ContainerExtractor:
                             self._rest(display, "could not read the JAR main section", res)
                     elif entry.name.endswith(".class"):
                         classes.append((entry.name, member))
+                        paths[entry.info.header_offset] = member.path
             for name, member in classes:
                 if name in mains and member.path and not member.executable:
                     with open(member.path, "rb") as f:
                         if f.read(4) == b"\xca\xfe\xba\xbe":
                             member.executable = True
                             res.executable_members.append(member.name)
-            if depth == 1 and classes and res.executable_members:
+            if depth == 1 and jar and res.executable_members:
                 limited = bool(res.skipped_members or res.unreadable_members or res.zip_bomb or res.zip_slip)
-                res.java = java_class.review([(n, m.path) for n, m in classes if m.path], mains, limited)
+                review = java_analysis.read_archive(
+                    zf, mains, extracted=paths, limited=limited, blocked=res.zip_bomb or res.zip_slip,
+                    allowance=min(self.max_total_bytes - res.total_uncompressed, self._look_ahead(res)),
+                    ratio=self.max_ratio)
+                res.unrolled += int(review["additional_bytes"])
+                res.java = review
                 if res.java["simple"]:
                     res.java["simple"] = _plain_jar(archive, zf, manifest)
 
