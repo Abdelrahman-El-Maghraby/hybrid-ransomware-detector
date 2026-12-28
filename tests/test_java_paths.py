@@ -106,3 +106,19 @@ def test_a_short_exception_path_cannot_replace_an_ordinary_path_with_caller_argu
     path = result["resource_paths"][0]
     assert path["source"]["class"] == "demo.Example"
     assert path["class"] == "logic.Worker" and path["member_identified"]
+
+
+@pytest.mark.parametrize("inspect_url", [True, False])
+def test_resource_url_inspection_preserves_its_origin_but_unknown_calls_do_not(inspect_url):
+    rec = Record()
+    code = b"\x2a\x03\x32" + rec.call("java/lang/ClassLoader", "getResource", _ONE)
+    observer = "java/net/URL" if inspect_url else "external/Unknown"
+    code += b"\x59" + rec.call(observer, "toExternalForm", "()Ljava/lang/String;", 182) + b"\x57"
+    code += rec.call("java/net/URL", "openStream", f"(){VALUE}", 182) + b"\x4c"
+    result = inspect(rec.main(code + output(rec) + transfer(rec) + load(rec)))
+    assert not result["flows"]
+    assert bool(result["resource_paths"]) is inspect_url
+    if inspect_url:
+        path = result["resource_paths"][0]
+        assert not path["member_identified"] and path["level"] == "possible"
+        assert path["source"]["target"] == "java.lang.ClassLoader.getResource"

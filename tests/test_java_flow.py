@@ -342,3 +342,106 @@ def test_a_decoded_array_can_change_before_the_loader_reads_it():
     code += b"\x59" + rec.call("external/Processor", "replace", "([B)V")
     result = review(rec.main(code + rec.call(*LOAD, ONE) + POP))
     assert result["unresolved"] and not result["flows"]
+
+
+@pytest.mark.parametrize("budget", [{"steps": 4000}, {"memory": 2 << 20}])
+def test_repeated_calls_with_unchanged_inputs_fit_the_same_bounded_walk(budget):
+    from detectors.java_analysis import Limits
+
+    rec = Record()
+    rec.method("leaf", bytes(40) + rec.string("demo.inert") + b"\xb0", f"(){TEXT}")
+    rec.method("middle", (rec.call(rec.name, "leaf", f"(){TEXT}") + POP) * 12)
+    rec.main(rec.call(rec.name, "middle") * 28 + rec.string("demo.inert") + rec.call(*EXEC, ONE) + POP)
+    with zipfile.ZipFile(io.BytesIO(packed(rec))) as z:
+        report = read_archive(z, {rec.name + ".class"}, limits=Limits(**budget))
+    assert report["values_complete"], report["stop"]
+    assert report["actions"][0]["value"] == "demo.inert"
+
+
+def test_inputs_are_not_shared_across_different_calls_to_one_helper():
+    rec = Record()
+    desc = f"({TEXT})V"
+    rec.method("lookup", b"\x2a" + rec.call(*EXEC, ONE) + POP, desc)
+    same = rec.string("first.inert") + rec.call(rec.name, "lookup", desc)
+    other = rec.string("other.inert") + rec.call(rec.name, "lookup", desc)
+    result = review(rec.main(same * 10 + other))
+    assert result["arguments"]["process"] == {"constant": 0, "unknown": 1}
+
+
+def test_repeating_a_call_after_a_file_write_reconsiders_the_file():
+    rec = Record()
+    rec.method("inspect", rec.string("demo.inert") + rec.call(*EXEC, ONE) + POP)
+    visit = rec.call(rec.name, "inspect")
+    copy = source(rec) + rec.string("demo.inert") + rec.call(*COPY, TWO) + POP
+    result = review(rec.main(visit + visit + copy + visit))
+    assert result["flows"][0]["kind"] == NETWORK
+
+
+def test_recursive_helper_reuse_respects_the_recursion_boundary():
+    from detectors.java_analysis import Limits
+
+    rec = Record()
+    nested = rec.call(rec.name, "revisit")
+    rec.method("revisit", nested + bytes(60) + rec.string("demo.inert") + rec.call(*EXEC, ONE) + POP)
+    rec.main(nested * 32 + rec.string("other.inert") + rec.call(*EXEC, ONE) + POP)
+    with zipfile.ZipFile(io.BytesIO(packed(rec))) as z:
+        report = read_archive(z, {rec.name + ".class"}, limits=Limits(steps=2000))
+    assert report["values_complete"], report["stop"]
+    assert report["actions"][0]["value"] == "demo.inert"
+
+
+def test_reuse_only_instruction_layout_when_arguments_change():
+    from detectors.java_analysis import Limits
+
+    rec = Record()
+    desc = f"({TEXT})V"
+    rec.method("lookup", bytes(100) + b"\x2a" + rec.call(*EXEC, ONE) + POP, desc)
+    calls = [rec.string(f"item{i}.inert") + rec.call(rec.name, "lookup", desc) for i in range(20)]
+    rec.main(b"".join(calls) + rec.string("first.inert") + rec.call(*EXEC, ONE) + POP)
+    with zipfile.ZipFile(io.BytesIO(packed(rec))) as z:
+        report = read_archive(z, {rec.name + ".class"}, limits=Limits(steps=3000))
+    assert report["values_complete"], report["stop"]
+    assert report["arguments"]["process"] == {"constant": 1, "unknown": 1}
+
+
+def test_finished_frames_do_not_accumulate_when_each_call_gets_a_fresh_object():
+    from detectors.java_analysis import Limits
+
+    rec = Record()
+    rec.method("consume", rec.call("external/Description", "observe"), f"({VALUE})V")
+    new = b"\xbb" + rec.cls("external/Description") + rec.call(rec.name, "consume", f"({VALUE})V")
+    rec.main(new * 300 + rec.string("last.inert") + rec.call(*EXEC, ONE) + POP)
+    with zipfile.ZipFile(io.BytesIO(packed(rec))) as z:
+        report = read_archive(z, {rec.name + ".class"}, limits=Limits(memory=2 << 20))
+    assert report["values_complete"], report["stop"]
+    assert report["actions"][0]["value"] == "last.inert"
+
+
+def test_identical_calls_from_unrelated_parents_share_their_work():
+    from detectors.java_analysis import Limits
+
+    rec = Record()
+    rec.method("leaf", bytes(220) + b"\x01\xb0", f"(){TEXT}")
+    calls = []
+    for i in range(20):
+        name = f"parent{i}"
+        rec.method(name, rec.call(rec.name, "leaf", f"(){TEXT}") + POP)
+        calls.append(rec.call(rec.name, name))
+    rec.main(b"".join(calls) + rec.string("unrelated.inert") + rec.call(*EXEC, ONE) + POP)
+    with zipfile.ZipFile(io.BytesIO(packed(rec))) as z:
+        report = read_archive(z, {rec.name + ".class"}, limits=Limits(steps=2000))
+    assert report["values_complete"], report["stop"]
+
+
+def test_recursion_guard_matters_when_the_same_helper_can_call_back_into_an_ancestor():
+    rec = Record()
+    desc = f"(){TEXT}"
+    inner = rec.call(rec.name, "inner", desc)
+    first = rec.call(rec.name, "first", desc)
+    other = rec.call(rec.name, "other", desc)
+    rec.method("inner", first + b"\xb0", desc)
+    rec.method("first", inner + POP + rec.string("observed.inert") + b"\xb0", desc)
+    rec.method("other", inner + b"\xb0", desc)
+    rec.main(first + POP + other + rec.call(*EXEC, ONE) + POP)
+    report = review(rec)
+    assert report["actions"][0]["value"] == "observed.inert"
