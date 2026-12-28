@@ -8,7 +8,7 @@ the same API has a literal. These facts alone do not establish safety.
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Any, Dict, List, NamedTuple, Optional, Set, Tuple, Union
+from typing import AbstractSet, Any, Dict, FrozenSet, List, NamedTuple, Optional, Set, Tuple, Union
 from urllib.parse import urlsplit
 
 from . import java_blocks
@@ -272,6 +272,27 @@ class _Observation(NamedTuple):
     words: Optional[Tuple[str, ...]]
 
 
+class _Scalar(NamedTuple):
+    text: Optional[str]
+    number: Optional[int]
+
+    @classmethod
+    def capture(cls, value: Value) -> Optional[_Scalar]:
+        if (value.mutable or value.path is not None or value.source or value.elements is not None
+                or value.mode is not None):
+            return None
+        return cls(value.text, value.number)
+
+
+_Invocation = Tuple[Key, int, Tuple[_Scalar, ...]]
+
+
+class _Summary(NamedTuple):
+    result: _Scalar
+    queried: FrozenSet[Key]
+    blocked: FrozenSet[Key]
+
+
 class _Analysis:
     def __init__(self, program: Program):
         self.program = program
@@ -279,6 +300,9 @@ class _Analysis:
         self.budget = program.budget
         self.observed: Dict[Site, _Observation] = {}
         self.active: Set[Key] = set()
+        self.summaries: Dict[_Invocation, _Summary] = {}
+        self.queries: Set[Key] = set()
+        self.layouts: Dict[Key, java_blocks.Plan] = {}
         self.damaged = False
         self.paths: Optional[Paths] = None
         self.flow = Flow(self.graph)
@@ -304,6 +328,61 @@ class _Analysis:
                 operands = None
             self.observed[site] = _Observation(shown, operands)
 
+    def _context(self, target: Key, given: List[Value]) -> Optional[_Invocation]:
+        if self.paths or self.flow.files or self.flow.changes:
+            return None
+        items = []
+        for value in given:
+            item = _Scalar.capture(value)
+            if item is None:
+                return None
+            items.append(item)
+        return target, len(self.active), tuple(items)
+
+    def layout(self, key: Key, body: Body) -> java_blocks.Plan:
+        """A branch layout depends on bytecode, never on operand values."""
+        if key not in self.layouts:
+            start = self.budget.scratch
+            plan = java_blocks.plan(body.code, body.handlers, self.budget)
+            cost = self.budget.scratch - start
+            self.budget.scratch = start
+            self.budget.keep(cost + 192)
+            self.layouts[key] = plan
+        return self.layouts[key]
+
+    def _include(self, queries: AbstractSet[Key]) -> None:
+        for key in queries:
+            if len(self.queries) > _OPERANDS:
+                break
+            self.queries.add(key)
+
+    def _local(self, target: Key, given: List[Value]) -> Value:
+        # A completed invocation already recorded all its call sites.
+        # Repeat only for a different input or analysis context. Never
+        # copy an object, an origin or a file effect between traces.
+        context = self._context(target, given)
+        previous = self.summaries.get(context) if context else None
+        # Only ancestors tested during the earlier walk can change a
+        # recursion decision. Include the child's tests in its caller.
+        if previous and self.active.intersection(previous.queried) == previous.blocked:
+            self._include(previous.queried)
+            return Value(*previous.result)
+        if not context or previous:
+            return self._walk(target, given)
+        outer, self.queries = self.queries, set()
+        try:
+            value = self._walk(target, given)
+        finally:
+            queries, self.queries = self.queries, outer
+            self._include(queries)
+        if len(queries) <= _OPERANDS and not self.flow.files and not self.flow.changes:
+            result = _Scalar.capture(value)
+            if result is not None and context == self._context(target, given):
+                cost = 1792 + 96 * len(queries) + sum(192 + 4 * len(v.text or "") for v in (*context[2], result))
+                self.budget.keep(cost)
+                self.summaries[context] = _Summary(result, frozenset(queries), frozenset(self.active & queries))
+        return value
+
     def _invoke(self, key: Key, edge: Edge, obj: Value, args: List[Value]) -> Value:
         if not self.paths:
             self._observe(key, edge, obj, args)
@@ -312,10 +391,12 @@ class _Analysis:
         if callee is not None:
             if self.paths and callee not in self.paths.roles:
                 return Value()
-            if callee not in self.active and len(self.active) < _DEPTH:
+            if len(self.active) < _DEPTH and len(self.queries) <= _OPERANDS:
+                self.queries.add(callee)
+            if len(self.active) < _DEPTH and callee not in self.active:
                 given = args if edge.opcode == 184 else [obj] + args
                 try:
-                    return self._walk(callee, given)
+                    return self._local(callee, given)
                 except Opaque:
                     pass
         elif target not in self.graph.methods:
@@ -332,7 +413,11 @@ class _Analysis:
         body = self.program.bodies.get(key)
         if not body or key in self.program.duplicates:
             raise Opaque
-        self.budget.temporary(8192)
+        # The frame and its offset index live only for this invocation.
+        # Transferred arrays, strings and branch states are still charged
+        # until the enclosing trace ends.
+        frame_cost = 8192 + 96 * len(self.graph.methods[key].calls)
+        self.budget.temporary(frame_cost)
         self.active.add(key)
         try:
             frame = _Frame(self, key, body)
@@ -344,6 +429,7 @@ class _Analysis:
             raise Opaque from exc
         finally:
             self.active.remove(key)
+            self.budget.scratch -= frame_cost
 
     def _targets(self) -> Tuple[List[Tuple[Key, Edge, str]], Set[Key]]:
         sites: List[Tuple[Key, Edge, str]] = []
@@ -465,7 +551,6 @@ class _Frame:
         self.body = body
         self.budget = analysis.budget
         calls = analysis.graph.methods[key].calls
-        self.budget.temporary(96 * len(calls))
         self.calls = {call.offset: call for call in calls}
         self.src = jvm.Cursor(body.code)
         self.stack: List[Value] = []
@@ -582,7 +667,7 @@ class _Frame:
         raise Opaque
 
     def evaluate(self, given: List[Value]) -> Value:
-        plan = java_blocks.plan(self.body.code, self.body.handlers, self.budget)
+        plan = self.analysis.layout(self.key, self.body)
         pending: Dict[int, _State] = {}
         slots = dict(enumerate(given))
         src = self.src

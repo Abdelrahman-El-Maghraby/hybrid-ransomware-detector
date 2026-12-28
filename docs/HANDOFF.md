@@ -112,9 +112,15 @@
      Seven initial path tests led to a second approach for resource
      copy loops. There are 40 linked archive controls in addition to
      the 40 symbolic controls. The focused repeat passed 339.
-     Run all comparisons and gates on this candidate before publication.
+     Candidate `246a33c` passed 6,911 with 60 skipped and four deselected.
+     The measurements showed incomplete argument walks in A1697, A1846
+     and B1728 plus a lost possible resource path in A2040. Do not
+     publish that candidate alone. New failing controls exercised URL
+     observation, repeated calls, recursion, multiple callers and frame
+     lifetime. The revised bounded walk passed 120 focused tests.
+     Run all comparisons and gates on the corrected candidate.
      Next separate capability, linked action and incomplete reading in
-     reports. No unrelated work.
+     reports. Uncommitted report changes are for CR-95.
   4. Exercise the five requested combinations directly and with the
      different indirections. Match each residual alarm to an inert
      control with the same observable evidence. Record a second approach
