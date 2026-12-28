@@ -1,23 +1,24 @@
 # Current task handoff
 
-## Start here (2026-12-27)
+## Start here (2026-12-28)
 
 - Codex is active on the item 4 follow-up. Claude Code is stopped. Only one editor.
 - Branch `fix/detection-gaps`, draft #166 against `main`. Started clean at
   `fb8a0ce`, verified against origin. Last implementation was `f9eccc7`.
   No unrelated changes. The separate runtime safety work through CR-86
   is in draft #167, verified against origin at `5089005`. Its local
-  safe suite passed 6,616 with 60 skipped and four deselected. Check
-  hosted results separately. Keep the three rule scores at 40, 65 and 65.
+  safe suite passed 6,616 with 60 skipped and four deselected. All 16 hosted
+  checks passed there. Keep the three rule scores at 40, 65 and 65.
 - This technical brief and [section 41](VERIFICATION_MATRIX.md) cover the
   detection task. Preserve both earlier draws (5 to 10, then 12 of
   5,382 and 3 to 10 of 4,450). Both now count as development data.
 - [CR-87 inventory](ALARM_REVIEW.md) records 22 reproduced alarms,
   including two original alarms, plus six previously cleared cases.
   Scores and statuses agreed with the saved data. No scoring change.
-  Next action is to add inert class records and reproduce how a
-  declared launcher scores without behavioural evidence.
-- Write failing tests with inert Java examples first. Inspect class
+  Last verified push to #166 was `368e166`, including the map correction.
+  The repeat passed 6,482 tests with 60 skipped and four deselected.
+  Strict diagnostics remained at 620, with 18 old Windows diagnostics.
+- CR-88 adds inert Java cases. Inspect class
   records without loading them. Preserve uncertainty, limits, hidden
   calls and actual launch evidence. No identity exemptions or trust in
   extra package metadata. Review each changed result. At least 515 of 539 attack
@@ -26,9 +27,12 @@
   extra paths and 3 across 327 ordinary imitations.
   The inventory checkpoint had identical results across all controls,
   probes and review cases. The suite found the new page absent from
-  the documentation map. The link was added. Repeat all checks before
-  push. Inert test cases and a class reader are in progress separately,
-  with no scoring changes in this checkpoint.
+  the documentation map. The link was added before the passing repeat.
+  The initial 43 inert Java tests had 33 failures. Two simple launchers
+  scored 35 and structured method evidence was absent. The class reader,
+  integration and docs are local work in progress. Next action is to
+  checkpoint those files, measure both installed draws and run all gates.
+  Do not use this test-only intermediate commit by itself.
 - Freeze the implementation before one more content-disjoint draw from
   unused local ordinary files. Record the result without tuning on it.
   Then address structure on a separate branch and draft PR. Prepare
