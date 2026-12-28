@@ -4641,6 +4641,61 @@ type check. The strict count was 620. The five parts of `suite.py 5` passed
 (6,922 passed, 60 skipped, 4 deselected). The exclusions in the handoff
 apply. No live malware, remote reputation service or manual workflow was used.
 
+#### CR-95. Explain Java evidence without changing the score (2026-12-28)
+
+The first 19 tests had 18 failures. Thirteen reports lacked the
+explanation. Five cases mislabeled send, read, close or type inspection.
+The textual archive section and the optional Java result now use the
+same bounded explanations. The first explanation also accompanies the
+existing points. A declared entry identifies the program. A program
+or script can also be present without that declaration.
+
+The report distinguishes a connected path in code from an ability,
+a reference without a call, an instruction without a known route and
+an unresolved path. A connected static path is not evidence that the
+program ran. Resource copies with a variable resource name remain
+possible paths. An incomplete class read identifies the first failed
+record when known. The separate general scan reports member omissions.
+A worker snapshot before the member walk cannot certify the launcher.
+
+Eight more failures covered attribution, the source and destination
+calls on a path, a defanged origin without private arguments, pending
+work and metadata. Four more covered inspection of method modifiers
+and lookup context. At equal reachability the representative call now
+prefers an invocation over a lookup. A method reference alone cannot
+replace a reachable instruction. The focused repeat passed 578 with
+five skips. No weight or indicator was changed.
+
+On the first full comparison at `7f64662` the scores and statuses
+matched. The safe suite passed 6,954 with 60 skipped and four deselected.
+Reading the 20 explanations identified two more issues. Five reachable
+abilities crowded a possible program launch out of A1772. The report
+for B2003 still treated a method property as an indirect call. Six
+additional tests failed, including one for an incomplete member scan
+after successful class inspection. The revised summary retains the
+most relevant potential actions without asserting they ran. It reports
+partial general scans separately from unreadable class records.
+
+At `9a8c78e` the scanner reviewed 10,557 class records. The 20
+JAR scans took 55.828 s in total, with a median of 1.155 s and
+a maximum of 21.284 s. Peak resident memory was 349.6 MiB across
+all 20 and 275.6 MiB for packages containing classes. The two
+tar scans took 0.746 s together, with a peak of 222.2 MiB.
+The same 22 alarms remained at the same scores.
+
+No score, contribution, status, verdict or rule differences on the
+7,681 and 284 paths, the two development draws or 480 generated
+reports. The four probe groups and all 16 review cases matched. There
+were 515 of 539 attack imitations, 3 of 327 ordinary imitations and
+16 of 16 review cases at Medium or higher. No attack or review case
+dropped a band.
+
+Verification on `9a8c78e` used the same gates as CR-94. Linux and Darwin
+type checks passed with 18 pre-existing win32 diagnostics. The strict
+count was 620. The five parts of `suite.py 5` passed (6,960 passed, 60
+skipped, 4 deselected). The logs were read again at the change of agent
+before the push.
+
 #### Item 4. Second independent draw (2026-12-27)
 
 A second seeded selection (2026122677, fixed before the final correction

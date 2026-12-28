@@ -330,6 +330,7 @@ files). Runs, tables and limits: [verification matrix](VERIFICATION_MATRIX.md), 
 | CR-92 | gap (explanation) | Java references and calls did not indicate a path from a launcher, initializer or callback | Follow bounded package-local method edges, preserve possible calls when dispatch is uncertain and retain evidence locations. No point changes. |
 | CR-93 | gap (explanation) | Invocation evidence lacked arguments and mistook one loop iteration for all of them | Track bounded JVM values, join agreeing paths, retain unknown arguments and show only limited summaries. |
 | CR-94 | gap (explanation) | Java API co-occurrence did not show a shared value or the order of operations | Trace bounded operand and file provenance. Report connected operations separately from capabilities, including unresolved execution routes. |
+| CR-95 | gap (explanation) | Java reports confused method references and supporting operations with actual actions, and omitted coverage detail | Attribute program points separately from linked code, abilities and incomplete reads. Keep legacy result fields and points. |
 
 ### Detection and runtime work
 
