@@ -90,15 +90,16 @@
      penalty disappeared. A1697 gained a member format finding. Review
      the actual evidence for each. Keep the normal limits in place.
      See CR-92 for every difference. CR-91 passed 17 hosted checks.
-  3. CR-93 is in progress locally. The Java values and control-flow
-     implementation and tests are uncommitted. There were 25 initial
-     failures and six more for branches and handlers. The second
-     approach resolved 145 argument sites against four initially.
-     After additional fixes the Java run passed 197. Repeat the full
-     measurements and gates, then trace data from source to action.
-     Keep analysis, scoring and explanations separate. Retain evidence
-     on opaque calls, unknown script and native launches, incomplete
-     inspection or damage. No unrelated work.
+     Verified the CR-92 push at `b9d1ad3`.
+  3. CR-93 tracks values. The first 25 tests failed before implementation.
+     Six more failures for branches and exceptions led to a second
+     approach that resolved 145 argument sites against four initially.
+     The focused repeat after the command-list changes passed 197. Run
+     all comparisons and gates on this candidate before publishing.
+     Then trace data from source to action. Keep analysis, scoring and
+     explanations separate. Retain evidence on opaque calls, unknown
+     script and native launches, incomplete inspection or damage.
+     No unrelated work.
   4. Exercise the five requested combinations directly and with the
      different indirections. Match each residual alarm to an inert
      control with the same observable evidence. Record a second approach

@@ -17,6 +17,7 @@ from . import java_class
 from .java_graph import CallGraph
 from .java_limits import Budget, Stopped
 from .java_limits import Limits as Limits
+from .java_values import Program
 
 
 @dataclass
@@ -96,6 +97,8 @@ def read_archive(zf: Any, launchers: Set[str], *, extracted: Optional[Mapping[in
     budget = Budget(limits, clock)
     result = _Coverage()
     graph = CallGraph(budget)
+    values = Program(graph)
+    graph_complete = values_complete = False
     class_complete = False
     graph_report: Dict[str, Any] = {}
     paths = extracted or {}
@@ -134,6 +137,7 @@ def read_archive(zf: Any, launchers: Set[str], *, extracted: Optional[Mapping[in
                     result.damaged("class name mismatch")
                     continue
                 graph.add(info, details)
+                values.add(info.name, details)
                 del details
             except (Stopped, MemoryError):
                 raise
@@ -150,6 +154,12 @@ def read_archive(zf: Any, launchers: Set[str], *, extracted: Optional[Mapping[in
         class_complete = not result.stop and result.checked == result.total
         graph_report = graph.report(launchers, class_complete)
         budget.check()
+        graph_complete = class_complete
+        graph_report.update(values.report())
+        budget.check()
+        if graph_report["argument_error"]:
+            raise Stopped(graph_report["argument_error"])
+        values_complete = graph_complete
         if graph_report["unresolved"]:
             result.simple = False
     except Stopped as stop:
@@ -157,4 +167,4 @@ def read_archive(zf: Any, launchers: Set[str], *, extracted: Optional[Mapping[in
     except MemoryError:
         result.stop = "memory limit"
     return {**result.report(limited), **graph_report, "class_complete": class_complete,
-            "graph_complete": class_complete and bool(graph_report) and not result.stop}
+            "graph_complete": graph_complete, "values_complete": values_complete}
