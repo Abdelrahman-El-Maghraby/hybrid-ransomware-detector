@@ -399,3 +399,23 @@ def test_packaging_metadata_cannot_attest_to_program_safety(scan, tmp_path, reso
                 "META-INF/maven/pom.xml": XML, "org/Example.class": b"\xca\xfe\xba\xbe" + bytes(36)}
     result = scan(tmp_path / "lib.jar", zipped({**contents, **resource}))
     assert points(result)["archive_executable"] == 35
+
+
+def test_script_link_fields_and_a_command_in_an_identical_package(scan, tmp_path):
+    info = b'const card = {tool:"curl",guide:"https://example.invalid/info"};'
+    a = scan(tmp_path / "one.jar", zipped({"client.js": info}))
+    b = scan(tmp_path / "two.jar", zipped({"client.js": info + b'var cmd = "curl https://example.invalid/info";'}))
+    assert points(a) == {"archive_executable": 35}
+    assert b["risk_score"] >= 55
+    assert points(b)["archive_member:script_behaviour"] == 20
+
+
+def test_a_display_script_and_hex_lines_do_not_settle_a_limited_scan(scan, tmp_path):
+    sources = {f"lib/Other{n}.class": b"unreadable" for n in range(501)}
+    sources.update({"type/template.html.js": b"function view(x) { return x; } register(view);",
+                    "type/list.html.js": b"\n".join([b"0123456789abcdef" * 2] * 4)})
+    r = scan(tmp_path / "views.jar", zipped(sources))
+    assert len(r["scan_results"]["archive"]["double_extension_members"]) == 2
+    assert points(r) == {"archive_executable": 35, "archive_partially_scanned": 10,
+                         "archive_double_extension": 60}
+    assert r["risk_score"] == 100 and r["scan_status"] == "partial"
