@@ -4232,6 +4232,32 @@ type check. The strict count was 620. The five parts of `suite.py 5` passed
 (6,607 passed, 60 skipped, 4 deselected). The exclusions in the handoff
 apply. No live malware, remote reputation service or manual workflow was used.
 
+#### CR-90. Independent archive launchers (2026-12-28)
+
+The [archive review](ALARM_REVIEW.md) records the two original
+launcher decisions and the 218 focused checks. On `66a2db7` the newly
+added tar imitations kept the 35-point program finding, previously absent.
+Neither generic project companions nor remarks cancelled forwarding.
+A descriptor supplies one supporting kind for standalone programs.
+
+From `86ba05b` to `66a2db7` there were no score, verdict, reason,
+status or rule changes across the 7,681 paths, 284 additional paths,
+5,382 and 4,450 development files or the two sets of 240 generated
+reports. No previously removed alarm returned. The alarm counts were
+18, zero, 12, 10, zero and zero respectively. All 866 imitations and
+16 review cases matched their prior results. There were no lower bands
+among the 539 attack imitations (515 at least Medium) or 16 review
+cases (16 at least Medium). Three of 327 ordinary imitations reached
+Medium. No archive program was executed.
+
+Verification on `66a2db7` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 620. The five parts of `suite.py 5` passed
+(6,633 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
+
 #### Item 4. Second independent draw (2026-12-27)
 
 A second seeded selection (2026122677, fixed before the final correction

@@ -318,6 +318,17 @@ scanning about 400 harmless generated files that imitate known techniques, and 1
 ordinary files that were already on the development Mac (programs, packages and system
 files). Runs, tables and limits: [verification matrix](VERIFICATION_MATRIX.md), section 41.
 
+### Installed-file review (2026-12-28)
+
+| ID | Category | Short description | State |
+|---|---|---|---|
+| CR-87 | suspected false positives | review both installed-file draws, including the original alarms, before changing package scores | [inventory](ALARM_REVIEW.md) on `fix/detection-gaps`. The two residual compressed tar alarms concern a launcher and a native executable. Twenty others are JARs. |
+| CR-88 | false positive risk | a Java launch declaration alone cannot distinguish an immediate return from a program with system calls | [static class review](ALARM_REVIEW.md) on `fix/detection-gaps`. Score only fully accounted return or fixed console output at 10. Retain program evidence on other code and incomplete scans. |
+| CR-89 | false positive | a JavaScript tool label and a separate URL property were scored as a download | [Review of link fields](ALARM_REVIEW.md) on `fix/detection-gaps`. Recheck isolated claims against the original fields and other commands. The script finding remains. |
+| CR-90 | gap (missed content) | project evidence could hide standalone launchers, including when one file counted twice | [Archive program review](ALARM_REVIEW.md) on `fix/detection-gaps`. Count distinct supporting kinds for programs. Keep forwarding batch files and standalone Mach-O executables visible. |
+
+### Detection and runtime work
+
 | ID | Category | Short description | State |
 |---|---|---|---|
 | CR-40 | gap (missed malicious) | folder scans and the monitor chose files by extension only: shortcuts, consoles and twelve types that a layer reads were not on the list, a program under another name was passed over, and a list saved by an older version kept new types out | fixed on `feat/detection-accuracy` |
@@ -357,8 +368,4 @@ files). Runs, tables and limits: [verification matrix](VERIFICATION_MATRIX.md), 
 | CR-74 | gap (missed content), wrong behaviour | single-volume CAB and ARJ, ACE entries and UDF disc contents could be missed | added bounded reads on `fix/detection-gaps`. ACE compression and split volumes remain explicit gaps |
 | CR-75 | gap (missed content), wrong behaviour | virtual disk contents were skipped and a VHD could appear complete | bounded standalone VHD and VHDX reads on `fix/detection-gaps`. Unsupported layouts stay partial |
 | CR-76 | gap (missed malicious) | a link to a program or archive hosted on a literal IP address was treated like an ordinary page in PDF and Office documents | one static link contribution on `fix/detection-gaps`, no link followed |
-| CR-87 | suspected false positives | review both installed-file draws, including the original alarms, before changing package scores | [inventory](ALARM_REVIEW.md) on `fix/detection-gaps`. The two residual compressed tar alarms concern a launcher and a native executable. Twenty others are JARs. |
-| CR-88 | false positive risk | a Java launch declaration alone cannot distinguish an immediate return from a program with system calls | [static class review](ALARM_REVIEW.md) on `fix/detection-gaps`. Score only fully accounted return or fixed console output at 10. Retain program evidence on other code and incomplete scans. |
-| CR-89 | false positive | a JavaScript tool label and a separate URL property were scored as a download | [Review of link fields](ALARM_REVIEW.md) on `fix/detection-gaps`. Recheck isolated claims against the original fields and other commands. The script finding remains. |
-| CR-90 | gap (missed content) | project evidence could hide standalone launchers, including when one file counted twice | [Archive program review](ALARM_REVIEW.md) on `fix/detection-gaps`. Count distinct supporting kinds for programs. Keep forwarding batch files and standalone Mach-O executables visible. |
 | CR-77 | gap (missed content), suspected false positives | late or repeated JAR launch classes were missed and ZIP contents could be missed with a stream suffix | prioritise declared launchers within existing limits on `fix/detection-gaps`. The nine JAR alarms remain because the packages give no reliable basis for a discount |

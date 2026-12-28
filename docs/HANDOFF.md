@@ -48,17 +48,43 @@
   passed 6,607 with 60 skipped and 4 deselected. Strict count 620 with
   18 existing Windows diagnostics. Hosted checks now pass 17 of 17
   on both `368e166` and `ef3b810` after earlier runner shortages.
-- Verified the CR-89 push at `c7a31f8`. CR-90 retains the original
-  archive launchers and removes double counting of a project descriptor
-  for standalone programs. Inert cases with independent launchers,
-  metadata, display lines and a misleading resource suffix found gaps
-  and three display false positives. The focused repeat passed 218.
-  Next run all measurements and gates on the implementation, review
-  every changed case and record the results. No unrelated edits.
-- Freeze the implementation before one more content-disjoint draw from
-  unused local ordinary files. Record the result without tuning on it.
-  Then address structure on a separate branch and draft PR. Prepare
-  the Windows repeat and ordinary PC trial without running a workflow.
+- Verified the CR-89 push at `c7a31f8`.
+- CR-90 implementation `66a2db7` retains both standalone programs.
+  A descriptor no longer supplies two supporting kinds for programs.
+  Tests of display lines found three false alarms in the first fix,
+  corrected before the 218 focused checks passed. No measured result
+  changed from CR-89 across 7,681 paths, 284 additional files, the two
+  development draws, 480 generated reports or the probes and review.
+  None of the 41 earlier removals returned. The suite passed 6,633 with
+  60 skipped and four deselected. The strict count was 620. Linux and
+  Darwin passed, with 18 old diagnostics in the separate Windows check.
+  No uncommitted implementation files or unrelated changes.
+- Continue the installed-file review on this same branch. Keep the
+  [inventory and evidence](ALARM_REVIEW.md) and the original measurements.
+  No score reduction from metadata, an inspection limit or an unresolved
+  call. Keep at least 515 of 539 attack imitations and 16 of 16 review
+  cases with no lower band. Never execute a package or an imitation.
+  1. First measure elapsed time and peak memory for all 20 JARs and
+     both older tar archives. Add inert controls before changing scores.
+     Give classes an independent bounded read, including count, bytes,
+     memory and time. Keep existing archive bomb protections.
+  2. Separate method references, invocation instructions and reachability
+     from main and static initialization. Cover overrides, interfaces,
+     lambda targets and threads. Treat unresolved dispatch as possible.
+  3. Resolve arguments and follow values from source to action. Separate
+     analysis, scoring and explanations. Retain evidence on opaque calls,
+     unknown script and native launches, incomplete inspection or damage.
+  4. Exercise the five requested combinations directly and with the
+     different indirections. Match each residual alarm to an inert
+     control with the same observable evidence. Record a second approach
+     with numbers for every unresolved cause, including a larger safe
+     budget for any limit. Save and measure each cause separately.
+- Only after completing the above, freeze the implementation and draw
+  one more content-disjoint sample from unused local ordinary files.
+  The third draw has NOT been taken. Do not tune on it or include it
+  in subsequent development runs. Then address code structure on a
+  separate branch and draft PR. Prepare the Windows repeat and ordinary
+  PC trial without running a workflow.
 - Small commits, full gates before every push. No merges, tags, releases,
   branch deletion, downloads, manual workflows, live samples or host
   setting changes. Never start examples or signal unrelated processes.
@@ -112,3 +138,14 @@
 - Nobody edits `docs/*.md` in a checkout in which the suite runs: use a second worktree for it.
 - A macOS check on GitHub that is cancelled without a single step never got a machine: check the job annotations
   and report it. Do not manually trigger a rerun. Read every failure log.
+
+### Earlier detection baseline
+
+The detection branch records CR-64 through CR-77. The frozen code was `f9eccc7`.
+See [VERIFICATION_MATRIX.md](VERIFICATION_MATRIX.md), section 41, and
+pull request #166 for the results and limitations. Previous technical
+checkpoints remain in the task branch history.
+
+Follow [AI_WORKFLOW.md](AI_WORKFLOW.md) when starting another authorised
+task on its own branch. Include technical state only, and keep private
+data out of this public repository.
