@@ -48,12 +48,13 @@
   passed 6,607 with 60 skipped and 4 deselected. Strict count 620 with
   18 existing Windows diagnostics. Hosted checks now pass 17 of 17
   on both `368e166` and `ef3b810` after earlier runner shortages.
-- Next action is CR-90. Two independent tar launcher controls failed
-  when a project file and one module were present. Further tests cover
-  direct programs with extra metadata, ordinary output and remarks.
-  Work in `detectors/software_package.py` and its tests is uncommitted.
-  Measure the candidate and inspect every difference before freezing.
-  Keep the two real launcher alarms. No unrelated edits to preserve.
+- Verified the CR-89 push at `c7a31f8`. CR-90 retains the original
+  archive launchers and removes double counting of a project descriptor
+  for standalone programs. Inert cases with independent launchers,
+  metadata, display lines and a misleading resource suffix found gaps
+  and three display false positives. The focused repeat passed 218.
+  Next run all measurements and gates on the implementation, review
+  every changed case and record the results. No unrelated edits.
 - Freeze the implementation before one more content-disjoint draw from
   unused local ordinary files. Record the result without tuning on it.
   Then address structure on a separate branch and draft PR. Prepare

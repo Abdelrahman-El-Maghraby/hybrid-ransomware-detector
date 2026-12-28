@@ -14,7 +14,8 @@ it (CR-56):
 None of this is a proof, and whoever knows it can add a licence. So only the finding "there is a
 program in the archive" is left out for them: they are listed, and scanned like every other
 member, and what one of them does counts. What no software needs counts in any company: a screen
-saver, a disk image, an .hta page, a program with the name of a document.
+saver, a disk image, an .hta page, a program with the name of a document. A command file that
+can forward its arguments and a standalone Mach-O executable need more than companion files.
 """
 
 from __future__ import annotations
@@ -114,9 +115,12 @@ class _Files:
     programs: Set[str] = field(default_factory=set)          # names without their ending, only letters
     helpers: Set[str] = field(default_factory=set)           # the same of shortcuts and help files
 
+    project_formats: Set[str] = field(default_factory=set)
+
     def __or__(self, other: _Files) -> _Files:
         return _Files(self.licence or other.licence, self.kinds | other.kinds,
-                      self.programs | other.programs, self.helpers | other.helpers)
+                      self.programs | other.programs, self.helpers | other.helpers,
+                      self.project_formats | other.project_formats)
 
     @property
     def software(self) -> bool:
@@ -157,6 +161,10 @@ def _text(member: ArchiveMember) -> str:
         return ""
 
 
+_FORWARDED = re.compile(rb"%(?:\*|(?:~[fdpnxsatz]*(?:\$[\w-]{1,64}:)?)?[1-9])", re.I)
+_DISPLAY = re.compile(rb"\A[ \t]*@?(?:rem|echo)[ \t]+[^&|<>^()\r\n]*\Z", re.I)
+
+
 class _Archive:
     """One archive, looked at once: it can have a million names."""
 
@@ -168,8 +176,38 @@ class _Archive:
         self.pages: List[ArchiveMember] = []
         self.bundle: Dict[str, str] = {}
         self.modules: Set[str] = set()
+        self.standalone: Set[str] = set()
+        self.components: Set[str] = set()
         self.empty: Set[str] = set()
         self.scripts_read = 0
+
+    def _program(self, path: str, member: ArchiveMember, ending: str) -> None:
+        """A forwarding batch file or Mach-O executable needs evidence of its own."""
+        batch = ending in {".cmd", ".bat"}
+        if not member.path or not member.extracted:
+            if batch:
+                self.standalone.add(path)
+            return
+        try:
+            with open(member.path, "rb") as stream:
+                data = stream.read(MAX_READ + 1 if batch else 16)
+        except OSError:
+            self.standalone.add(path)
+            return
+        if batch:
+            if len(data) > MAX_READ:
+                self.standalone.add(path)
+                return
+            for line in data.replace(b"\0", b"").splitlines():
+                if _FORWARDED.search(line) and not _DISPLAY.fullmatch(line):
+                    self.standalone.add(path)
+                    return
+        # MH_EXECUTE, in either thin format recognized during extraction.
+        if data[:4] in (b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe"):
+            if len(data) < 16 or data[12:16] == b"\x02\0\0\0":
+                self.standalone.add(path)
+            elif ending in _SOFTWARE:
+                self.components.add(path)
 
     def add(self, path: str, member: ArchiveMember) -> None:
         self.locked = self.locked or member.encrypted
@@ -179,6 +217,7 @@ class _Archive:
         if ".app/contents/" in path and member.path and member.extracted:
             self.bundle[path] = member.path if path not in self.bundle else ""
         if member.executable:
+            self._program(path, member, ending)
             if member.extracted and member.path and member.size == 0 and ending in {".pkg", ".ps1", ".tool"}:
                 try:
                     if os.path.getsize(member.path) == 0:
@@ -200,11 +239,15 @@ class _Archive:
         kinds = {name} if name in _PROJECT or name in _WEB_PROJECT else set()
         if paper and _MANUAL.search(name):
             kinds.add("manual")                              # readme.md is one kind of file, not two
-        elif ending in _SOFTWARE:
+        elif not kinds and ending in _SOFTWARE:
             kinds.add(ending)
         for files in filter(None, places):
             files.licence = files.licence or licence
             files.kinds |= kinds
+            # A project descriptor is one file. Its format still helps
+            # identify developer resources in the project, as before.
+            if name in kinds and ending in _SOFTWARE:
+                files.project_formats.add(ending)
         self.web = self.web or ending in _WEB or name in _WEB_PROJECT
         if ending in _PAGES and len(self.pages) < MAX_PAGES:
             self.pages.append(member)
@@ -251,6 +294,7 @@ def packaged(res: ContainerResult, path: Path) -> List[str]:
             archives[level].add(name, member)
     around = {(level, top): archives[level].around(top) for level, tops in folders.items() for top in tops}
     software = {place for place, files in around.items() if files.software}
+    assets = {place for place, files in around.items() if len(files.kinds | files.project_formats) >= ENOUGH_KINDS}
     scripts = {level: _scripts(archive) for level, archive in archives.items()}
     # Count the actual paths, before _place folds distinct AppleDouble sidecars onto their files.
     occurrences = Counter(_plain_path(shown) for shown, _, _ in programs)
@@ -262,8 +306,13 @@ def packaged(res: ContainerResult, path: Path) -> List[str]:
             continue
         if ending == ".com" and _LETTERS.sub("", base[:-4]) not in around.get(place, _Files()).programs:
             continue                                         # WinSCP.com beside WinSCP.exe is its console
-        if place in software or archives[level].belongs(name) or ending == ".js" and (
-                archives[level].web or base in scripts[level]):
+        archive = archives[level]
+        if name in archive.standalone:
+            if archive.belongs(name):
+                found.append(shown)
+            continue
+        if (place in software or name in archive.components and place in assets or archive.belongs(name)
+                or ending == ".js" and (archive.web or base in scripts[level])):
             found.append(shown)
     return found
 

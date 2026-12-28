@@ -192,3 +192,36 @@ nothing about the other, which registers a function. Both are callable
 as scripts by name. The extraction and deep inspection limits are
 independent. An inert copy with both shapes and more than 500 additional
 members kept all three findings (60, 35 and 10 before the cap).
+
+## CR-90. The two original archive alarms
+
+A543 forwards parameters to a chosen program. B872 contains an
+independent Mach-O executable. Both behaviours occur in ordinary
+software. The file layout and supporting modules cannot show who will
+control the target or what the executable will do. Keep the 35-point
+program finding in each. The same reasoning applies to the five
+non-launcher JARs with scripts or native code. Their calls, launchable
+objects or incomplete inspection leave no defensible general reduction.
+
+Two inert tar controls exposed a separate error. A single project
+descriptor counted both as a project and as an extra settings file.
+Adding a module then looked like three kinds of supporting file. For
+standalone programs each descriptor now counts once. A separate settings
+file still counts. The previous treatment of a native project component
+is restricted to developer assets with a thin Mach-O header that does
+not declare an executable. The header does not authenticate a component.
+
+Generic supporting files cannot explain away a thin Mach-O executable
+identified during extraction, or a batch file that appears to forward
+its arguments. The existing check for a matching application bundle
+still ties its evidence to its own executable. A batch file beyond the
+64 KiB read or without readable content retains its finding. Plain
+output and remark lines are distinguished from command chains. This
+does not interpret arbitrary shell syntax or cover every native format.
+The earlier project heuristics for other file types still have limits.
+
+Fifteen controls initially lacked the program finding, as did one
+oversized command file. The first fix incorrectly flagged three display
+or remark controls. Two further failures involved a PE and an ELF
+under a developer resource suffix. The corrected implementation passed
+218 focused checks covering archives, Java and regular expression costs.
