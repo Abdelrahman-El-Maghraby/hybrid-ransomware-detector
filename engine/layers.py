@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from api import SCHEMA_VERSION
 from core.sandbox import SandboxResult
-from detectors import FUZZY_AVAILABLE
+from detectors import FUZZY_AVAILABLE, web_page
 from detectors.container_extractor import RTLO, double_extension, visible_name
 from detectors.elf_analysis import is_elf
 from detectors.embedded_content import sniff as embedded_sniff
@@ -131,11 +131,12 @@ class ScanContext:
             "is_malicious": False,
             "scan_results": {},
         }
+        kind = embedded_sniff(path)
         return cls(path=path, display=display, depth=depth, result=result,
                    is_archive=scanner.container_extractor.is_container(path),
                    is_mail=scanner.mail_analyzer.is_mail(path),
-                   is_web=scanner.web_analyzer.is_web(path),
-                   embedded_kind=embedded_sniff(path))
+                   is_web=scanner.web_analyzer.is_web(path) and not (kind and web_page.ending(path) in web_page.SAVED),
+                   embedded_kind=kind)
 
     @property
     def scan_results(self) -> Dict[str, Any]:
@@ -409,22 +410,22 @@ class PromptGuardLayer(Layer):
 
     def run(self, scanner: RansomwareScanner, ctx: ScanContext) -> None:
         extraction: Dict[str, str] = {}
+        failures: List[str] = []
+        omitted: List[str] = []
         if ctx.is_archive:
             ctx.text = ""
         elif not ctx.is_mail:      # an e-mail's body was captured by its container
-            failures: List[str] = []
-            omitted: List[str] = []
             # CR-12: OCR whenever it is installed, not only with an LLM
             ctx.text = scanner._extract_text_from_file(ctx.path, allow_ocr=True, errors=failures,
                                                        omitted=omitted)
             _yara_on_text(scanner, ctx)
-            if ctx.path.rstrip(". ").lower().endswith(".txt") and contains_demand(ctx.path, ctx.data(), omitted):
-                ctx.scan_results["ransom_note_text"] = {"encryption_and_demand": True}
-                ctx.signals.ransom_note_text = True
-            if failures:              # a parser failed: no text, not "no text in it"
-                extraction["error"] = failures[0]
-            if omitted:               # TX-1: a limit left text unread (scan_status partial)
-                extraction["not_checked"] = "; ".join(omitted)[:500]
+        if not ctx.is_archive and contains_demand(ctx.path, ctx.text, ctx.data(), omitted):
+            ctx.scan_results["ransom_note_text"] = {"encryption_and_demand": True}
+            ctx.signals.ransom_note_text = True
+        if failures:                  # a parser failed: no text, not "no text in it"
+            extraction["error"] = failures[0]
+        if omitted:                   # TX-1: a limit left text unread (scan_status partial)
+            extraction["not_checked"] = "; ".join(omitted)[:500]
         strings_cut: List[str] = []
         ctx.strings = "" if ctx.is_archive else extract_suspicious_strings(ctx.path,
                                                                            omitted=strings_cut)

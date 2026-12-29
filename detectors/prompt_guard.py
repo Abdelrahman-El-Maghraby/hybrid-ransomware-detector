@@ -44,6 +44,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 from engine.document_type import document_ending
 from engine.zip_reader import ZipReader, is_zip, part_name
 
+from . import web_page
 from .pdf_reader import pdf_pages
 
 logger = logging.getLogger("RansomwareScanner.prompt_guard")
@@ -152,7 +153,6 @@ class PromptGuardResult:
         }
 
 
-_HTML_EXTS = (".html", ".htm", ".xhtml", ".shtml", ".hta", ".svg")
 _MAX_HTML_BYTES = 2 * 1024 * 1024     # as the web layer's visible-text limit
 _HTML_VOID = frozenset({"area", "base", "br", "col", "embed", "hr", "img", "input", "link",
                         "meta", "param", "source", "track", "wbr"})
@@ -352,13 +352,13 @@ class PromptGuard:
             inspect = self._inspect_xls
         elif ext in _PPT_EXTS:
             inspect = self._inspect_ppt
-        elif ext in _HTML_EXTS:
+        elif ext in web_page.ENDINGS:
             try:
                 with open(path, "rb") as fh:
                     raw = fh.read(_MAX_HTML_BYTES + 1)
             except OSError as e:
                 return HiddenTextResult(error=f"{type(e).__name__}: {e}"[:200])
-            return html_hidden_injection(raw.decode("utf-8", "replace"))
+            return html_hidden_injection(web_page.read(raw)[0].decode("utf-8", "replace"))
         else:
             return HiddenTextResult()
         found = _Findings()

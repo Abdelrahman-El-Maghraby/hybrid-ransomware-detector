@@ -275,10 +275,11 @@ def _yara(m: ScoringMatrix, s: Signals) -> List[Contribution]:
 def _ransom_note(m: ScoringMatrix, s: Signals) -> List[Contribution]:
     if not s.ransom_note_text:
         return []
+    points = m.W_RANSOM_NOTE_TEXT
     if s.yara and s.yara.matched and {"Crypto_Ransom_Extortion_Combo", "Ransom_Note_Language"}.intersection(s.yara.rules):
-        return []  # one demand should contribute only once
-    return [C("ransom_note_text", "technical", m.W_RANSOM_NOTE_TEXT,
-              "Text claims the reader's files were encrypted and gives a demand for recovery.")]
+        points -= sum(c.points for c in _yara(m, s))  # one demand counts once, with the higher of the two figures
+    return [C("ransom_note_text", "technical", points,
+              "Text claims the reader's files were encrypted and gives a demand for recovery.")] if points > 0 else []
 
 
 def _fuzzy(m: ScoringMatrix, s: Signals) -> List[Contribution]:

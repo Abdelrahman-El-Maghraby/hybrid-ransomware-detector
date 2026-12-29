@@ -988,6 +988,7 @@ hybrid-ransomware-detector/
 │   ├── web_content.py           # HTML smuggling, SVG, phishing forms
 │   ├── ransom_notes.py          # nearby encryption claims and recovery demands in plain text
 │   ├── web_delivery.py          # static byte arrays, decoded redirects and external form delivery
+│   ├── web_page.py              # the page as a browser shows it: letters, saved pages, pages that scripts write
 │   ├── windows_actions.py      # static Windows descriptor and spreadsheet action checks
 │   ├── script_analysis.py       # JS / VBS / HTA / PS1 / BAT / shell, layered deobfuscation
 │   ├── script_markers.py        # the words that show what a script does and how it hides

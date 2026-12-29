@@ -19,7 +19,7 @@ from detectors.cfb_writer import write_cfb
 from detectors.embedded_content import MSOFFCRYPTO_AVAILABLE
 from detectors.office_commands import in_sheet
 from detectors.qr_scanner import IMAGE_EXTENSIONS
-from detectors.web_content import WEB_EXTENSIONS
+from detectors.web_page import DRAWINGS, HTML
 from engine.config import DEFAULT_EXTENSIONS
 from engine.document_type import document_ending
 from engine.office_types import ANY_KIND, OFFICE
@@ -293,7 +293,7 @@ def test_a_file_that_is_no_document_keeps_its_ending(ending_of, kind):
     assert ending_of(NO_DOCUMENT[kind], ".DAT") == ".dat"
 
 
-@pytest.mark.parametrize("name", sorted({".pdf", ".eml", ".msg", *WEB_EXTENSIONS, *IMAGE_EXTENSIONS}))
+@pytest.mark.parametrize("name", sorted({".pdf", ".eml", ".msg", *HTML, *DRAWINGS, *IMAGE_EXTENSIONS}))
 @pytest.mark.parametrize("raw", [RTF, package(), OLE], ids=["RTF", "ZIP", "OLE"])
 def test_the_checks_for_another_program_stay(ending_of, raw, name):
     """A browser shows a page that begins like an RTF text; its text must still be read."""

@@ -29,7 +29,7 @@ _MAIN = re.compile(r"(wordprocessingml|ms-word|spreadsheetml|ms-excel|presentati
 _ENDINGS = {"wordprocessingml": ".docx", "ms-word": ".docx", "spreadsheetml": ".xlsx", "ms-excel": ".xlsx",
             "presentationml": ".pptx", "ms-powerpoint": ".pptx", "ms-visio": ".vsdm"}
 # Another program opens a file with one of these endings, whatever is in it: the checks for that one stay.
-_OTHER_PROGRAMS = frozenset((".pdf .html .htm .shtml .xhtml .hta .svg .eml .msg "
+_OTHER_PROGRAMS = frozenset((".pdf .html .htm .shtml .shtm .xhtml .xht .hta .svg .eml .msg "
                              ".png .jpg .jpeg .gif .bmp .webp").split())
 _FOLDERS = {"word": ".docx", "xl": ".xlsx", "ppt": ".pptx", "visio": ".vsdm"}
 _STREAMS = {"worddocument": ".doc", "workbook": ".xls", "book": ".xls", "powerpoint document": ".ppt"}
@@ -37,7 +37,7 @@ _STREAMS = {"worddocument": ".doc", "workbook": ".xls", "book": ".xls", "powerpo
 
 def document_ending(path: PathLike) -> str:
     """The ending that the checks for documents go by: the one of the document that the file holds, or its own."""
-    own = Path(path).suffix.lower()
+    own = Path(str(path).rstrip(". ")).suffix.lower()          # Windows leaves out dots and spaces there
     if own in _OTHER_PROGRAMS:
         return own
     try:
