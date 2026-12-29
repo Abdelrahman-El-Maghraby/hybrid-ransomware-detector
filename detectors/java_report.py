@@ -20,6 +20,11 @@ _BEHAVIOUR = {
     "persistence": "a write targets a startup location",
     "embedded launch": "a packaged resource goes to a launcher or loader",
 }
+_UNKNOWN_START = {
+    "manifest": "The JAR manifest could not be read, so it is not known what Java starts.",
+    "class": "The class that Java starts could not be unpacked.",
+    "elsewhere": "The class that Java starts is not in this file, and the manifest names other files.",
+}
 _ABILITIES = {
     "process": "Can start programs",
     "native": "Can load native code",
@@ -117,6 +122,8 @@ def explain(java: Record, archive: Record, simple: bool) -> List[str]:
         summary = "Packaged program or script with no declared Java entry identified."
     else:
         summary = "No declared Java entry identified."
+    if java.get("start_unknown"):
+        summary += " " + _UNKNOWN_START[java["start_unknown"]]
     if "deep_scanned" not in archive:
         summary += " The general member scan is still pending."
     paths = java.get("flows", []) + java.get("resource_paths", [])

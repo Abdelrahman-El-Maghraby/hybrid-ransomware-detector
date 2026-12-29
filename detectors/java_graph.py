@@ -7,7 +7,7 @@ all remaining bodies possible, but never turns them into proven edges.
 from __future__ import annotations
 
 from collections import Counter, defaultdict, deque
-from typing import Any, Dict, List, NamedTuple, Optional, Set, Tuple
+from typing import AbstractSet, Any, Dict, List, NamedTuple, Optional, Set, Tuple
 
 from . import java_class as jvm
 from .java_limits import Budget
@@ -250,7 +250,7 @@ class CallGraph:
             self._unknown(caller, edge, reason)
         return ()
 
-    def _walk(self, launchers: Set[str], complete: bool) -> None:
+    def _walk(self, launchers: AbstractSet[str], complete: bool) -> None:
         if not complete:
             self.problems.add("incomplete class inspection")
         entry = False
@@ -279,7 +279,7 @@ class CallGraph:
                         self.known.add(next_key)
                         pending.append(next_key)
 
-    def report(self, launchers: Set[str], complete: bool) -> Dict[str, Any]:
+    def report(self, launchers: AbstractSet[str], complete: bool) -> Dict[str, Any]:
         self._walk(launchers, complete)
         # A finite witness per capability keeps the public result small.
         evidence: Dict[str, Dict[str, Any]] = {}

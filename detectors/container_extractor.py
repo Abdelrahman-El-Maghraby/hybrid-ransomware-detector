@@ -90,6 +90,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import (
     Any,
     BinaryIO,
+    Collection,
     Deque,
     Dict,
     FrozenSet,
@@ -108,7 +109,7 @@ from core.tools import trusted_which
 from engine import own_temp
 from engine.zip_reader import ZipReader, is_folder, is_zip
 
-from . import java_analysis
+from . import java_analysis, java_launch
 from .legacy_archives import ace_chunks, ace_files
 from .macos_packages import (
     FS_IMAGE_SUFFIXES,
@@ -697,20 +698,14 @@ def _open_zip(path: Path) -> ZipReader:
                      lambda name: member_priority(name) == 0)
 
 
-_MANIFEST_LIMIT = 64 * 1024
-_MANIFEST = "META-INF/MANIFEST.MF"
-
-
-def _jar_main(raw: bytes) -> str:
-    """Read the main attributes only. Individual manifest entries cannot name the launcher."""
-    header, end, _ = raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n").partition(b"\n\n")
-    if not end and len(raw) > _MANIFEST_LIMIT:
-        raise ValueError("JAR main section exceeds the inspection limit")
-    for line in header.replace(b"\n ", b"").split(b"\n"):
-        name, colon, value = line.partition(b":")
-        if colon and name.lower() == b"main-class":
-            return value.strip().decode("utf-8").replace(".", "/") + ".class"
-    return ""
+class _JarStart(NamedTuple):
+    """What Java starts when a JAR is opened, by its manifests (java_launch.py)."""
+    manifests: Tuple[_Entry, ...] = ()
+    raw: bytes = b""                # the last manifest that was read
+    unread: str = ""                # why a manifest is not known
+    classes: FrozenSet[str] = frozenset()       # "a/B.class"
+    found: Tuple[_Entry, ...] = ()  # the files of this archive with these classes
+    elsewhere: bool = False         # Java also looks for them in other files
 
 
 def _plain_jar(archive: Path, zf: ZipReader, manifest: bytes) -> bool:
@@ -949,31 +944,42 @@ class ContainerExtractor:
         suffix = PurePosixPath(windows_name(name.replace("\\", "/").replace(RTLO, ""))).suffix.lower()
         return suffix in EXECUTABLE_EXTENSIONS and suffix not in _DISKS
 
-    def _jar_priority(self, jar: Any, entries: List[_Entry], res: ContainerResult) -> Set[str]:
-        """Preview one safe manifest only when the whole JAR will not fit.
-
-        The preview is for ordering only. Both members still have to pass
-        ordinary extraction, size, header and container-local matching checks.
-        """
-        for entry in entries:
-            if entry.name.upper() != _MANIFEST or entry.info.flag_bits & 1:
-                continue
-            limit = min(self._look_ahead(res), self.max_total_bytes - res.total_uncompressed)
-            count = min(entry.size, _MANIFEST_LIMIT + 1)
-            if not 0 < count <= limit or entry.info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
-                continue
-            res.unrolled += count
+    def _jar_start(self, jar: ZipReader, entries: List[_Entry], res: ContainerResult) -> _JarStart:
+        """Read the manifests of a JAR before its files are chosen: the class that Java starts must be
+        among them. Only a look ahead: the files still pass every check of an archive."""
+        manifests = tuple(entry for entry in entries if entry.name.rstrip("/").upper() == java_launch.MANIFEST
+                          and not entry.info.flag_bits & 1                  # Java opens neither of these
+                          and entry.info.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED))
+        classes: Set[str] = set()
+        elsewhere, unread, raw = False, "", b""
+        for n, entry in enumerate(manifests):
+            room = min(self._look_ahead(res), java_launch.MAIN_SECTION + 1)
+            if room <= 0:                                                   # that says nothing about this JAR
+                break
+            if n == java_launch.MANIFESTS or entry.size > self.max_total_bytes:
+                unread = "too many JAR manifests" if n == java_launch.MANIFESTS else "the JAR manifest is too large"
+                break
+            raw = b""
             try:
                 with jar.open(entry.info) as src:
-                    return {entry.name, _jar_main(src.read(count))}
+                    raw = src.read(room)
+                start = java_launch.started(raw)
+                classes |= start.classes
+                elsewhere = elsewhere or start.elsewhere
             except Exception:  # ZIP readers also raise implementation-specific format errors
-                return {entry.name}
-        return set()
+                unread = "could not read the JAR main section"
+            res.unrolled += len(raw)
+        if not classes:
+            return _JarStart(manifests, raw, unread)
+        found = tuple(entry for entry in entries if java_launch.class_path(entry.name) in classes)
+        elsewhere = elsewhere or any(entry.name.rstrip("/").upper() == java_launch.INDEX for entry in entries)
+        return _JarStart(manifests, raw, unread, frozenset(classes), found, elsewhere)
 
     def _fit(self, entries: List[_Entry], display: str, on_disk: int, res: ContainerResult,
-             jar: Any = None) -> List[_Entry]:
-        """What is unpacked within the limits: programs, scripts and archives first and, when the
-        bytes run out, small files before large ones. The rest is only checked by name."""
+             first: Collection[str] = ()) -> List[_Entry]:
+        """What is unpacked within the limits: programs, scripts and archives first, then the names
+        in `first` and, when the bytes run out, small files before large ones. The rest is only
+        checked by name."""
         room = self.max_members - len(res.members)
         left = self.max_total_bytes - res.total_uncompressed
         if not res.zip_bomb:
@@ -984,9 +990,8 @@ class ContainerExtractor:
             tight = sum(entry.size for entry in entries) > left
             if not tight and len(entries) <= room:
                 return entries
-            preferred = self._jar_priority(jar, entries, res) if jar is not None and room > 0 else set()
             chosen = _affordable(entries, sorted(range(len(entries)), key=lambda i: (
-                member_priority(entries[i].name), entries[i].name not in preferred,
+                member_priority(entries[i].name), entries[i].name not in first,
                 entries[i].size if tight else 0)), room, left)
             res.skipped_members += len(entries) - len(chosen)
         for i, entry in enumerate(entries):
@@ -995,9 +1000,9 @@ class ContainerExtractor:
         return [entry for i, entry in enumerate(entries) if i in chosen]
 
     def _chosen(self, entries: List[_Entry], display: str, on_disk: int,
-                res: ContainerResult, jar: Any = None) -> Iterator[Tuple[_Entry, ArchiveMember]]:
+                res: ContainerResult, first: Collection[str] = ()) -> Iterator[Tuple[_Entry, ArchiveMember]]:
         """The files to unpack, for every format: each with its line in the report."""
-        for entry in self._fit(self._safe(entries, display, res), display, on_disk, res, jar):
+        for entry in self._fit(self._safe(entries, display, res), display, on_disk, res, first):
             if res.zip_bomb:
                 return
             yield entry, self._new_member(entry, display, res)
@@ -1181,40 +1186,62 @@ class ContainerExtractor:
             res.hide(display, (i.filename for i in zf.infolist() if i.external_attr & _HIDDEN))
             entries = [_Entry(i.filename, i.file_size, i.compress_size, i) for i in zf.infolist() if not is_folder(i)]
             self._read_zip_links(zf, entries, archive)
-            jar = archive.suffix.lower() == ".jar"
-            classes: List[Tuple[str, ArchiveMember]] = []
-            paths: Dict[int, str] = {}
-            mains: Set[str] = set()
-            manifest = b""
-            for entry, member in self._chosen(entries, display, archive.stat().st_size, res, zf if jar else None):
+            is_jar = archive.suffix.lower() == ".jar"
+            jar = self._jar_start(zf, entries, res) if is_jar else _JarStart()
+            first = {entry.name for entry in (*jar.manifests, *jar.found)}
+            unpacked: Dict[_Entry, ArchiveMember] = {}
+            for entry, member in self._chosen(entries, display, archive.stat().st_size, res, first):
                 self._zip_member(zf, entry.info, member, archive, sandbox, depth, res)
-                if jar and member.extracted and member.path:
-                    if entry.name.upper() == _MANIFEST:
-                        try:
-                            with open(member.path, "rb") as src:
-                                manifest = src.read(_MANIFEST_LIMIT + 1)
-                                mains.add(_jar_main(manifest))
-                        except (OSError, ValueError):
-                            self._rest(display, "could not read the JAR main section", res)
-                    elif entry.name.endswith(".class"):
-                        classes.append((entry.name, member))
-                        paths[entry.info.header_offset] = member.path
-            for name, member in classes:
-                if name in mains and member.path and not member.executable:
-                    with open(member.path, "rb") as f:
-                        if f.read(4) == b"\xca\xfe\xba\xbe":
-                            member.executable = True
-                            res.executable_members.append(member.name)
-            if depth == 1 and jar and res.executable_members:
-                limited = bool(res.skipped_members or res.unreadable_members or res.zip_bomb or res.zip_slip)
-                review = java_analysis.read_archive(
-                    zf, mains, extracted=paths, limited=limited, blocked=res.zip_bomb or res.zip_slip,
-                    allowance=min(self.max_total_bytes - res.total_uncompressed, self._look_ahead(res)),
-                    ratio=self.max_ratio)
-                res.unrolled += int(review["additional_bytes"])
-                res.java = review
-                if res.java["simple"]:
-                    res.java["simple"] = _plain_jar(archive, zf, manifest)
+                if member.extracted:
+                    unpacked[entry] = member
+            unknown = self._mark_start(jar, bool(zf.more or zf.cut), unpacked, display, res)
+            if depth == 1 and is_jar and res.executable_members:
+                self._read_classes(jar, unknown, zf, archive, unpacked, res)
+
+    def _mark_start(self, jar: _JarStart, cut: bool, unpacked: Dict[_Entry, ArchiveMember], display: str,
+                    res: ContainerResult) -> str:
+        """The class that Java starts is a program. If it cannot be read, or lies in another file, the
+        manifest that names it stands for it. Returns why it is not known."""
+        if jar.unread:
+            self._rest(display, jar.unread, res)
+        unknown = "manifest" if jar.unread else ""
+        for entry in jar.found:
+            member, head = unpacked.get(entry), b""
+            if member and member.path:
+                with open(member.path, "rb") as f:
+                    head = f.read(4)
+            if member and head == b"\xca\xfe\xba\xbe":
+                if not member.executable:
+                    member.executable = True
+                    res.executable_members.append(member.name)
+            elif not member or member.damaged:           # a whole file that is no class cannot be started
+                unknown = unknown or "class"
+        if (jar.elsewhere or cut) and jar.classes - {java_launch.class_path(entry.name) for entry in jar.found}:
+            unknown = unknown or "elsewhere"
+        if unknown:
+            member = unpacked.get(jar.manifests[0])
+            if not member or not member.executable:
+                res.executable_members.append(f"{display}!/{visible_name(jar.manifests[0].name)}")
+            if member:
+                member.executable = True
+        return unknown
+
+    def _read_classes(self, jar: _JarStart, unknown: str, zf: ZipReader, archive: Path,
+                      unpacked: Dict[_Entry, ArchiveMember], res: ContainerResult) -> None:
+        """What the code of a JAR can do, for the explanation of its points."""
+        paths = {entry.info.header_offset: member.path for entry, member in unpacked.items() if member.path}
+        review = java_analysis.read_archive(
+            zf, jar.classes, extracted=paths,
+            limited=bool(res.skipped_members or res.unreadable_members or res.zip_bomb or res.zip_slip),
+            blocked=res.zip_bomb or res.zip_slip,
+            allowance=min(self.max_total_bytes - res.total_uncompressed, self._look_ahead(res)),
+            ratio=self.max_ratio)
+        res.unrolled += int(review["additional_bytes"])
+        # Classes that were not unpacked can still have been read.
+        review["start_unknown"] = "" if unknown == "class" and review["class_complete"] else unknown
+        if review["simple"]:
+            review["simple"] = _plain_jar(archive, zf, jar.raw)
+        res.java = review
 
     def _read_zip_links(self, zf: Any, entries: List[_Entry], archive: Path) -> None:
         """Where the links of a ZIP point is their content."""

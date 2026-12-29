@@ -960,6 +960,7 @@ hybrid-ransomware-detector/
 │   ├── prompt_guard.py          # hidden content + prompt-injection detection
 │   ├── relationship_scanner.py  # remote template / Follina / UNC / RTF links
 │   ├── java_analysis.py         # budgeted archive class pass, independent of general member selection
+│   ├── java_launch.py           # which class Java starts when a JAR is opened, by its manifest
 │   ├── java_limits.py           # per-package work, time and memory accounting
 │   ├── java_graph.py            # conservative JVM entry paths, virtual dispatch, lambdas and threads
 │   ├── java_blocks.py           # bounded control-flow joins and exception boundaries

@@ -304,8 +304,9 @@ def packaged(res: ContainerResult, path: Path) -> List[str]:
     found = []
     for shown, level, name in programs:
         place, (base, ending) = (level, _top(name)), _split(name)
-        # An executable .class has a matching Java launch declaration or native magic.
-        if archives[level].locked or ending == ".class" or ending in _ODD or occurrences[_plain_path(shown)] != 1:
+        # A .class counts because Java starts it when the JAR is opened, a manifest because it hides which one.
+        if (archives[level].locked or ending in (".class", ".mf") or ending in _ODD
+                or occurrences[_plain_path(shown)] != 1):
             continue
         if ending == ".com" and _LETTERS.sub("", base[:-4]) not in around.get(place, _Files()).programs:
             continue                                         # WinSCP.com beside WinSCP.exe is its console

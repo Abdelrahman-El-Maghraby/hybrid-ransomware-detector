@@ -839,7 +839,7 @@ class ZipReader:
 def part_name(info: Any) -> str:
     """How the name of a part is compared. Office knows no difference between A and a, and what other
     spellings it accepts is not known."""
-    return posixpath.normpath(info.filename.replace("\\", "/").lower()).lstrip("/")
+    return posixpath.normpath(str(info.filename).replace("\\", "/").lower()).lstrip("/")
 
 
 def is_folder(info: Any) -> bool:

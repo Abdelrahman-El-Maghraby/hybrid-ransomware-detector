@@ -11,10 +11,13 @@ import stat
 import time
 import zipfile
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Mapping, Optional, Set
+from typing import AbstractSet, Any, Callable, Dict, Mapping, Optional, Set
+
+from engine.zip_reader import is_folder
 
 from . import java_class
 from .java_graph import CallGraph, label
+from .java_launch import class_path
 from .java_limits import Budget, Stopped
 from .java_limits import Limits as Limits
 from .java_values import Program
@@ -83,15 +86,7 @@ def _read(zf: Any, item: Any, path: Optional[str], result: _Coverage, budget: Bu
     return data
 
 
-def _identity(path: str, declared: str) -> bool:
-    if path.startswith("META-INF/versions/"):
-        version, slash, path = path.removeprefix("META-INF/versions/").partition("/")
-        if not slash or not version.isdecimal():
-            return False
-    return path == declared + ".class"
-
-
-def read_archive(zf: Any, launchers: Set[str], *, extracted: Optional[Mapping[int, str]] = None,
+def read_archive(zf: Any, launchers: AbstractSet[str], *, extracted: Optional[Mapping[int, str]] = None,
                  limited: bool = False, blocked: bool = False, allowance: Optional[int] = None,
                  ratio: float = 100.0, limits: Optional[Limits] = None,
                  clock: Callable[[], float] = time.monotonic) -> Dict[str, Any]:
@@ -116,17 +111,19 @@ def read_archive(zf: Any, launchers: Set[str], *, extracted: Optional[Mapping[in
         records = []
         for item in items:
             budget.check()
-            if item.filename.lower().endswith(".class"):
+            if is_folder(item):
+                continue
+            name = item.filename.rstrip("/")         # Java finds "a/B.class/" as a/B.class
+            if name.lower().endswith(".class"):
                 budget.keep(24)
-                records.append(item)
-            elif not item.is_dir():
-                values.resource(item.filename)
+                records.append((name, item))
+            else:
+                values.resource(name)
         result.total = len(records)
-        for i, item in enumerate(records):
-            current = item.filename
+        for i, (name, item) in enumerate(records):
+            current = name
             if i >= limits.classes:
                 raise Stopped("class count limit")
-            name = current
             if len(name) > 1024:
                 raise Stopped("class name limit")
             budget.keep(512 + 12 * len(name))
@@ -140,7 +137,7 @@ def read_archive(zf: Any, launchers: Set[str], *, extracted: Optional[Mapping[in
                 details = java_class.ClassCode(reserve=budget.temporary)
                 info = java_class.inspect_class(data, check=budget.check, details=details)
                 del data
-                if not _identity(name, info.name):
+                if class_path(name) != info.name + ".class":
                     result.damaged("class name mismatch", name)
                     continue
                 graph.add(info, details)
@@ -156,7 +153,7 @@ def read_archive(zf: Any, launchers: Set[str], *, extracted: Optional[Mapping[in
             result.checked += 1
             result.references.update(info.references)
             result.calls.update(info.calls)
-            result.simple = info.passive and name == info.name + ".class" and launchers == {name}
+            result.simple = info.passive and item.filename == info.name + ".class" and launchers == {name}
         current = ""
         budget.check()
         class_complete = not result.stop and result.checked == result.total
@@ -176,7 +173,8 @@ def read_archive(zf: Any, launchers: Set[str], *, extracted: Optional[Mapping[in
         result.stop = "memory limit"
     if current:
         result.failed_class = label(current.removesuffix(".class"))
-    launcher = min((path for path in launchers if path), default="")
+    # Of several names the one that is in the file, as far as it was read.
+    launcher = min((path for path in launchers if path), key=lambda p: (p.casefold() not in result.names, p), default="")
     return {**result.report(limited), **graph_report, "main_class": label(launcher.removesuffix(".class")),
             "class_complete": class_complete,
             "graph_complete": graph_complete, "values_complete": values_complete}
