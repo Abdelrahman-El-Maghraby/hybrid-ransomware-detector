@@ -176,7 +176,8 @@ of the [verification matrix](VERIFICATION_MATRIX.md).
   and signals with kernel generation checks, including new sessions. CR-78
   retries a refused token after exec within the same lifetime. CR-85
   preserves the first identity between polls and rejects a zero version.
-  A new helper that reuses an observed number is skipped. Unobserved
+  CR-121 tracks a new helper of the same worker that reuses an observed
+  number. Unobserved
   detached/reparented descendants, discovery overflow, unsupported APIs and
   teardown races remain limits. A bounded probe on 2026-11-17 confirmed the
   first: a helper whose parent exits before the first discovery pass survives. Linux session escapes and Windows need platform
@@ -372,3 +373,5 @@ files). Runs, tables and limits: [verification matrix](VERIFICATION_MATRIX.md), 
 | CR-84 | wrong behaviour (RV-S6, S-03) | a shortened registry hid decoys, conflicting records could remove files, and stale checks repeated alerts | recover known records, require agreement for removal, check observer liveness and serialize verification on `fix/runtime-safety` |
 | CR-85 | wrong behaviour (L-E5, CR-80) | a reused helper number could reappear after polling and the writer check could switch files | retain each lifetime, require a nonzero version and recheck the same changed file on `fix/runtime-safety` |
 | CR-86 | wrong behaviour (CR-21, CR-82) | closing the service could leave an unready spare waiting and log an obsolete retry | cancel readiness waits and bound the time spent waiting for pending refills on `fix/runtime-safety` |
+| CR-120 | missed containment (CR-80) | a writer of a decoy that forked, or opened it twice, was reported and left running | check and stop every process that holds the changed decoy for writing on `fix/runtime-safety` |
+| CR-121 | wrong behaviour (CR-85) | in a long scan a later helper with a used process number was neither counted nor stopped | accept it when the kernel names a tracked parent at its start on `fix/runtime-safety` |

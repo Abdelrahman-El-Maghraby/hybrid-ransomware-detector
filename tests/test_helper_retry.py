@@ -101,8 +101,9 @@ def test_group_does_not_reintroduce_a_reused_helper_number():
     lib = FakeLibproc(_tree())
     tracker = Descendants(10, MacProcesses(lib))
     tracker.collect(force=True)
-    # The group and apparent parent remain, but the original process is gone.
-    lib.procs[30] = (999, 200, 20, 10, 8, 10)
+    # The group and apparent parent remain, but the original process is gone, and the
+    # kernel names another parent at the start of the new one.
+    lib.procs[30] = (999, 900, 20, 10, 8, 10)
     tracker.stop(9)
     assert lib.sent == [(20, 8, 9)]
 
@@ -158,11 +159,26 @@ def test_reuse_before_teardown_cannot_be_rediscovered_on_a_later_poll(gone_betwe
     if gone_between:
         del lib.procs[30]
         tracker.collect(force=True)
-    lib.procs[30] = (999, 200, 20, 10, 8, 10)
+    lib.procs[30] = (999, 900, 20, 10, 8, 10)
     tracker.collect(force=True)
     tracker.collect(force=True)
     tracker.stop(9)
     assert lib.sent == [(20, 8, 9)]
+
+
+def test_a_later_helper_of_the_worker_with_a_used_number_is_tracked():
+    """Numbers come round in a long scan. The kernel's record of the parent at the start of a
+    process proves the second helper as well as the first; it was left running. (CR-121)"""
+    lib = FakeLibproc({10: (100, 1, 1, 7, 0, 10)})
+    tracker = Descendants(10, MacProcesses(lib))
+    for unique in range(200, 260):
+        lib.procs[20] = (unique, 100, 10, unique, 7, 10)
+        tracker.collect(force=True)
+        assert tracker.known == {20: unique} and tracker.live_pids() == [20]
+        del lib.procs[20]
+    lib.procs[20] = (300, 100, 10, 41, 7, 10)
+    tracker.stop(9)
+    assert lib.sent == [(20, 41, 9)]
 
 
 def test_a_temporary_read_error_before_stop_does_not_hide_the_original_helper():

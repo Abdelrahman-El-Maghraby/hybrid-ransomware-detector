@@ -4645,7 +4645,8 @@ helpers remain eligible after transient read errors. The focused
 helper and worker tests passed 72, skipped three and deselected the
 runaway allocation test. The new checks use simulated tables only.
 This retains the three-attempt limit and the discovery limitations
-of CR-78. A genuinely new helper reusing a tracked number is skipped.
+of CR-78. A genuinely new helper reusing a tracked number was skipped
+until CR-121.
 
 The CR-80 second lookup also accepted a writer that had moved to a
 different changed decoy. Two new simulated checks failed on Linux
@@ -4741,3 +4742,51 @@ expected native directory key and also checks that registration is
 nonrecursive. The simulation and 61 focused checks passed locally.
 This is a test-only correction. The scanner is unchanged since
 `f729adc`. Final hosted results are attached to the PR revision.
+
+### CR-120. Stop every verified writer of a changed decoy (CR-80 follow-up)
+
+Found while reviewing CR-80. The decoy response stopped a process only
+when it was the single holder of the changed file. A program that forked,
+or opened the decoy from two processes, was reported and left running.
+On Linux and macOS the lookup counts only handles that are open for
+writing, and no ordinary program writes a decoy, so two holders are two
+suspects. Every such process is now checked by itself: the same file
+identity twice, a process handle or audit token, owner, protected list.
+
+| Case | Before | Now |
+|---|---|---|
+| Two processes hold the changed decoy for writing | neither stopped | both stopped |
+| One of the two is on the exclusion list | neither stopped | the other one stopped |
+| A real writer that forked (two test children on this Mac) | alert only | both suspended |
+
+The case `mixed` of `test_ambiguous_evidence_authorizes_nothing` asked for
+the former behaviour and was replaced by the first two rows. All other
+cases of that test are unchanged: no start time, a changed identity, a
+missing process table, a missing or linked decoy, an unknown owner.
+Known limit, as before: a program that keeps a decoy open for writing can
+be blamed for the change of another one. Linux was only simulated here.
+
+### CR-121. Track a later helper with a used number (CR-85 follow-up)
+
+CR-85 skipped a new helper whose process number had been seen before.
+Numbers come round in a long folder scan, and one worker serves the whole
+scan, so later helpers were neither counted against the memory limit nor
+stopped with the worker. The kernel records the parent at the start of a
+process. That record already proves the first helper of a number, and it
+proves the next one in the same way. Ended helpers are now removed before
+the search, so that they do not hide a new one for one more round.
+
+Two simulated tests of CR-85 gave the replacement the worker's own helper
+as parent, which describes a helper of this worker. They now use another
+parent, as a foreign program has, and it is still refused. The new test
+runs 60 helpers with one number: before, the second was not tracked; now
+each is tracked and the last one is stopped. The process tables of these
+tests are simulated.
+
+### Review of the remaining changes (CR-78 to CR-86)
+
+The whole difference outside tests was read. No other defect was found.
+The single failure of `test_no_false_positives_on_ordinary_processes` on
+Windows (Python 3.12, `04b2b39`) fits the cause that this branch already
+corrects in `tools/fileless_fp_check.py`: all test programs started at
+once, and a slow memory read of one let the next end before its turn.

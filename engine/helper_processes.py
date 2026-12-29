@@ -99,16 +99,21 @@ class Descendants:
         self.last = 0.0
         # Remember the first proven lifetime even after a poll prunes a
         # disappeared helper. Neither later discovery nor group cleanup may
-        # reinstate a replacement. At most one entry per PID for this worker.
+        # reinstate a replacement, unless the kernel names a tracked parent at
+        # its start: that is a later helper of this worker, whose number came
+        # round in a long scan (CR-121). At most one entry per PID.
         self._identities: Dict[int, int] = {}
 
-    def _read(self, pid: int) -> Optional[_Process]:
+    def _read(self, pid: int, parent: Optional[int] = None) -> Optional[_Process]:
+        """The process behind a number. A number used before counts only for the same
+        process, or for one that started as a child of the tracked `parent`."""
         try:
             info: Optional[_Process] = self.backend.read(pid)
         except Exception:  # isolate a failed native request from other helpers
             logger.warning("Could not read a helper identity")
             return None
-        if info is not None and self._identities.get(pid, info[0]) != info[0]:
+        if (info is not None and info[1] != parent
+                and self._identities.get(pid, info[0]) != info[0]):
             return None
         return info
 
@@ -125,6 +130,8 @@ class Descendants:
         if self.root is None or (not force and now - self.last < 0.25):
             return
         self.last = now
+        live = set(self.live_pids())        # an ended helper hides no new one behind its number
+        self.known = {pid: unique for pid, unique in self.known.items() if pid in live}
         pending = [(self.pid, self.root), *list(self.known.items())]
         visited: Set[int] = set()
         while pending and len(visited) < MAX_HELPERS + 1:
@@ -139,7 +146,7 @@ class Descendants:
             for child in self._pids(self.backend.children, pid):
                 if child == self.pid or child in self.known or len(self.known) >= MAX_HELPERS:
                     continue
-                info = self._read(child)
+                info = self._read(child, unique)
                 if info is not None and info[1] == unique and info[2] == pid:
                     self._identities[child] = info[0]
                     self.known[child] = info[0]
