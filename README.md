@@ -955,6 +955,7 @@ hybrid-ransomware-detector/
 │   ├── partial_encryption.py    # intermittent encryption that keeps the file's header
 │   ├── macro_analysis.py        # olevba VBA/XLM triage + VBA stomping
 │   ├── macro_code.py            # what the source of a macro does: remarks and everyday objects left out
+│   ├── macro_modules.py         # source and compiled part of macros, read within limits; what was not read
 │   ├── single_file.py           # Office documents that are one text: MHTML, Word 2003 XML, flat Office XML
 │   ├── macro_deeds.py           # what a macro does to the user's files without asking
 │   ├── yara_engine.py, fuzzy_hash.py, tlsh_py.py (TLSH port for Windows), entropy.py
@@ -1005,7 +1006,7 @@ hybrid-ransomware-detector/
 │   ├── office_commands.py, launch_targets.py  # DDE fields and links, ribbons, slides that start a command
 │   ├── elf_analysis.py, qr_scanner.py, macos_packages.py
 │   ├── emulation.py             # optional box-js JavaScript emulation
-│   ├── ole_limits.py            # never reads an OLE stream past the size of its file
+│   ├── ole_limits.py            # OLE files: streams end with the file, long chains of entries
 │   ├── ml_classifier.py, llm_backends.py, cfb_writer.py
 ├── core/                        # host-side services
 │   ├── quarantine.py            # AES-256-GCM vault, verify-before-delete

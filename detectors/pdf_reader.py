@@ -42,7 +42,7 @@ _COMPRESSED = re.compile(name_pattern("ObjStm"))
 _TABLE = re.compile(name_pattern("XRef"))
 _OLDER_TABLE = re.compile(name_pattern("Prev"))
 _TRAILER_WORD = re.compile(rb"trailer(?![^\0\t\n\f\r <%])")
-_BODY = re.compile(rb"(?:trailer|\d+" + _SPACE + rb"+\d+" + _SPACE + rb"+obj)(?:" + _SPACE + rb"|%[^\r\n]*)*")
+_BODY = re.compile(rb"(?:trailer|\d{1,20}" + _SPACE + rb"+\d{1,20}" + _SPACE + rb"+obj)(?:" + _SPACE + rb"|%[^\r\n]*)*")
 _TRAILER = {key: re.compile(name_pattern(key[1:]) + _SPACE + rb"*(\d{0,10})") for key in ("/Root", "/Encrypt")}
 
 

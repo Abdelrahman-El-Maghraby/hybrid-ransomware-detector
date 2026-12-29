@@ -14,6 +14,8 @@ from engine.external import ExternalLookupsMixin
 
 # ------------------------------------------------------------------ macro triage
 class FakeParser:
+    ole_file, ole_subfiles, type = None, (), None
+
     def __init__(self, path, vba=True, xlm=False, findings=(), stomping=False, fail=None):
         self.path, self.vba, self.xlm, self.findings = path, vba, xlm, list(findings)
         self.stomping, self.fail, self.closed = stomping, fail, False
@@ -28,10 +30,10 @@ class FakeParser:
             raise RuntimeError("biff plugin error")
         return self.xlm
 
-    def extract_all_macros(self):
+    def extract_macros(self):                                    # extract_all_macros() has no limit (CR-115)
         if self.fail == "extract":
             raise RuntimeError("damaged stream")
-        return [("f", "s", "Module1", "Sub X()\nEnd Sub")]
+        yield "f", "s", "Module1", "Sub X()\nEnd Sub"
 
     def extract_form_strings(self):
         return []
@@ -39,9 +41,7 @@ class FakeParser:
     def analyze_macros(self):
         return self.findings
 
-    def extract_pcode(self):
-        if self.fail == "stomp":
-            raise RuntimeError("pcodedmp error")
+    def compiled(self):
         return "\tArgsCall Shell 0x0001\n" if self.stomping else "\tFuncDefn (Sub X())\n"
 
     def close(self):
@@ -58,13 +58,14 @@ def fake_parser(monkeypatch):
             return holder["p"]
         monkeypatch.setattr(ma, "VBA_Parser", factory)
         monkeypatch.setattr(ma, "OLEVBA_AVAILABLE", True)
+        monkeypatch.setattr(ma.macro_modules, "_compiled", lambda modules: (holder["p"].compiled(), []))
         return holder
     return install
 
 
 def _doc(tmp_path, name="a.docm"):
     p = tmp_path / name
-    p.write_bytes(b"\xd0\xcf\x11\xe0" + b"\0" * 100)
+    p.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 100)        # a text is not given to olevba (CR-113)
     return str(p)
 
 
@@ -106,7 +107,7 @@ def test_xlm_only_from_an_ooxml_macrosheet(tmp_path, fake_parser):
     assert r.has_macros and r.xlm_macros and r.xlm_evidence == ["xl/macrosheets/sheet1.xml"]
 
 
-@pytest.mark.parametrize("fail", ["extract", "stomp", "xlm"])
+@pytest.mark.parametrize("fail", ["extract", "xlm"])
 def test_partial_failures_still_produce_a_result(tmp_path, fake_parser, fail):
     fake_parser(fail=fail, findings=[("AutoExec", "AutoOpen", "")])
     r = ma.MacroAnalyzer().analyze_file(_doc(tmp_path))

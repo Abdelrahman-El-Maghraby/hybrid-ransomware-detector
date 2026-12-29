@@ -481,10 +481,25 @@ def test_ordinary_sheets_start_nothing(signs, text, ending):
     assert not signs(text.encode(), ending)
 
 
-def test_decoys_in_front_of_a_formula_make_the_scan_partial(tmp_path):
+def test_a_long_list_with_other_separators_has_no_formula(tmp_path):
+    path = tmp_path / "list.csv"
+    path.write_text("1|'a'|'b'\n" * 6000 + "x|'a'!b\n" * 50_001)          # more links than are checked
+    result = RS.RansomwareScanner(_config(tmp_path)).scan_file(str(path))
+    assert result["risk_score"] == 0, result["score_breakdown"]
+
+
+def test_decoys_in_front_of_a_formula_do_not_hide_it(tmp_path):
     path = tmp_path / "a.xls"
-    path.write_text("x|'" * 10_001 + f"\r\n={_CALC}")
-    assert RS.RansomwareScanner(_config(tmp_path)).scan_file(str(path))["scan_status"] == "partial"
+    path.write_text("x|'" * 60_000 + f"\r\n={_CALC}")
+    result = RS.RansomwareScanner(_config(tmp_path)).scan_file(str(path))
+    assert result["risk_score"] >= 50 and result["scan_status"] == "complete"
+
+
+def test_more_links_than_are_read_make_the_scan_partial(tmp_path):
+    path = tmp_path / "a.xls"
+    path.write_text("=Excel|'Book1'!A1\r\n" * 50_001 + f"={_CALC}")
+    result = RS.RansomwareScanner(_config(tmp_path)).scan_file(str(path))
+    assert result["scan_status"] == "partial" and "links after the first 50,000 not checked" in str(result["incomplete_reasons"])
 
 
 @pytest.mark.parametrize("text", ["|'" * 5_000_000, "|''" * 3_000_000, "|'x''" * 2_000_000, "<a>" * 3_000_000, "<a" * 3_000_000,

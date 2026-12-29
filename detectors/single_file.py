@@ -40,7 +40,7 @@ _WORD = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _RELATIONS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 MAX_XML = 20 * 1024 * 1024
 _ROOT = re.compile(rb"<(?:[\w.\-]+:)?(?:wordDocument|package)[\s>/]")
-_NAMED = re.compile(rb"\s*<\?xml[^>]{0,200}?\bencoding\s*=\s*[\"']([\w\-]{1,40})[^>]{0,200}>")
+_NAMED = re.compile(rb"<\?xml[^>]{0,200}?\bencoding\s*=\s*[\"']([\w\-]{1,40})[^>]{0,200}>")
 # Encodings that Windows reads and the XML reader of Python does not.
 _FAR_EAST = frozenset("shift_jis gb2312 gbk gb18030 big5 euc-jp euc-kr ks_c_5601-1987 iso-2022-jp iso-2022-kr utf-7".split())
 
@@ -121,7 +121,7 @@ def is_xml(path: Path) -> bool:
 
 def package(data: bytes) -> Tuple[str, bytes]:
     """(name, content) of the ZIP document that such a text stands for: every check can read that one."""
-    named = _NAMED.match(data)
+    named = _NAMED.match(data, len(data) - len(data.lstrip()))
     if named and named[1].decode().lower() in _FAR_EAST:
         data = data[named.end():].decode(named[1].decode(), "replace").encode()
     root = _DET.fromstring(data)

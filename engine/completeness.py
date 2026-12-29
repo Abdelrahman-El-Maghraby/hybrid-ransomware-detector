@@ -34,8 +34,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
-from detectors.pdf_reader import begins_later, needs_password, pdf_documents
-
 from .capabilities import DOWN, layer_states
 from .document_type import document_ending
 from .office_types import COMPOUND, ZIPPED
@@ -280,6 +278,9 @@ def pdf_locked(path: str, data: Optional[bytes]) -> bool:
     head = data if data is not None else _head(path)
     if b"/Encrypt" not in head:
         return False
+    # Not at the top: workers.py reads this module, and a worker starts without the detectors.
+    from detectors.pdf_reader import needs_password, pdf_documents
+
     opened = False
     try:
         with open(path, "rb") as fh:
@@ -303,6 +304,7 @@ def _head(path: str, limit: int = 64 * 1024 * 1024) -> bytes:
 def _format_gaps(ctx: ScanContext, out: List[Reason]) -> None:
     sr = ctx.scan_results
     fmt = str((sr.get("file_integrity") or {}).get("detected_format") or "")
+    from detectors.pdf_reader import begins_later
     if (fmt == "pdf" or begins_later(Path(ctx.path))) and pdf_locked(ctx.path, ctx.data()):
         out.append(reason(LOCKED, ctx.display, "prompt-guard",
                           "password-protected PDF: its text was not read"))

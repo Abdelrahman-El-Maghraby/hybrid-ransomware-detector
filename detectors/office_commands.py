@@ -25,7 +25,7 @@ from .rtf_objects import TOKEN
 MAX_FIELD = 8192              # characters of one field
 MAX_DEPTH = 64                # Word itself stops at 20 fields inside each other
 MAX_NAMES = 2000              # bookmarks that are remembered
-MAX_LINKS = 10_000            # formulas of a text that look like a link
+MAX_LINKS = 50_000            # links that one text holds
 
 BEGIN, RESULT, END = "\x13", "\x14", "\x15"         # as the binary Word format marks them
 HIDDEN = "\x1a"               # what a field inside another one gives, when that is not known
@@ -172,8 +172,8 @@ def in_workbook_stream(data: bytes) -> Iterator[Event]:
 
 
 # ----------------------------------------------------------------------- a sheet that is one text
-_LINK = re.compile(r"\|\s{0,8}'")
-_TOLD = re.compile(rf"((?:[^'\r\n]|''){{0,{MAX_FIELD}}})'\s{{0,8}}!")
+# From one |' the search goes on to the next odd quote, so it reads a text once, however many there are.
+_LINK = re.compile(rf"\|\s{{0,8}}'((?:[^'\r\n]|''){{0,{MAX_FIELD}}})'\s{{0,8}}!")
 _BEFORE_A_NAME = re.compile(r"[\s'\"=+\-*/^(,;&<>|@]")
 _TAG = re.compile(r"<[^<>]*>")
 
@@ -188,11 +188,9 @@ def in_sheet(text: str) -> Iterator[Event]:
             if number == MAX_LINKS:
                 yield "unread", f"links after the first {MAX_LINKS:,} not checked"
                 break
-            told = _TOLD.match(version, link.end())
-            if told:
-                before = version[max(0, link.start() - 260):link.start()].rstrip()
-                quoted = before[-1:] == "'"
-                yield from _dde(before[:-1].rpartition("'")[2] if quoted else _BEFORE_A_NAME.split(before)[-1], told[1])
+            before = version[max(0, link.start() - 260):link.start()].rstrip()
+            quoted = before[-1:] == "'"
+            yield from _dde(before[:-1].rpartition("'")[2] if quoted else _BEFORE_A_NAME.split(before)[-1], link[1])
 
 
 # ----------------------------------------------------------------------- RTF

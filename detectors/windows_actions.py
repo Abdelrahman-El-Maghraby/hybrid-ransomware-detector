@@ -160,7 +160,8 @@ def _lines(text: str) -> Iterator[str]:
 def _formula(text: str) -> bool:
     if "|" not in text:
         return False
-    if next(in_sheet(text), None):         # whatever separates the cells: that is a setting of Windows, or `sep=#`
+    # Whatever separates the cells: that is a setting of Windows, or `sep=#`.
+    if any(kind != "unread" for kind, _ in in_sheet(text)):
         return True
     header = text[:2048].partition("\n")[0]
     separator = max((",", ";", "\t"), key=header.count)

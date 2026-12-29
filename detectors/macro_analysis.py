@@ -55,7 +55,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple
 
-from detectors import macro_code, single_file
+from detectors import macro_code, macro_modules, single_file
 from engine import own_temp
 from engine.document_type import document_ending
 from engine.office_types import ADD_INS, ANY_KIND, OFFICE
@@ -79,8 +79,7 @@ def _import_vba_parser():
             sink = open(os.devnull, "w", encoding="utf-8")
             sinks.append(sink)
             setattr(sys, name, sink)
-        from oletools.olevba import VBA_Parser as parser
-        return parser
+        return macro_modules.connect()
     except Exception:  # absence is a valid runtime state
         return None
     finally:
@@ -181,7 +180,7 @@ class MacroAnalyzer:
         try:
             with _readable(file_path) as (path, left_out):
                 result = self._analyze(path, file_path)
-            result.error = result.error or left_out
+            result.error = "; ".join(filter(None, (result.error, left_out)))
             return result
         except Exception as e:
             logger.warning("Macro analysis failed for %s: %s", file_path, e)
@@ -200,17 +199,17 @@ class MacroAnalyzer:
                 # olevba takes every text for the source of a macro; Office only shows it.
                 return MacroResult(available=True, has_macros=False,
                                    detail="A plain text file; Office runs nothing in it.")
-            has_vba = bool(parser.detect_vba_macros())
+            has_vba, unsure = macro_modules.present(parser)
             xlm_evidence = self._detect_xlm(parser, file_path)
             if not has_vba and not xlm_evidence:
                 return MacroResult(available=True, has_macros=False,
-                                   detail="No VBA/XLM macros found.")
+                                   detail="No VBA/XLM macros found.", error=unsure)
             if not has_vba:
                 return MacroResult(
                     available=True, has_macros=True, xlm_macros=True,
                     xlm_evidence=xlm_evidence,
                     detail="Excel 4.0 (XLM) macro sheet(s) present: "
-                           + ", ".join(xlm_evidence[:4]) + ".")
+                           + ", ".join(xlm_evidence[:4]) + ".", error=unsure)
 
             return self._vba_result(parser, file_path, xlm_evidence)
         finally:
@@ -219,17 +218,15 @@ class MacroAnalyzer:
 
     def _vba_result(self, parser, file_path: str, xlm_evidence: List[str]) -> MacroResult:
         """Classify the VBA keywords olevba reports and check for VBA stomping."""
-        source, excel4, forms = self._extract(parser, file_path)
-        code = macro_code.read(source, forms)
+        macros = macro_modules.read(parser)
+        source = "\n".join(code for stream, code in macros.sources if stream != "xlm_macro")
+        excel4 = "\n".join(code for stream, code in macros.sources if stream == "xlm_macro")
+        code = macro_code.read(source, macros.forms)
         # This is what analyze_macros() searches. The lines of Excel 4 macros all look like
         # remarks (olevba writes them so) and are left as they are.
         parser.vba_code_all_modules = f"{code.text}\n{excel4}"
         autoexec, suspicious, critical, iocs = self._classify(parser, code)
-        stomping = False
-        try:
-            stomping = macro_code.stomped(parser.extract_pcode(), source)
-        except Exception as e:  # pcodedmp can choke on damaged projects
-            logger.debug("VBA stomping check failed for %s: %s", file_path, e)
+        stomping = macro_code.stomped(macros.compiled, source)
         if not (suspicious or critical or stomping or xlm_evidence) \
                 and Path(file_path).suffix.lower() in ADD_INS:
             autoexec = []        # an add-in is there to start by itself: no finding (CR-60)
@@ -243,23 +240,8 @@ class MacroAnalyzer:
             autoexec=autoexec, suspicious=suspicious, critical=critical,
             iocs=iocs, vba_code_size=len(source) + len(excel4), vba_stomping=stomping,
             xlm_macros=bool(xlm_evidence), xlm_evidence=xlm_evidence,
-            detail=detail,
+            detail=detail, error=macros.problem,
         )
-
-    @staticmethod
-    def _extract(parser, file_path: str) -> Tuple[str, str, List[str]]:
-        """(source of the VBA modules, lines of the Excel 4 macros, texts of the forms)."""
-        source: List[str] = []
-        excel4: List[str] = []
-        forms: List[str] = []
-        try:
-            for (_fname, stream, _vba_name, vba_code) in parser.extract_all_macros():
-                if vba_code:
-                    (excel4 if stream == "xlm_macro" else source).append(vba_code)
-            forms.extend(text for (_fname, _stream, text) in parser.extract_form_strings())
-        except Exception as e:  # extraction can fail on damaged streams
-            logger.debug("Macro extraction issue for %s: %s", file_path, e)
-        return "\n".join(source), "\n".join(excel4), forms
 
     @staticmethod
     def _classify(parser, code: macro_code.MacroCode
