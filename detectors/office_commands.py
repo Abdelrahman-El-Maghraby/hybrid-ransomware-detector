@@ -3,6 +3,7 @@ r"""Commands that an Office document starts without a macro (CR-46).
 * A DDE field (Word, RTF) or link (Excel) names a program that Office starts to "talk" to:
   `DDEAUTO c:\\windows\\system32\\cmd.exe "/k ..."`. The field may be cut into many runs, or
   built by the fields inside it: character codes (QUOTE 99 109 100), bookmarks (SET, REF).
+  In a sheet that is one text it is a formula: `=cmd|'/c ...'!A1`.
 * A ribbon (customUI) whose macro is an address: Office loads a document from there.
 * A slide whose link or picture runs a command when it is clicked or touched.
 * A picture or a text included from a bare address: Windows sends a password hash there.
@@ -24,11 +25,12 @@ from .rtf_objects import TOKEN
 MAX_FIELD = 8192              # characters of one field
 MAX_DEPTH = 64                # Word itself stops at 20 fields inside each other
 MAX_NAMES = 2000              # bookmarks that are remembered
+MAX_LINKS = 10_000            # formulas of a text that look like a link
 
 BEGIN, RESULT, END = "\x13", "\x14", "\x15"         # as the binary Word format marks them
 HIDDEN = "\x1a"               # what a field inside another one gives, when that is not known
 
-Event = Tuple[str, str]       # command, server or download-link and its evidence
+Event = Tuple[str, str]       # command, server or download-link and its evidence; unread and what
 
 # ----------------------------------------------------------------------- XML parts
 # One way to read each byte: a `<?...?>` ends at its first "?>" (a lazy `.*?` tried every later
@@ -167,6 +169,30 @@ def in_workbook_stream(data: bytes) -> Iterator[Event]:
         service, found, topic = raw.decode("utf-16-le" if wide else "latin-1", "replace").partition("\x03")
         if found:
             yield from _dde(service, topic)
+
+
+# ----------------------------------------------------------------------- a sheet that is one text
+_LINK = re.compile(r"\|\s{0,8}'")
+_TOLD = re.compile(rf"((?:[^'\r\n]|''){{0,{MAX_FIELD}}})'\s{{0,8}}!")
+_BEFORE_A_NAME = re.compile(r"[\s'\"=+\-*/^(,;&<>|@]")
+_TAG = re.compile(r"<[^<>]*>")
+
+
+def in_sheet(text: str) -> Iterator[Event]:
+    """The DDE formulas of a list, a SYLK file, an XML or HTML table: program|'what it is told'!cell."""
+    text = html.unescape(text)
+    if text.startswith("ID;"):                # SYLK writes a formula without its sign: ;Ecmd|...
+        text = text.replace(";E", ";E=")
+    for version in (text, " ".join(_TAG.sub("", text).split())) if "<" in text else (text,):
+        for number, link in enumerate(_LINK.finditer(version)):
+            if number == MAX_LINKS:
+                yield "unread", f"links after the first {MAX_LINKS:,} not checked"
+                break
+            told = _TOLD.match(version, link.end())
+            if told:
+                before = version[max(0, link.start() - 260):link.start()].rstrip()
+                quoted = before[-1:] == "'"
+                yield from _dde(before[:-1].rpartition("'")[2] if quoted else _BEFORE_A_NAME.split(before)[-1], told[1])
 
 
 # ----------------------------------------------------------------------- RTF

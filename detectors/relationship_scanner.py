@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Union
 
+from engine.document_type import document_ending
 from engine.office_types import ZIPPED
 from engine.zip_reader import ZipReader, is_zip
 
@@ -111,9 +112,9 @@ def defang(url: str) -> str:
 class RelationshipScanner:
     def scan_file(self, file_path: PathLike) -> RelationshipResult:
         path = Path(file_path)
-        ext = path.suffix.lower()
+        ext = document_ending(path)
         try:
-            if ext == ".rtf" or (ext in (".doc", ".dot") and self._is_rtf(path)):
+            if ext == ".rtf":
                 return self._scan_rtf(path)
             if ext in ZIPPED:
                 if not DEFUSEDXML_AVAILABLE:
@@ -211,14 +212,6 @@ class RelationshipScanner:
         return RelationshipFinding(kind, part, target, short_type)
 
     # ------------------------------------------------------------------ RTF
-    @staticmethod
-    def _is_rtf(path: Path) -> bool:
-        try:
-            with path.open("rb") as fh:
-                return fh.read(16).lstrip().startswith(b"{\\rt")
-        except OSError:
-            return False
-
     def _scan_rtf(self, path: Path) -> RelationshipResult:
         with path.open("rb") as fh:
             data = fh.read(_MAX_RTF_BYTES + 1)

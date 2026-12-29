@@ -37,7 +37,8 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 from detectors.pdf_reader import begins_later, needs_password, pdf_documents
 
 from .capabilities import DOWN, layer_states
-from .office_types import ZIPPED
+from .document_type import document_ending
+from .office_types import COMPOUND, ZIPPED
 from .zip_reader import is_package
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -80,7 +81,7 @@ def worst(statuses) -> str:
 
 # ------------------------------------------------- does a down layer apply here?
 def _ext(ctx: ScanContext) -> str:
-    return Path(ctx.path).suffix.lower()
+    return document_ending(ctx.path)
 
 
 def _office_xml(scanner: RansomwareScanner, ctx: ScanContext) -> bool:
@@ -90,13 +91,13 @@ def _office_xml(scanner: RansomwareScanner, ctx: ScanContext) -> bool:
 APPLIES: Dict[str, Callable[[Any, Any], bool]] = {
     "fuzzy": lambda s, c: True,
     "yara": lambda s, c: True,
-    "macro": lambda s, c: _ext(c) in s.macro_analyzer.SUPPORTED_EXTS,
+    "macro": lambda s, c: s.macro_analyzer.applies(c.path),
     "prompt-guard": _office_xml,
     "relationships": _office_xml,
     "mail": lambda s, c: c.is_mail and _ext(c) == ".msg",
     "qr": lambda s, c: (s.qr_scanner is not None and not (c.is_archive or c.is_mail)
                         and s.qr_scanner.applies(c.path)),
-    "embedded": lambda s, c: bool(c.embedded_kind) or _ext(c) in (".doc", ".xls", ".ppt"),
+    "embedded": lambda s, c: bool(c.embedded_kind) or _ext(c) in COMPOUND,
     "emulation": lambda s, c: s.emulator is not None and s.emulator.applies(c.path),
     # "archive" is judged from its own result (it knows which format needed what)
 }

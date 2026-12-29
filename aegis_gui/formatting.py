@@ -212,11 +212,12 @@ class TypeGroup(NamedTuple):
 
 
 _TYPE_GROUPS = (
-    ("Documents", "PDF, Word, Excel, PowerPoint, OneNote, text",
+    ("Documents", "PDF, Word, Excel, PowerPoint, Visio, OneNote, text",
      ".pdf .docx .doc .docm .dotx .dotm .dot .rtf .xlsx .xlsm .xls .xlsb .xltx .xltm .xlt .xlam "
-     ".xla .xlm .pptx .pptm .ppt .potx .potm .pot .ppsx .ppsm .pps .ppam .ppa .sldm .one .csv .iqy .txt"),
+     ".xla .xlm .pptx .pptm .ppt .potx .potm .pot .ppsx .ppsm .pps .ppam .ppa .sldm .one .csv .iqy .txt "
+     ".vsdx .vsdm .vssx .vssm .vstx .vstm .vsd .vss .vst .pub .mpp .wbk .wiz .xlw .xlk .slk .xml"),
     ("E-mail and web pages", "Saved messages, HTML and SVG",
-     ".eml .msg .html .htm .shtml .xhtml .svg"),
+     ".eml .msg .html .htm .shtml .xhtml .mht .mhtml .svg"),
     ("Programs, scripts and shortcuts", "Also when they have another name, like update.dat",
      ".exe .dll .scr .com .pif .cpl .sys .elf .msi .xll .chm .lnk .url .msc .js .jse .vbs .vbe "
      ".wsf .wsh .hta .ps1 .psm1 .bat .cmd .sh .command "

@@ -41,6 +41,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
+from engine.document_type import document_ending
 from engine.zip_reader import ZipReader, is_zip, part_name
 
 from .pdf_reader import pdf_pages
@@ -338,7 +339,7 @@ class PromptGuard:
     # ---------------------------------------------------------- hidden text
     def inspect_hidden_content(self, file_path: PathLike) -> HiddenTextResult:
         path = Path(file_path)
-        ext = path.suffix.lower()
+        ext = document_ending(path)
         if ext in _DOCX_EXTS:
             inspect = self._inspect_docx
         elif ext == ".pdf":

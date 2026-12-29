@@ -33,6 +33,7 @@ from pathlib import Path, PurePosixPath
 from typing import Dict, List, Optional, Tuple, Union
 from urllib.parse import urlsplit
 
+from engine.document_type import document_ending
 from engine.office_types import ZIPPED
 from engine.zip_reader import ZipReader, is_zip, part_name
 
@@ -182,7 +183,7 @@ class QRScanner:
 
     @staticmethod
     def applies(path: PathLike) -> bool:
-        ext = Path(path).suffix.lower()
+        ext = document_ending(path)
         return ext in IMAGE_EXTENSIONS or ext in ZIPPED or ext == ".pdf"
 
     def analyze_file(self, path: PathLike) -> QRResult:
@@ -225,7 +226,7 @@ class QRScanner:
     # ------------------------------------------------------------- collection
     def _collect(self, path: Path, notes: List[str]) -> List[Tuple[str, bytes]]:
         """The images to decode; what a limit leaves out is added to `notes` (L-D5)."""
-        ext = path.suffix.lower()
+        ext = document_ending(path)
         if ext in IMAGE_EXTENSIONS:
             if path.stat().st_size <= self.max_image_bytes:
                 return [(path.name, path.read_bytes())]

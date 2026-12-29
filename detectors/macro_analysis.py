@@ -47,6 +47,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import re
 import shutil
 import sys
 import zipfile
@@ -54,9 +55,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple
 
-from detectors import macro_code
+from detectors import macro_code, single_file
 from engine import own_temp
-from engine.office_types import ADD_INS, OFFICE
+from engine.document_type import document_ending
+from engine.office_types import ADD_INS, ANY_KIND, OFFICE
 from engine.zip_reader import ZipReader, is_zip, part_name
 
 logger = logging.getLogger("RansomwareScanner.macro")
@@ -95,6 +97,7 @@ OLEVBA_AVAILABLE = VBA_Parser is not None
 TYPE_AUTOEXEC = "AutoExec"
 TYPE_SUSPICIOUS = "Suspicious"
 TYPE_IOC = "IOC"
+TYPE_SLK = "SLK"
 TYPE_TEXT = "Text"             # olevba: neither a compound file, a zip nor XML
 
 # A subset of SUSPICIOUS keywords we consider *critical* execution/download
@@ -152,7 +155,10 @@ class MacroAnalyzer:
 
     # File types worth even attempting. olevba happily rejects others, but
     # short-circuiting avoids spurious warnings on PDFs etc.
-    SUPPORTED_EXTS = OFFICE        # a .docx can still hold a vbaProject.bin
+    SUPPORTED_EXTS = OFFICE | ANY_KIND        # a .docx can still hold a vbaProject.bin
+
+    def applies(self, file_path: str) -> bool:
+        return document_ending(file_path) in self.SUPPORTED_EXTS
 
     def analyze_file(self, file_path: str) -> MacroResult:
         if not OLEVBA_AVAILABLE:
@@ -166,8 +172,7 @@ class MacroAnalyzer:
         # plain .pdf) as candidate VBA *source* and detect_vba_macros() reports
         # a false positive. Restricting to real Office containers keeps the
         # layer accurate for the formats macros can actually live in.
-        ext = Path(file_path).suffix.lower()
-        if ext not in self.SUPPORTED_EXTS:
+        if not self.applies(file_path):
             return MacroResult(
                 available=True, has_macros=False,
                 detail="Not an Office document; macro analysis skipped.",
@@ -186,6 +191,9 @@ class MacroAnalyzer:
 
     def _analyze(self, path: str, file_path: str) -> MacroResult:
         """What olevba finds in `path`: the document itself, or a copy that it can read."""
+        if not path:
+            return MacroResult(available=True, has_macros=False,
+                               detail="A text without a macro; Office runs nothing in it.")
         parser = VBA_Parser(path)
         try:
             if getattr(parser, "type", None) == TYPE_TEXT:
@@ -285,7 +293,9 @@ class MacroAnalyzer:
         """Evidence of Excel 4.0 macro sheets (empty list if none)."""
         evidence: List[str] = []
         try:
-            if parser.detect_xlm_macros():           # BIFF (.xls) via plugin_biff
+            # BIFF (.xls) via plugin_biff. A list that begins with "ID;P" looks like SYLK: only one with a
+            # record for a macro sheet has macros.
+            if parser.detect_xlm_macros() and (parser.type != TYPE_SLK or _macro_sheet(file_path)):
                 evidence.append("Excel 4.0 macro sheet (BIFF)")
         except Exception as e:
             logger.debug("XLM detection failed for %s: %s", file_path, e)
@@ -300,6 +310,14 @@ class MacroAnalyzer:
         return evidence
 
 
+_MACRO_SHEET = re.compile(rb"(?:^|[\r\n])O;(?:[^\r\n;]*;)*E[ \t]*[;\r\n]")
+
+
+def _macro_sheet(file_path: str) -> bool:
+    with open(file_path, "rb") as fh:
+        return bool(_MACRO_SHEET.search(fh.read(_MAX_COPIED)))
+
+
 _OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 _MAX_COPIED = 64 * 1024 * 1024        # OLE files of one document, together
 
@@ -310,8 +328,8 @@ def _readable(file_path: str) -> Iterator[Tuple[str, str]]:
     zipfile and by name, so a part that zipfile refuses, or a second one of the same name, hid the macros
     from it (CR-98). Such a document is given to it as an archive that holds only its OLE files."""
     parts, left_out = _ole_parts(file_path)
-    if parts is None:
-        yield file_path, ""
+    if not parts:
+        yield file_path if parts is None else "", left_out
         return
     folder = own_temp.make("hrd_vba_")
     try:
@@ -327,8 +345,15 @@ def _readable(file_path: str) -> Iterator[Tuple[str, str]]:
 def _ole_parts(file_path: str) -> Tuple[Optional[List[Tuple[str, bytes]]], str]:
     """(the parts that olevba needs of this document, what was left out); None: it finds them itself."""
     with open(file_path, "rb") as fh:
-        if fh.read(8) == _OLE_MAGIC or not is_zip(file_path):
+        head = fh.read(8)
+        if head == _OLE_MAGIC:
             return None, ""
+        if not is_zip(file_path):             # one text
+            parts, whole = single_file.ole_files(head + fh.read(single_file.MAX_READ))
+            left_out = "" if whole else f"macros after the first {single_file.MAX_READ >> 20} MiB not checked"
+            if not parts and (_macro_sheet(file_path) or single_file.is_xml(Path(file_path))):
+                return None, left_out         # olevba reads these two itself
+            return [(f"{n}.bin", part) for n, part in enumerate(parts)], left_out
     try:
         archive = ZipReader(file_path)
     except zipfile.BadZipFile:            # not one part in it

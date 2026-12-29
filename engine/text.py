@@ -20,6 +20,7 @@ from detectors.pdf_reader import pdf_documents, pdf_pages
 from detectors.web_content import MAX_READ as WEB_MAX_READ
 from detectors.web_content import WEB_EXTENSIONS, visible_text
 
+from .document_type import document_ending
 from .office_types import ZIPPED
 from .zip_reader import ZipReader, part_name
 
@@ -197,7 +198,7 @@ class TextExtractionMixin:
 
     def _dispatch_text(self, file_path: str, allow_ocr: bool, errors: List[str],
                        omitted: Optional[List[str]] = None) -> str:
-        file_ext = os.path.splitext(file_path)[1].lower()
+        file_ext = document_ending(file_path)
         cut: List[str] = omitted if omitted is not None else []
 
         try:

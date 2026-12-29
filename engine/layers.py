@@ -64,6 +64,7 @@ from detectors.signals import (
 from detectors.yara_engine import SEVERITY_ORDER
 
 from .containers import ArchiveHandler, EmbeddedHandler, MailHandler, WebHandler, scan_container
+from .document_type import document_ending
 from .file_types import content_extension
 from .fsutil import from_internet
 from .office_types import OFFICE, ZIPPED
@@ -284,7 +285,7 @@ class IntegrityLayer(Layer):
             ctx.scan_results["file_integrity"]["double_extension"] = two_types
         fmt = res.detected_format
         document = (fmt in DOCUMENT_FORMATS
-                    or (fmt in ("zip", "ole") and ctx.path.lower().endswith(OFFICE_EXTENSIONS)))
+                    or (fmt in ("zip", "ole") and document_ending(ctx.path) in OFFICE_EXTENSIONS))
         ctx.scan_results["file_integrity"]["document"] = document
         ctx.signals.integrity = IntegritySignal(
             disguised_executable=res.disguised_executable, encrypted_likely=res.encrypted_likely,
@@ -452,7 +453,7 @@ def _yara_on_text(scanner: RansomwareScanner, ctx: ScanContext) -> None:
     the rules that only the text matched to the yara result (`text_matches`). The
     text is prose, so the rules see it as a .txt file: their prose guards (a quoted
     command counts only next to an API that runs it) apply as to an advisory."""
-    if not ctx.text.strip() or not ctx.path.lower().endswith(TEXT_YARA_EXTENSIONS):
+    if not ctx.text.strip() or document_ending(ctx.path) not in TEXT_YARA_EXTENSIONS:
         return
     found = scanner.yara_engine.scan_file(
         ctx.path, data=ctx.text.encode("utf-8", "replace")[:TEXT_YARA_MAX_BYTES], ext="txt")

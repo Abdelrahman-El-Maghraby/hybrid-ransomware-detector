@@ -18,6 +18,7 @@ from xml.etree.ElementTree import ParseError
 
 from .container_extractor import EXECUTABLE_EXTENSIONS, windows_name
 from .launch_targets import COMMANDS, command_in, reaches_out
+from .office_commands import in_sheet
 
 NAMES = {
     ".library-ms": "Windows library", ".settingcontent-ms": "Windows settings",
@@ -159,6 +160,8 @@ def _lines(text: str) -> Iterator[str]:
 def _formula(text: str) -> bool:
     if "|" not in text:
         return False
+    if next(in_sheet(text), None):         # whatever separates the cells: that is a setting of Windows, or `sep=#`
+        return True
     header = text[:2048].partition("\n")[0]
     separator = max((",", ";", "\t"), key=header.count)
     rows = csv.reader(io.StringIO(text, newline=""), delimiter=separator, skipinitialspace=True)

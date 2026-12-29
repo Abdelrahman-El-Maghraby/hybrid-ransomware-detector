@@ -44,6 +44,8 @@ from pathlib import Path, PurePosixPath
 from typing import Callable, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
 from engine import own_temp
+from engine.document_type import document_ending
+from engine.office_types import COMPOUND
 
 from .container_extractor import not_a_device, visible_name
 from .document_objects import PackedFile, also_pdf, document_kind, document_objects
@@ -263,7 +265,7 @@ def _by_start(path: PathLike, head: bytes) -> str:
                     return "office-encrypted"
         except Exception:
             return ""
-        if MSOFFCRYPTO_AVAILABLE and Path(path).suffix.lower() in (".doc", ".xls", ".ppt"):
+        if MSOFFCRYPTO_AVAILABLE and document_ending(path) in COMPOUND:
             try:
                 with open(path, "rb") as fh:
                     if msoffcrypto.OfficeFile(fh).is_encrypted():

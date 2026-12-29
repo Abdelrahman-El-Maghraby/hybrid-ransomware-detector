@@ -185,7 +185,8 @@ SUPPORTED_EXTENSIONS = [
     ".pdf", ".docx", ".doc", ".docm", ".dotx", ".dotm", ".dot", ".rtf",
     ".xlsx", ".xlsm", ".xls", ".xlsb", ".xltx", ".xltm", ".xlt", ".xlam", ".xla", ".xlm",
     ".pptx", ".pptm", ".ppt", ".potx", ".potm", ".pot", ".ppsx", ".ppsm", ".pps", ".ppam",
-    ".ppa", ".sldm",
+    ".ppa", ".sldm", ".vsdx", ".vsdm", ".vssx", ".vssm", ".vstx", ".vstm", ".vsd", ".vss", ".vst", ".pub", ".mpp",
+    ".wbk", ".wiz", ".xlw", ".xlk", ".slk", ".xml", ".mht", ".mhtml",
     ".one", ".chm", ".txt",
     ".eml", ".msg", ".html", ".htm", ".shtml", ".xhtml", ".svg",
     ".zip", ".7z", ".rar", ".tar", ".tgz", ".gz", ".iso", ".img", ".pkg", ".mpkg", ".dmg",
@@ -204,6 +205,7 @@ IMAGE_SCAN_EXTENSIONS = [".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"]
 DEFAULT_EXTENSIONS = [e for e in SUPPORTED_EXTENSIONS if e not in IMAGE_SCAN_EXTENSIONS]
 # What each version added to the default, the newest first: see current_extensions().
 _ADDED_LATER = (
+    ".vsdx .vsdm .vssx .vssm .vstx .vstm .vsd .vss .vst .pub .mpp .wbk .wiz .xlw .xlk .slk .xml .mht .mhtml",
     ".vhd .vhdx",
     ".cab .arj .ace",
     ".xz .bz2 .txz .tbz .tbz2 .jar .msix .appx .msixbundle .appxbundle",

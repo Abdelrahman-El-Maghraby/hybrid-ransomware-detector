@@ -32,13 +32,23 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Iterator, List, Tuple
 
-from engine.office_types import ZIPPED
+from engine.document_type import document_ending
+from engine.office_types import ANY_KIND, OFFICE, ZIPPED
 from engine.zip_reader import ZipReader, is_zip, part_name
 
+from . import single_file
 from .container_extractor import EXECUTABLE_EXTENSIONS, visible_name, windows_name
 from .file_integrity import detect_format
 from .launch_targets import DOCUMENT_TARGETS
-from .office_commands import Event, in_part, in_rtf, in_word_stream, in_workbook_stream, is_worth_reading
+from .office_commands import (
+    Event,
+    in_part,
+    in_rtf,
+    in_sheet,
+    in_word_stream,
+    in_workbook_stream,
+    is_worth_reading,
+)
 from .ole_objects import compobj_progid, object_payload, parse_ole10native, stream_names, what_runs
 from .pdf_objects import attached_files, what_it_does, worth_reading
 from .pdf_reader import MAX_READ, begins_later, needs_password, pdf_documents
@@ -138,6 +148,9 @@ class DocumentObjects:
             if kind == "download-link":
                 self.download_link = True
                 continue
+            if kind == "unread":
+                self.skipped.append(text)
+                continue
             known = self.commands if kind == "command" else self.remote
             text = visible_name(text)
             if text not in known and len(known) < MAX_LISTED:
@@ -177,6 +190,11 @@ def document_kind(path: Path, head: bytes) -> str:
     if _is_rtf(head):
         data = _read(path)
         return "rtf-document" if b"\\objdata" in data or b"\\fldinst" in data else ""
+    ending = document_ending(path)
+    if ending in OFFICE | ANY_KIND or ending == ".csv" and head.lstrip()[:1] == b"<":       # a table named .csv
+        data = _read(path)
+        if single_file.is_xml(path) or single_file.ole_files(data)[0] or next(in_sheet(_plain(data)), None):
+            return "office-document"
     return pdf_kind(path) if b"%PDF-" in head[:1024] else ""
 
 
@@ -206,7 +224,21 @@ def document_objects(path: Path, kind: str) -> DocumentObjects:
         elif is_zip(path):
             with ZipReader(path) as z:
                 _ooxml(z, out)
+        elif single_file.is_xml(path):
+            if path.stat().st_size > single_file.MAX_XML:
+                out.skipped.append(f"XML document over {single_file.MAX_XML >> 20} MB not read")
+            else:
+                out.add(*single_file.package(_read(path)))
+        else:
+            data = _read(path)
+            out.note(in_sheet(_plain(data)))
+            for ole in single_file.ole_files(data)[0]:
+                _ole_bytes(ole, "document", out)
     return out
+
+
+def _plain(data: bytes) -> str:
+    return data.replace(b"\0", b"").lstrip(b"\xef\xbb\xbf\xff\xfe").decode("latin-1")
 
 
 @contextlib.contextmanager

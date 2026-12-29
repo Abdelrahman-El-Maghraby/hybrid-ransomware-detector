@@ -929,6 +929,7 @@ hybrid-ransomware-detector/
 │   ├── capabilities.py, readiness.py   # --capabilities report; the production-profile readiness check
 │   ├── file_types.py            # which files a scan takes: by name, or programs and archives by their content
 │   ├── office_types.py          # the endings of Office files, in one place
+│   ├── document_type.py         # which document a file is: what it holds counts, not its name
 │   ├── fsutil.py                # regular-file checks, atomic writes
 │   ├── logs.py, metrics.py      # text / JSON logging; runtime counters (/metrics)
 │   ├── scanner.py               # RansomwareScanner facade: engines, folder walks, runs
@@ -954,6 +955,7 @@ hybrid-ransomware-detector/
 │   ├── partial_encryption.py    # intermittent encryption that keeps the file's header
 │   ├── macro_analysis.py        # olevba VBA/XLM triage + VBA stomping
 │   ├── macro_code.py            # what the source of a macro does: remarks and everyday objects left out
+│   ├── single_file.py           # Office documents that are one text: MHTML, Word 2003 XML, flat Office XML
 │   ├── macro_deeds.py           # what a macro does to the user's files without asking
 │   ├── yara_engine.py, fuzzy_hash.py, tlsh_py.py (TLSH port for Windows), entropy.py
 │   ├── payment_address.py      # local address and checksum validation for payment evidence
