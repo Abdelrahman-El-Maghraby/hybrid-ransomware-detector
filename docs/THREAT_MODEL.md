@@ -214,7 +214,7 @@ the account.
 - **Canary response scripts** run with the user's rights when an attack is under
   way: only an absolute path, owned by the user, not writable by group/others.
 - **Process containment** (`stop_writers`) is opt-in. Only a content mismatch
-  with a known file identity can authorize a stop. The guard verifies a unique
+  with a known file identity can authorize a stop. The guard verifies each
   writable holder of that exact decoy twice and applies process protections.
   It uses a Linux process descriptor or a macOS audit token with the observed
   process version. An unrelated open document, child process, registry warning,

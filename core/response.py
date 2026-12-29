@@ -8,8 +8,8 @@ stops exfiltration - the step every incident-response playbook starts with.
 
 Configured with CANARY_RESPONSE (comma-separated, off when empty). Whatever
 the order there, actions run fastest-containment first:
-  stop_writers   suspend the verified writer of a changed decoy on Linux
-                 and macOS (terminate to kill). Skip ambiguous holders and
+  stop_writers   suspend each verified writer of a changed decoy on Linux
+                 and macOS (terminate to kill). Skip unverified holders and
                  Windows readers. Other actions are independent.
   lock_folders   remove write access to CANARY_LOCK_DIRS (default: the canary
                  folders); undo with --unlock-folders

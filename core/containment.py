@@ -15,10 +15,10 @@ encryption after a canary changed, so what it can do is shorten the damage:
   Ransomware that opens, encrypts and closes each file quickly may have no
   handle open at the moment of the check; then nothing is found and the other
   actions (folder lock, network off) still apply.
-* **Stop it.** The decoy response requires a single writable holder of the
-  changed file, confirmed again with a process handle or identity token.
-  It targets only that process. Runtime protection separately handles trees
-  after attributing writes.
+* **Stop it.** The decoy response stops each process that holds the changed
+  file open for writing, confirmed again with a process handle or identity
+  token. It targets only these processes. Runtime protection separately
+  handles trees after attributing writes.
 * **Never stop the system or this tool.** Skipped: this process and its
   ancestors (the GUI, the terminal), process IDs 0/1/4, a list of system,
   indexing and antivirus processes that open files on their own (search
@@ -582,8 +582,9 @@ def _same_decoy(name: str, identity: Tuple[int, int]) -> bool:
 
 
 def _decoy_writers(confirmed: Dict[str, Tuple[int, int]], system: str,
-                   runner: Runner) -> Dict[str, Holder]:
-    """One writable holder per changed decoy, with the original file identity."""
+                   runner: Runner) -> Dict[str, List[Holder]]:
+    """The writable holders of each changed decoy that still has its identity. No ordinary program
+    writes a decoy, so several holders are several suspects: a fork must not save them. (CR-120)"""
     from core.canary import norm_path
     active = {norm_path(name): ident for name, ident in confirmed.items()
               if _same_decoy(name, ident)}
@@ -596,8 +597,7 @@ def _decoy_writers(confirmed: Dict[str, Tuple[int, int]], system: str,
             key = os.path.normcase(name)
             if key in active:
                 candidates.setdefault(key, {})[h.pid] = h
-    return {p: next(iter(mine.values())) for p, mine in candidates.items()
-            if len(mine) == 1 and _same_decoy(p, active[p])}
+    return {p: list(mine.values()) for p, mine in candidates.items() if _same_decoy(p, active[p])}
 
 
 def _stop_decoy_writer(holder: Holder, confirmed: Dict[str, Tuple[int, int]],
@@ -620,8 +620,8 @@ def _stop_decoy_writer(holder: Holder, confirmed: Dict[str, Tuple[int, int]],
             if identity is None:
                 return "unknown process identity"
         # A different changed file cannot confirm the original observation.
-        fresh = next((h for name, h in _decoy_writers(confirmed, system, runner).items()
-                      if h.pid == pid and name in initial_files), None)
+        fresh = next((h for name, mine in _decoy_writers(confirmed, system, runner).items()
+                      if name in initial_files for h in mine if h.pid == pid), None)
         if (fresh is None or not fresh.started or fresh.started != holder.started
                 or fresh.name != holder.name or not fresh.name):
             return "writer could not be confirmed"
@@ -659,11 +659,11 @@ def _contain_decoys(confirmed: Dict[str, Tuple[int, int]], terminate: bool,
         return res
     keep = ancestors(os.getpid(), table)
     writers = _decoy_writers(confirmed, system, runner)
-    for pid, h in {h.pid: h for h in writers.values()}.items():
+    for pid, h in {h.pid: h for mine in writers.values() for h in mine}.items():
         if pid not in table or pid <= 0 or not h.started:
             res.skipped.append(f"{h.label()}: unknown process identity")
             continue
-        initial_files = {name for name, writer in writers.items() if writer.pid == pid}
+        initial_files = {name for name, mine in writers.items() if any(w.pid == pid for w in mine)}
         try:
             why = _stop_decoy_writer(h, confirmed, initial_files, system, runner, terminate, keep, extra)
         except Exception as exc:  # an identity provider failure affects this candidate alone
@@ -675,7 +675,7 @@ def _contain_decoys(confirmed: Dict[str, Tuple[int, int]], terminate: bool,
             res.stopped.append(h.label())
             res.pids.append(pid)
     if not writers:
-        res.skipped.append("no unique writer of a changed decoy, alert only")
+        res.skipped.append("no writer of a changed decoy found, alert only")
     return res
 
 

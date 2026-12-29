@@ -1,9 +1,14 @@
 """CR-80. The decoy response may signal only a verified writer of a changed decoy.
 
-All process inspection and signals in this file are simulated.
+All process inspection and signals in this file are simulated, except in the last test,
+which starts and stops its own two processes.
 """
 
+import contextlib
 import os
+import platform
+import subprocess
+import sys
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -87,7 +92,7 @@ def test_windows_file_open_is_not_proof_of_writing(scene):
 
 
 @pytest.mark.parametrize("state", ["absent", "changed", "no table", "excluded", "missing",
-                                   "linked", "mixed", "unknown owner"])
+                                   "linked", "unknown owner"])
 def test_ambiguous_evidence_authorizes_nothing(scene, state):
     if state == "absent":
         scene.holders[0].started = None
@@ -103,12 +108,24 @@ def test_ambiguous_evidence_authorizes_nothing(scene, state):
             os.symlink(scene.other, scene.target)
         except OSError:
             pytest.skip("host cannot create a link")
-    if state == "mixed":
-        scene.holders[1].files.append(scene.target)
     if state == "unknown owner":
         scene.holders[0].uid = None
     act(scene, canary_contain_exclude="writer" if state == "excluded" else "")
     assert scene.seen == []
+
+
+def test_every_writer_of_a_changed_decoy_is_stopped(scene):
+    """Only handles open for writing count, so a second holder is a second suspect. A program that
+    forked, or opened the decoy twice, had only to do that to be left running. (CR-120)"""
+    scene.holders[1].files.append(scene.target)
+    result = act(scene)
+    assert sorted(scene.seen) == [51, 52] and result.ok
+
+
+def test_each_of_two_writers_is_checked_by_itself(scene):
+    scene.holders[1].files.append(scene.target)
+    act(scene, canary_contain_exclude="editor")
+    assert scene.seen == [51]
 
 
 def test_no_numeric_signal_if_process_handle_fails(scene, monkeypatch):
@@ -211,3 +228,26 @@ def test_one_identity_provider_error_does_not_block_the_other_writer(scene):
     scene.mac.read.side_effect = check_identity
     result = act(scene, "Darwin")
     assert scene.seen == [52] and "private diagnostic" not in result.detail
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no fork on Windows, and alert only there")
+def test_a_real_writer_that_forked_is_stopped_twice(tmp_path):
+    decoy = tmp_path / "decoy.csv"
+    decoy.write_bytes(b"changed")
+    code = ("import os, sys, time\nf = open(sys.argv[1], 'r+b')\nchild = os.fork()\n"
+            "print(os.getpid(), flush=True)\ntime.sleep(60)\n")
+    parent = subprocess.Popen([sys.executable, "-c", code, str(decoy)], stdout=subprocess.PIPE, text=True)
+    pids = []
+    try:
+        pids = [int(parent.stdout.readline()) for _ in range(2)]
+        info = decoy.stat()
+        result = c.contain([str(tmp_path)], [str(decoy)], confirmed={str(decoy): (info.st_dev, info.st_ino)})
+        if result.failed and platform.system() == "Linux" and not hasattr(os, "pidfd_open"):
+            pytest.skip("no process handles here")
+        assert sorted(result.pids) == sorted(pids), (result.skipped, result.failed)
+    finally:
+        for pid in {parent.pid, *pids}:
+            with contextlib.suppress(OSError):
+                os.kill(pid, 9)
+        parent.wait()
+        parent.stdout.close()
