@@ -2892,6 +2892,7 @@ reference reader's grows faster).
 
 Not read: file links in legacy objects (a workbook linked from a file server is ordinary),
 scripts in XFA forms, and objects in the single-file XML and MHTML forms of Word.
+(CR-110 and CR-113 read the last two.)
 
 ### CR-46: commands in Office documents without a macro
 
@@ -2908,7 +2909,7 @@ set; for the other rows the code had no reader. The 15,932 ordinary files: no fi
 its points, verdict or status. Every Word file is now opened for its fields; one that starts
 nothing leaves no entry in the result.
 
-Not read: DDE in Word 2003 XML and MHTML files, and a program name that only a document
+Not read: DDE in Word 2003 XML (since CR-113 it is) and MHTML files, and a program name that only a document
 property gives is reported as "put together by other fields", not by its name.
 
 **Found by CI on `2318521` and corrected.** Three patterns of the new readers were slow on hostile
@@ -4806,6 +4807,309 @@ bandit and the Linux and Darwin type checks with 18 pre-existing win32
 diagnostics. 7,375 tests passed, 60 skipped, 4 deselected. The strict count
 is 621, one more than before, from one line of the new module; the next
 change of the code corrects it.
+
+#### CR-99. The class that Java starts, however a JAR hides it (2026-12-29)
+
+A `.jar` counts as a program when the class that its manifest names is in
+it. The scanner compared the two names. The launcher of the JDK does more
+([launcher](https://raw.githubusercontent.com/openjdk/jdk/master/src/java.base/share/classes/sun/launcher/LauncherHelper.java),
+[JAR reader](https://raw.githubusercontent.com/openjdk/jdk/master/src/java.base/share/classes/java/util/jar/JarFile.java)):
+it takes the last of two equal lines, removes blanks, finds a class that is
+stored as a folder entry or only for one version of Java, starts an agent,
+a preloader or a window class first, and loads classes from other files that
+the manifest or an index names.
+
+22 forms of one symbolic package were scanned at `196fb14` and now. Fifteen
+had no point before, all 22 have the 35 points of a program now. When the
+class cannot be read or lies in another file, the manifest counts as the
+program. The source of the launcher was read; **no Java was run**.
+
+Known limits: a package whose class is nowhere and that names no other file
+is broken and does not count. A library inside another archive is not looked
+at once the limits of the scan are used up; the scan is `partial`.
+
+#### CR-100, CR-101, CR-106, CR-109. One odd entry no longer hides the others (2026-12-29)
+
+What an entry of an archive calls itself is a claim of its author: a link, a
+folder, a device, an unknown kind. The scanner believed it and skipped the
+content, or gave up the whole archive for one damaged or unknown entry.
+
+| Form (a document with a macro or an inert script inside) | Before | Now |
+|---|---|---|
+| ZIP, 7z or RAR member marked as a link | 0, `complete` | 35 |
+| 7z member marked as a folder or a reparse point | 0 | 35 |
+| tar: device, pipe, unknown kind, second member of one name, zero block in front | 0, `complete` | 82 |
+| disc image: a name that only one of its name lists has | 0 | 35 |
+| disc image: a harmless name in the list that was read, a program in the other | 15 | 50 |
+| 7z: one damaged or unknown entry | 0, `partial` | 82 |
+| 7z: a filter that `py7zr` does not know (BCJ2, ARM64, Swap) | 35, `partial` | 100, `complete` |
+| RAR: damaged first header | 0, `partial` | 82, `partial` |
+| RAR: unknown block, unknown size, comment with a size, 8-bit letter | 0, `complete` | 82 |
+| RAR: a quick-open list that differs from the files | 0 | 35 |
+| RAR: a document or a script in a hidden NTFS stream | 0, `complete` | 82 or 35 |
+| RAR: a stream whose path leads out of the folder | 0, `complete` | 80, `partial` |
+| RAR: an older version of a file | 0 | 82 |
+| RAR: a locked block behind the files | 0, `partial` | 20, `locked` |
+
+Hidden streams are how [CVE-2025-8088](https://cloud.google.com/blog/topics/threat-intelligence/exploiting-critical-winrar-vulnerability)
+in WinRAR before 7.13 was
+[used in attacks](https://www.welivesecurity.com/en/eset-research/update-winrar-tools-now-romcom-and-others-exploiting-zero-day-vulnerability/):
+a decoy in front, a stream that leads into the startup folder behind it.
+What UnRAR accepts was taken from a mirror of its
+[source](https://raw.githubusercontent.com/aawc/unrar/master/), the rules of
+7-Zip for UDF discs from [its source](https://raw.githubusercontent.com/ip7z/7zip/main/CPP/7zip/Archive/Udf/UdfIn.cpp).
+
+Entries with content are now unpacked and scanned like files, unless the
+content can be nothing but the target of a link. RAR headers
+(`detectors/archive_rar.py`) and the discs of ISO 9660 and UDF are read by
+readers of our own, without an external program. All 22 disc forms of the
+tests are read, among them discs made with macOS, of which nothing was read
+before. An archive in which 7-Zip reports faults is read as far as 7-Zip
+reads it and called incomplete.
+
+CR-109: on a computer whose only RAR program is `bsdtar`, which is every Mac
+without further programs, no compressed RAR member was ever unpacked. Now it is.
+
+16,265 random changes of RAR files were compared with 7-Zip: no member that
+7-Zip shows was missing without a word. 1,629 ordinary ZIP files hold no link
+at all. Listing 60,000 RAR members takes 1.7 s, 60,000 of 7z 1.4 s, 200,000
+of tar 0.3 s; twelve hostile discs at most 0.25 s each.
+
+Known limits: a UDF disc whose main volume list or metadata file is damaged,
+an encrypted RAR file of unknown size, a stored RAR 4 file that began in an
+earlier volume, and more than 10,000 names make the scan `partial`. An
+encrypted 7z file with a method that `py7zr` does not know stays `locked`
+even with the right password. A RAR file whose names are locked with the
+slowest key takes about 32 s for the list of common passwords.
+**Not tried: WinRAR, Windows Explorer and a disc mounted in Windows.**
+
+#### CR-102, CR-111. An archive under the ending of another kind (2026-12-29)
+
+WinRAR, 7-Zip and `bsdtar` open an archive by its content. The scanner went by
+the ending, so a RAR file called `.gz` was `complete` with no point. Such
+files are [sent by mail](https://isc.sans.edu/diary/30958) (RAR files named
+`.txz`, 2024).
+
+| Form (a document with a macro or an inert script inside) | Before | Now |
+|---|---|---|
+| RAR under 21 endings of other archives (`.gz .tar .z .r00 .001 .cab .iso .img …`) | 0, `complete` | 82 or more |
+| ZIP or 7z under the ending of another archive | 0 or 15 | 82 |
+| tar in a plain `.gz` | 0, `unsupported` | 82 |
+| `invoice.gz` whose header names `invoice.js` | 0, `complete` | 35 |
+| RAR behind up to 4 MiB of other data | 15, `complete` | read |
+| renamed archives in a mail, a web page or another archive (`.gz .r00 .z .txz`) | 0, `partial` | 35 |
+| under `.dat`, `.txt` or no ending | 0, `complete` | 0, `partial` |
+
+One file can be two archives. In the pairs that were tried 7-Zip shows the
+first one; Explorer and Java go by the ending. Where the kinds of ending and
+content differ both are read. Folder scans and the folder monitor choose
+these files by their content as well. Of 17,513 ordinary files one is now
+taken for another kind, a damaged `.tar` of 516 bytes.
+
+CR-111: beside a 7-Zip without the RAR codec a stored RAR member with a wrong
+checksum was not read, and `--capabilities` reported RAR as fully supported.
+A production profile that requires the archive layer now refuses to start on
+such a computer.
+
+Known limits: `.Z`, `.lzh`, `.zst`, `.wim` and `.cpio` are not unpacked and
+never `complete`; RAR behind more than 4 MiB of other data is not found.
+
+#### CR-107, CR-108. Two false findings (2026-12-29)
+
+An archive begins with its first file. When that was an uncompressed PDF, a
+RAR, 7z or CAB file was taken for a PDF under a wrong ending (15 points, now
+none). An old Office file whose end is missing was called encryption by a
+program (70 points): of seven ordinary files, cut to 95, 80, 60, 40 and 20
+percent, two or three alarmed at each length, now none does.
+
+#### CR-103, CR-104, CR-105. A Java library is judged by its code (2026-12-29)
+
+A `.jar` without a declared start does nothing when it is opened, but a
+script in one of its folders gave the 35 points of a program in an archive.
+Such a library now gets 10 when every class was read, no class names a way
+to start a program, to load code or to call native code, and the script was
+scanned without a finding. An attacker gains nothing: the same library
+without the script had no points before either.
+
+The other side was open. The classes of a package without a program in it
+were not read at all, and a plug-in or a mod is such a package: another
+program starts it. Mods of this kind were used in
+[2025](https://research.checkpoint.com/2025/minecraft-mod-malware-stargazers/).
+The classes of every scanned package are read now, and connected dangerous
+actions give 35 points (0 before). Classes are unpacked after all other files
+and no longer count as skipped once the class reader has read them.
+
+On 1,002 ordinary packages the alarms fall from 20 to 12, and none is new.
+123 results changed, 109 of them large libraries that lose the 10 points for
+skipped members. One of the twelve rose from 35 to 50: the scan now reaches
+two files named `.png` that hold script text. [ALARM_REVIEW.md](ALARM_REVIEW.md)
+has the evidence and the designs that were tried. 55 of the tests fail on the
+code before.
+
+Known limits: the list of ways to start or load code names direct ones. Not on
+it are extension functions of XSLT, `ServiceLoader`, `Class.forName` alone and
+calls into a library that is not in the package.
+
+#### CR-112. Java code from the network, and names that are put together (2026-12-29)
+
+The class reader followed a download that is saved and then started. The
+first stage of reported attacks does it in other ways: a class loader reads
+the next stage straight from an address
+([2023](https://raw.githubusercontent.com/trigram-mrp/fractureiser/main/docs/tech.md)),
+the address itself comes from the network
+([a mod that asks a blockchain](https://www.sonicwall.com/en-us/blog/fake-minecraft-mod-uses-the-polygon-blockchain-to-deliver-a-python-infostealer)),
+or the names of the classes are spelled with bytes, characters or arithmetic.
+
+| In a package without a declared start | Before | Now |
+|---|---|---|
+| bytes from the network to a class loader | 0 | 35 |
+| a class loader with a remote address, written in seven ways | 0 | 35 |
+| an address that comes from the network, also in Base64 | 0 | 35 |
+| a script from the network to a script engine | 0 | 35 |
+| a saved download that a loader reads or a call by name starts | 0 | 35 |
+| names of Java classes and methods hidden in 13 ways | 0 | 35 |
+
+A call by reflection is judged as the call itself. A plain name, a local file,
+an unknown place, a package's own class and a download that nothing starts
+give no finding, and none of 1,002 ordinary packages has such a flow. Hostile
+code takes at most 2.4 s and 254 MiB.
+
+Known limits: text that a loop or an unknown key decodes stays unknown;
+`new String(bytes, from, length)`, `StringBuilder.insert`, `String.format` and
+`String.join` are not followed; other download libraries are not known. In a
+package that Java can start nothing changes, it has 35 points already. The
+forms are symbolic class files; **no Java was run**.
+
+#### CR-110. PDF files that a viewer repairs, and files with two versions (2026-12-29)
+
+A viewer repairs what it opens: it looks for the header behind other bytes
+and searches the file for its objects when the table is missing or wrong. And
+viewers do not agree which of two versions they show
+([2016](https://www.cs.ucr.edu/~heng/pubs/pdfmalware_ndss16.pdf),
+[two documents in one file, 2026](https://www.opswat.com/blog/concatenated-pdfs-a-simple-trick-that-confuses-anti-malware-engines-and-ai-systems)).
+The scanner read only what the table named.
+
+| 73 forms of a document with a launch action | Before | Now |
+|---|---|---|
+| 8, such as a packed object that the table does not name | 0, `complete` | 70 |
+| 9, such as two documents behind other bytes | 0, `partial` | 70 |
+| 2 locked with an empty password, without a table | 0, `locked` | 70 |
+| 1 behind the mark of a help file | 0, `partial` | 70, `partial` |
+| 4 behind other bytes or the mark of another kind | 15 | 85 |
+| 35 whose table or trailer names another version | 40 | 100 |
+| 14 others | 70 or 100 | the same |
+
+Which version is shown was measured, not taken from the standard. 82
+harmless drawings were opened with Chrome 159, with the renderer of macOS 27.3
+and with poppler 26.12. `detectors/pdf_reader.py` gives each check one reading
+for every version that one of them shows, and none is missed. A simple rule
+such as "the last document counts" does not hold: with two documents of nearly
+the same length all three show the same one in either order.
+
+Actions behind a bookmark, on a form field that is on no page, in XFA forms and
+in every file of an attachment are read as well. 894 of 899 ordinary PDF files
+have exactly one reading, five cannot be read, as before, and no result
+changed. None of 24 files built to cost time takes more than 4.6 s.
+
+Known limits: a file over 64 MB gets no second reading; one with more than
+500,000 objects is read by its table only and the scan is `partial`. **Not
+tried: Adobe Reader, Firefox, Edge and Word.**
+
+#### CR-113. A document under another ending, and documents that are one text (2026-12-29)
+
+Office opens a document by its content. The checks went by the ending, and
+documents that are one text (web archives, Word 2003 XML, flat Office XML)
+were read only in their usual spelling. Macros in web archives were
+[used in attacks](https://threatlabs.netskope.com/blog/2022/01/abusing-microsoft-office-using-malicious-web-archive-files)
+(2022), also [behind a PDF object](https://blogs.jpcert.or.jp/en/2023/08/maldocinpdf.html)
+(2023).
+
+| Form | Before | Now |
+|---|---|---|
+| macro, old or new format, under `.wbk .xlw .xml .txt .odt` or no ending | 0, `complete` | 82 |
+| the same as `.rtf` | 15 | 97 |
+| remote template under a foreign ending | 0 or 15 | 70 or 85 |
+| hidden order to an AI under a foreign ending | 0 or 15 | 65 or 80 |
+| macro in a web archive: small letters, no MIME line, an early "version", behind a PDF object with a text part, named `.mht` | 0 or 15 | 82 or 97 |
+| macro, template, DDE field, program or hidden order in flat Office XML and Word 2003 XML | 0, `complete` | 60 to 100 |
+| Excel 4 macro in a SYLK file, also named `.csv` | not looked at | 100 |
+| a harmless document as `.doc` or `.rtf` | 15 | 15 |
+
+`engine/document_type.py` says which document a file is, and every check asks
+it. Files that another program opens (`.pdf`, `.html`, `.eml`, pictures) keep
+the checks for that program, so a mark in front takes nothing away.
+`detectors/single_file.py` reads the documents that are one text. Of 18 odd
+ways to write one such file none ends `complete` without the finding.
+
+3,114 ordinary documents and texts and 2,500 ordinary `.xml` files: no result
+changed, no finding. Hostile files take at most 8.0 s.
+
+Known limits: a web archive under `.odt`, `.txt` or no ending is not read; Word
+2003 XML with entities of its own is `partial`; in both forms addresses other
+than the template are not judged, and DDE written as a Word field in a web
+archive is not read. **Not tried: Word itself.**
+
+#### CR-114. A command in a list or a table (2026-12-29)
+
+Excel reads `=cmd|'…'!A0` as an order to start a program, in every text that it
+opens as a sheet. A list named `.csv` that did so with WMIC was
+[used in 2022](https://borncity.com/win/2022/02/02/malicious-csv-files-can-install-bazarbackdoor/).
+The scanner looked at `.csv` only, and only with a few separators.
+
+Six forms (list, SYLK, XML, DIF, HTML table with a formula or with text) under
+`.csv .slk .xls .xml`: 23 of 24 were 0 and `complete`, now all have 60 or 70
+points. Letters written as numbers, a program with its path, a call inside a
+sum, one word without quotes, and a path that climbs out of the folder of
+Excel are found as well. Links to other servers (`=REUTER|…`,
+`=Excel|'[a.xls]b'!R1C1`) and tables with `|` give no finding.
+
+No result changed on the 5,614 files of CR-113. Texts of up to 48 MB built to
+cost time take at most 3.4 s. Known limits: more than 50,000 links make the
+scan `partial`. **Not tried: Excel, which asks before it starts the program.**
+
+#### CR-115. Macros whose source cannot be read (2026-12-29)
+
+A macro is stored twice, as a packed source and compiled. A
+[public tool](https://raw.githubusercontent.com/outflanknl/EvilClippy/master/README.md)
+replaces the one and leaves the other. When neither could be read, the
+scan ended with no point and `complete`. And both unpack without a limit: a
+document of 1 KB kept the scanner busy for half a minute.
+
+| Form | Before | Now |
+|---|---|---|
+| module emptied, missing, cut, damaged, with another first byte | 0, `complete` | 0, `partial` |
+| the source goes on behind a part that breaks a rule (two ways) | 0, `complete` | 82, `partial` |
+| list of modules damaged or missing, other names | 82, `complete` | the same |
+| a second module of the same name, and only its compiled part says what it does | 0, `complete` | 90 |
+| source of 926 or 908 bytes that grows | 6.9 s, 27.7 s | 0.1 s, 0.2 s |
+| compiled part of 1.2 KB that grows to 36 MB | 6.0 s | 1.7 s |
+| 500 entries that share one stream of 4 MB | 3.5 s | 0.2 s |
+| 15 MB of remarks in front of a macro, in 1 KB | found | found, 0.2 s |
+
+`detectors/macro_modules.py` reads every stream in a macro folder, whatever the
+project says about it, and puts bounded readers in the place of those of
+`olevba` and `pcodedmp`. What is not read to the end makes the scan `partial`.
+A source over 1 MiB is searched for the words that start something.
+
+148 ordinary documents with 1,134 modules are all read to the end, with the
+same source as before. 26 conditions of the reader were taken out one by one;
+the tests notice each.
+
+Known limits: a macro behind more than 16 MiB of padding ends as `partial`
+without a point. What Office does with a source that breaks a rule is not
+known. **Not tried: Word and Excel.**
+
+#### CR-116. Old documents with a long chain of entries (2026-12-29)
+
+The entries of a folder in an old Office document, a mail or a macro project
+form a tree, and `olefile` calls itself for each of them. A thousand empty
+entries in one chain ended every reader with a `RecursionError`: a macro
+beside them had no point, an attached program was not seen. The tree is now
+walked with a list. 155 ordinary files with 7,800 entries and 150 random trees
+give the same entries in the same order as `olefile`.
+
+Known limit: folders nested deeper than 100 are not listed. Whether Office
+opens such a file was not tried.
 
 #### Item 4. Second independent draw (2026-12-27)
 

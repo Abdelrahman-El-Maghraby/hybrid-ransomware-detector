@@ -225,3 +225,59 @@ oversized command file. The first fix incorrectly flagged three display
 or remark controls. Two further failures involved a PE and an ELF
 under a developer resource suffix. The corrected implementation passed
 218 focused checks covering archives, Java and regular expression costs.
+
+## CR-103 to CR-105. A Java library is judged by its code (2026-12-29)
+
+The 35 points are about a person who opens an archive and starts something
+in it. Nobody opens a `.jar` that way: it is started as a whole, or another
+program loads it. So a `.jar` that is scanned as itself should get its points
+from what its code does. Four ways to do that were tried on the 20 packages,
+on the 80 older attack controls and on 44 new ones that Java can start. The
+44 were also tried as a library that nothing starts, beside a harmless script.
+
+| Design: the 35 points stay when | Older controls lost | New controls lost | As a library | Packages below 35 |
+| --- | ---: | ---: | ---: | ---: |
+| A. the reading is incomplete, or dangerous actions are connected or combined | 1 of 80 | 32 of 44 | 34 of 44 | 13 of 20 |
+| A2. as A, any two strong abilities count as combined | 1 | 32 | 34 | 10 |
+| B. as A, combined only within one class or its neighbours | 1 | 34 | 36 | 13 |
+| **C. Java can start it, or a class names a way to start a program or to load code** | **0** | **0** | 14 | 7 |
+
+A, A2 and B are not acceptable: a launch class that builds one command at run
+time, or calls by reflection, would lose its alarm. C was built. The 14 that
+C does not catch encrypt or collect files by themselves, but nothing starts
+them when the file is opened, and without the harmless script beside them
+they had no points before either.
+
+"Now" is the result at `683ca5f`. All 20 were read again without starting one.
+
+| ID | Before | Now | Why |
+| --- | ---: | ---: | --- |
+| A1666 | 35 | 10 | Library. Six scripts in folders and inner packages, no class starts or loads anything. |
+| A1782 | 45 | 10 | The same, one shell script. |
+| A1813 | 35 | 10 | The same, three modules. |
+| B1645 | 35 | 10 | The same, two scripts. |
+| B1919 | 35 | 10 | The same, one script. |
+| B1991 | 35 | 10 | The same, two scripts. |
+| B2003 | 100 | 10 | The same. `page.html.js` in a folder of a library deceives nobody. |
+| B1745 | 30 | 20 | The two scripts with `Invoke-Expression` keep their 20 points. The other 10 were for classes that the class reader had read. |
+| A1697 | 35 | **50** | Java can start it. The scan now reaches two files named `.png` that hold script text. |
+| A1772 | 45 | 35 | Java can start it, and it starts programs and defines classes. |
+| A1846 | 35 | 35 | Java can start it, and it defines classes and runs scripts. |
+| A1864 | 35 | 35 | Java can start it, and it calls a library that is not in the package. |
+| A2040 | 35 | 35 | Java can start it. It holds Windows programs and may start one of them. |
+| B1675 | 35 | 35 | Java can start it, and it starts programs. |
+| B1752 | 45 | 35 | Java can start it, and it calls by reflection. |
+| B1850 | 35 | 35 | Java can start it, and it loads native code and defines classes. |
+| A1867 | 65 | 55 | Library with a PowerShell script at the top level that calls `Start-Process` (20). |
+| A1975 | 35 | 35 | Library with eight native libraries, and it may start one of them. |
+| A2044 | 35 | 35 | Library with two native programs, and it may start one of them. |
+| B1728 | 45 | 35 | Library with a script, whose classes start programs and define classes. |
+
+Eight of the 20 no longer alarm. The other twelve can start, load or run
+something, and nothing in the file says that this is harmless. They keep
+their alarm. The band of A1697 rises to High. The two pictures are no
+pictures, so that finding is right, even if the package is ordinary.
+
+The other 982 ordinary packages have no new alarm. The same reading now
+covers packages without any program in them, which had no points before:
+connected dangerous actions give 35. None of the 1,002 has any.

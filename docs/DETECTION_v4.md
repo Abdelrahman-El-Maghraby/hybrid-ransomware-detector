@@ -97,6 +97,16 @@ apps export statements as HTML named `.xls`. A password-protected `.docx` is an
 OLE `EncryptedPackage`. These are recorded as notes and score nothing. An
 unexplained mismatch (text named `.pdf`, a plain ZIP named `.docx`) scores 15.
 
+Office opens a document by its content, so the checks do too: `engine/document_type.py`
+says which document a file is, and all of them ask it (CR-113). Web archives, Word 2003
+XML and flat Office XML are one text each and are read by `detectors/single_file.py`.
+
+### PDF files that a viewer repairs — `detectors/pdf_reader.py`
+
+A viewer finds the objects of a damaged PDF by itself, and viewers do not agree which of
+two versions of an object they show. The checks of a PDF therefore get one reading for
+every version that Chrome, macOS or poppler show (CR-110). An ordinary file has one.
+
 ---
 
 ## 3. Hidden content & prompt injection — `detectors/prompt_guard.py`
@@ -147,6 +157,9 @@ document opens. This needs no macro, so olevba sees nothing.
 Ordinary external hyperlinks and web images are *not* flagged; they are
 everywhere. URLs are never contacted and are defanged in reports.
 
+A formula such as `=cmd|'…'!A0` starts a program (T1559.002). It is looked for in
+workbooks, lists, SYLK, XML and web tables (CR-114); a program is 60 or 70 points.
+
 ---
 
 ## 5. Archives — `detectors/container_extractor.py`
@@ -162,6 +175,21 @@ large ones when the bytes run out. The rest is checked by name and the scan is
 while streaming, because a crafted header can under-declare. What is decompressed
 only to look at it (the list of a compressed tar, a `.gz` that turns out too large
 or damaged) has a limit of its own for the whole scan.
+
+**What an archive says about itself is not believed** (CR-98 to CR-102). Its kind
+comes from its content, not from its ending. ZIP files whose records contradict each
+other, tar files, RAR headers and discs are read by readers of our own that keep every
+reading of a member. An entry with content is scanned, whatever it calls itself: link,
+folder, device or unknown kind. One damaged entry makes the scan `partial` and hides
+none of the others. Hidden NTFS streams and older versions of a file in a RAR archive
+are members too (CR-106).
+
+**Java packages** (CR-99 to CR-105, CR-112). A `.jar` with a class that Java starts is a
+program (35), in whatever way it names or hides that class. A library that nothing
+starts gets 10 for a script in its folders when no class can start or load anything. The
+classes of every scanned package are read: connected dangerous actions, such as a
+download that is saved and started or loaded as code, give 35 also in a plug-in
+without a start of its own. No Java is run.
 
 **Bombs** (CR-57): a large archive is not one. A bomb holds more than the byte
 limit *and* more than 100 times its own size, holds a program that zeros made more
@@ -238,11 +266,17 @@ itself is no finding: it is there for that.
 **VBA stomping (90).** A VBA project stores both the source and compiled
 P-code; Office runs the P-code when versions match. Stomping replaces the
 source with something harmless, so source-based triage (including plain olevba)
-sees a clean macro. `oletools` decompiles the P-code (via `pcodedmp`), and its
+sees a clean macro. `pcodedmp` decompiles the P-code, within limits of ours, and its
 texts and names are looked for in the source. A text that is missing, a missing
 word that starts something, or a source without half of the names is stomping.
 A single odd name is not: Microsoft's Solver add-in has one in 56 of its 60
 language versions, which olevba's own test takes for proof.
+
+**What cannot be read is said** (CR-115, CR-116). `detectors/macro_modules.py` reads
+every stream in a macro folder, whatever the project lists, and stops at limits for
+time and size. A source that is damaged, emptied or too large makes the scan `partial`;
+a large one is still searched for the words that start something.
+`detectors/ole_limits.py` lists the entries of old documents without recursion.
 
 **XLM macro sheets (55).** Excel 4.0 macros predate VBA, never touch a VBA
 project, and were heavily used by Emotet/Qakbot loaders. Detected in BIFF
