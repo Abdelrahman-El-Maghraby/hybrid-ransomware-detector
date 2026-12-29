@@ -483,6 +483,25 @@ def test_ordinary_sheets_start_nothing(signs, text, ending):
     assert not signs(text.encode(), ending)
 
 
+@pytest.mark.parametrize("text", [
+    "x;=cmd|test!A0", "a\t+cmd|calc!A0", "a,@powershell|calc!A0", "a,-2+powershell|calc!A0", "=1+ powershell|calc!A0",
+    "=1+SUM(2,powershell|calc!A0)", 'a,"=powershell|calc!A0"', ' "=powershell|calc!A0"', '1,x"y,=powershell|calc!A0',
+    "sep=x\n1x=powershell|calc!A0", f"sep='\n1'={_CALC}", f"sep=#\n1#'=#={_CALC}", "\ufeff=powershell|calc!A0",
+    "='=a'!A1+" + "1+" * 121 + _CALC, "x" * 140_000 + ",=powershell|calc!A0",
+    "<table><tr><td>=1+SUM(2,powershell|calc!A0)</td></tr></table>", "ID;P\nC;Y1;X1;K0;E1+SUM(2,powershell|calc.exe!R1C1)\nE\n",
+    '<Cell ss:Formula="=IF(&quot;a&quot;=&quot;a&quot;,powershell|calc!A0)">'])
+def test_a_cell_that_is_calculated_starts_the_program(text):
+    assert list(in_sheet(text))
+
+
+@pytest.mark.parametrize("text", [
+    "a,'=cmd|test!A0", f"a,'={_CALC}", f"a,\"'={_CALC}\"", f"a,'=1+{_CALC}", f"a,'@SUM({_CALC})",      # an apostrophe: only text
+    '1,"Text,=cmd|demo!A0"', "- run ls|sh!", "a,b\nx,cmd|dir!x", "use a pipe; sh|cmd!",
+    "<p>use a pipe; sh|cmd!</p>"])
+def test_a_cell_that_only_shows_a_formula_starts_nothing(text):
+    assert not list(in_sheet(text))
+
+
 def test_a_long_list_with_other_separators_has_no_formula(tmp_path):
     path = tmp_path / "list.csv"
     path.write_text("1|'a'|'b'\n" * 6000 + "x|'a'!b\n" * 50_001)          # more links than are checked
@@ -505,7 +524,10 @@ def test_more_links_than_are_read_make_the_scan_partial(tmp_path):
 
 
 @pytest.mark.parametrize("text", ["|'" * 5_000_000, "|''" * 3_000_000, "|'x''" * 2_000_000, "<a>" * 3_000_000, "<a" * 3_000_000,
-                                  "&#65;" * 1_000_000, "ID;" + ";E" * 3_000_000, "=cmd|'/c a'!A0\n" * 500_000])
+                                  "&#65;" * 1_000_000, "ID;" + ";E" * 3_000_000, "=cmd|'/c a'!A0\n" * 500_000,
+                                  "=cmd|a!b" + "," * 5_000_000, "=cmd|a!b," * 550_000, "=cmd|a!b," * 2_000_000, "'=" * 2_000_000 + "=cmd|a!b",
+                                  "=1," * 1_500_000 + "=cmd|a!b", "<" + "=cmd|a!b," * 1_000_000, "," * 5_000_000 + "=a|b!"],
+                         ids=range(15))
 def test_a_text_full_of_links_is_searched_soon(text):
     begin = time.perf_counter()
     list(in_sheet(text))

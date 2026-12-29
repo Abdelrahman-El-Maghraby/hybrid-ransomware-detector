@@ -5063,6 +5063,13 @@ sum, one word without quotes, and a path that climbs out of the folder of
 Excel are found as well. Links to other servers (`=REUTER|…`,
 `=Excel|'[a.xls]b'!R1C1`) and tables with `|` give no finding.
 
+In a list only a cell that begins with `=`, `+`, `-` or `@` is calculated. The
+first version (`788605c`) also counted `'=cmd|test!A0`, where the apostrophe
+makes it text, and the same letters inside a longer text in quotes. Two tests
+of CR-68 failed in the local gates before anything was pushed. Now a list is
+taken apart into its cells for a single word without quotes, and a formula
+behind an apostrophe does not count unless `sep=` changes the separator.
+
 No result changed on the 5,614 files of CR-113. Texts of up to 48 MB built to
 cost time take at most 3.4 s. Known limits: more than 50,000 links make the
 scan `partial`. **Not tried: Excel, which asks before it starts the program.**
@@ -5110,6 +5117,30 @@ give the same entries in the same order as `olefile`.
 
 Known limit: folders nested deeper than 100 are not listed. Whether Office
 opens such a file was not tried.
+
+#### Results after CR-99 to CR-116 (2026-12-29)
+
+`9a8c78e` (before CR-98) and `788605c` were compared on everything that is
+kept for it.
+
+| Files | At Medium or higher before | Now | Changed results |
+|---|---|---|---|
+| 7,681 ordinary files | 19 | 19 | 1 |
+| 284 more | 0 | 0 | 0 |
+| first development draw, 5,382 | 12 | 9 | 68, all `.jar` |
+| second development draw, 4,450 | 10 | 5 | 55, all `.jar` |
+| 480 generated reports | 0 | 0 | 0 |
+| 539 imitated attacks | 515 | 515 | none lost, none in a lower band |
+| 327 ordinary imitations | 3 | 3 | none new |
+| 16 review cases | 16 | 16 | 0 |
+
+29 of the 7,681 files no longer exist on this Mac, because a program was
+updated, so 7,652 were compared. The one change is a damaged `.tar` of 516 bytes
+(`unsupported` before, `partial` now). Of the 123 changed Java packages 109
+lose the 10 points for skipped classes. Two got more points, one from 35 to 50
+and one from 10 to 12. All are explained in CR-103 to CR-105.
+
+@GATES@
 
 #### Item 4. Second independent draw (2026-12-27)
 

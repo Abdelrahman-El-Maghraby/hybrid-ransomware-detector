@@ -14,7 +14,9 @@ one pass, and nothing is started.
 
 from __future__ import annotations
 
+import csv
 import html
+import io
 import re
 from typing import Dict, Generator, Iterable, Iterator, List, Optional, Tuple
 from urllib.parse import unquote
@@ -26,6 +28,7 @@ MAX_FIELD = 8192              # characters of one field
 MAX_DEPTH = 64                # Word itself stops at 20 fields inside each other
 MAX_NAMES = 2000              # bookmarks that are remembered
 MAX_LINKS = 50_000            # links that one text holds
+MAX_LIST = 5 * 1024 * 1024    # characters of a list that is taken apart into its cells
 
 BEGIN, RESULT, END = "\x13", "\x14", "\x15"         # as the binary Word format marks them
 HIDDEN = "\x1a"               # what a field inside another one gives, when that is not known
@@ -175,25 +178,62 @@ def in_workbook_stream(data: bytes) -> Iterator[Event]:
 # From one |' the search goes on to the next odd quote, so it reads a text once, however many there are.
 _LINK = re.compile(rf"\|\s{{0,8}}(?:'((?:[^'\r\n]|''){{0,{MAX_FIELD}}})'\s{{0,8}}|([\w.]{{1,255}}))!")
 _BEFORE_A_NAME = re.compile(r"[\s'\"=+\-*/^(,;&<>|@]")
-_SIGN = re.compile(r"[=+\-@(][\w.]+\Z")        # one word needs no quotes, but then the text must be a formula
+# One word needs no quotes, but then the text must be a formula.
+_WORD = re.compile(r"[=+\-@(,;&*/^<>]\s{0,8}[\w.]{1,255}\|\s{0,8}[\w.]{1,255}!")
+_SIGN = re.compile(r"([=+\-@(,;&*/^<>])\s{0,8}[\w.]+\Z")
+_BEGINS = re.compile(r"""(?:["'>\n]|;E|\A)\s{0,8}[=+\-@]""")
+_SHOWN = re.compile(r"""(?:\A|[,;\t\r\n"])\s{0,8}'[=+\-@][^,;\t\r\n"]{0,250}\Z""")    # an apostrophe in front of a formula
+_FORMULA_SIGNS = ("=", "+", "-", "@")
 _TAG = re.compile(r"<[^<>]*>")
 
 
 def in_sheet(text: str) -> Iterator[Event]:
     """The DDE formulas of a list, a SYLK file, an XML or HTML table: program|'what it is told'!cell."""
-    text = html.unescape(text)
+    text = html.unescape(text).lstrip("\ufeff")
     if text.startswith("ID;"):                # SYLK writes a formula without its sign: ;Ecmd|...
-        text = text.replace(";E", ";E=")
-    for version in (text, " ".join(_TAG.sub("", text).split())) if "<" in text else (text,):
-        for number, link in enumerate(_LINK.finditer(version)):
-            if number == MAX_LINKS:
-                yield "unread", f"links after the first {MAX_LINKS:,} not checked"
-                break
-            before = version[max(0, link.start() - 260):link.start()].rstrip()
-            if link[2] and not _SIGN.search(before):
-                continue
-            quoted = before[-1:] == "'"
-            yield from _dde(before[:-1].rpartition("'")[2] if quoted else _BEFORE_A_NAME.split(before)[-1], link[2] or link[1])
+        yield from _links(text.replace(";E", ";E="))
+    elif "<" in text:
+        yield from _links(text)
+        yield from _links(" ".join(_TAG.sub("", text).split()))
+    else:
+        yield from _links(text, listed=True)
+        if _WORD.search(text):
+            yield from _links(_calculated(text))
+
+
+def _links(text: str, listed: bool = False) -> Iterator[Event]:
+    for number, link in enumerate(_LINK.finditer(text)):
+        if number == MAX_LINKS:
+            yield "unread", f"links after the first {MAX_LINKS:,} not checked"
+            break
+        before = text[max(0, link.start() - 260):link.start()].rstrip()
+        if link[2] and (listed or not _in_formula(before)):
+            continue
+        if listed and text[:4].lower() != "sep=" and _SHOWN.search(text, max(0, link.start() - 300), link.start()):
+            continue
+        quoted = before[-1:] == "'"
+        yield from _dde(before[:-1].rpartition("'")[2] if quoted else _BEFORE_A_NAME.split(before)[-1], link[2] or link[1])
+
+
+def _in_formula(before: str) -> bool:
+    sign = _SIGN.search(before)
+    return bool(sign and (sign[1] in "=+-@(" or _BEGINS.search(before)))
+
+
+def _calculated(text: str) -> str:
+    """The cells of a list that Excel calculates: they begin with a sign. The same letters inside a
+    longer text or behind an apostrophe are only shown. What separates the cells is a setting of
+    Windows or the first line, `sep=#`."""
+    if len(text) > MAX_LIST:
+        return text
+    cells: List[str] = []
+    for mark in {",", ";", "\t", text[4:5] if text[:4].lower() == "sep=" else ","} - {"\r", "\n", '"', ""}:
+        try:
+            for row in csv.reader(io.StringIO(text, newline=""), delimiter=mark, skipinitialspace=True):
+                cells.extend(cell for cell in row if "|" in cell and cell.lstrip()[:1] in _FORMULA_SIGNS)
+        except csv.Error:                     # a cell of more than 131,072 characters: it cannot be told
+            return text
+    return "\n".join(cells)
 
 
 # ----------------------------------------------------------------------- RTF
