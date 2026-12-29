@@ -110,6 +110,9 @@ FORMS = {
     "70,000 bytes after the end": lambda raw: raw + bytes(70000),
     "no end record": lambda raw: raw[:parts(raw)[2]],
     "no directory": lambda raw: raw[:parts(raw)[0]],
+    "the last byte is missing": lambda raw: raw[:-1],
+    "the last two bytes are missing": lambda raw: raw[:-2],
+    "600 harmless ZIP files in front of it, two bytes missing": lambda raw: harmless() * 600 + raw[:-2],
     "a harmless ZIP behind it": lambda raw: raw + harmless(),
     "a harmless ZIP in front of it": lambda raw: harmless() + raw,
     "text in front of it": lambda raw: b"#!/bin/sh\nexit 0\n" + raw,
@@ -124,6 +127,8 @@ FORMS = {
     "other endings in the directory": lambda raw: edit(raw, other_endings),
     "method stored in the headers": put("header", 10, "<H", 0),
     "method stored in the directory": put("entry", 10, "<H", 0),
+    "method stored in both": put("both", 10, "<H", 0),
+    "called encrypted in both": put("both", 8, "<H", 1),
     "a name that is no UTF-8": bad_utf8,
     "an extra field that is too long": bad_extra,
     "ZIP64 locator with three disks": three_disks,
@@ -172,8 +177,12 @@ def member(name, data, **options):
     return (name, data if stored else deflated(data), len(data), zlib.crc32(data), options)
 
 
-def unicode_name(name, text):
-    return struct.pack("<2HBI", 0x7075, 5 + len(text), 1, zlib.crc32(name)) + text
+def unicode_name(name, text, version=1):
+    return struct.pack("<2HBI", 0x7075, 5 + len(text), version, zlib.crc32(name)) + text
+
+
+def zip64(*numbers):
+    return struct.pack(f"<2H{len(numbers)}Q", 1, 8 * len(numbers), *numbers)
 
 
 def two_names(in_header, in_directory):
@@ -203,12 +212,26 @@ BUILT = {
                                                 extra=unicode_name(b"invoice.txt", b"invoice.exe"))),
     "only the plain name ends in .exe": build(_FIRST, member(b"invoice.exe", TEXT,
                                               extra=unicode_name(b"invoice.exe", b"invoice.txt"))),
+    "the unicode name belongs to another name": build(_FIRST, member(b"invoice.txt", TEXT,
+                                                      extra=unicode_name(b"old.txt", b"invoice.exe"))),
+    "the unicode name has version 2": build(_FIRST, member(b"invoice.txt", TEXT,
+                                            extra=unicode_name(b"invoice.txt", b"invoice.exe", 2))),
     "a folder in the directory": two_names(b"invoice.exe", b"invoice.exe/"),
     "a folder in the header": two_names(b"invoice.exe/", b"invoice.exe"),
+    "a folder in both": two_names(b"invoice.exe/", b"invoice.exe/"),
+    "a folder of Windows in both": two_names(b"invoice.exe\\", b"invoice.exe\\"),
     "no name in the directory": two_names(b"invoice.exe", b""),
     "no name in the header": two_names(b"", b"invoice.exe"),
     "damaged behind the last byte": build(_FIRST, (b"invoice.exe", _damaged_behind(), len(TEXT), _CRC, {})),
     "stored, packed size 1": build(_FIRST, (b"invoice.exe", TEXT, len(TEXT), _CRC, {"method": 0, "given": 1})),
     "stored, real size 1": build(_FIRST, (b"invoice.exe", TEXT, 1, _CRC, {"method": 0})),
+    "two ZIP64 fields, the first one with size 1": build(_FIRST, (
+        b"invoice.exe", TEXT, 0xFFFFFFFF, _CRC,
+        {"method": 0, "given": 0xFFFFFFFF, "extra": zip64(1, 1) + zip64(len(TEXT), len(TEXT))})),
+    "called stored, is packed": build(_FIRST, (b"invoice.exe", deflated(TEXT), len(TEXT), _CRC, {"method": 0})),
+    "called stored, is packed, with one size": build(
+        _FIRST, (b"invoice.exe", deflated(TEXT), len(deflated(TEXT)), _CRC, {"method": 0})),
+    "called encrypted, is not": build(_FIRST, member(b"invoice.exe", TEXT, flags=1)),
+    "called encrypted, is not, and stored": build(_FIRST, member(b"invoice.exe", TEXT, flags=1, method=0)),
     "size 1 and the checksum of one byte": build(_FIRST, (b"invoice.exe", deflated(TEXT), 1, zlib.crc32(TEXT[:1]), {})),
 }

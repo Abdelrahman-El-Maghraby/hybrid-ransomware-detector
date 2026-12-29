@@ -24,7 +24,7 @@ from detectors.web_content import MAX_READ as WEB_MAX_READ
 from detectors.web_content import WEB_EXTENSIONS, visible_text
 
 from .office_types import ZIPPED
-from .zip_reader import ZipReader
+from .zip_reader import ZipReader, part_name
 
 logger = logging.getLogger("RansomwareScanner")
 
@@ -380,7 +380,7 @@ class TextExtractionMixin:
         try:
             with ZipReader(file_path) as zf:
                 for info in zf.infolist():
-                    if not part_re.match(info.filename):
+                    if not part_re.match(part_name(info)):
                         continue
                     try:                          # one broken part loses only itself
                         data = zf.read(info, part_max + 1)

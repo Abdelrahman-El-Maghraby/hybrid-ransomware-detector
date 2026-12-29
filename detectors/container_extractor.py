@@ -106,7 +106,7 @@ from typing import (
 
 from core.tools import trusted_which
 from engine import own_temp
-from engine.zip_reader import ZipReader, is_zip
+from engine.zip_reader import ZipReader, is_folder, is_zip
 
 from . import java_analysis
 from .legacy_archives import ace_chunks, ace_files
@@ -380,6 +380,7 @@ class ContainerResult:
     java: Dict[str, object] = field(default_factory=dict)
     hidden_names: Set[str] = field(default_factory=set)            # files and folders with that mark
     hidden_programs: List[str] = field(default_factory=list)       # ... beside a shortcut that is shown
+    contradictory: Set[str] = field(default_factory=set)           # archives that show each program something else
     detail: str = ""
     missing_support: List[str] = field(default_factory=list)   # libraries to install
 
@@ -692,7 +693,8 @@ def detect_container(file_path: PathLike) -> Optional[str]:
 
 
 def _open_zip(path: Path) -> ZipReader:
-    return ZipReader(path, _pyzipper.AESZipFile if AES_ZIP_AVAILABLE else zipfile.ZipFile)
+    return ZipReader(path, _pyzipper.AESZipFile if AES_ZIP_AVAILABLE else zipfile.ZipFile,
+                     lambda name: member_priority(name) == 0)
 
 
 _MANIFEST_LIMIT = 64 * 1024
@@ -1174,8 +1176,10 @@ class ContainerExtractor:
             if zf.more or zf.cut:
                 self._rest(display, "too many records that contradict each other" if zf.more else
                            "its directory is missing or damaged", res)
+            if zf.odd and zf.listed:
+                res.contradictory.add(f"{display}!/".replace("\\", "/").lower())
             res.hide(display, (i.filename for i in zf.infolist() if i.external_attr & _HIDDEN))
-            entries = [_Entry(i.filename, i.file_size, i.compress_size, i) for i in zf.infolist() if not i.is_dir()]
+            entries = [_Entry(i.filename, i.file_size, i.compress_size, i) for i in zf.infolist() if not is_folder(i)]
             self._read_zip_links(zf, entries, archive)
             jar = archive.suffix.lower() == ".jar"
             classes: List[Tuple[str, ArchiveMember]] = []

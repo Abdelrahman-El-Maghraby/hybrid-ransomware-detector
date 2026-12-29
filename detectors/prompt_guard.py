@@ -41,7 +41,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
-from engine.zip_reader import ZipReader, is_zip
+from engine.zip_reader import ZipReader, is_zip, part_name
 
 logger = logging.getLogger("RansomwareScanner.prompt_guard")
 
@@ -376,7 +376,7 @@ class PromptGuard:
         with ZipReader(path) as zf:
             parts = [i for i in zf.infolist()
                      if re.fullmatch(r"word/(document|header\d*|footer\d*|footnotes|endnotes)\.xml",
-                                     i.filename, re.I)]
+                                     part_name(i))]
             for info in parts:
                 root = _read_xml(zf, info, found)
                 for run in root.iter(f"{_W}r") if root is not None else ():
@@ -486,7 +486,7 @@ class PromptGuard:
             # An unreadable slide size disables the off-slide check, as a missing one does.
             slide_w = (_coordinate(size.get("cx", 0)) or 0) if size is not None else 0
             slide_h = (_coordinate(size.get("cy", 0)) or 0) if size is not None else 0
-            names = {info.filename.lower() for info in zf.infolist()}
+            names = {part_name(info) for info in zf.infolist()}
             slides = sorted((n for n in names if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)),
                             key=_slide_number)
             for part in slides:

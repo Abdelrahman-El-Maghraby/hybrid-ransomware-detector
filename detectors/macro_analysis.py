@@ -57,7 +57,7 @@ from typing import Dict, Iterator, List, Optional, Tuple
 from detectors import macro_code
 from engine import own_temp
 from engine.office_types import ADD_INS, OFFICE
-from engine.zip_reader import ZipReader, is_zip
+from engine.zip_reader import ZipReader, is_zip, part_name
 
 logger = logging.getLogger("RansomwareScanner.macro")
 
@@ -294,7 +294,7 @@ class MacroAnalyzer:
                 with ZipReader(file_path) as zf:
                     evidence.extend(dict.fromkeys(
                         info.filename for info in zf.infolist()
-                        if info.filename.lower().startswith("xl/macrosheets/")))
+                        if part_name(info).startswith("xl/macrosheets/")))
         except Exception as e:  # pragma: no cover
             logger.debug("OOXML macrosheet check failed for %s: %s", file_path, e)
         return evidence
@@ -354,7 +354,7 @@ def _ole_parts(file_path: str) -> Tuple[Optional[List[Tuple[str, bytes]]], str]:
         if not (unusual or zf.odd):
             return None, ""
         for name in ("[Content_Types].xml", "_rels/.rels"):       # they say which program it is for
-            found += [(name, zf.read(info)) for info in zf.named(name)[:1]]
+            found += [(name, data) for data in zf.contents(name)][:1]
         return found, "" if left >= 0 else f"macros after the first {_MAX_COPIED >> 20} MiB not checked"
 
 

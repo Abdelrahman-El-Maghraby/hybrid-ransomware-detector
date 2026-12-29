@@ -281,7 +281,10 @@ def packaged(res: ContainerResult, path: Path) -> List[str]:
     if res.container_type == "gz":
         return list(res.executable_members) if _is_asset(path) else []
     lures = {*res.double_extension_members, *res.rtlo_members, *res.hidden_programs}
-    programs = [(shown, *_place(shown)) for shown in res.executable_members if shown not in lures]
+    # In a contradictory archive the files that belong to a program can be there for a scanner only.
+    odd = tuple(res.contradictory)
+    programs = [(shown, *_place(shown)) for shown in res.executable_members
+                if shown not in lures and not (odd and _plain_path(shown).startswith(odd))]
     folders: Dict[str, Set[str]] = {}
     for _, level, name in programs:
         tops = folders.setdefault(level, set())

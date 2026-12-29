@@ -31,7 +31,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Iterator, List, Tuple
 
 from engine.office_types import ZIPPED
-from engine.zip_reader import ZipReader, is_zip
+from engine.zip_reader import ZipReader, is_zip, part_name
 
 from .container_extractor import EXECUTABLE_EXTENSIONS, visible_name, windows_name
 from .file_integrity import detect_format
@@ -51,7 +51,7 @@ MAX_READ = 64 * 1024 * 1024
 MAX_FILE = 30 * 1024 * 1024
 MAX_TOTAL = 200 * 1024 * 1024     # packed files kept for the scan, together
 MAX_OBJECTS = 200                 # objects or attached files looked at in one document
-MAX_PARTS = 5000                  # parts of an OOXML package whose first bytes are read
+MAX_PARTS = 50_000                  # parts of an OOXML package whose first bytes are read
 MAX_TYPES = 4 * 1024 * 1024       # the list of content types in such a package
 MAX_LISTED = 20                   # commands or addresses named in the report
 
@@ -208,12 +208,9 @@ def _read(path: Path) -> bytes:
 # ----------------------------------------------------------------------- Office, OOXML
 def _is_office(z: ZipReader) -> bool:
     """Not a .nupkg, .msix or .vsix file. Their list of content types is never too long to read."""
-    lists = z.named("[Content_Types].xml")
-    for info in lists[:8]:
-        types = z.read(info, MAX_TYPES + 1)
-        if len(types) > MAX_TYPES or _OFFICE_TYPE.search(types.replace(b"\0", b"").lower()):
-            return True
-    return len(lists) > 8
+    lists = [types for types in z.contents("[Content_Types].xml", MAX_TYPES + 1)
+             if len(types) > MAX_TYPES or _OFFICE_TYPE.search(types.replace(b"\0", b"").lower())]
+    return bool(lists) or len(z.named("[Content_Types].xml")) > 8
 
 
 def _office_parts(z: ZipReader) -> Iterator[Tuple[Any, bytes]]:
@@ -262,7 +259,7 @@ def _ooxml(z: ZipReader, out: DocumentObjects) -> None:
 
 def _text_part(z: ZipReader, info: Any, out: DocumentObjects) -> None:
     """The commands in the text, the notes, a slide, a link or the ribbon of a document."""
-    part = PurePosixPath(info.filename)
+    part = PurePosixPath(part_name(info))
     room = max(0, min(MAX_READ, MAX_TOTAL - out.text_read))
     data = z.read(info, room + 1)         # one byte more shows that it goes on
     if len(data) > room:
@@ -273,8 +270,7 @@ def _text_part(z: ZipReader, info: Any, out: DocumentObjects) -> None:
     out.text_read += len(data)
     relations = b""
     if b"ppaction://program" in data:
-        relations = b"".join(z.read(info, 4 * 1024 * 1024)
-                             for info in z.named(str(part.parent / "_rels" / f"{part.name}.rels"))[:8])
+        relations = b"".join(z.contents(str(part.parent / "_rels" / f"{part.name}.rels"), 4 * 1024 * 1024))
     out.note(in_part(data, relations))
 
 
@@ -285,7 +281,7 @@ def _can_act(data: bytes) -> bool:
         with ZipReader(data) as z:
             parts = z.infolist()
             if (z.odd or len(parts) > MAX_PARTS or not z.named("[Content_Types].xml")
-                    or any(_NESTED_ACTIVE.search(info.filename.lower()) for info in parts)):
+                    or any(_NESTED_ACTIVE.search(part_name(info)) for info in parts)):
                 return True               # an ordinary ZIP archive is unpacked like any other
             left = MAX_READ
             for info in parts:

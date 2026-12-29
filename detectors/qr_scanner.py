@@ -34,7 +34,7 @@ from typing import Dict, List, Optional, Tuple, Union
 from urllib.parse import urlsplit
 
 from engine.office_types import ZIPPED
-from engine.zip_reader import ZipReader, is_zip
+from engine.zip_reader import ZipReader, is_zip, part_name
 
 from .prompt_guard import release_decoded_streams
 
@@ -250,7 +250,7 @@ class QRScanner:
         with ZipReader(path) as z:
             for info in z.infolist():
                 name = info.filename
-                if not (name.startswith(_OOXML_MEDIA)
+                if not (part_name(info).startswith(_OOXML_MEDIA)
                         and PurePosixPath(name).suffix.lower() in IMAGE_EXTENSIONS):
                     continue
                 full, data = len(out) >= self.max_images, b""
