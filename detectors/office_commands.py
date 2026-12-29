@@ -173,8 +173,9 @@ def in_workbook_stream(data: bytes) -> Iterator[Event]:
 
 # ----------------------------------------------------------------------- a sheet that is one text
 # From one |' the search goes on to the next odd quote, so it reads a text once, however many there are.
-_LINK = re.compile(rf"\|\s{{0,8}}'((?:[^'\r\n]|''){{0,{MAX_FIELD}}})'\s{{0,8}}!")
+_LINK = re.compile(rf"\|\s{{0,8}}(?:'((?:[^'\r\n]|''){{0,{MAX_FIELD}}})'\s{{0,8}}|([\w.]{{1,255}}))!")
 _BEFORE_A_NAME = re.compile(r"[\s'\"=+\-*/^(,;&<>|@]")
+_SIGN = re.compile(r"[=+\-@(][\w.]+\Z")        # one word needs no quotes, but then the text must be a formula
 _TAG = re.compile(r"<[^<>]*>")
 
 
@@ -189,8 +190,10 @@ def in_sheet(text: str) -> Iterator[Event]:
                 yield "unread", f"links after the first {MAX_LINKS:,} not checked"
                 break
             before = version[max(0, link.start() - 260):link.start()].rstrip()
+            if link[2] and not _SIGN.search(before):
+                continue
             quoted = before[-1:] == "'"
-            yield from _dde(before[:-1].rpartition("'")[2] if quoted else _BEFORE_A_NAME.split(before)[-1], link[1])
+            yield from _dde(before[:-1].rpartition("'")[2] if quoted else _BEFORE_A_NAME.split(before)[-1], link[2] or link[1])
 
 
 # ----------------------------------------------------------------------- RTF
