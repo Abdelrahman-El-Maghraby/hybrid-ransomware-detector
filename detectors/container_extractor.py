@@ -98,7 +98,7 @@ import zipfile
 import zlib
 from collections import deque
 from dataclasses import dataclass, field
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import (
     Any,
     BinaryIO,
@@ -120,12 +120,13 @@ from typing import (
 
 from core.tools import trusted_which
 from engine import own_temp
-from engine.zip_reader import ZipReader, is_folder, is_zip
+from engine.zip_reader import ZipReader, is_folder, is_package, is_zip
 
 from . import archive_7z, archive_iso, archive_rar, java_analysis, java_launch
 from .legacy_archives import ace_chunks, ace_files
 from .macos_packages import (
     FS_IMAGE_SUFFIXES,
+    XAR_MAGIC,
     BudgetExceeded,
     CpioEntry,
     FaultyListing,
@@ -212,9 +213,11 @@ _CONTAINER_SUFFIXES = frozenset({".zip", ".7z", ".rar", ".tar", ".gz", ".tgz", "
                                  ".xz", ".bz2", ".txz", ".tbz", ".tbz2", ".appxbundle", ".msixbundle",
                                  ".xlsm", ".pptm", ".doc", ".xls", ".eml", ".msg"})
 _SEVENZIP_MAGIC = b"7z\xbc\xaf\x27\x1c"
+_RAR_STORED = 0x30                  # the method "not compressed", for which nothing else is needed
 _RAR_MAGICS = (b"Rar!\x1a\x07\x00", b"Rar!\x1a\x07\x01\x00")      # RAR 1.5-4.x, RAR 5
 _ISO_DESCRIPTOR_OFFSETS = (0x8001, 0x8801, 0x9001)
 _GZIP_MAGIC = b"\x1f\x8b"
+_GZIP_HEADER = 70_000               # with the longest field in front of the name (64 KB) and the name
 # Listing a compressed tar decompresses everything before the last header read, so
 # the listing itself stops after this many entries (names past it are not checked).
 # CR-57: and after twice the byte limit, for all archives of one scan together.
@@ -225,6 +228,7 @@ _TAR_HEADER_LIMIT = 8 * 1024 * 1024
 _TAR_REFUSED_LIMIT = 200_000        # blocks (100 MiB) that are no header, looked at one by one
 _TAR_NUMBERS = ((100, 108), (108, 116), (116, 124), (124, 136), (136, 148), (329, 337), (337, 345))
 _TAR_COMPRESSORS = ((b"\x1f\x8b", "gzip"), (b"BZh", "bz2"), (b"\xfd7zXZ\x00", "lzma"))
+_STREAMS = frozenset({"tar", "gz", "xz", "bz2"})
 _STREAM_MAGIC = {".xz": b"\xfd7zXZ\x00", ".bz2": b"BZh", ".gz": _GZIP_MAGIC}
 _FORMAT_EXTENSIONS = {"zip": {".zip", ".jar", ".msix", ".appx", ".appxbundle", ".msixbundle"},
                       "vhd": {".vhd"}, "vhdx": {".vhdx"},
@@ -233,6 +237,12 @@ _FORMAT_EXTENSIONS = {"zip": {".zip", ".jar", ".msix", ".appx", ".appxbundle", "
                       "rar": {".rar"}, "pkg": {".pkg", ".mpkg"}, "dmg": {".dmg"},
                       "tar": {".tar", ".tgz", ".txz", ".tbz", ".tbz2"},
                       "gz": {".gz"}, "xz": {".xz"}, "bz2": {".bz2"}}
+# Further endings that an archive program is registered for. It opens what the content is, whatever the ending says.
+_MORE_ENDINGS = re.compile(r"\.(?:z|taz|tpz|tzst|zst|lz|lzma|lzh|lha|zipx|bz|bzip2|gzip|cpio|wim|swm|esd|uue?|xxe|001|r\d\d)")
+_BEGINNINGS = ((_RAR_MAGICS, "rar"), (_SEVENZIP_MAGIC, "7z"), (b"MSCF", "cab"), (XAR_MAGIC, "pkg"),
+               (b"vhdxfile", "vhdx"), (b"conectix", "vhd"))
+_ARJ_LIMIT = 2600                   # the longest header
+_ZIP_END = 22 + 0xFFFF              # what ends a ZIP file, with the longest comment
 _MISSING_LIBRARY = {"7z": "py7zr", "rar": "rarfile", "pkg": "defusedxml",
                     "archive-tool": "7-Zip (to inspect this archive format)",
                     "rar-tool": "7-Zip, unrar or unar (a RAR decompressor)",
@@ -243,6 +253,7 @@ _MISSING_TOOLS = {_MISSING_LIBRARY["rar-tool"], _MISSING_LIBRARY["rar-codec"], _
                   _MISSING_LIBRARY["dmg-tool"]}
 # Installers carry programs and scripts by design: listed, scanned, not scored as such.
 _INSTALLER_FORMATS = ("pkg", "dmg")
+_INSTALLER_ENDINGS = (".pkg", ".mpkg", ".dmg", ".img", ".iso")
 # Where the RAR decompressors live on Windows when they are not on PATH.
 _RARFILE_TOOL_SETTINGS = ("UNRAR_TOOL", "UNAR_TOOL", "BSDTAR_TOOL", "SEVENZIP_TOOL",
                           "SEVENZIP2_TOOL")
@@ -301,10 +312,16 @@ def rar_decrypts() -> bool:
     (libarchive; on every Mac) reads plain RAR but takes no password."""
     if not rar_tool_available():
         return False
+    rar_codec_problem()                           # beside a 7-Zip that cannot unpack RAR, bsdtar is chosen
     try:
         return _rarfile.tool_setup().setup.get("open_cmd", ("",))[0] != "BSDTAR_TOOL"
     except Exception:
         return False
+
+
+def rar_unpacks() -> bool:
+    """True when something here unpacks RAR members: more than a 7-Zip without the codec."""
+    return rar_tool_available() and not (rar_decrypts() and rar_codec_problem())
 
 
 def sevenzip_lacks_rar_codec(info_output: str) -> bool:
@@ -390,7 +407,7 @@ class ContainerResult:
     links_out: int = 0              # links to somewhere on the computer: never followed
     on_disk: int = 0                # the size of the file that was given
     unrolled: int = 0               # bytes that were decompressed only to look at them
-    waiting: Deque[Tuple[Path, str, int]] = field(default_factory=deque)   # archives to look into
+    waiting: Deque[Tuple[Path, str, int, str]] = field(default_factory=deque)   # archives to look into
     installers: List[str] = field(default_factory=list)            # the .pkg and .dmg among them
     password_used: Optional[str] = None
     executable_members: List[str] = field(default_factory=list)
@@ -505,7 +522,8 @@ _ACTION_FILES = frozenset(".library-ms .settingcontent-ms .iqy .csv .rdp .sct .j
 def member_priority(name: str) -> int:
     """Unpack these first when an archive holds more than the limits allow."""
     suffix = PurePosixPath(windows_name(name.replace("\\", "/").replace(RTLO, ""))).suffix.lower()
-    if RTLO in name or suffix in EXECUTABLE_EXTENSIONS or suffix in _CONTAINER_SUFFIXES:
+    if (RTLO in name or suffix in EXECUTABLE_EXTENSIONS or suffix in _CONTAINER_SUFFIXES
+            or _MORE_ENDINGS.fullmatch(suffix)):
         return 0
     return 1 if suffix in _ACTION_FILES else 2
 
@@ -743,57 +761,117 @@ def _open_tar_stream(raw: BinaryIO) -> Any:
     return raw
 
 
+def is_archive_ending(ending: str) -> bool:
+    """Whether a program that unpacks archives is registered for such files (`ending` in lower case)."""
+    return ending in ContainerExtractor.SUPPORTED_EXTENSIONS or bool(_MORE_ENDINGS.fullmatch(ending))
+
+
 def detect_container(file_path: PathLike) -> Optional[str]:
-    """Match both extension and content. A compressed tar is inspected as a tar,
+    """The kind of archive, if the file has the ending of one and is one. A compressed tar is inspected as a tar,
     other compressed streams as one file."""
+    return next(iter(container_kinds(file_path)), None)
+
+
+def container_kinds(file_path: PathLike, any_ending: bool = False) -> List[str]:
+    """What a file is as an archive (CR-102). Windows Explorer and Java go by the ending; WinRAR, 7-Zip and bsdtar
+    go by what the file begins with. Where these differ, a person sees the one or the other: both are read."""
     path = Path(file_path)
-    ext = path.suffix.lower()
+    ending = path.suffix.lower()
+    if not (any_ending or is_archive_ending(ending)):
+        return []
     try:
-        if ext in _FORMAT_EXTENSIONS["zip"]:
-            return "zip" if is_zip(path) else None
-        if ext in (".vhd", ".vhdx"):
-            return disk_kind(path)
-        if ext in (".cab", ".arj", ".ace"):
-            with open(path, "rb") as fh:
-                head = fh.read(14)
-            if ext == ".ace":
-                return "ace" if head[7:] == b"**ACE**" else None
-            return ext[1:] if head.startswith(b"MSCF" if ext == ".cab" else b"\x60\xea") else None
-        if ext in _FORMAT_EXTENSIONS["7z"]:
-            with open(path, "rb") as fh:
-                return "7z" if fh.read(6) == _SEVENZIP_MAGIC else None
-        if ext in _FORMAT_EXTENSIONS["rar"]:
-            with open(path, "rb") as fh:
-                head = fh.read(8)
-            return "rar" if head.startswith(_RAR_MAGICS) else None
-        if ext in _FORMAT_EXTENSIONS["iso"]:
-            with open(path, "rb") as fh:
-                previous = b""
-                for off in _ISO_DESCRIPTOR_OFFSETS:
-                    fh.seek(off)
-                    marker = fh.read(5)
-                    if marker == b"CD001":
-                        return "iso"
-                    if previous == b"BEA01" and marker in (b"NSR02", b"NSR03"):
-                        return "udf"
-                    previous = marker
-        if ext in _FORMAT_EXTENSIONS["pkg"]:
-            return "pkg" if is_xar(path) else None
-        if ext in _FORMAT_EXTENSIONS["dmg"]:
-            return "dmg" if dmg_kind(path) else None
-        if ext in _FORMAT_EXTENSIONS["tar"]:
-            return "tar" if _is_tar(path) else None
-        if ext in _STREAM_MAGIC:
-            with open(path, "rb") as fh:
-                head = fh.read(6)
-            if not head.startswith(_STREAM_MAGIC[ext]):
-                return "zip" if head.startswith(b"PK\x03\x04") and is_zip(path) else None
-            if path.stem.lower().endswith(".tar") and _is_tar(path):
-                return "tar"
-            return ext[1:]
+        named, begins = _kind_by_ending(path, ending), _kind_by_beginning(path)
+        if not begins and named in (None, "tar"):   # to tarfile zeros are an empty archive, and a disc begins with zeros
+            found = _disc_kind(path) or named or (None if any_ending else _kind_behind(path))
+            return [found] if found else []
     except OSError:
-        return None
+        return []
+    if named in ("pkg", "dmg", "vhd", "vhdx"):      # their first block can be anything
+        return [named]
+    kinds = [kind for kind in dict.fromkeys((named, begins)) if kind]
+    # What is in a stream does not have to be named .tar.
+    return ["tar"] if "tar" in kinds and _STREAMS.issuperset(kinds) else kinds
+
+
+def _kind_by_ending(path: Path, ext: str) -> Optional[str]:
+    if ext in _FORMAT_EXTENSIONS["zip"]:
+        return "zip" if is_zip(path) else None
+    if ext in (".vhd", ".vhdx"):
+        return disk_kind(path)
+    if ext in _FORMAT_EXTENSIONS["iso"]:
+        return _disc_kind(path)
+    if ext in _FORMAT_EXTENSIONS["pkg"]:
+        return "pkg" if is_xar(path) else None
+    if ext in _FORMAT_EXTENSIONS["dmg"]:
+        return "dmg" if dmg_kind(path) else None
+    if ext in _FORMAT_EXTENSIONS["tar"]:
+        return "tar" if _is_tar(path) else None
+    if ext in _STREAM_MAGIC:
+        with open(path, "rb") as fh:
+            if not fh.read(6).startswith(_STREAM_MAGIC[ext]):
+                return None
+        return "tar" if path.stem.lower().endswith(".tar") and _is_tar(path) else ext[1:]
     return None
+
+
+def _kind_by_beginning(path: Path) -> Optional[str]:
+    with open(path, "rb") as raw:
+        head = raw.read(_ARJ_LIMIT + 8)
+        for marks, kind in _BEGINNINGS:
+            if head.startswith(marks):
+                return kind
+        if head.startswith(b"PK\x03\x04"):
+            return "zip" if is_zip(path) else None
+        if head[7:14] == b"**ACE**":
+            return "ace"
+        behind = 4 + int.from_bytes(head[2:4], "little")
+        if head.startswith(b"\x60\xea") and zlib.crc32(head[4:behind]) == int.from_bytes(head[behind:behind + 4], "little"):
+            return "arj"
+        raw.seek(0)
+        with contextlib.suppress(Exception), _open_tar_stream(raw) as content:
+            _TarInfo.frombuf(content.read(tarfile.BLOCKSIZE), "utf-8", "surrogateescape")
+            return "tar"
+    return next((ext[1:] for ext, magic in _STREAM_MAGIC.items() if head.startswith(magic)), None)
+
+
+def _kind_behind(path: Path) -> Optional[str]:
+    """The kind of an archive that begins behind other data, or is known by its end."""
+    if is_zip(path):
+        return "zip"
+    if dmg_kind(path):
+        return "dmg"
+    with open(path, "rb") as fh:
+        return "rar" if archive_rar.find(fh)[0] >= 0 else None
+
+
+def _disc_kind(path: Path) -> Optional[str]:
+    with open(path, "rb") as fh:
+        previous = b""
+        for off in _ISO_DESCRIPTOR_OFFSETS:
+            fh.seek(off)
+            marker = fh.read(5)
+            if marker == b"CD001":
+                return "iso"
+            if previous == b"BEA01" and marker in (b"NSR02", b"NSR03"):
+                return "udf"
+            previous = marker
+    return None
+
+
+def _stream_name(archive: Path) -> str:
+    """The name of what is in a compressed stream. The first header of a .gz file can hold one of its own, which
+    WinRAR and 7-Zip use: it counts if it says more than the name of the archive (CR-102)."""
+    with open(archive, "rb") as fh:
+        head = fh.read(_GZIP_HEADER)
+    name, at = "", 10
+    if head.startswith(_GZIP_MAGIC) and head[3:4] and head[3] & 8:
+        if head[3] & 4:
+            at += 2 + int.from_bytes(head[at:at + 2], "little")
+        raw = re.split(rb"[\\/]", head[at:].partition(b"\0")[0])[-1]
+        with contextlib.suppress(UnicodeDecodeError):
+            name = raw.decode("utf-8")
+        name = name or raw.decode("latin-1")
+    return min(archive.stem or "member", name or "member", key=lambda one: (member_priority(one), not PurePath(one).suffix))
 
 
 def _open_zip(path: Path) -> ZipReader:
@@ -893,19 +971,19 @@ class ContainerExtractor:
     def open(self, file_path: PathLike) -> Iterator[ContainerResult]:
         """Extract into a sandbox that exists only inside the `with` block."""
         path = Path(file_path)
-        result = ContainerResult(is_container=True,
-                                 container_type=detect_container(path) or "zip")
+        kinds = container_kinds(path) or ["zip"]
+        result = ContainerResult(is_container=True, container_type=kinds[0])
         with contextlib.suppress(OSError):
             result.on_disk = path.stat().st_size
         sandbox = own_temp.make("hrd_unpack_")
         try:
             # CR-57: level by level. An archive inside takes neither the bytes nor the
             # places that the files beside it need.
-            result.waiting.append((path, path.name, 1))
+            result.waiting.extend((path, path.name, 1, kind) for kind in kinds)
             while result.waiting and not result.zip_bomb:
-                archive, display, depth = result.waiting.popleft()
+                archive, display, depth, kind = result.waiting.popleft()
                 try:
-                    self._walk(archive, display, sandbox, depth, result)
+                    self._walk(kind, archive, display, sandbox, depth, result)
                 except Exception as e:             # a hostile archive must not end the scan
                     logger.debug("Archive %s could not be walked completely: %s", display, e)
                     self._rest(display, f"could not be parsed completely ({type(e).__name__})", result)
@@ -919,21 +997,20 @@ class ContainerExtractor:
             shutil.rmtree(sandbox, ignore_errors=True)
 
     # ------------------------------------------------------------- internals
-    def _walk(self, archive: Path, display: str, sandbox: Path, depth: int,
+    def _walk(self, fmt: str, archive: Path, display: str, sandbox: Path, depth: int,
               res: ContainerResult) -> None:
         if depth > self.max_depth:
             res.zip_bomb = True
             res.zip_bomb_reason = f"Archives nested deeper than {self.max_depth} levels."
             return
         res.max_depth_reached = max(res.max_depth_reached, depth)
-        fmt = detect_container(archive) or "zip"
         if fmt in {"cab", "arj"}:
             self._walk_legacy(fmt, archive, display, sandbox, depth, res)
             return
         if fmt in {"vhd", "vhdx"}:
             self._walk_disk(fmt, archive, display, sandbox, depth, res)
             return
-        if fmt in _INSTALLER_FORMATS:
+        if fmt in _INSTALLER_FORMATS and archive.suffix.lower() in _INSTALLER_ENDINGS:
             res.installers.append(display)
         walk = {"7z": self._walk_7z, "rar": self._walk_rar, "iso": self._walk_disc, "udf": self._walk_disc, "tar": self._walk_tar,
                 "gz": self._walk_stream, "xz": self._walk_stream, "bz2": self._walk_stream,
@@ -1132,7 +1209,8 @@ class ContainerExtractor:
         self._classify_name(base, shown, member, res)
         return member
 
-    def _finish(self, member: ArchiveMember, target: Path, depth: int, res: ContainerResult) -> None:
+    def _finish(self, member: ArchiveMember, target: Path, depth: int, res: ContainerResult,
+                any_ending: bool = False) -> None:
         """Count unreadable members, check magic bytes, record, keep containers for later."""
         if not member.extracted:
             res.unreadable_members += 1
@@ -1153,9 +1231,9 @@ class ContainerExtractor:
                 member.executable = True
                 res.executable_members.append(member.name)
         res.members.append(member)
-        if member.extracted and detect_container(target):
-            member.nested = True
-            res.waiting.append((target, member.name, depth + 1))
+        kinds = container_kinds(target, any_ending) if member.extracted else []
+        member.nested = bool(kinds)
+        res.waiting.extend((target, member.name, depth + 1, kind) for kind in kinds)
 
     def _stream_into(self, target: Path, read_chunks, res: ContainerResult) -> str:
         """Write chunks to `target` within the budget: 'ok' | 'bomb' | 'failed'."""
@@ -1618,6 +1696,11 @@ class ContainerExtractor:
             self._missing("rar", res)
             return
         look, pwd = self._look_rar(archive)
+        with open(archive, "rb") as fh:            # bsdtar shows a ZIP file behind it, and nothing of the RAR archive
+            fh.seek(max(look.after, archive.stat().st_size - _ZIP_END))
+            second = b"PK\5\6" in fh.read() and archive.suffix.lower() not in _FORMAT_EXTENSIONS["zip"]
+        if second and is_zip(archive):
+            res.waiting.append((archive, display, depth, "zip"))
         on_disk = sum(os.path.getsize(volume) for volume in look.volumes)
         if depth == 1:
             res.on_disk = on_disk                # the other volumes belong to the file that was given
@@ -1674,13 +1757,13 @@ class ContainerExtractor:
         target, program, crc = self._target(entry.name, sandbox, res), None, 0
         member.encrypted = one.encrypted
         if not one.stored and not one.encrypted:
-            problem = rar_codec_problem() if rar_decrypts() else ""
-            if rar_tool_available() and not problem:
+            if rar_unpacks():
                 tool = _rarfile.tool_setup()
                 if tool.setup["open_cmd"][0] == "UNAR_TOOL" and os.path.isabs(_rarfile.BSDTAR_TOOL):
                     tool = archive_rar.bsdtar(_rarfile)          # unar keeps back the last 256 KiB
                 program = ProgramOutput(tool.open_cmdline(None, str(sealed), str(entry.info)), self._reader_dir(sandbox))
             else:
+                problem = rar_codec_problem()
                 member.skipped_reason = problem or "needs a RAR decompressor (7-Zip, unrar or unar)"
                 self._missing("rar-codec" if problem else "rar-tool", res, count=0)
         if program or one.stored and not one.encrypted:
@@ -1741,7 +1824,7 @@ class ContainerExtractor:
             except Exception as e:               # wrong password, CRC error, tool failure
                 target.unlink(missing_ok=True)
                 logger.debug("RAR member %s failed: %s", member.name, e)
-                if rar_codec_problem() and (member.encrypted or rar_decrypts()):
+                if rar_codec_problem() and (member.encrypted or rar_decrypts() and info.compress_type != _RAR_STORED):
                     # The tool cannot decompress RAR at all: say so instead of
                     # blaming a password, and stop trying passwords.
                     member.skipped_reason = member.skipped_reason or rar_codec_problem()
@@ -1912,9 +1995,8 @@ class ContainerExtractor:
     # ---------- gzip, bzip2 and xz (one compressed file)
     def _walk_stream(self, archive: Path, display: str, sandbox: Path, depth: int,
                      res: ContainerResult) -> None:
-        name = archive.stem
         packed = archive.stat().st_size
-        for entry, member in self._chosen([_Entry(name or "member", packed=packed)], display, packed, res):
+        for entry, member in self._chosen([_Entry(_stream_name(archive), packed=packed)], display, packed, res):
             target = self._target(entry.name, sandbox, res)
             try:
                 with open(archive, "rb") as raw, _open_tar_stream(raw) as src:
@@ -1931,7 +2013,8 @@ class ContainerExtractor:
             if outcome == "ok":
                 member.size = target.stat().st_size
                 member.extracted, member.path = True, str(target)
-            self._finish(member, target, depth, res)
+            # Its name is often that of the archive without the ending: then the content alone tells an archive.
+            self._finish(member, target, depth, res, any_ending=outcome == "ok" and not is_package(target))
 
     def _stream_chunks(self, consumed: Callable[[], int], src: Any, entry: _Entry,
                        res: ContainerResult) -> Iterator[bytes]:

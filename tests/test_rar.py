@@ -16,10 +16,10 @@ from tests.test_file_integrity import _pe_bytes
 from tests.test_scanner_integration import _config, _indicators
 
 pytestmark = pytest.mark.skipif(not ce.RAR_AVAILABLE, reason="rarfile not installed")
-needs_tool = pytest.mark.skipif(not ce.rar_tool_available(),
+needs_tool = pytest.mark.skipif(not ce.rar_unpacks(),
                                 reason="no RAR decompressor (7-Zip / unrar / unar)")
 # bsdtar (on every Mac) reads plain RAR but takes no password (B1)
-needs_decrypting_tool = pytest.mark.skipif(not ce.rar_decrypts(),
+needs_decrypting_tool = pytest.mark.skipif(not (ce.rar_unpacks() and ce.rar_decrypts()),
                                            reason="no RAR tool that decrypts (7-Zip / unrar / unar)")
 FIXTURES = Path(__file__).parent / "data" / "rar"
 
@@ -57,6 +57,7 @@ def test_an_archive_that_begins_with_a_pdf_is_an_archive(tmp_path):
 
 
 def test_detection_needs_extension_and_magic(tmp_path):
+    """The extension can be that of another archive (CR-102): programs that unpack archives go by the content."""
     rar = build_rar(tmp_path / "a.rar", [("x.txt", b"x")])
     renamed = tmp_path / "a.zip"
     renamed.write_bytes(rar.read_bytes())
@@ -64,7 +65,8 @@ def test_detection_needs_extension_and_magic(tmp_path):
     fake.write_bytes(b"PK\x03\x04 not a rar")
     assert detect_container(rar) == "rar"
     assert detect_container(fixture(tmp_path, "rar5-psw.rar")) == "rar"
-    assert detect_container(renamed) is None and detect_container(fake) is None
+    assert detect_container(renamed) == "rar" and detect_container(fake) is None
+    assert detect_container(rar.rename(tmp_path / "a.dat")) is None
 
 
 def test_members_are_extracted_and_lures_flagged(tmp_path):
@@ -288,7 +290,8 @@ def test_codec_less_7zip_is_reported_instead_of_a_password(tmp_path, monkeypatch
     import rarfile
     p = build_rar(tmp_path / "a.rar", [("note.txt", b"hello")])
 
-    def fail(*_a, **_k):
+    def fail(_archive, info, **_k):
+        info.compress_type = rarfile.RAR_M3                   # the builder writes files that need no codec
         raise rarfile.RarExecError("7z: Unsupported Method")
     monkeypatch.setattr(rarfile.RarFile, "open", fail)
     monkeypatch.setattr(ce, "_rar_codec_state", ce.RAR_NO_CODEC)

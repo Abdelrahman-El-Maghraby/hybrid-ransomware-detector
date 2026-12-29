@@ -234,7 +234,7 @@ class _CannotExec(Exception):
 
 
 def _rar_info(encrypted=False):
-    return types.SimpleNamespace(filename="docs/a.txt", file_size=5, compress_size=5,
+    return types.SimpleNamespace(filename="docs/a.txt", file_size=5, compress_size=5, compress_type=0x33,
                                  is_symlink=lambda: False,
                                  needs_password=lambda: encrypted)
 
@@ -242,9 +242,6 @@ def _rar_info(encrypted=False):
 class _Rar:
     def __init__(self, error):
         self.error, self.tries = error, []
-
-    def getinfo(self, info):                              # no second member has this name
-        return info
 
     def open(self, info, pwd=None):
         self.tries.append(pwd)
@@ -290,6 +287,14 @@ def test_a_7zip_without_the_rar_codec_is_blamed_not_the_password(tmp_path, rar_s
     assert member.skipped_reason == ce.RAR_NO_CODEC
     assert len(rf.tries) == 1                             # no further passwords tried
     assert ce._MISSING_LIBRARY["rar-codec"] in res.missing_support
+
+
+def test_a_stored_rar_member_needs_no_codec(tmp_path, rar_stand_in):
+    """One with a wrong checksum was not read beside a 7-Zip without the RAR codec, which was named as the reason."""
+    rf, info = _Rar(RuntimeError("CRC error")), _rar_info()
+    info.compress_type = 0x30
+    res, member = rar_stand_in(rf, info, tmp_path, codec=ce.RAR_NO_CODEC)
+    assert len(rf.tries) == 2 and not res.missing_support           # the second time without the checksum
 
 
 def test_every_password_is_tried_before_a_rar_member_is_given_up(tmp_path, rar_stand_in):

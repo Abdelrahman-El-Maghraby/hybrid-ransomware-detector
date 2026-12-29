@@ -293,11 +293,6 @@ def _head(path: str, limit: int = 64 * 1024 * 1024) -> bytes:
         return b""
 
 
-def _office_package(ctx: ScanContext) -> bool:
-    """An OOXML document is a ZIP the document layers read, not an archive to open."""
-    return _ext(ctx) in ZIPPED or is_package(ctx.path)
-
-
 def _format_gaps(ctx: ScanContext, out: List[Reason]) -> None:
     sr = ctx.scan_results
     fmt = str((sr.get("file_integrity") or {}).get("detected_format") or "")
@@ -305,7 +300,8 @@ def _format_gaps(ctx: ScanContext, out: List[Reason]) -> None:
         out.append(reason(LOCKED, ctx.display, "prompt-guard",
                           "password-protected PDF: its text was not read"))
     opened = any(isinstance(sr.get(k), dict) for k in _CONTAINER_RESULTS)
-    if fmt in ARCHIVE_FORMATS and not opened and not _office_package(ctx):
+    # An OOXML document is a ZIP the document layers read, not an archive to open.
+    if fmt in ARCHIVE_FORMATS and not opened and not (fmt == "zip" and is_package(ctx.path)):
         out.append(reason(PARTIAL, ctx.display, "archive",
                           f"{fmt} content was not opened (damaged, truncated, or not a "
                           "supported container): members not inspected"))

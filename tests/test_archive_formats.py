@@ -68,6 +68,7 @@ def names(res):
 
 # ----------------------------------------------------------------- detection
 def test_detect_container_needs_extension_and_content(tmp_path):
+    """The extension can be that of another archive (CR-102): programs that unpack archives go by the content."""
     z = tmp_path / "a.zip"
     with zipfile.ZipFile(z, "w") as zf:
         zf.writestr("x.txt", "x")
@@ -76,7 +77,8 @@ def test_detect_container_needs_extension_and_content(tmp_path):
     renamed = tmp_path / "c.iso"
     renamed.write_bytes(z.read_bytes())
     assert detect_container(z) == "zip"
-    assert detect_container(fake) is None and detect_container(renamed) is None
+    assert detect_container(fake) is None and detect_container(renamed) == "zip"
+    assert detect_container(z.rename(tmp_path / "a.dat")) is None
 
 
 # ----------------------------------------------------------------------- AES

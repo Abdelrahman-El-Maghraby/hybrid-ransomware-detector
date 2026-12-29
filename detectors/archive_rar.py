@@ -364,6 +364,7 @@ class Look:
         self.solid = False
         self.locked = False               # its names are encrypted, and the password is not known
         self.later = False                # its first file began in an earlier volume
+        self.after = 0                    # where the last block of the first volume ends
         self.sound = True                 # nothing in it is damaged or missing
         self.safe = True                  # rarfile reads it without going astray
         self._library, self._password = library, password
@@ -398,6 +399,7 @@ class Look:
             more = promised = differ = False
             for at, header, data in self._walk(src, begin, end, unlock):
                 seen[at] = header
+                self.after = data + header.size if len(self.volumes) == 1 else self.after
                 differ = differ or header.marked != header.size
                 if header.kind in (FILE, SERVICE):
                     more = self._note(volume, header, data, end) or more

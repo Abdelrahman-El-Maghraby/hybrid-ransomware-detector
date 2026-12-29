@@ -486,8 +486,13 @@ optional library the feature says what to install instead of failing.
 
 ### 14. More archive formats — `detectors/container_extractor.py`
 
-- **Detection** uses the extension *and* the magic bytes (`PK\3\4`, `7z\xBC\xAF\x27\x1C`,
-  `CD001` at sector 16 of an ISO), so a renamed archive is still opened.
+- **Detection.** A file is opened when its extension belongs to any archive and its content
+  is one (`PK\3\4`, `7z\xBC\xAF\x27\x1C`, `CD001` at sector 16 of an ISO). Explorer and Java
+  go by the extension, WinRAR, 7-Zip and bsdtar by what the file begins with, so a file that
+  is two archives is read as both. A `.gz`, `.bz2` or `.xz` file that holds an archive is
+  opened further, and the name in the header of a `.gz` file counts when it says more than
+  the name of the file (CR-102). Under the extension of something else (`.dat`, `.txt`)
+  an archive is not opened, and the scan is reported as partial.
 - **AES ZIP** (WinZip AE-1/AE-2) is read with `pyzipper`, which also handles plain
   and ZipCrypto members, so it replaces `zipfile` when installed.
 - **7z** with `py7zr`. An archive with encrypted *headers* hides its member names;

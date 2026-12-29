@@ -38,8 +38,7 @@ from tests.test_office_types import _macro
 from tests.test_scanner_integration import _config, _indicators
 
 pytestmark = pytest.mark.skipif(not ce.RAR_AVAILABLE, reason="rarfile not installed")
-needs_tool = pytest.mark.skipif(not ce.rar_tool_available() or bool(ce.rar_codec_problem()) and ce.rar_decrypts(),
-                                reason="nothing unpacks RAR")
+needs_tool = pytest.mark.skipif(not ce.rar_unpacks(), reason="nothing unpacks RAR")
 
 TEXT, SCRIPT = b"plain text\r\n" * 9, b"// an inert sample\r\nvar a = 'nothing';\r\n" * 9
 ZONE = b"[ZoneTransfer]\r\nZoneId=3\r\n"
