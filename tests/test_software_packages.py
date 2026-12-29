@@ -15,6 +15,7 @@ import RansomwareScanner as RS
 from aegis_gui.findings import CLEAN, findings
 from detectors.software_package import MAX_READ
 from tests.helpers import make_pe
+from tests.java_records import EXEC, Record
 from tests.lnk_builder import shortcut
 from tests.test_hidden_members import disk, rar, seven
 from tests.test_scanner_integration import _config
@@ -293,10 +294,18 @@ def test_jar_entry_point_is_still_visible_among_software_files(scan, tmp_path):
     assert points(result)["archive_executable"] == 35
 
 
+def _starter():
+    """CR-103: a Java library without any way to run code gets 10 points for the scripts in it instead of 35.
+    The tests below ask which scripts count at all, so their packages hold a class that could start one."""
+    record = Record("demo/Starter")
+    record.method("value", record.call(*EXEC))
+    return record.raw()
+
+
 def _web_copies(script=SCRIPT):
     page = b'<html><head><link rel="stylesheet" href="a.css"></head><body><script src="app.js"></script></body></html>'
     assets = {"page.html": page, "a.css": b"p {color: red}", "app.js": script}
-    return {**assets, **{k + ".gz": gzip.compress(v) for k, v in assets.items()}}
+    return {**assets, **{k + ".gz": gzip.compress(v) for k, v in assets.items()}, "demo/Starter.class": _starter()}
 
 
 def test_byte_identical_web_copies_remain_visible_and_scanned(scan, tmp_path):
@@ -304,7 +313,7 @@ def test_byte_identical_web_copies_remain_visible_and_scanned(scan, tmp_path):
     view = result["scan_results"]["archive"]
     assert points(result)["archive_executable"] == 35
     assert len(view["packaged_programs"]) == len(view["executable_members"]) == 1
-    assert len(view["member_results"]) == 6
+    assert len(view["member_results"]) == 7
 
 
 @pytest.mark.parametrize("change", [

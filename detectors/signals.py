@@ -144,6 +144,8 @@ class ArchiveSignal:
     reasons: Dict[str, str] = field(default_factory=dict)
     worst: Optional[WorstMember] = None
     simple_java_launcher: bool = False
+    java_library: bool = False
+    java_connected: bool = False
 
 
 @dataclass

@@ -432,12 +432,18 @@ def _archive(m: ScoringMatrix, s: Signals) -> List[Contribution]:
     if a.simple_java_launcher and len(a.executable_members) == 1 and not a.skipped_members and not a.worst:
         out.append(C("archive_java_launcher", "technical", m.W_ARCHIVE_JAVA_LAUNCHER,
                      reasons.get("java") or "Java launcher only returns or prints a fixed line."))
+    elif a.java_library:
+        out.append(C("archive_java_library", "technical", m.W_ARCHIVE_JAVA_LIBRARY,
+                     reasons.get("java") or "Java library that starts nothing when it is opened."))
     elif a.executable_members:
         detail = "Executable/script/shortcut inside the archive: " + ", ".join(a.executable_members[:3]) + "."
         if reasons.get("java"):
             detail += " " + reasons["java"]
         out.append(C("archive_executable", "technical", m.W_ARCHIVE_EXECUTABLE,
                      detail))
+    elif a.java_connected:                 # CR-105: no program member, but the code of a mod or a plug-in
+        out.append(C("java_connected_actions", "technical", m.W_JAVA_CONNECTED,
+                     reasons.get("java") or "Java code that connects dangerous actions."))
     if a.skipped_members:
         out.append(C("archive_partially_scanned", "technical", m.W_ARCHIVE_PARTIAL,
                      f"{a.skipped_members} archive member(s) past the limits were not "

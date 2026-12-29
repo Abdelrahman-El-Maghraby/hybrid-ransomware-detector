@@ -22,8 +22,9 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Tuple
 
-from detectors.container_extractor import member_priority
+from detectors.container_extractor import double_extension, member_priority
 from detectors.embedded_content import DOCUMENTS
+from detectors.java_library import quiet
 from detectors.java_report import explain as explain_java
 from detectors.signals import ArchiveSignal, EmbeddedSignal, MailSignal, WebSignal, WorstMember
 from detectors.software_package import packaged
@@ -51,6 +52,7 @@ def member_summary(r: Dict[str, Any]) -> Dict[str, Any]:
         "indicators": [c.get("indicator") for c in contributions][:8],
         "archive_password": (r.get("scan_results", {}).get("archive") or {}).get("password_used"),
         "scan_status": r.get("scan_status", "complete"),
+        "incomplete_layers": sorted({x["layer"] for x in r.get("incomplete_reasons") or []}),
     }
 
 
@@ -193,6 +195,10 @@ class ArchiveHandler(ContainerHandler):
     def opened(self, view: Any, ctx: ScanContext) -> None:
         if ctx.depth and view.java:
             view.java["simple"] = False
+        if view.java.get("library") and (ctx.depth or view.contradictory or any(
+                m.damaged or m.name.count("!/") > 1 and m.name.lower().endswith(".class")
+                for m in (*view.members, *view.names_only))):
+            view.java["library"] = False         # it came with something else, or not all of its code was read
         if ctx.depth == 0:       # software does not come by mail, or in a page or a document
             view.set_apart(packaged(view, Path(ctx.path)))
 
@@ -239,17 +245,20 @@ class ArchiveHandler(ContainerHandler):
                       and len(d.get("executable_members", [])) == 1
                       and all(m.get("scan_status") in ("complete", "unsupported") and not m.get("risk_score")
                               for m in d.get("member_results", [])))
+        # CR-103: "page.html.js" in a folder of a library is a file of its developer, "invoice.pdf.js" is not.
+        library = quiet(java, d, {*d["rtlo_members"], *d["hidden_programs"], *(
+            name for name in d["double_extension_members"] if double_extension(name, loose=True))})
         reasons = {"zip_slip": d["zip_slip_reason"], "zip_bomb": d["zip_bomb_reason"]}
         if java:
-            java["explanations"] = explain_java(java, d, simple)
+            java["explanations"] = explain_java(java, d, simple, library)
             reasons["java"] = java["explanations"][0]
         return ArchiveSignal(
-            simple_java_launcher=simple,
+            simple_java_launcher=simple, java_library=library, java_connected=bool(java.get("flows")),
             zip_slip=d["zip_slip"], zip_bomb=d["zip_bomb"],
             encrypted_unreadable=d["encrypted_unreadable"],
             skipped_members=d.get("skipped_members", 0),
             executable_members=d["executable_members"],
-            double_extension_members=d["double_extension_members"],
+            double_extension_members=[] if library else d["double_extension_members"],
             rtlo_members=d["rtlo_members"], hidden_programs=d["hidden_programs"],
             reasons=reasons)
 

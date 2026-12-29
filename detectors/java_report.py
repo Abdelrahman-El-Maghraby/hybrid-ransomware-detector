@@ -111,13 +111,17 @@ def _coverage(java: Record, archive: Record) -> List[str]:
     return lines
 
 
-def explain(java: Record, archive: Record, simple: bool) -> List[str]:
+def explain(java: Record, archive: Record, simple: bool, quiet: bool = False) -> List[str]:
     """Use only the bounded, sanitized witnesses produced by the reader."""
     entry = java.get("main_class")
     if simple:
         return [f"Java entry {entry}.main only returns or prints a fixed line."]
     if entry:
         summary = f"Declared entry {entry}.main."
+    elif quiet:
+        code = f"none of its {java['class_count']} class(es) names" if java["class_count"] else "it holds no class that names"
+        summary = (f"Java library: opening it starts nothing, and {code} a way to start a program or to load code. "
+                   "The scripts in its folders were scanned without a finding.")
     elif archive.get("executable_members"):
         summary = "Packaged program or script with no declared Java entry identified."
     else:

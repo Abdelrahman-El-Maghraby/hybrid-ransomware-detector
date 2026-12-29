@@ -26,7 +26,8 @@ def test_an_independent_budget_reads_classes_beyond_normal_extraction(tmp_path):
     items = classes(520) + [("other/Last.class", tail)]
     p = jar(tmp_path / "large.jar", items)
     with ContainerExtractor(max_members=3).open(p) as r:
-        assert len(r.members) == 3 and r.skipped_members == 520
+        assert len(r.members) == 3 and len(r.names_only) == 520
+        assert r.skipped_members == 0           # CR-104: none of them is a file that nobody looked into
         assert r.java["checked"] == 522
         assert r.java["class_complete"] and r.java["limited"] and not r.java["simple"]
         assert r.java["class_bytes"] == len(sample()) + sum(len(data) for _, data in items)

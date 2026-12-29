@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable, FrozenSet, List, NamedTuple, Optional, Set, Tuple
 
+from .java_library import power
+
 MAX_CLASS_BYTES = 2 * 1024 * 1024
 MAX_PACKAGE_BYTES = 32 * 1024 * 1024
 _MAX_POOL = 32768
@@ -23,6 +25,7 @@ class ClassInfo:
     references: FrozenSet[str]
     calls: FrozenSet[str]
     passive: bool
+    powers: FrozenSet[str] = frozenset()
 
 
 class Cursor:
@@ -83,6 +86,7 @@ class ConstantPool:
             raise ValueError("invalid or excessive constant count")
         self.entries = [_Entry(0)]
         self.used: Set[int] = set()
+        self.powers: Set[str] = set()       # ways to run code (java_library.power)
         while len(self.entries) < count:
             if self.check and len(self.entries) % 256 == 0:
                 self.check()
@@ -121,6 +125,7 @@ class ConstantPool:
                 self.text(e.second)
             elif e.tag in (9, 10, 11):
                 owner, method, _ = self.member(e)
+                self.powers.add(power(owner, method))
                 if e.tag != 9:
                     signs.update(capabilities(owner, method))
             elif e.tag == 15:
@@ -136,6 +141,7 @@ class ConstantPool:
         # Only accesses made by the subsequent body walk can account for
         # constants in a fully understood launcher.
         self.used.clear()
+        self.powers.discard("")
         return signs
 
 
@@ -446,4 +452,4 @@ def inspect_class(raw: bytes, *, check: Optional[Callable[[], None]] = None,
                and not interfaces and not fields and _source(attrs, pool) and base == "java/lang/Object"
                and name.isascii() and all(len(part) >= 3 and part.isidentifier() for part in name.split("/"))
                and len(pool.used) == len(pool.entries) - 1)
-    return ClassInfo(name, main, related(signs), frozenset(calls), passive)
+    return ClassInfo(name, main, related(signs), frozenset(calls), passive, frozenset(pool.powers))

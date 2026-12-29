@@ -19,10 +19,11 @@ def test_combination_never_loses_its_program_alarm(scanner, tmp_path, combinatio
     path = tmp_path / "symbolic.jar"
     path.write_bytes(probe(combination, route))
     result = scanner.scan_file(str(path))
-    assert result["risk_score"] >= (45 if route == "padded" else 35)
+    assert result["risk_score"] >= 35
     assert result["verdict"] in {"Medium", "High", "Critical"}
-    if route == "padded":
-        assert result["scan_results"]["archive"]["skipped_members"] > 0
+    if route == "padded":       # CR-104: every class was read, so the padding adds no points for files that were not looked into
+        archive = result["scan_results"]["archive"]
+        assert archive["member_count"] == 8 < archive["java"]["checked"] and not archive["skipped_members"]
 
 
 @pytest.mark.parametrize("kind", [
@@ -37,5 +38,5 @@ def test_linked_cases_hold_their_alarm_through_the_scanner(scanner, tmp_path, ki
     path = tmp_path / "connected.jar"
     path.write_bytes(chain(kind, route))
     result = scanner.scan_file(str(path))
-    assert result["risk_score"] >= (45 if route == "padded" else 35)
+    assert result["risk_score"] >= 35
     assert result["verdict"] in {"Medium", "High", "Critical"}

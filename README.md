@@ -969,6 +969,7 @@ hybrid-ransomware-detector/
 │   ├── java_flow.py             # data sources, file identities and related actions
 │   ├── java_network.py          # socket and packet destinations of Java calls, without opening a connection
 │   ├── java_report.py           # explanations of code paths, capabilities and scan limits
+│   ├── java_library.py          # whether a Java package without a start can run the files that it brings along
 │   ├── java_class.py            # bounded Java class and method reference inspection, without a JVM
 │   ├── container_extractor.py   # archives, package and disk-image members, limits and lures
 │   ├── archive_rar.py           # every file of a RAR archive, also behind damaged or unknown headers and in hidden streams

@@ -525,7 +525,7 @@ def member_priority(name: str) -> int:
     if (RTLO in name or suffix in EXECUTABLE_EXTENSIONS or suffix in _CONTAINER_SUFFIXES
             or _MORE_ENDINGS.fullmatch(suffix)):
         return 0
-    return 1 if suffix in _ACTION_FILES else 2
+    return 1 if suffix in _ACTION_FILES else 3 if suffix == ".class" else 2       # a class has its own reader
 
 
 def _unsafe_member_path(name: str) -> Optional[str]:
@@ -1159,8 +1159,8 @@ class ContainerExtractor:
     def _fit(self, entries: List[_Entry], display: str, on_disk: int, res: ContainerResult,
              first: Collection[str] = ()) -> List[_Entry]:
         """What is unpacked within the limits: programs, scripts and archives first, then the names
-        in `first` and, when the bytes run out, small files before large ones. The rest is only
-        checked by name."""
+        in `first`, classes last and, when the bytes run out, small files before large ones. The rest is
+        only checked by name."""
         room = self.max_members - len(res.members)
         left = self.max_total_bytes - res.total_uncompressed
         if not res.zip_bomb:
@@ -1172,7 +1172,7 @@ class ContainerExtractor:
             if not tight and len(entries) <= room:
                 return entries
             chosen = _affordable(entries, sorted(range(len(entries)), key=lambda i: (
-                member_priority(entries[i].name), entries[i].name not in first,
+                2 if entries[i].name in first else member_priority(entries[i].name), entries[i].name not in first,
                 entries[i].size if tight else 0)), room, left)
             res.skipped_members += len(entries) - len(chosen)
         for i, entry in enumerate(entries):
@@ -1401,7 +1401,7 @@ class ContainerExtractor:
                 if member.extracted:
                     unpacked[entry] = member
             unknown = self._mark_start(jar, bool(zf.more or zf.cut), unpacked, display, res)
-            if depth == 1 and is_jar and res.executable_members:
+            if depth == 1 and is_jar:
                 self._read_classes(jar, unknown, zf, archive, unpacked, res)
 
     def _mark_start(self, jar: _JarStart, cut: bool, unpacked: Dict[_Entry, ArchiveMember], display: str,
@@ -1443,8 +1443,11 @@ class ContainerExtractor:
             allowance=min(self.max_total_bytes - res.total_uncompressed, self._look_ahead(res)),
             ratio=self.max_ratio)
         res.unrolled += int(review["additional_bytes"])
+        if review["class_complete"]:             # CR-104: also those past the limits, of which it says so
+            res.skipped_members -= sum(m.name.lower().endswith(".class") for m in res.names_only)
         # Classes that were not unpacked can still have been read.
         review["start_unknown"] = "" if unknown == "class" and review["class_complete"] else unknown
+        review["library"] = not jar.classes and not unknown       # opening it starts nothing
         if review["simple"]:
             review["simple"] = _plain_jar(archive, zf, jar.raw)
         res.java = review

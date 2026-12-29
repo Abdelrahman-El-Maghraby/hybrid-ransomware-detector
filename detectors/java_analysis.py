@@ -34,6 +34,7 @@ class _Coverage:
     simple: bool = False
     references: Set[str] = field(default_factory=set)
     calls: Set[str] = field(default_factory=set)
+    powers: Set[str] = field(default_factory=set)
     names: Set[str] = field(default_factory=set)
 
     def damaged(self, reason: str, member: str) -> None:
@@ -49,6 +50,7 @@ class _Coverage:
             "class_complete": complete, "stop": self.stop, "failed_class": self.failed_class,
             "limited": limited or not complete,
             "references": sorted(java_class.related(self.references)), "calls": sorted(self.calls),
+            "powers": sorted(self.powers),
             "simple": self.simple and not limited and complete and self.total == 1,
         }
 
@@ -152,6 +154,7 @@ def read_archive(zf: Any, launchers: AbstractSet[str], *, extracted: Optional[Ma
             result.checked += 1
             result.references.update(info.references)
             result.calls.update(info.calls)
+            result.powers.update(info.powers)
             result.simple = info.passive and item.filename == info.name + ".class" and launchers == {name}
         current = ""
         budget.check()
