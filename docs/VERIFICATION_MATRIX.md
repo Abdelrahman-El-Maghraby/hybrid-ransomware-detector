@@ -5140,7 +5140,12 @@ updated, so 7,652 were compared. The one change is a damaged `.tar` of 516 bytes
 lose the 10 points for skipped classes. Two got more points, one from 35 to 50
 and one from 10 to 12. All are explained in CR-103 to CR-105.
 
-@GATES@
+All gates ran on `8d3cd21`: links, bidirectional characters, ruff, bandit and
+the Linux and Darwin type checks pass (Windows keeps its 18 older diagnostics in
+six files), the strict type count is 618 with no package above its line, and the
+suite passes 8,885 tests with 60 skipped. The comparison above was made at
+`788605c`. The one later change of code, the correction in CR-114, changed no
+result on 5,614 ordinary documents, texts and XML files.
 
 #### Item 4. Second independent draw (2026-12-27)
 

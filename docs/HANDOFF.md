@@ -4,50 +4,40 @@
 
 - **Claude Code is the active agent. Codex has stopped** and will not continue.
   Only one editor.
-- Branch `fix/detection-gaps`, draft #166 against `main`. The last tested
-  code is `196fb14` (CR-98): 7,375 tests passed, 60 skipped, strict type count
-  621 (one line of `engine/zip_reader.py`; correct it with the next change).
+- Branch `fix/detection-gaps`, draft #166 against `main`. The last tested code
+  is `8d3cd21` (CR-99 to CR-116): all gates pass, 8,885 tests passed, 60 skipped,
+  strict type count 618, no package above its line.
   The separate runtime safety work through CR-86 is on
   `fix/runtime-safety`, draft #167, stacked on #166, at `5089005` (6,616 passed
   locally, 16 of 16 hosted checks).
-- The evidence for CR-87 to CR-98 is in
+- The evidence for CR-87 to CR-116 is in
   [section 41](VERIFICATION_MATRIX.md) and in the
-  [alarm review](ALARM_REVIEW.md). No scores moved in CR-91 to CR-97: the
-  Java reader explains the 20 packages that alarm, it does not clear one.
+  [alarm review](ALARM_REVIEW.md). Alarms on 1,002 ordinary Java packages went
+  from 20 to 12, none is new.
 - Not in the repository: CR-96, a lower score for a launcher that only lists a
   folder. None of the 20 packages meets it, so it stays a patch outside the
   repository.
-- Hosted checks of `04b2b39`: 15 of 17 passed. `macos-latest` with Python 3.9
-  never got a machine. `windows-latest` with Python 3.12 had one failure:
-  `test_no_false_positives_on_ordinary_processes` found nothing for the
-  ordinary PowerShell process whose command line it should report. The same
-  code passed there before and with Python 3.9. The cause is not known (item 3).
+- Hosted checks: `lint-and-types` failed on `0b196cc`, because the strict type
+  count of `engine` had grown by one. The local gate compared the total only; it
+  now compares each package, and the line is corrected since `f188238`. On
+  `04b2b39` one Windows check with Python 3.12 failed once:
+  `test_no_false_positives_on_ordinary_processes` found nothing for the ordinary
+  PowerShell process whose command line it should report. The cause is not known
+  (item 3).
 - Open question for item 3: one run of the suite at `abf91d7` had a scan helper
   that outlived its dead worker (`tests/test_helper_cleanup.py`). It did not
-  happen again in 130 repeats and in the repeated suite. The cause is not
-  proven; CR-78 on `fix/runtime-safety` changes the code in question.
+  happen again in 130 repeats and in the repeated suite. The cause is not proven; CR-78 on
+  `fix/runtime-safety` changes the code in question.
 
 ### Work order
 
 1. Take over. Done.
-2. Java, at the cause. CR-97 and CR-98 (contradictory ZIP files, a general gap
-   that the work on hidden launch classes showed) are finished. In progress:
-   - CR-99: launch classes that a `.jar` hides from the reader (folder entry,
-     version folder, repeated attribute, class in another file).
-     `tests/test_java_launch.py` fails before the correction.
-   - One more general gap in how archive members are read was found on the way.
-     It is described together with its correction, not before.
-   - Next, measured and not implemented: a `.jar` scanned as itself. The rule as
-     first worded (35 points only for connected or combined actions) loses 32 of
-     44 new runnable attack controls and 1 of the 80 older ones. The strict rule
-     loses none of either: a runnable `.jar` stays as it is, a library gets 10
-     instead of 35 unless its reading is incomplete or it names any way to start,
-     load or hide code. It settles 7 of the 20 packages.
-   - Then: classes that use up the member places, and connected paths in a `.jar`
-     without a program member. `tests/java_patterns.py` holds the 22 new attack
-     patterns.
-   - What still alarms keeps its alarm, with its evidence in the
-     [alarm review](ALARM_REVIEW.md).
+2. Java, at the cause. Done. The search for ways to hide a Java launch class
+   showed the same weakness in other readers, so ZIP, RAR, 7z, tar and disc
+   files (CR-98 to CR-102, CR-106, CR-109, CR-111), PDF files (CR-110) and Office
+   documents and lists (CR-113 to CR-116) were corrected too. **Not tried with
+   the programs themselves:** WinRAR, Windows Explorer, Java, Adobe Reader, Word
+   and Excel. A trial with harmless files belongs to item 6.
 3. Review the code of #166 and #167, which nobody but Codex has read:
    corrections that an attacker can switch off, wrong alarms, slow or dead
    code, missing tests. Repeat the main figures. Failing test first.
@@ -64,11 +54,11 @@
 - At least 515 of 539 attack imitations and 16 of 16 review cases keep their
   alarm and band, and so do all 80 Java controls (`tests/test_java_probes.py`).
   No new alarm on ordinary files. No allowance by name, vendor or metadata.
-- Numbers to compare with, all at `196fb14` and unchanged since `9a8c78e`:
-  7,681 ordinary files with 19 alarms, 284 more with none, 3 of 327 ordinary
-  imitations, development draws 12 of 5,382 and 10 of 4,450, 480 generated
-  reports with none, 10,557 Java class records read. Both draws count as
-  development data.
+- Numbers to compare with, all at `788605c`: 7,681 ordinary files with 19 alarms
+  (29 of them no longer exist on this Mac), 284 more with none, 3 of 327 ordinary
+  imitations, development draws 9 of 5,382 and 5 of 4,450, 480 generated reports with none, 1,002
+  Java packages with 12. Both draws count as development data, and so do 2,500
+  ordinary `.xml` files that were used for CR-113.
 - The scores for clearing the log (40), stopping services (65) and a backup
   program with encryption (65) stay until there is stronger evidence.
 - Small commits, full gates before every push. No merges, tags, releases,
