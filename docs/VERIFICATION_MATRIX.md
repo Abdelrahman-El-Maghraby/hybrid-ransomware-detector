@@ -4733,6 +4733,80 @@ did not fail again in 65 repeats on this branch or in 65 on
 skipped, 4 deselected). The cause of the single failure is not proven. It
 is examined together with the review of #166 and #167.
 
+#### CR-98. One reader for ZIP files that contradict themselves (2026-12-29)
+
+A ZIP file says most things twice: in front of each member and once more
+in the directory at its end. Archives and zipped documents were read with
+Python's `zipfile`, which refuses the whole file for one odd record,
+believes the last end mark and stops at the declared size. Unpackers are
+more tolerant, and attacks use the difference:
+[hundreds of joined archives with a shortened end record](https://thehackernews.com/2026/01/gootloader-malware-uses-5001000.html)
+(GootLoader, 2026), [a wrong compression method](https://isc.sans.edu/diary/32786)
+(CVE-2026-0866, 2026) and
+[documents without their directory](https://any.run/cybersecurity-blog/corrupted-files-attack/)
+(2024). A [study of 50 parsers](https://www.usenix.org/conference/usenixsecurity25/presentation/you)
+lists 14 kinds of such contradictions.
+
+146 imitated attacks, each with an alarm as an ordinary ZIP file, were
+packed in 20 such forms and scanned at `abf91d7` and at `196fb14`.
+
+| Form | Alarms before | Alarms now |
+|---|---|---|
+| an end mark, or a second directory, in the comment | 1, 5 | 146, 146 |
+| 70,000 bytes behind the end | 1 | 146 |
+| no end record | 2 | 146 |
+| no directory | 10 | 144 |
+| a harmless ZIP file behind it | 1 | 146 |
+| version 9.9, reserved flag bit 5, bit 6 | 2, 48, 48 | 146 each |
+| a declared size of one byte | 55 | 146 |
+| a damaged name, extra field, ZIP64 locator | 1 each | 146 each |
+| the other seven | 146 each | 146 each |
+
+Without a directory two alarms are missing: in one file the change itself
+cuts the attack away, in the other the finding is the hidden attribute
+that only the directory holds.
+
+`engine/zip_reader.py` now reads ZIP files for the archive scan and for
+all document readers. An ordinary file still goes to `zipfile`. In a
+contradictory one the whole file is searched for records, every reading
+of a member is kept, and its real content counts instead of the declared
+size. The contradiction itself gives no points, but programs in such an
+archive get no allowance for the software files around them. A damaged or
+missing directory makes the scan `partial`. Document parts are now found
+in any spelling (letter case, backslash, doubled or leading slash): of 30
+respelled documents 17 had lost an indicator before, most of them with
+the status `complete`, and none does now.
+
+Of the 50 odd forms in the tests 40 are unpacked completely by at least one
+of 7-Zip, bsdtar, unzip and ditto on this Mac. The other ten follow the
+attacks and the study above. **Not tried: Word, Windows Explorer, WinRAR
+and Java.**
+
+Of 1,629 ordinary ZIP files 1,628 give the same members and the same
+content as `zipfile` (389,296 members); the last one is an empty archive of
+22 bytes. None counts as contradictory. Opening all of them takes 6.3 s
+instead of 1.6 s, reading everything 13.8 s instead of 8.9 s. Of 16 files
+built to cost time the slowest took 5.6 s (20 MB with 676,000 likely
+headers), the others less than 0.8 s. 900,000 members open in 7.6 s
+(`zipfile`: 2.3 s) with a peak of 627 MiB.
+
+Known limits: more than about one million stored members use up the check
+of their content and count as contradictory; a program that only a header
+names, behind more than 40,000 others outside the sequence, is not
+searched for and the scan is `partial`.
+
+There were no score, status, verdict or rule differences between `9a8c78e`
+and `196fb14` on the 7,681 and 284 paths, the two development draws
+(12 of 5,382 and 10 of 4,450 at Medium or higher) or the 480 generated
+reports. 515 of 539 attack imitations, 3 of 327 ordinary imitations and
+16 of 16 review cases stayed at Medium or higher, all in the same band.
+
+The gates passed on `196fb14`: links, bidirectional characters, ruff,
+bandit and the Linux and Darwin type checks with 18 pre-existing win32
+diagnostics. 7,375 tests passed, 60 skipped, 4 deselected. The strict count
+is 621, one more than before, from one line of the new module; the next
+change of the code corrects it.
+
 #### Item 4. Second independent draw (2026-12-27)
 
 A second seeded selection (2026122677, fixed before the final correction

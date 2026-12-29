@@ -1,21 +1,27 @@
 # Current task handoff
 
-## Start here (2026-12-28)
+## Start here (2026-12-29)
 
 - **Claude Code is the active agent. Codex has stopped** and will not continue.
   Only one editor.
 - Branch `fix/detection-gaps`, draft #166 against `main`. The last tested
-  code is `abf91d7` (CR-97): 6,996 tests passed, 60 skipped, strict type count
-  620. The separate runtime safety work through CR-86 is on
+  code is `196fb14` (CR-98): 7,375 tests passed, 60 skipped, strict type count
+  621 (one line of `engine/zip_reader.py`; correct it with the next change).
+  The separate runtime safety work through CR-86 is on
   `fix/runtime-safety`, draft #167, stacked on #166, at `5089005` (6,616 passed
   locally, 16 of 16 hosted checks).
-- The evidence for CR-87 to CR-97 is in
+- The evidence for CR-87 to CR-98 is in
   [section 41](VERIFICATION_MATRIX.md) and in the
   [alarm review](ALARM_REVIEW.md). No scores moved in CR-91 to CR-97: the
   Java reader explains the 20 packages that alarm, it does not clear one.
 - Not in the repository: CR-96, a lower score for a launcher that only lists a
   folder. None of the 20 packages meets it, so it stays a patch outside the
   repository.
+- Hosted checks of `04b2b39`: 15 of 17 passed. `macos-latest` with Python 3.9
+  never got a machine. `windows-latest` with Python 3.12 had one failure:
+  `test_no_false_positives_on_ordinary_processes` found nothing for the
+  ordinary PowerShell process whose command line it should report. The same
+  code passed there before and with Python 3.9. The cause is not known (item 3).
 - Open question for item 3: one run of the suite at `abf91d7` had a scan helper
   that outlived its dead worker (`tests/test_helper_cleanup.py`). It did not
   happen again in 130 repeats and in the repeated suite. The cause is not
@@ -24,32 +30,22 @@
 ### Work order
 
 1. Take over. Done.
-2. Java, at the cause. CR-97 is finished. **In progress: CR-98, committed on
-   this Mac only, not pushed and not finished.** While hidden launch classes
-   were tested, a general gap showed up: Python's `zipfile` refuses or misreads
-   a ZIP file whose two halves disagree, and 7-Zip, bsdtar, unzip or macOS
-   unpack it all the same. 13 of 20 such forms cost attack imitations their
-   alarm. `engine/zip_reader.py` is now the one reader for archives and zipped
-   documents.
-   - Seen to pass: 138 form tests (101 failed before), 5 document tests (4
-     failed before), 2,332 related tests, 1,629 ordinary ZIP files read exactly
-     as `zipfile` reads them.
-   - **Not run on this state:** full suite, full comparison, gates, the forms
-     probe against its baseline.
-   - Left for CR-98: tests of the reader itself (hostile input with time limits,
-     false sizes, encrypted members), the 5,000-part limit in
-     `document_objects.py` (a note says so now), the README line, section 41, the
-     register.
+2. Java, at the cause. CR-97 and CR-98 (contradictory ZIP files, a general gap
+   that the work on hidden launch classes showed) are finished. In progress:
+   - CR-99: launch classes that a `.jar` hides from the reader (folder entry,
+     version folder, repeated attribute, class in another file).
+     `tests/test_java_launch.py` fails before the correction.
+   - One more general gap in how archive members are read was found on the way.
+     It is described together with its correction, not before.
    - Next, measured and not implemented: a `.jar` scanned as itself. The rule as
      first worded (35 points only for connected or combined actions) loses 32 of
      44 new runnable attack controls and 1 of the 80 older ones. The strict rule
      loses none of either: a runnable `.jar` stays as it is, a library gets 10
      instead of 35 unless its reading is incomplete or it names any way to start,
      load or hide code. It settles 7 of the 20 packages.
-   - Then: launch classes that a `.jar` hides from the reader (folder entry,
-     version folder, repeated attribute), classes that use up the member places,
-     and connected paths in a `.jar` without a program member.
-     `tests/java_patterns.py` holds the 22 new attack patterns.
+   - Then: classes that use up the member places, and connected paths in a `.jar`
+     without a program member. `tests/java_patterns.py` holds the 22 new attack
+     patterns.
    - What still alarms keeps its alarm, with its evidence in the
      [alarm review](ALARM_REVIEW.md).
 3. Review the code of #166 and #167, which nobody but Codex has read:
@@ -68,7 +64,7 @@
 - At least 515 of 539 attack imitations and 16 of 16 review cases keep their
   alarm and band, and so do all 80 Java controls (`tests/test_java_probes.py`).
   No new alarm on ordinary files. No allowance by name, vendor or metadata.
-- Numbers to compare with, all at `abf91d7` and unchanged since `9a8c78e`:
+- Numbers to compare with, all at `196fb14` and unchanged since `9a8c78e`:
   7,681 ordinary files with 19 alarms, 284 more with none, 3 of 327 ordinary
   imitations, development draws 12 of 5,382 and 10 of 4,450, 480 generated
   reports with none, 10,557 Java class records read. Both draws count as

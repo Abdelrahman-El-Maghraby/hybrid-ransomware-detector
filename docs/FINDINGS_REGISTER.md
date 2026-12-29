@@ -333,6 +333,7 @@ files). Runs, tables and limits: [verification matrix](VERIFICATION_MATRIX.md), 
 | CR-95 | gap (explanation) | Java reports confused method references and supporting operations with actual actions, and omitted coverage detail | Attribute program points separately from linked code, abilities and incomplete reads. Keep legacy result fields and points. |
 | CR-96 | not adopted | a lower score for a small launcher that only lists a folder | None of the 20 packages that alarm meets the rule, so it would add code without a use. Kept outside the repository. |
 | CR-97 | gap (evidence) | the destination of a datagram and a file saved from a socket were not followed in Java code | Follow literal addresses and ports through packets and connected sockets, and treat socket input like a download. No points changed. |
+| CR-98 | gap (evasion) | a ZIP file or zipped document whose records contradict each other was refused or read in part, while unpackers open it. 13 of 20 such forms cost imitated attacks their alarm | One tolerant reader for archives and documents, `engine/zip_reader.py`, on `fix/detection-gaps` ([section 41](VERIFICATION_MATRIX.md)). Every reading of a member is kept, the real content counts, damage is reported as partial. No points changed. |
 
 ### Detection and runtime work
 
