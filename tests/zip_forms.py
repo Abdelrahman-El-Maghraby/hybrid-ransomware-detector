@@ -1,5 +1,6 @@
-"""CR-98. Odd forms of a ZIP file: contradictory, damaged or incomplete, and still unpacked by at
-least one of 7-Zip, bsdtar, unzip and ditto (tried on macOS with a harmless text file).
+"""CR-98. Odd forms of a ZIP file: contradictory, damaged or incomplete. Tried on macOS with a harmless
+text file, 40 of the 50 are still unpacked completely by 7-Zip, bsdtar, unzip or ditto. The other ten
+come from published attacks and research and need another program, or a loader of the attacker.
 
 `FORMS` change the bytes of an ordinary ZIP file. `BUILT` are complete archives in which a program
 finds `invoice.exe` with the content `TEXT`; the names in `BUILT` say where it is."""

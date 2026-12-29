@@ -940,6 +940,7 @@ hybrid-ransomware-detector/
 │   ├── own_temp.py              # temporary folders made by this process, skipped by the folder monitor
 │   ├── plugins.py               # detector plugins from installed packages (PLUGINS)
 │   ├── containers.py            # mail / archive / web / embedded content, re-scanned recursively
+│   ├── zip_reader.py            # one reader for ZIP archives and zipped documents, also contradictory or damaged ones
 │   ├── external.py              # LLM + VirusTotal lookups (cached)
 │   ├── text.py                  # text and string extraction
 │   └── report.py                # text + JSON reports

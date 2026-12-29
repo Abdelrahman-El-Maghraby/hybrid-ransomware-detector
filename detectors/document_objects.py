@@ -51,7 +51,7 @@ MAX_READ = 64 * 1024 * 1024
 MAX_FILE = 30 * 1024 * 1024
 MAX_TOTAL = 200 * 1024 * 1024     # packed files kept for the scan, together
 MAX_OBJECTS = 200                 # objects or attached files looked at in one document
-MAX_PARTS = 50_000                  # parts of an OOXML package whose first bytes are read
+MAX_PARTS = 50_000                # parts of an OOXML package whose first bytes are read
 MAX_TYPES = 4 * 1024 * 1024       # the list of content types in such a package
 MAX_LISTED = 20                   # commands or addresses named in the report
 
