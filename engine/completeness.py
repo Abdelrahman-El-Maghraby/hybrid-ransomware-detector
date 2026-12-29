@@ -34,6 +34,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
+from detectors.pdf_reader import begins_later, needs_password, pdf_documents
+
 from .capabilities import DOWN, layer_states
 from .office_types import ZIPPED
 from .zip_reader import is_package
@@ -275,14 +277,18 @@ def pdf_locked(path: str, data: Optional[bytes]) -> bool:
     """True for a PDF that needs a user password to read (an owner-only password,
     which every reader opens, does not count)."""
     head = data if data is not None else _head(path)
-    if not head or b"%PDF-" not in head[:1024] or b"/Encrypt" not in head:
+    if b"/Encrypt" not in head:
         return False
+    opened = False
     try:
-        from pypdf import PdfReader
-        reader = PdfReader(path)
-        return bool(reader.is_encrypted) and not reader.decrypt("")
+        with open(path, "rb") as fh:
+            for reader in pdf_documents(fh):
+                if needs_password(reader):
+                    return True
+                opened = True
     except Exception:          # unreadable or unsupported encryption: not opened either way
-        return True
+        pass
+    return not opened
 
 
 def _head(path: str, limit: int = 64 * 1024 * 1024) -> bytes:
@@ -296,7 +302,7 @@ def _head(path: str, limit: int = 64 * 1024 * 1024) -> bytes:
 def _format_gaps(ctx: ScanContext, out: List[Reason]) -> None:
     sr = ctx.scan_results
     fmt = str((sr.get("file_integrity") or {}).get("detected_format") or "")
-    if fmt == "pdf" and pdf_locked(ctx.path, ctx.data()):
+    if (fmt == "pdf" or begins_later(Path(ctx.path))) and pdf_locked(ctx.path, ctx.data()):
         out.append(reason(LOCKED, ctx.display, "prompt-guard",
                           "password-protected PDF: its text was not read"))
     opened = any(isinstance(sr.get(k), dict) for k in _CONTAINER_RESULTS)

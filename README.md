@@ -998,6 +998,7 @@ hybrid-ransomware-detector/
 │   ├── shortcut_file.py, shortcuts.py  # Windows shortcuts: the file format; what they start and hide
 │   ├── embedded_content.py      # OneNote / CHM / MSI / XLL / password-protected Office
 │   ├── document_objects.py      # what is packed in Office, RTF and PDF documents; exploit objects
+│   ├── pdf_reader.py            # opens a PDF as programs do: without a table, behind other bytes, two documents in one file
 │   ├── pdf_objects.py, rtf_objects.py, ole_objects.py  # attachments and actions of a PDF; readers for RTF and OLE objects
 │   ├── office_commands.py, launch_targets.py  # DDE fields and links, ribbons, slides that start a command
 │   ├── elf_analysis.py, qr_scanner.py, macos_packages.py

@@ -7,10 +7,6 @@ from typing import List, Optional, Tuple
 
 import docx
 
-try:  # pypdf is the maintained successor; PyPDF2 3.0.x has a known parser hang (CVE-2023-36464)
-    from pypdf import PdfReader
-except ImportError:  # pragma: no cover
-    from PyPDF2 import PdfReader  # type: ignore[no-redef]
 try:  # OCR is optional (the "ocr" extra plus the tesseract and poppler programs)
     import pytesseract
     from pdf2image import convert_from_path
@@ -20,6 +16,7 @@ except ImportError:
     OCR_AVAILABLE = False
 
 from detectors import DEFUSEDXML_AVAILABLE
+from detectors.pdf_reader import pdf_documents, pdf_pages
 from detectors.web_content import MAX_READ as WEB_MAX_READ
 from detectors.web_content import WEB_EXTENSIONS, visible_text
 
@@ -249,14 +246,20 @@ class TextExtractionMixin:
         are read until the text is longer than the limit, so text cut off and
         pages left over are told apart from text that ends exactly at it."""
         chunks: List[str] = []
+        damaged: List[str] = []
         length = -1                     # of the "\n"-joined text so far
         over = False
         try:
             with open(file_path, 'rb') as file:
-                pdf_reader = PdfReader(file, strict=False)
-                pages = pdf_reader.pages
-                for page in pages[:self.PDF_MAX_PAGES]:
-                    chunk = page.extract_text() or ""
+                pages, total = pdf_pages(file, self.PDF_MAX_PAGES, damaged.append)
+                for number, page in pages:
+                    try:
+                        chunk = page.extract_text() or ""
+                    except Exception as e:        # the other pages are read all the same
+                        damaged.append(f"page {number}: {type(e).__name__}")
+                        continue
+                    if page.pdf is not pages[0][1].pdf and chunk in chunks:
+                        continue                  # the same page in another version of the document
                     chunks.append(chunk)
                     length, over = _past_limit(length, chunk, self.PDF_MAX_CHARS)
                     if over:
@@ -265,9 +268,11 @@ class TextExtractionMixin:
                     if over:
                         omitted.append(f"PDF text after the first {self.PDF_MAX_CHARS:,} "
                                        f"characters not read ({len(chunks)} page(s) read)")
-                    elif len(pages) > self.PDF_MAX_PAGES:
+                    elif total > self.PDF_MAX_PAGES:
                         omitted.append(f"PDF pages after the first {self.PDF_MAX_PAGES} not "
-                                       f"read ({len(pages)} pages)")
+                                       f"read ({total} pages)")
+            if damaged and errors is not None:
+                errors.append(f"PDF text not read completely ({', '.join(damaged[:5])})")
             return "\n".join(chunks)[:self.PDF_MAX_CHARS]
         except Exception as e:
             logger.warning("Could not extract PDF text from %s: %s", file_path, e)
@@ -421,7 +426,7 @@ def _pdf_page_count(file_path: str) -> int:
     """Pages in a PDF (0 when it cannot be read)."""
     try:
         with open(file_path, "rb") as fh:
-            return len(PdfReader(fh, strict=False).pages)
+            return len(next(pdf_documents(fh)).pages)
     except Exception:
         return 0
 

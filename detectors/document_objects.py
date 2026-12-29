@@ -21,7 +21,9 @@ workbook. Everything is bounded: the parts, the objects, and the bytes kept.
 
 from __future__ import annotations
 
+import contextlib
 import io
+import logging
 import re
 import struct
 import uuid
@@ -38,7 +40,8 @@ from .file_integrity import detect_format
 from .launch_targets import DOCUMENT_TARGETS
 from .office_commands import Event, in_part, in_rtf, in_word_stream, in_workbook_stream, is_worth_reading
 from .ole_objects import compobj_progid, object_payload, parse_ole10native, stream_names, what_runs
-from .pdf_objects import attached_files, open_pdf, what_it_does, worth_reading
+from .pdf_objects import attached_files, what_it_does, worth_reading
+from .pdf_reader import MAX_READ, begins_later, needs_password, pdf_documents
 from .relationship_scanner import RelationshipScanner
 from .rtf_objects import OLE_MAGIC, ole1_object, rtf_objects
 
@@ -47,7 +50,8 @@ try:
 except ImportError:  # pragma: no cover
     olefile = None
 
-MAX_READ = 64 * 1024 * 1024
+logger = logging.getLogger(__name__)
+
 MAX_FILE = 30 * 1024 * 1024
 MAX_TOTAL = 200 * 1024 * 1024     # packed files kept for the scan, together
 MAX_OBJECTS = 200                 # objects or attached files looked at in one document
@@ -173,27 +177,46 @@ def document_kind(path: Path, head: bytes) -> str:
     if _is_rtf(head):
         data = _read(path)
         return "rtf-document" if b"\\objdata" in data or b"\\fldinst" in data else ""
-    if b"%PDF-" in head[:1024]:
-        return "pdf-document" if path.stat().st_size > MAX_READ or worth_reading(_read(path)) else ""
-    return ""
+    return pdf_kind(path) if b"%PDF-" in head[:1024] else ""
+
+
+def pdf_kind(path: Path) -> str:
+    return "pdf-document" if path.stat().st_size > MAX_READ or worth_reading(_read(path)) else ""
+
+
+def also_pdf(path: Path) -> str:
+    """The same for a file named .pdf whose first bytes belong to another kind."""
+    return pdf_kind(path) if begins_later(path) else ""
 
 
 def document_objects(path: Path, kind: str) -> DocumentObjects:
     out = DocumentObjects()
-    if kind == "rtf-document":
-        _rtf(_read(path), out)
-        if path.stat().st_size > MAX_READ:
-            out.skipped.append(f"objects after the first {MAX_READ // (1024 * 1024)} MB not read")
-    elif kind == "pdf-document":
-        _pdf(path, out)
-    elif olefile is not None and olefile.isOleFile(str(path)):    # it can have a ZIP file behind its end
-        with olefile.OleFileIO(str(path)) as ole:
-            _ole(ole, "document", out, whole=b"")
-            _ppt(ole, out)
-    elif is_zip(path):
-        with ZipReader(path) as z:
-            _ooxml(z, out)
+    with _whatever_was_found(out):
+        if kind == "rtf-document":
+            _rtf(_read(path), out)
+            if path.stat().st_size > MAX_READ:
+                out.skipped.append(f"objects after the first {MAX_READ // (1024 * 1024)} MB not read")
+        elif kind == "pdf-document":
+            _pdf(path, out)
+        elif olefile is not None and olefile.isOleFile(str(path)):    # it can have a ZIP file behind its end
+            with olefile.OleFileIO(str(path)) as ole:
+                with _whatever_was_found(out):
+                    _ole(ole, "document", out, whole=b"")
+                _ppt(ole, out)
+        elif is_zip(path):
+            with ZipReader(path) as z:
+                _ooxml(z, out)
     return out
+
+
+@contextlib.contextmanager
+def _whatever_was_found(out: DocumentObjects) -> Iterator[None]:
+    """An error ends a reading; what it found before stays."""
+    try:
+        yield
+    except Exception as e:
+        logger.debug("Document not read to its end: %s", e)
+        out.skipped.append(f"could not be parsed completely ({type(e).__name__})")
 
 
 def _is_rtf(head: bytes) -> bool:
@@ -473,20 +496,29 @@ def _root_class(data: bytes) -> str:
 
 # ----------------------------------------------------------------------- PDF
 def _pdf(path: Path, out: DocumentObjects) -> None:
+    if path.stat().st_size > MAX_READ:
+        out.skipped.append(f"larger than {MAX_READ // (1024 * 1024)} MB: not searched for a second document")
     with open(path, "rb") as fh:
-        reader = open_pdf(fh)
-        if reader is None:
+        for reader in pdf_documents(fh):
+            for read in (_pdf_actions, _pdf_files) if not needs_password(reader) else ():
+                with _whatever_was_found(out):
+                    read(reader, out)
+    out.skipped[:] = dict.fromkeys(out.skipped)           # two documents of one file can have the same damage
+
+
+def _pdf_files(reader: Any, out: DocumentObjects) -> None:
+    known = {(file.name, file.data) for file in out.files}
+    for names, stream in attached_files(reader):
+        name = what_runs(names) or "attached-file"
+        if len(out.files) + len(out.skipped) >= MAX_OBJECTS or out.kept >= MAX_TOTAL:
+            out.skipped.append(f"attached files after the first {len(out.files)} not read")
             return
-        _pdf_actions(reader, out)
-        for names, stream in attached_files(reader):
-            name = what_runs(names) or "attached-file"
-            if len(out.files) + len(out.skipped) >= MAX_OBJECTS or out.kept >= MAX_TOTAL:
-                out.skipped.append(f"attached files after the first {len(out.files)} not read")
-                return
-            try:
-                out.add(name, stream.get_data(), names[0] if names else "")
-            except Exception as e:
-                out.skipped.append(f"{visible_name(name)}: could not be read ({type(e).__name__})")
+        try:
+            data = stream.get_data()
+            if (name, data) not in known:
+                out.add(name, data, names[0] if names else "")
+        except Exception as e:
+            out.skipped.append(f"{visible_name(name)}: could not be read ({type(e).__name__})")
 
 
 def _pdf_actions(reader: Any, out: DocumentObjects) -> None:

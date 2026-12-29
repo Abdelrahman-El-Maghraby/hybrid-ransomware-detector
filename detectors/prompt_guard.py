@@ -43,6 +43,8 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 
 from engine.zip_reader import ZipReader, is_zip, part_name
 
+from .pdf_reader import pdf_pages
+
 logger = logging.getLogger("RansomwareScanner.prompt_guard")
 
 try:
@@ -539,40 +541,35 @@ class PromptGuard:
                 found.add("microscopic_font", "".join(t.text or "" for t in run.iter(f"{_A}t")))
 
     def _inspect_pdf(self, path: Path, found: _Findings) -> None:
+        numbers: List[int] = []
         try:
-            from pypdf import PdfReader
-        except ImportError:  # pragma: no cover
-            try:
-                from PyPDF2 import PdfReader  # type: ignore[no-redef]
-            except ImportError:
-                return
-        pages: List[int] = []
-        try:
-            self._pdf_invisible_pages(PdfReader, path, pages, found)
+            self._pdf_invisible_pages(path, numbers, found)
         finally:                 # pages found before an error are still reported
-            if pages:
-                shown = ", ".join(map(str, pages[:8]))
+            if numbers:
+                shown = ", ".join(map(str, numbers[:8]))
                 found.add("pdf_invisible_text_render_mode",
                           f"Invisible text (render mode 3) on page(s) {shown}")
 
     @staticmethod
-    def _pdf_invisible_pages(PdfReader, path: Path, pages: List[int], found: _Findings) -> None:
+    def _pdf_invisible_pages(path: Path, numbers: List[int], found: _Findings) -> None:
         with path.open("rb") as fh:
-            reader = PdfReader(fh, strict=False)
-            total = len(reader.pages)
+            pages, total = pdf_pages(fh, _MAX_PDF_PAGES, found.limit)
             if total > _MAX_PDF_PAGES:            # L-D8: named, not silently dropped
                 found.limit(f"pages {_MAX_PDF_PAGES + 1}-{total} not checked for invisible "
                             f"text (limit {_MAX_PDF_PAGES})")
-            for number, page in enumerate(reader.pages[:_MAX_PDF_PAGES], start=1):
-                contents = page.get_contents()
-                if contents is None:
+            for number, page in pages:
+                try:
+                    contents = page.get_contents()
+                    data = b"" if contents is None else contents.get_data()
+                except Exception as e:            # the other pages are read all the same
+                    found.limit(f"page {number} not checked for invisible text ({type(e).__name__})")
                     continue
-                data = contents.get_data()
-                release_decoded_streams(reader)
+                release_decoded_streams(page.pdf)
                 # "3 Tr" selects the invisible text render mode; it only matters
                 # if text is actually shown afterwards (Tj / TJ / ' / ").
-                if re.search(rb"(?<![\d.])3\s+Tr\b", data) and re.search(rb"\bT[jJ]\b|['\"]\s", data):
-                    pages.append(number)
+                if (number not in numbers and re.search(rb"(?<![\d.])3\s+Tr\b", data)
+                        and re.search(rb"\bT[jJ]\b|['\"]\s", data)):
+                    numbers.append(number)
 
     # ------------------------------------------------------- classification
     def analyze(self, visible_text: str = "", embedded_strings: str = "",

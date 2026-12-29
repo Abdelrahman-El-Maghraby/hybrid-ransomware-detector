@@ -36,6 +36,7 @@ from urllib.parse import urlsplit
 from engine.office_types import ZIPPED
 from engine.zip_reader import ZipReader, is_zip, part_name
 
+from .pdf_reader import begins_later, pdf_pages
 from .prompt_guard import release_decoded_streams
 
 logger = logging.getLogger("RansomwareScanner")
@@ -279,23 +280,15 @@ class QRScanner:
 
     def _pdf_images(self, path: Path, notes: List[str]) -> List[Tuple[str, bytes]]:
         out: List[Tuple[str, bytes]] = []
-        try:
-            from pypdf import PdfReader  # type: ignore
-        except ImportError:
-            try:
-                from PyPDF2 import PdfReader  # type: ignore
-            except ImportError:
-                return out
         with open(path, "rb") as fh:            # A2: a program merely named .pdf is not
-            if b"%PDF" not in fh.read(1024):     # a PDF the layer failed to read
+            if b"%PDF" not in fh.read(1024) and not begins_later(path):     # a PDF the layer failed to read
                 return out
-        reader = PdfReader(str(path), strict=False)
-        total = len(reader.pages)
+        pages, total = pdf_pages(io.BytesIO(path.read_bytes()), self.max_pdf_pages, notes.append)
         if total > self.max_pdf_pages:
             notes.append(f"pages {self.max_pdf_pages + 1}-{total} not checked "
                          f"(limit {self.max_pdf_pages})")
         big, unreadable = 0, []
-        for pno, page in enumerate(reader.pages[: self.max_pdf_pages], 1):
+        for pno, page in pages:
             try:
                 images = list(page.images)
             except Exception as e:
@@ -303,7 +296,7 @@ class QRScanner:
                 unreadable.append(str(pno))
                 continue
             finally:                     # B4: the encoded copies in `images` are kept
-                release_decoded_streams(reader)
+                release_decoded_streams(page.pdf)
             for img in images:
                 if len(out) >= self.max_images:
                     notes.append(f"image limit ({self.max_images}) reached on page {pno}: "
