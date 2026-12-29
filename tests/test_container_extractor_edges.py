@@ -108,7 +108,8 @@ def _fake_rarfile(open_cmd="UNRAR_TOOL", setup_error=None):
             raise setup_error
         return types.SimpleNamespace(setup={"open_cmd": (open_cmd, "x")})
     return types.SimpleNamespace(UNRAR_TOOL="unrar", UNAR_TOOL="unar", BSDTAR_TOOL="bsdtar",
-                                 SEVENZIP_TOOL="7z", SEVENZIP2_TOOL="7zz",
+                                 SEVENZIP_TOOL="7z", SEVENZIP2_TOOL="7zz", BSDTAR_CONFIG={"open_cmd": ("BSDTAR_TOOL",)},
+                                 ToolSetup=lambda config: types.SimpleNamespace(setup=config),
                                  tool_setup=tool_setup, calls=calls)
 
 
@@ -241,6 +242,9 @@ def _rar_info(encrypted=False):
 class _Rar:
     def __init__(self, error):
         self.error, self.tries = error, []
+
+    def getinfo(self, info):                              # no second member has this name
+        return info
 
     def open(self, info, pwd=None):
         self.tries.append(pwd)

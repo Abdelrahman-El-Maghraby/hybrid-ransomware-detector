@@ -67,7 +67,7 @@ cryptography
 # --- v4.2 (all optional; without them the feature reports what to install) ----
 pyzipper            # AES-encrypted (WinZip) ZIP members. Pure-Python.
 py7zr               # .7z archives, including encrypted file names. Pure-Python.
-pycdlib             # .iso / .img disc images (ISO 9660, Joliet, Rock Ridge). Pure-Python.
+pycdlib             # builds the disc images of the tests (the scanner has its own reader). Pure-Python.
 watchdog            # real-time canary watching; prebuilt wheels x86_64 + arm64.
 
 # --- v4.3 ----------------------------------------------------------------------

@@ -363,15 +363,20 @@ class EmbeddedContentAnalyzer:
     def _chm(self, path: Path, res: EmbeddedResult, sandbox: Path, extract: bool) -> None:
         """Pages and files of a compiled help file, read one at a time with
         `7z e -so` (7-Zip never writes a file; see container_extractor)."""
-        from .macos_packages import sevenzip_list, sevenzip_read
+        from .macos_packages import FaultyListing, sevenzip_list, sevenzip_read
         tool = self.sevenzip()
         if not tool:
             res.skip("7-Zip is needed to unpack CHM files")
             return
         work = sandbox / "chm"
         work.mkdir()
-        pages = []
-        for item in sorted(sevenzip_list(tool, path), key=lambda i: i.path):
+        pages, faulty = [], False
+        try:
+            listed = sevenzip_list(tool, path)
+        except FaultyListing as e:                       # what it lists all the same is read (CR-101)
+            listed, faulty = e.items, True
+            res.skip("7-Zip reports faults in it, so its list of pages may not be complete")
+        for item in sorted(listed, key=lambda i: i.path):
             name = PurePosixPath(item.path.replace("\\", "/")).name
             if item.is_dir or item.is_link or not name or name.startswith(("#", "$")):
                 continue                                 # internal index streams
@@ -383,7 +388,7 @@ class EmbeddedContentAnalyzer:
             if item.size > MAX_MEMBER_BYTES:
                 res.skip(f"{name}: too large")
                 continue
-            data = sevenzip_read(tool, path, item.path, work, MAX_MEMBER_BYTES)
+            data = sevenzip_read(tool, path, item.path, work, MAX_MEMBER_BYTES, listed=item.size if faulty else None)
             if data is None:
                 res.skip(f"{name}: could not be read")
                 continue

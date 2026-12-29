@@ -7,7 +7,6 @@ override any container warning. This module does not assign points.
 """
 from __future__ import annotations
 
-import stat
 import time
 import zipfile
 from dataclasses import dataclass, field
@@ -57,7 +56,7 @@ class _Coverage:
 def _read(zf: Any, item: Any, path: Optional[str], result: _Coverage, budget: Budget,
           allowance: int, ratio: float) -> bytes:
     size, packed = item.file_size, item.compress_size
-    if size <= 0 or packed <= 0 or stat.S_ISLNK(item.external_attr >> 16) or item.flag_bits & 1:
+    if size <= 0 or packed <= 0 or item.flag_bits & 1:       # Java reads a member that is marked as a link
         raise ValueError("unavailable member")
     if item.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
         raise ValueError("unsupported compression")

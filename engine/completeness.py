@@ -155,6 +155,9 @@ def _archive_gaps(sr: Dict, ctx: ScanContext, out: List[Reason]) -> None:
             out.append(reason(PARTIAL, name, "archive", "damaged: its content does not fit its size or its "
                                                         "checksum, only what could be unpacked was checked"))
         if m.get("extracted"):
+            if m.get("skipped_reason"):
+                out.append(reason(PARTIAL, name, "archive", f"only the part that is here was checked: "
+                                                            f"{m['skipped_reason']}"))
             continue
         if m.get("encrypted"):
             out.append(reason(LOCKED, name, "archive", "encrypted member not opened "

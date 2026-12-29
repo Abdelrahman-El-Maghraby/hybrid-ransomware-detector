@@ -345,10 +345,20 @@ class ListedItem:
     is_link: bool
 
 
+class FaultyListing(FormatError):
+    """A listing with faults, or of an archive in which 7-Zip found some. `items` are the files that it holds all
+    the same: one odd entry must not hide the others (CR-101)."""
+
+    def __init__(self, items: List[ListedItem], why: str = "7-Zip could not open the image, or found faults in it"):
+        super().__init__(why)
+        self.items = items
+
+
 def sevenzip_list(tool: str, archive: Path, timeout: int = 60,
                   runner: Callable = subprocess.run, *, kind: str = "",
                   work_dir: Optional[Path] = None) -> List[ListedItem]:
-    """`7z l -slt` parsed into items (raises FormatError if 7-Zip cannot open it)."""
+    """`7z l -slt` parsed into items (raises FormatError if 7-Zip cannot open it, FaultyListing if it
+    reports faults)."""
     if kind:
         if work_dir is None:
             raise ValueError("listing requires a private working directory")
@@ -359,68 +369,54 @@ def sevenzip_list(tool: str, archive: Path, timeout: int = 60,
         finally:
             ok = listing.close()
         if len(output) > limit:
-            raise FormatError("7-Zip listing exceeds the limit")
-        if not ok:
-            raise FormatError("7-Zip could not list this archive")
+            raise FaultyListing(_listed_items(output[:limit], strict=True)[0], "7-Zip listing exceeds the limit")
     else:
         proc = runner([tool, "l", "-slt", "-ba", "-y", "-p", str(archive)],
                       capture_output=True, timeout=timeout)
-        if proc.returncode != 0:
-            raise FormatError("7-Zip could not open the image")
-        output = proc.stdout
-    return _listed_items(output, strict=bool(kind))
+        output, ok = proc.stdout, proc.returncode == 0
+    items, sound = _listed_items(output, strict=bool(kind))
+    if not ok or not sound:
+        raise FaultyListing(items)
+    return items
 
 
-def _listed_items(output: bytes, *, strict: bool) -> List[ListedItem]:
+def _listed_items(output: bytes, *, strict: bool) -> Tuple[List[ListedItem], bool]:
+    """The files of a listing. `strict`: and whether it is sound. An entry that is not is left out."""
     items: List[ListedItem] = []
     block: dict[str, str] = {}
-    for raw in output.decode("utf-8", "strict" if strict else "replace").splitlines() + [""]:
+    sound = True
+    for raw in output.decode("utf-8", "replace").splitlines() + [""]:
         line = raw.strip()
         if not line:
-            if strict and block and (not block.get("Path") or not block.get("Size", "").isdecimal()
-                                     or len(block["Size"]) > 20 or len(items) >= 10_000):
-                raise FormatError("Invalid or incomplete 7-Zip listing")
-            if "Path" in block:
-                attrs = block.get("Attributes", "")
+            attrs, size = block.get("Attributes", ""), block.get("Size", "")
+            is_folder = block.get("Folder") == "+" or attrs.startswith("D")
+            known = not strict or size.isdecimal() and len(size) <= 20 or is_folder and not size
+            if strict and block and (not block.get("Path") or not known or len(items) >= 10_000):
+                sound = False
+                if len(items) >= 10_000:
+                    break
+            elif "Path" in block:
                 items.append(ListedItem(
-                    block["Path"], int(block.get("Size") or 0),
-                    block.get("Folder") == "+" or attrs.startswith("D"),
+                    block["Path"], int(size or 0), is_folder,
                     bool(block.get("Symbolic Link")) or " -l" in attrs or attrs[:1] == "l"))
             block = {}
             continue
         key, sep, value = (raw if strict else line).partition(" = ")
         if strict and (not sep or key in block):
-            raise FormatError("Ambiguous 7-Zip listing")
-        if sep:
+            sound = False                       # a name with a line break in it
+        elif sep:
             block[key] = value
-    return items
+    return items, sound
 
 
-class SevenZipMember:
-    """One member's bytes from `7z e -so`: 7-Zip writes them to a pipe and never
-    creates a file, so its own path and link handling is never relied on (RF-4).
-    `-spd` makes the name literal (no wildcards) and `--` ends the switches, so a
-    name starting with "-" is not read as one. The process runs in `work_dir`
-    (an empty folder in the sandbox) and is killed after `timeout` seconds.
-
-        member = SevenZipMember(tool, image, "Payload/a.pdf", work)
-        try:
-            for chunk in member.chunks(): ...
-        finally:
-            ok = member.close()
-    """
+class ProgramOutput:
+    """What a program writes to its standard output. It runs in `work_dir` (an empty folder in the
+    sandbox) and is killed after `timeout` seconds."""
 
     CHUNK = 64 * 1024
+    strict = False
 
-    def __init__(self, tool: str, archive: Path, name: Optional[str], work_dir: Path,
-                 timeout: float = 120, popen: Optional[Callable] = None, *, kind: str = ""):
-        self.strict = bool(kind)
-        args = [tool, "l", "-slt", "-ba"] if name is None else [tool, "e", "-so"]
-        if kind:
-            args.extend(["-t" + kind, "-sccUTF-8"])
-        args.extend(["-y", "-p", "-spd", "-bd", "--", str(archive.absolute())])
-        if name is not None:
-            args.append(name)
+    def __init__(self, args: List[str], work_dir: Path, timeout: float = 120, popen: Optional[Callable] = None):
         self.proc = (popen or subprocess.Popen)(args,
                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, cwd=str(work_dir))
@@ -459,9 +455,37 @@ class SevenZipMember:
         return (code == 0 or (code == 1 and not self.strict)) and not self.timed_out
 
 
+class SevenZipMember(ProgramOutput):
+    """One member's bytes from `7z e -so`: 7-Zip writes them to a pipe and never
+    creates a file, so its own path and link handling is never relied on (RF-4).
+    `-spd` makes the name literal (no wildcards) and `--` ends the switches, so a
+    name starting with "-" is not read as one.
+    The name None lists the archive, "" writes all members one after the other.
+
+        member = SevenZipMember(tool, image, "Payload/a.pdf", work)
+        try:
+            for chunk in member.chunks(): ...
+        finally:
+            ok = member.close()
+    """
+
+    def __init__(self, tool: str, archive: Path, name: Optional[str], work_dir: Path,
+                 timeout: float = 120, popen: Optional[Callable] = None, *, kind: str = ""):
+        self.strict = bool(kind)
+        args = [tool, "l", "-slt", "-ba"] if name is None else [tool, "e", "-so"]
+        if kind:
+            args.extend(["-t" + kind, "-sccUTF-8"])
+        args.extend(["-y", "-p", "-spd", "-bd", "--", str(archive.absolute())])
+        if name:
+            args.append(name)
+        super().__init__(args, work_dir, timeout, popen)
+
+
 def sevenzip_read(tool: str, archive: Path, name: str, work_dir: Path, limit: int,
-                  timeout: float = 120, popen: Optional[Callable] = None) -> Optional[bytes]:
-    """A member's bytes, or None when 7-Zip failed or it is larger than `limit`."""
+                  timeout: float = 120, popen: Optional[Callable] = None,
+                  listed: Optional[int] = None) -> Optional[bytes]:
+    """A member's bytes, or None when 7-Zip failed or it is larger than `limit`. `listed`: its size in an archive
+    with faults, of which 7-Zip reports a failure for every member."""
     member = SevenZipMember(tool, archive, name, work_dir, timeout, popen)
     parts, size = [], 0
     try:
@@ -472,7 +496,7 @@ def sevenzip_read(tool: str, archive: Path, name: str, work_dir: Path, limit: in
             parts.append(chunk)
     finally:
         ok = member.close()
-    return b"".join(parts) if ok else None
+    return b"".join(parts) if ok or size == listed else None
 
 
 def gzip_bytes(data: bytes) -> bytes:              # used by the package builder in tests

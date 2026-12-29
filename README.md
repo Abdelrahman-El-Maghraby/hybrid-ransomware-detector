@@ -236,14 +236,14 @@ The on-prem production edition (`docs/RELEASE_SCOPE.md`).
 ### 4.3
 
 - HTML smuggling now has automated tests (embedded ZIP and executable payloads, split strings, `msSaveOrOpenBlob`, data-URI anchors, phishing forms).
-- **RAR archives** (RAR 4 and RAR 5, including encrypted members and encrypted file names). Names, sizes, symlinks and encryption are read in Python by `rarfile`, so the lure, slip and limit checks always run. Decompressing needs a program that is usually already installed: 7-Zip (found in Program Files on Windows automatically), `unrar`, `unar` or `bsdtar`. The tool is only asked to stream one member to stdout, never to write files, so its own path handling is never trusted.
+- **RAR archives** (RAR 4 and RAR 5, including encrypted members and encrypted file names). Names, sizes, links and encryption are read in Python, also in archives with damaged or unusual headers, so the lure, slip and limit checks always run. Decompressing needs a program that is usually already installed: 7-Zip (found in Program Files on Windows automatically), `unrar`, `unar` or `bsdtar`. The tool is only asked to stream one member to stdout, never to write files, so its own path handling is never trusted.
 - **OLE objects in Outlook messages.** A file pasted into a mail as an icon (the Packager trick: the icon says `invoice.pdf`, double-clicking runs `invoice.pdf.exe`) is unpacked under its **real** name and scanned. Embedded Word/Excel/PowerPoint files and PDFs are extracted too; legacy `.doc/.xls/.ppt` objects are repacked as standalone files so the macro layer can read them. This also works inside forwarded Outlook items.
 
 ### 4.2
 
 Seven limitations listed in 4.1, closed:
 
-- **More archive formats.** AES-encrypted ZIPs (`pyzipper`), **7z** including archives whose file names are encrypted (`py7zr`), and **ISO / IMG** disc images, a common way to smuggle executables past Mark-of-the-Web (`pycdlib`). All three use the same bomb, path and link checks and the same limits as ZIP, the same delivery-password list, and nest inside each other (ISO → 7z → ZIP → document). Without the library the report says the archive could not be opened and which `pip install` fixes it.
+- **More archive formats.** AES-encrypted ZIPs (`pyzipper`), **7z** including archives whose file names are encrypted (`py7zr`), and **ISO / IMG** disc images (ISO 9660 and UDF, read without another program), a common way to smuggle executables past Mark-of-the-Web. All three use the same bomb, path and link checks and the same limits as ZIP, the same delivery-password list, and nest inside each other (ISO → 7z → ZIP → document). Without a library that is needed the report says the archive could not be opened and which `pip install` fixes it.
 - **Excel and PowerPoint hidden content.** Hidden and *very hidden* sheets, hidden rows and columns that hold text, white text, ≤ 2 pt fonts, hidden shapes and slides, and text placed outside the visible slide. Prompt-injection phrases inside any of them count as confirmed attempts, as in Word.
 - **Outlook items inside Outlook items.** A forwarded `.msg` attached to a `.msg` is rebuilt as `.eml` with its own headers and attachments and scanned like any other attached mail (up to 3 levels).
 - **Quarantine key backup.** `--export-key` writes the key encrypted with a passphrase (scrypt + AES-GCM); `--import-key` installs it on another machine. A different existing key is never replaced unless you add `--replace-key`, and the old one is kept as a backup.
@@ -971,6 +971,9 @@ hybrid-ransomware-detector/
 │   ├── java_report.py           # explanations of code paths, capabilities and scan limits
 │   ├── java_class.py            # bounded Java class and method reference inspection, without a JVM
 │   ├── container_extractor.py   # archives, package and disk-image members, limits and lures
+│   ├── archive_rar.py           # every file of a RAR archive, also behind damaged or unknown headers and in hidden streams
+│   ├── archive_iso.py           # ISO 9660 and UDF discs with all of their lists of names
+│   ├── archive_7z.py            # what a 7z archive says about its files, and methods py7zr does not know
 │   ├── legacy_archives.py       # bounded ACE listing and stored-file checks
 │   ├── virtual_disks.py         # read standalone VHD and VHDX sectors without attaching a disk
 │   ├── archive_streams.py       # memory-limited XZ streams for single files and tar archives

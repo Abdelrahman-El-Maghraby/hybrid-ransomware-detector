@@ -171,16 +171,63 @@ def test_listing_is_bounded_and_uses_a_fixed_format(tmp_path, monkeypatch):
 
 
 def test_truncated_or_ambiguous_listing_is_rejected(tmp_path, monkeypatch):
+    """CR-101: the entries that are sound are kept: one odd entry must not hide the others."""
     from detectors import macos_packages as mp
     from tests.test_macos_packages_edges import _Proc
 
-    for data in (b"Path = test\n", b"Path = a\nSize = 1\nPath = b\n", b"Path = a\nSize = -2\n"):
-        monkeypatch.setattr(mp.subprocess, "Popen", lambda *a, **kw: _Proc(data))
-        with pytest.raises(mp.FormatError):
-            mp.sevenzip_list("7zz", tmp_path / "test.arj", kind="arj", work_dir=tmp_path)
+    good = b"Path = ok\nSize = 3\n\n"
+    for data, names in ((b"Path = test\n", []), (b"Path = a\nSize = 1\nPath = b\n", ["a"]),
+                        (b"Path = a\nSize = -2\n", []), (b"Path = \xff\nSize = none\n", []),
+                        (b"Path = x\n\nSize = 5\n", []), (b"no listing at all\n", [])):
+        for around, kept in ((b"", []), (good, ["ok"])):
+            monkeypatch.setattr(mp.subprocess, "Popen", lambda *a, **kw: _Proc(around + data + b"\n" + around))
+            with pytest.raises(mp.FaultyListing) as caught:
+                mp.sevenzip_list("7zz", tmp_path / "test.arj", kind="arj", work_dir=tmp_path)
+            assert [i.path for i in caught.value.items] == kept + names + kept
 
 
-def test_reader_cannot_supply_a_different_size_or_follow_links(tmp_path, monkeypatch):
+def test_a_folder_without_a_size_is_no_fault(tmp_path, monkeypatch):
+    from detectors import macos_packages as mp
+    from tests.test_macos_packages_edges import _Proc
+
+    listing = b"Path = docs\nFolder = +\nSize = \n\nPath = docs/a.txt\nFolder = -\nSize = 3\n\n"
+    monkeypatch.setattr(mp.subprocess, "Popen", lambda *a, **kw: _Proc(listing))
+    assert [(i.path, i.size, i.is_dir) for i in mp.sevenzip_list(
+        "7zz", tmp_path / "test.udf", kind="udf", work_dir=tmp_path)] == [("docs", 0, True), ("docs/a.txt", 3, False)]
+
+
+def _odd_cabinet(how):
+    """Two files, and one thing that is wrong with the archive that holds them."""
+    files = [("a.txt", b"text"), ("run.cmd", PLAIN)]
+    records = b"".join(struct.pack("<IIHHHH", 5000 if how == "file too large" and name == "run.cmd" else len(data),
+                                   at, 0, 0x5421, 0, 0x20) + name.encode() + b"\0"
+                       for (name, data), at in zip(files, (0, 4)))
+    data = b"".join(data for _, data in files)
+    offset = 36 + 8 + len(records)
+    total = 1 << 30 if how == "archive too large" else offset + 8 + len(data)
+    return struct.pack("<4s5IBB5H", b"MSCF", 0, total, 0, 44, 0, 3, 1, 1, len(files), 0, 0, 0) \
+        + struct.pack("<IHH", offset, 1, 0) + records + struct.pack("<IHH", 0, len(data), len(data)) + data
+
+
+@pytest.mark.skipif(not ce.sevenzip_tool(), reason="needs 7-Zip")
+@pytest.mark.parametrize("ending,how", [("cab", ""), ("cab", "file too large"), ("cab", "archive too large"),
+                                        ("arj", ""), ("arj", "no end")])
+def test_a_fault_in_an_archive_does_not_hide_its_program(tmp_path, ending, how):
+    """CR-101: until then an archive in which 7-Zip reported any fault was only called unreadable, though 7-Zip
+    lists and writes its files."""
+    p = tmp_path / f"a.{ending}"
+    p.write_bytes(_odd_cabinet(how) if ending == "cab" else _arj(b"run.cmd")[:-4 if how else None])
+    with ce.ContainerExtractor().open(p) as view:
+        run = next(m for m in view.members if m.name.endswith("run.cmd"))
+        assert Path(run.path).read_bytes() == PLAIN and run.executable and run.damaged == (how == "file too large")
+        assert bool(view.unreadable_members or run.damaged) == bool(how)
+
+
+def test_content_of_another_size_is_called_damaged_and_nothing_is_a_link(tmp_path, monkeypatch):
+    """Until CR-101 content that did not fit the listed size was thrown away. 7-Zip writes it for a person who
+    opens such an archive, so it is checked, and the member is called damaged.
+    CR-100: what the list calls a link ("a") is read like a file. The reader only writes to a pipe, so nothing
+    is followed."""
     from detectors import macos_packages as mp
 
     names = []
@@ -206,5 +253,6 @@ def test_reader_cannot_supply_a_different_size_or_follow_links(tmp_path, monkeyp
     p = tmp_path / "example.cab"
     p.write_bytes(_cabinet())
     with ce.ContainerExtractor().open(p) as view:
-        assert names == ["b"]
-        assert view.unreadable_members and not any(m.extracted for m in view.members)
+        assert names == ["a", "b"]
+        assert [Path(m.path).read_bytes() for m in view.members] == [b"too many bytes"] * 2
+        assert all(m.damaged for m in view.members)

@@ -82,7 +82,7 @@ Manager API on Windows. TLSH has no Windows wheel, so a pure-Python port is used
 Core Python dependencies (`pyproject.toml`): requests, schedule, python-dotenv, PyYAML,
 pypdf, python-docx, Pillow, defusedxml, cryptography, olefile, keyring. Optional extras add
 the fuzzy hashes (python-tlsh, ppdeep, numpy), oletools, yara-python, the archive libraries
-(pyzipper, py7zr, pycdlib, rarfile), msoffcrypto-tool, pyzbar, OCR (pdf2image, pytesseract),
+(pyzipper, py7zr, rarfile), msoffcrypto-tool, pyzbar, OCR (pdf2image, pytesseract),
 watchdog, the ML stack (scikit-learn, joblib, numpy), the API (fastapi, uvicorn,
 python-multipart) and boto3 for cloud upload. External programs are found with
 `core.tools.trusted_which`, which uses absolute `PATH` entries only and never the current
@@ -107,8 +107,8 @@ capability states, so their absence is visible only in individual results.
 | PDF | extension (text, QR); magic (integrity) | prompt-guard (invisible text, injection), text for the LLM, QR in page images, locked-PDF check, YARA | `pypdf`; OCR only with an LLM configured: `pdf2image` + poppler, `pytesseract` + Tesseract | yes | without OCR an image-only PDF yields no text (silently); a parser error makes the scan `partial` |
 | ZIP | extension + magic | archive container: members through the whole pipeline | `zipfile`; AES needs `pyzipper` | yes | AES members unreadable; archive layer `down` |
 | 7z | extension + magic | archive container | `py7zr` | yes | `partial` "needs py7zr" |
-| RAR | extension + magic | archive container | `rarfile` + 7-Zip, unrar, unar or bsdtar | yes | `partial` "needs a RAR decompressor"; bsdtar cannot decrypt |
-| ISO 9660 (`.iso`, `.img`) | extension + `CD001` | archive container | `pycdlib` | yes | `partial` "needs pycdlib"; an `.img` without ISO 9660 is not a container |
+| RAR | extension + magic | archive container | own header reader, `rarfile` + 7-Zip, unrar, unar or bsdtar | yes | `partial` "needs a RAR decompressor"; bsdtar cannot decrypt |
+| ISO 9660 and UDF (`.iso`, `.img`) | extension + `CD001` or a UDF mark | archive container: every list of names on the disc | own reader; 7-Zip for unusual kinds of UDF | yes | `partial`, naming what could not be read; an `.img` with neither is not a container |
 | macOS `.pkg` / `.mpkg` | extension + XAR magic | archive container: XAR, then Scripts and Payload cpio | pure Python + `defusedxml` | yes | `partial` |
 | macOS `.dmg` | extension + `koly` trailer | archive container, one level into file-system images; encrypted images reported | 7-Zip | yes | `partial` "7-Zip (to open DMG disk images)" |
 | E-mail `.eml`, `.msg` | extension; OLE magic decides `.msg` | mail container: sender authentication results, spoofing, deceptive links, risky attachments, passwords in the body; attachments and attached messages recurse | `email` (stdlib); `.msg` needs `olefile` | yes | `.msg`: "olefile is not installed", `partial` |

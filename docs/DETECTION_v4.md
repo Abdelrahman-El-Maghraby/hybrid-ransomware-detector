@@ -496,9 +496,11 @@ optional library the feature says what to install instead of failing.
   Members are extracted into a raw directory first, then admitted one by one
   through the same slip / symlink / ratio checks, with a size check after the
   write because 7z declares sizes the attacker controls.
-- **ISO / IMG** with `pycdlib`. Names come from Rock Ridge, then Joliet, then
-  plain ISO 9660. Every copy goes through a bounded writer, so a lying directory
-  record cannot exceed the per-member or total limits.
+- **ISO / IMG** with a reader of our own (`detectors/archive_iso.py`; `pycdlib` until
+  CR-101). A disc can hold several lists of names (Rock Ridge for Unix, Joliet and UDF
+  for Windows, and plain ISO 9660), and each system shows one of them: all are read, and
+  a file that is only in one of them is scanned too. Every copy goes through a bounded
+  writer, so a lying directory record cannot exceed the per-member or total limits.
 - All formats share `_chosen` (paths, links, bombs and limits) and `_finish`
   (executable magic): the same rules everywhere. Archives inside wait until the files
   beside them are unpacked and are opened level by level, so `iso → 7z → zip → docm` is

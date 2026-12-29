@@ -45,7 +45,7 @@ The container image must therefore carry the system tools those layers need.
 | `shortcut` | Required | — | Windows shortcuts, a common wrapper since macros are blocked. |
 | `mail` (container) | Required | `olefile`, `defusedxml` | `.eml` / `.msg` triage. |
 | `prompt-guard`, `relationships` | Required | `defusedxml`, `pypdf`, `python-docx` | Hidden content, injection, remote templates, Follina, UNC links. |
-| `archive` (container) | Required | `pyzipper`, `py7zr`, `pycdlib`, `rarfile` + a RAR decompressor (`7zip` or `unar`) | Archives are the main delivery wrapper. Without a decompressor RAR members are only listed, which would make every RAR scan partial. |
+| `archive` (container) | Required | `pyzipper`, `py7zr`, `rarfile` + a RAR decompressor (`7zip` or `unar`) | Archives are the main delivery wrapper. Without a decompressor RAR members are only listed, which would make every RAR scan partial. |
 | `web`, `embedded` (containers) | Required | `msoffcrypto-tool` | HTML smuggling, OneNote / CHM / MSI / XLL, password-protected Office. |
 | `qr` | Required | `pyzbar` + `libzbar0` | Quishing in images, PDFs and Office files. |
 | `ml` | Required, **rule-engine mode** | `numpy` (`scikit-learn` only to load a model) | No model ships (A3: an unvalidated model is not shipped). The transparent rule engine runs instead. |
