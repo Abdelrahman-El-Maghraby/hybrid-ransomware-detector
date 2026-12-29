@@ -861,8 +861,9 @@ def is_zip(path: PathLike) -> bool:
     """Would a program open this file as a ZIP file? macOS does so too if other data stand in front
     and the directory is missing."""
     try:
-        if zipfile.is_zipfile(path):
-            return True
+        with contextlib.suppress(zipfile.BadZipFile):       # raised before Python 3.14 for an odd end record
+            if zipfile.is_zipfile(path):
+                return True
         data = _Source(path)
     except OSError:
         return False
