@@ -7,6 +7,7 @@ the same API has a literal. These facts alone do not establish safety.
 """
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from typing import AbstractSet, Any, Dict, FrozenSet, List, NamedTuple, Optional, Set, Tuple, Union
 from urllib.parse import urlsplit
@@ -17,9 +18,12 @@ from .java_flow import Flow, Point, Source, Value
 from .java_graph import CallGraph, Edge, Key, bootstrap, label
 from .java_limits import Budget
 from .java_paths import Paths
+from .java_strings import ARITHMETIC, LONGEST, calculate, join, text_call
 
-_TEXT = 1024
 _OPERANDS = 64
+_ARRAYS = {50, 51, 52, 83, 84, 85, 188, 189}
+_ADDRESSES = {"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+              "(Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;)V"}
 _DEPTH = 8
 _MAX_SITES = 32
 Site = Tuple[Key, int]
@@ -45,7 +49,7 @@ class Body(NamedTuple):
 
 def _signature(desc: str) -> Tuple[int, bool]:
     """Count category-one arguments. Wide intermediates require a different stack."""
-    if not desc.startswith("(") or len(desc) > _TEXT:
+    if not desc.startswith("(") or len(desc) > LONGEST:
         raise Opaque
     count, pos = 0, 1
     while pos < len(desc) and desc[pos] != ")":
@@ -69,27 +73,10 @@ def _signature(desc: str) -> Tuple[int, bool]:
     return count, desc[pos + 1] != "V"
 
 
-def _combine(parts: List[Optional[str]], budget: Budget) -> Optional[str]:
-    if any(v is None for v in parts):
-        return None
-    size = sum(len(v) for v in parts if v is not None)
-    if size > _TEXT:
-        return None
-    budget.temporary(96 + 4 * size)
-    return "".join(v for v in parts if v is not None)
-
-
 def _concat(recipe: Recipe, args: List[Value], budget: Budget) -> Value:
-    parts: List[Optional[str]] = []
     args_it, fixed_it = iter(args), iter(recipe.fixed)
-    for char in recipe.template:
-        if char == "\x01":
-            parts.append(next(args_it).text)
-        elif char == "\x02":
-            parts.append(next(fixed_it))
-        else:
-            parts.append(char)
-    return Value(_combine(parts, budget))
+    return join([next(args_it) if piece == "\x01" else Value(next(fixed_it) if piece == "\x02" else piece)
+                 for piece in re.split("([\x01\x02])", recipe.template)], budget)
 
 
 def _recipe(pool: jvm.ConstantPool, index: int,
@@ -116,7 +103,7 @@ def _recipe(pool: jvm.ConstantPool, index: int,
     if any(pool.entries[arg].tag != 8 for arg in args):
         return None
     template, *fixed = (pool.text(pool.get(arg, 8).first) for arg in args)
-    if len(template) + sum(map(len, fixed)) > _TEXT:
+    if len(template) + sum(map(len, fixed)) > LONGEST:
         return None
     if template.count("\x01") != size or template.count("\x02") != len(fixed):
         return None
@@ -182,17 +169,6 @@ def _modeled(target: Key, obj: Value, args: List[Value], budget: Budget) -> Opti
     """Only propagate results for the modeled overloads. Every other result is unknown."""
     owner, name, desc = target
     arg = args[0] if args else Value()
-    if owner == "java/lang/String" and name == "concat" and len(args) == 1:
-        return Value(_combine([obj.text, arg.text], budget))
-    if owner == "java/lang/StringBuilder":
-        if name == "<init>":
-            obj.text = "" if desc in ("()V", "(I)V") else arg.text
-            return obj
-        if name == "append" and len(args) == 1:
-            obj.text = _combine([obj.text, arg.text], budget)
-            return obj
-        if name == "toString" and not args:
-            return Value(obj.text)
     if owner == "java/lang/ProcessBuilder" and len(args) == 1:
         if name in ("<init>", "command"):
             obj.elements = list(arg.elements) if arg.elements is not None else [arg.text]
@@ -204,16 +180,19 @@ def _modeled(target: Key, obj: Value, args: List[Value], budget: Budget) -> Opti
             return Value(elements=list(arg.elements), mutable=True)
         return Value(elements=[item.text for item in args], mutable=True)
     if owner in ("java/net/URI", "java/net/URL"):
-        if name == "<init>" and len(args) == 1:
-            obj.text = arg.text
+        if name == "<init>" and (len(args) == 1 or desc in _ADDRESSES):
+            if desc in _ADDRESSES:                            # protocol, host, port, file
+                port = "" if len(args) == 3 or args[2].number is None else f":{args[2].number}"
+                arg = join([args[0], Value("://"), args[1], Value(port), args[-1]], budget)
+            obj.text, obj.source = arg.text, arg.source
             return obj
         if name == "create" and len(args) == 1:
-            return Value(arg.text)
+            return Value(arg.text, source=arg.source)
         if name in ("openConnection", "toURL") and not args:
-            return Value(obj.text)
+            return Value(obj.text, path=obj.path if name == "toURL" else None, source=obj.source)
     if owner == "java/lang/Class" and name == "getName" and not args and obj.text:
         return Value(obj.text.replace("/", "."))
-    return None
+    return text_call(target, obj, args, budget)
 
 
 class Program:
@@ -227,7 +206,7 @@ class Program:
         self.resources: Dict[str, int] = {}
 
     def resource(self, path: str) -> None:
-        if len(path) <= _TEXT:
+        if len(path) <= LONGEST:
             self.budget.keep(160 + 4 * len(path))
             self.resources[path] = self.resources.get(path, 0) + 1
 
@@ -252,7 +231,7 @@ class Program:
                 entry = pool.get(index, 3, 4, 7, 8, 15, 16, 17)
                 if entry.tag in (7, 8):
                     value = pool.text(entry.first)
-                    if len(value) <= _TEXT:
+                    if len(value) <= LONGEST:
                         self.budget.keep(192 + 4 * len(value))
                         literals[index] = value
                 if entry.tag == 3:
@@ -281,13 +260,14 @@ class _Observation(NamedTuple):
 class _Scalar(NamedTuple):
     text: Optional[str]
     number: Optional[int]
+    hidden: bool
 
     @classmethod
     def capture(cls, value: Value) -> Optional[_Scalar]:
         if (value.mutable or value.path is not None or value.source or value.elements is not None
                 or value.mode is not None or value.destination is not None):
             return None
-        return cls(value.text, value.number)
+        return cls(value.text, value.number, value.hidden)
 
 
 _Invocation = Tuple[Key, int, Tuple[_Scalar, ...]]
@@ -589,19 +569,17 @@ class _Frame:
 
     def _array(self, op: int) -> None:
         src, stack = self.src, self.stack
-        if op == 50:  # aaload
+        if op in (50, 51, 52):  # aaload, baload, caload
             idx, array = stack.pop().number, stack.pop().elements
-            stack.append(Value(array[idx]) if array and idx is not None and 0 <= idx < len(array) else Value())
-        elif op == 83:  # aastore
-            item, idx, arr = stack.pop().text, stack.pop().number, stack.pop()
-            if arr.elements and idx is not None and 0 <= idx < len(arr.elements):
-                arr.elements[idx] = item
-            else:
-                arr.escape()
+            item = array[idx] if array and idx is not None and 0 <= idx < len(array) else None
+            stack.append(Value(number=item) if isinstance(item, int) else Value(item))
+        elif op in (83, 84, 85):  # aastore, bastore, castore
+            value, idx = stack.pop(), stack.pop().number
+            stack.pop().store(idx, value)
         elif op in (188, 189):
             src.read(1 if op == 188 else 2)
             size = stack.pop().number
-            if size is not None and 0 <= size <= _OPERANDS:
+            if size is not None and 0 <= size <= (LONGEST if op == 188 else _OPERANDS):
                 self.budget.temporary(96 + size * 8)
                 stack.append(Value(elements=[None] * size, mutable=True))
             else:
@@ -628,8 +606,10 @@ class _Frame:
         elif op in (54, 58) or 59 <= op <= 62 or 75 <= op <= 78:
             slot = src.number(1) if op in (54, 58) else op - (59 if op < 63 else 75)
             slots[slot] = stack.pop()
-        elif op in (50, 83, 188, 189):
+        elif op in _ARRAYS:
             self._array(op)
+        elif op in ARITHMETIC:
+            stack.append(calculate(op, stack))
         elif op == 87:
             stack.pop()
         elif op == 89:

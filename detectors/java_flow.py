@@ -7,6 +7,8 @@ file writes. No code is loaded or executed and no point value is set.
 """
 from __future__ import annotations
 
+import base64
+import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, NamedTuple, Optional, Set, Tuple, Union
 from urllib.parse import urlsplit
@@ -19,6 +21,13 @@ _FILES = "java/nio/file/Files"
 _PATH = "java/nio/file/Path"
 _OUTPUT = {"java/io/FileOutputStream", "java/io/FileWriter", "java/io/RandomAccessFile"}
 _INPUT = {"java/io/InputStream", "java/io/FileInputStream", "java/io/BufferedInputStream"}
+_READER = {"java/io/InputStreamReader", "java/io/BufferedReader", "java/io/BufferedInputStream", "java/util/Scanner"}
+_AWAY = {"network": "downloaded code loading", "decoded": "decoded code loading"}
+_LOADER = "java/net/URLClassLoader"
+_MEMBER = {"getMethod", "getDeclaredMethod", "getConstructor", "getDeclaredConstructor"}
+_REFLECTION = {("java/lang/reflect/Method", "invoke"), ("java/lang/reflect/Constructor", "newInstance")}
+_REMOTE = re.compile(r"(?:https?|ftp)://", re.IGNORECASE)
+_OF_JAVA = re.compile(r"(?:java|javax|jdk|sun|com\.sun)\.[\w.$]+")
 Identity = Union[str, int]
 
 
@@ -48,7 +57,8 @@ class Destination(NamedTuple):
 class Value:
     text: Optional[str] = None
     number: Optional[int] = None
-    elements: Optional[List[Optional[str]]] = None
+    hidden: bool = False                     # no file shows the text as such, see java_strings
+    elements: Optional[List[Union[str, int, None]]] = None
     mutable: bool = False
     path: Optional[Identity] = None
     source: Optional[Source] = None
@@ -58,15 +68,26 @@ class Value:
     def escape(self) -> None:
         if self.mutable:
             self.text = self.number = self.elements = None
+            self.hidden = False
             self.path = self.source = self.mode = self.destination = None
 
     def words(self) -> Optional[List[str]]:
-        if self.elements is not None and all(v is not None for v in self.elements):
-            return [v for v in self.elements if v is not None]
+        if self.elements is not None and all(isinstance(v, str) for v in self.elements):
+            return [v for v in self.elements if isinstance(v, str)]
         return [self.text] if self.text is not None else None
 
     def identity(self) -> Optional[Identity]:
         return self.path if self.path is not None else self.text or None
+
+    def store(self, index: Optional[int], item: Value) -> None:
+        """Put an item in an array. The array also keeps the origin of an item and the place that it leads to."""
+        if not self.elements or index is None or not 0 <= index < len(self.elements):
+            self.escape()
+            return
+        self.elements[index] = item.text if item.number is None else item.number
+        self.source = item.source or self.source
+        if item.path is not None or _REMOTE.match(item.text or ""):
+            self.path = item.identity()
 
 
 def _command(value: Value) -> Tuple[Optional[Identity], bool]:
@@ -90,6 +111,15 @@ def _command(value: Value) -> Tuple[Optional[Identity], bool]:
         flag in {"-windowstyle", "-w"} and flags[i + 1:i + 2] == ["hidden"])
         for i, flag in enumerate(flags))
     return value.path if value.path is not None else words[0], base in {"powershell", "pwsh"} and hidden
+
+
+def _decoded(value: Value) -> Optional[List[Union[str, int, None]]]:
+    """The bytes of a short text in Base64, given as a text or as an array of its characters."""
+    given = value.text or "".join(chr(v % 256) for v in value.elements or () if isinstance(v, int))
+    try:
+        return [*base64.b64decode(given, validate=True)] if 0 < len(given) <= 1400 else None
+    except ValueError:
+        return None
 
 
 class Flow:
@@ -200,7 +230,7 @@ class Flow:
         if owner in (_PATH, "java/nio/file/Paths") and name in ("get", "of"):
             if len(args) == 1 or (len(args) == 2 and args[1].elements == []):
                 return Value(path=arg.identity())
-        if owner in (_PATH, _FILE) and name in ("toString", "getPath", "toFile", "toPath"):
+        if owner in (_PATH, _FILE) and name in ("toString", "getPath", "toFile", "toPath", "toUri", "toURI"):
             path = obj.identity()
             return Value(text=path if isinstance(path, str) else None, path=path, source=obj.source)
         if owner in (_FILE, _FILES) and name in ("walk", "find", "list", "listFiles", "newDirectoryStream"):
@@ -244,10 +274,11 @@ class Flow:
         if owner in _OUTPUT | {"java/io/OutputStream", "java/io/Writer"} and name == "write":
             self._write(point, obj.path, arg.source)
             return Value()
-        if name == "<init>" and owner in ("java/io/InputStreamReader", "java/io/BufferedReader",
-                                            "java/io/BufferedInputStream"):
+        if name == "<init>" and owner in _READER:
             obj.source = arg.source
             return obj
+        if owner in _READER and name in ("readLine", "next", "nextLine", "useDelimiter"):
+            return Value(source=obj.source)
         if owner in _INPUT and name == "readAllBytes":
             return Value(mutable=True, source=obj.source)
         if owner in _INPUT and name == "read" and args:
@@ -273,14 +304,41 @@ class Flow:
                 if obj.mode == 1 and arg.source and arg.source.kind == "walk":
                     return Value(mutable=True, source=Source("encrypted", point, arg.source.item))
         if owner == "java/util/Base64$Decoder" and name == "decode":
-            return Value(mutable=True, source=Source("decoded", point))
+            return Value(mutable=True, source=Source("decoded", point), elements=_decoded(arg))
         if name in ("defineClass", "defineHiddenClass") and owner.startswith(("java/lang/", "java/security/")):
             # The named overload takes the class name before the bytes.
             at = 1 if point.edge.target[2].startswith("(Ljava/lang/String;") else 0
             source = args[at].source if at < len(args) else None
-            if source and source.kind == "decoded":
-                self._record("decoded code loading", point, source)
+            if source and source.kind in _AWAY:
+                self._record(_AWAY[source.kind], point, source)
             return Value()
+        return None
+
+    def _by_name(self, point: Point, obj: Value, args: List[Value]) -> Optional[Value]:
+        """Class loaders, and what is asked for by name. A call by reflection is the call itself."""
+        owner, name, _ = point.edge.target
+        arg = args[0] if args else Value()
+        if (owner, name) in (("java/lang/Class", "forName"), ("java/lang/ClassLoader", "loadClass")):
+            if arg.hidden and _OF_JAVA.fullmatch(arg.text or ""):
+                self._record("hidden Java name", point)       # nobody needs to hide what every Java has
+            return Value(arg.text)
+        if owner == "java/lang/Class" and name in _MEMBER:
+            member = arg.text if name.endswith("Method") else "<init>"
+            if arg.hidden and member and _OF_JAVA.fullmatch((obj.text or "").replace("/", ".")):
+                self._record("hidden Java name", point)
+            return Value(f"{obj.text}#{member}" if obj.text and member else None)
+        if (owner, name) in _REFLECTION:
+            owner, _, member = (obj.text or "").replace(".", "/").partition("#")
+            if not owner.startswith(("java/lang/", "java/net/", "java/security/")) or "/reflect/" in owner:
+                return None                                   # a method that calls itself has no end
+            edge = point.edge._replace(target=(owner, member, ""))
+            return self.observe(point.caller, edge, arg if name == "invoke" else Value(mutable=True), args[-1:])
+        if owner == _LOADER and name in ("<init>", "newInstance"):
+            if arg.source and arg.source.kind in _AWAY or isinstance(arg.path, str) and _REMOTE.match(arg.path):
+                self._record("downloaded code loading", point)
+            else:
+                self._launch(point, arg, False)
+            return obj if name == "<init>" else Value(mutable=True)
         return None
 
     def observe(self, caller: Key, edge: Edge, obj: Value, args: List[Value]) -> Optional[Value]:
@@ -297,6 +355,8 @@ class Flow:
                 "openStream", "getInputStream", "getContent"):
             if obj.source and obj.source.kind in ("embedded", "resource"):
                 return Value(mutable=True, source=obj.source)
+            if obj.source and obj.source.kind in _AWAY:      # the address itself was fetched or decoded
+                return Value(mutable=True, source=Source("network", point))
             try:
                 address = urlsplit((obj.text or arg.text or "")[:1024])
                 if address.scheme in {"http", "https", "ftp"} and address.hostname:
@@ -313,7 +373,12 @@ class Flow:
         if owner.startswith("javax/script/") and name == "eval" and arg.source:
             if arg.source.kind in ("embedded", "resource"):
                 self._record("embedded launch", point, arg.source)
+            elif arg.source.kind in _AWAY:
+                self._record(_AWAY[arg.source.kind], point, arg.source)
             return Value()
+        found = self._by_name(point, obj, args)
+        if found is not None:
+            return found
         if owner.startswith(("java/io/", "java/nio/", "java/util/")):
             result = self._paths(point, obj, args) or self._streams(point, obj, args)
             if result is not None:

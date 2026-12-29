@@ -15,6 +15,8 @@ Record = Dict[str, Any]
 _BEHAVIOUR = {
     "download and launch": "network data is written to a file passed to a launcher",
     "decoded code loading": "decoded or decrypted bytes go to a code loader",
+    "downloaded code loading": "a class loader or a script engine takes code from the network",
+    "hidden Java name": "the name of a class or a method of Java is put together from hidden parts",
     "bulk encryption": "an enumerated item is encrypted and the original is moved or removed",
     "hidden shell": "a shell command uses a hidden or encoded option",
     "persistence": "a write targets a startup location",
