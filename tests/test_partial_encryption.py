@@ -871,6 +871,47 @@ def test_a_garbled_fat_sector_is_found():
     assert "FAT sector" in (pe._ole_damage(bytes(data), looks_random) or "")
 
 
+def _table_in_front(data: bytes) -> bytes:
+    """The same compound file with its sector table and the beginning of its directory in front, where Office
+    writes them."""
+    sectors = [data[at:at + 512] for at in range(512, len(data), 512)]
+    head = list(struct.unpack("<128I", data[:512]))
+    tables, directory = head[19:19 + head[11]], [head[12]]
+    fat = struct.unpack(f"<{128 * len(tables)}I", b"".join(sectors[n] for n in tables))
+    while fat[directory[-1]] < len(sectors):
+        directory.append(fat[directory[-1]])
+    front = [*tables, directory[0]]
+    place = {old: new for new, old in enumerate(front + [n for n in range(len(sectors)) if n not in front])}
+    for n in directory:
+        entries = bytearray(sectors[n])
+        for at in range(116, 512, 128):
+            start, size = struct.unpack_from("<II", entries, at)
+            if size >= 4096 or entries[at - 50] == 5:                   # the others are in the small stream
+                struct.pack_into("<I", entries, at, place.get(start, start))
+        sectors[n] = bytes(entries)
+    moved = [0xFFFFFFFF] * len(fat)
+    for old, new in place.items():
+        moved[new] = place.get(fat[old], fat[old])
+    for number, n in enumerate(tables):
+        sectors[n] = struct.pack("<128I", *moved[128 * number:128 * number + 128])
+    for at in (12, 15, *range(19, 19 + len(tables))):
+        head[at] = place.get(head[at], head[at])
+    return struct.pack("<128I", *head) + b"".join(sectors[old] for old in place)
+
+
+def test_an_office_file_whose_end_is_missing_is_not_called_encrypted():
+    """CR-108: the entries of its directory name others in the part that is missing. That is an interrupted
+    download, and was reported as encryption by a program (70 points)."""
+    parts = {f"Part {n:02d}": b"small" * 9 for n in range(30)}
+    whole = _table_in_front(_cfb({"Workbook": _biff(), **parts}))
+    for share in (100, 95, 80, 60, 40, 20):
+        cut = bytearray(whole[:len(whole) * share // 100])
+        assert pe._ole_damage(bytes(cut), looks_random) is None, share
+        entry = 512 + 512 * struct.unpack("<I", whole[48:52])[0] + 64
+        cut[entry:entry + 64] = os.urandom(64)
+        assert "directory entry" in (pe._ole_damage(bytes(cut), looks_random) or ""), share
+
+
 def test_ole_files_on_disk_stay_clean():
     assert pe._ole_damage(_cfb({"Workbook": _biff()}), looks_random) is None
     assert pe._ole_damage(_doc(encrypted_flag=True), looks_random) is None

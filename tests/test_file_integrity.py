@@ -94,6 +94,11 @@ def _pe_bytes(size=512):
     (b"<!DOCTYPE html><html>", "html"), (b"\xef\xbb\xbf<html>", "html"),
     (b"MIME-Version: 1.0\r\n", "mht"), (b"plain words only\n", "text"),
     (b"\x1f\x8b\x08", "gzip"), (b"\x1f\x8b\x08\x1f", "gzip"), (b"", "empty"),
+    # CR-107: an archive begins with its first file, which may be a PDF; a picture that is a PDF too stays one
+    *((magic + bytes(40) + b"%PDF-1.4\n", kind) for magic, kind in (
+        (b"Rar!\x1a\x07\x01\x00", "rar"), (b"Rar!\x1a\x07\x00", "rar"), (b"7z\xbc\xaf\x27\x1c", "7z"),
+        (b"MSCF\x00\x00\x00\x00", "cab"), (b"PK\x03\x04", "zip"), (b"\x1f\x8b\x08", "gzip"),
+        (b"GIF89a", "pdf"), (b"\xff\xd8\xff\xe0", "pdf"), (b"", "pdf"))),
 ])
 def test_detect_format(head, fmt):
     assert detect_format(head) == fmt

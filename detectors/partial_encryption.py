@@ -95,6 +95,7 @@ TEXT_MIN_CLUSTERS = 2             # random clusters a text file needs for a verd
 JPEG_MIN_BAD_MARKERS = 4          # FF xx pairs (xx in 01..BF) a random JPEG block must hold
 OLE_SECTOR_SLACK = 4096   # OLE sector numbers may point this far past the end (cut-off files)
 OLE_BAD_ENTRIES = 2   # FAT/MiniFAT entries pointing nowhere that make a sector count as garbled
+_OLE_MANY_ENTRIES = 1 << 20   # no directory has so many
 BIFF_MAX_RECORD = 8224   # longest Excel record data (BIFF8)
 PNG_TAIL_MIN = 1024   # a PNG with no IEND must hold this much after its last chunk to be judged
 PNG_BITFLIP_MAX_BYTES = 32 * 1024   # failing PNG chunks up to this size are tested for one flipped bit
@@ -1092,6 +1093,13 @@ class _Cfb:
             start = self.fat[start]
         return out
 
+    def length(self, start: int) -> Optional[int]:
+        """How many sectors a chain has, with those that a cut-off file has lost. None: its end is lost too."""
+        count = 0
+        while start < len(self.fat) and count <= len(self.fat):
+            count, start = count + 1, self.fat[start]
+        return count if start >= _OLE_SPECIAL else None
+
     def read_fat(self, n_fat: int, first_difat: int, n_difat: int) -> None:
         if _ole_entries_bad(self.data[76:512], self.limit):
             self.damage = "the OLE header's sector list is garbled"
@@ -1123,8 +1131,9 @@ class _Cfb:
             self.fat += struct.unpack(f"<{self.ssz // 4}I", raw)
 
     def read_directory(self, first_dir: int) -> None:
-        directory = self.chain(first_dir)
-        count = len(directory) * self.ssz // 128
+        directory, length = self.chain(first_dir), self.length(first_dir)
+        # An entry of a cut-off file may stand for one that is lost: then only a random number is too large.
+        count = _OLE_MANY_ENTRIES if length is None else length * self.ssz // 128
         for index, number in enumerate(directory):
             raw = self.sector(number)
             for e in range(0, len(raw) - 127, 128):

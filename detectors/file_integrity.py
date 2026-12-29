@@ -531,8 +531,6 @@ FORMAT_RULES: Tuple[Tuple[str, Callable[[_Head], bool]], ...] = (
     ("script", lambda h: bool(_SHEBANG.match(h.raw[:_SHEBANG_MAX]))),
     ("zip", _starts(b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")),
     ("ole", _starts(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")),
-    ("pdf", lambda h: b"%PDF-" in h.raw[:1024]),
-    ("rtf", lambda h: h.stripped.startswith(b"{\\rt")),
     ("gzip", _is_gzip),
     ("bzip2", _starts(b"BZh")),
     ("xz", _starts(b"\xfd7zXZ\x00")),
@@ -540,6 +538,9 @@ FORMAT_RULES: Tuple[Tuple[str, Callable[[_Head], bool]], ...] = (
     ("rar", _starts(b"Rar!\x1a\x07")),
     ("zstd", _starts(b"\x28\xb5\x2f\xfd")),
     ("cab", _starts(b"MSCF")),
+    # Readers find the beginning of a PDF in its first KiB: so behind the archives, which begin with their first file.
+    ("pdf", lambda h: b"%PDF-" in h.raw[:1024]),
+    ("rtf", lambda h: h.stripped.startswith(b"{\\rt")),
     ("png", _starts(b"\x89PNG")),
     ("jpeg", _starts(b"\xff\xd8\xff")),
     ("gif", _starts(b"GIF87a", b"GIF89a")),
