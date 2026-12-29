@@ -11,7 +11,7 @@ import re
 from typing import Dict, List, NamedTuple, Set
 
 MANIFEST = "META-INF/MANIFEST.MF"
-INDEX = "META-INF/INDEX.LIST"            # up to Java 21 it names the other files that hold classes
+INDEX = "META-INF/INDEX.LIST"            # for Java 17 it names the other files that hold classes
 MAIN_SECTION = 1024 * 1024               # Java knows no limit; the list of a large bundle has 20 KB
 MANIFESTS = 8                            # Java takes one of them, and which one depends on its version
 

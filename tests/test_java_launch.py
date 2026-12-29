@@ -82,6 +82,8 @@ UNREAD = {      # it cannot tell what Java starts, or where Java finds it
     "the class is not in the file": jar((MANIFEST, manifest(START, "Class-Path: other.jar")), ("a.txt", b"text")),
     "the class is somewhere on the network": jar(
         (MANIFEST, manifest(START, "Class-Path: file://host.invalid/share/a.jar")), ("a.txt", b"text")),
+    "the class is where JavaFX looks for it": jar(
+        (MANIFEST, manifest(START, "JavaFX-Class-Path: other.jar")), ("a.txt", b"text")),
     "the index names another file": jar((MANIFEST, manifest(START)), ("META-INF/INDEX.LIST", b"JarIndex-Version: 1.0\n\n"
                                                                      b"file://host.invalid/a.jar\ndemo\n")),
     "a main section of more than a megabyte": jar((MANIFEST, b"Manifest-Version: 1.0\r\n" + b"Entry: text\r\n" * 90_000
