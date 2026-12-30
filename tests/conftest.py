@@ -2,6 +2,7 @@
 temporary HOME so tests never touch the real ~/RansomwareScanner folder."""
 
 import atexit
+import hashlib
 import os
 import shutil
 import sys
@@ -96,6 +97,14 @@ def _guarded_getaddrinfo(host, *args, **kwargs):
 
 
 socket.getaddrinfo = _guarded_getaddrinfo
+
+
+def pytest_make_parametrize_id(config, val, argname):
+    """A short name for a test whose parameter is a long text or a whole file."""
+    if not isinstance(val, (str, bytes)) or len(val) <= 60:
+        return None                              # as pytest names it
+    raw = val.encode("utf-8", "surrogatepass") if isinstance(val, str) else val
+    return f"{argname}-{len(val)}-{hashlib.sha256(raw).hexdigest()[:8]}"
 
 
 def pytest_configure(config):
