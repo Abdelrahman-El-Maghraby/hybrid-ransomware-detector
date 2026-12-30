@@ -961,14 +961,16 @@ class _Worker:
 
     def kill(self) -> None:
         """Stop the worker and, on POSIX, the helper programs it started (its
-        process group). On supported macOS versions, use individually verified
-        generations instead, including observed session-escaped descendants.
-        Other POSIX systems retain the existing process-group cleanup."""
+        process group). macOS requires individually verified identities,
+        including for observed session-escaped descendants. When libproc
+        is unavailable, never fall back to a recyclable process group."""
         descendants = getattr(self, "descendants", None)
         if descendants is not None:
             descendants.stop(signal.SIGKILL)
         pgid = getattr(self, "pgid", None)
-        if pgid is not None and descendants is None:
+        if pgid is not None and descendants is None and sys.platform == "darwin":
+            logger.warning("Helper tracking unavailable. Only the worker can be stopped safely.")
+        elif pgid is not None and descendants is None:
             try:
                 os.killpg(pgid, signal.SIGKILL)
             except OSError:
@@ -1195,12 +1197,13 @@ def start_worker(scanner, memory_mb: int) -> _Worker:
     return _Worker(mp.get_context("spawn"), dict(scanner.config), memory_mb)
 
 
-def wait_ready(w: _Worker, timeout: float) -> bool:
+def wait_ready(w: _Worker, timeout: float, cancel: Optional[threading.Event] = None) -> bool:
     """Wait until a started worker reports ready (counted in METRICS either way).
-    False, with the worker killed, when it ends or stays silent instead."""
+    False, with the worker killed, when it ends or stays silent instead.
+    Cancelling a spare at shutdown is not a worker health failure."""
     deadline = time.monotonic() + timeout
     why = f"not ready after {timeout:g}s"
-    while True:
+    while cancel is None or not cancel.is_set():
         remaining = deadline - time.monotonic()
         try:
             if w.parent.poll(max(0.0, min(remaining, 0.5))):
@@ -1223,7 +1226,9 @@ def wait_ready(w: _Worker, timeout: float) -> bool:
             break
         if remaining <= 0:
             break
-    METRICS.worker_start(False, reason=why)
+    # A shutdown may have closed the pipe during the last poll.
+    if cancel is None or not cancel.is_set():
+        METRICS.worker_start(False, reason=why)
     w.kill()
     return False
 

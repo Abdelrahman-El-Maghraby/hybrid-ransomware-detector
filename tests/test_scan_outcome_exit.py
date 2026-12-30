@@ -158,9 +158,14 @@ def test_flush_alerts_delivers_the_outbox_and_exits_4_while_any_is_left(tmp_path
     deliver([_result("High")], cfg)
     assert RS.flush_alerts(cfg) == 4
     assert "1 alert(s) still queued" in capsys.readouterr().out
-    got = []
-    monkeypatch.setattr("requests.post", lambda url, data=None, **k: (
-        got.append(data), SimpleNamespace(status_code=200))[1])
+    got, closed = [], []
+
+    def delivered(url, data=None, **options):
+        assert options["stream"] and not options["allow_redirects"]
+        got.append(data)
+        return SimpleNamespace(status_code=200, close=lambda: closed.append(True))
+
+    monkeypatch.setattr("requests.post", delivered)
     import core.outbox as OB
     for f in (tmp_path / "outbox" / "pending").glob("*.json"):   # due now, not after backoff
         entry = OB.json.loads(f.read_text())
@@ -169,3 +174,4 @@ def test_flush_alerts_delivers_the_outbox_and_exits_4_while_any_is_left(tmp_path
         f.write_text(OB.json.dumps(entry))
     assert RS.flush_alerts(cfg) == 0
     assert len(got) == 1 and "1 alert(s) sent" in capsys.readouterr().out
+    assert closed == [True]

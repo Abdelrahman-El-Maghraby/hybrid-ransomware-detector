@@ -166,12 +166,18 @@ supported). D10 and D14 (release-state text) are left as they are on purpose.
 All three were re-scored at `b6966f8` with unchanged results. Concrete policy
 options with their coverage and false-positive tradeoffs (P1 to P3) are in the
 [task brief](tasks/review-items-2026-11-17.md#2-detection-policy-proposals-s-y1-s-y4-for-approval-not-implemented);
-none is implemented.
+none is implemented. On 2026-12-27 the decision was to keep the existing
+40, 65 and 65 points until stronger evidence is available. See section 42
+of the [verification matrix](VERIFICATION_MATRIX.md).
 
 ### Residuals of fixed items
 
 - **L-E5:** macOS now tracks observed descendants by native lifetime identity
-  and signals with kernel generation checks, including new sessions. Unobserved
+  and signals with kernel generation checks, including new sessions. CR-78
+  retries a refused token after exec within the same lifetime. CR-85
+  preserves the first identity between polls and rejects a zero version.
+  CR-121 tracks a new helper of the same worker that reuses an observed
+  number. Unobserved
   detached/reparented descendants, discovery overflow, unsupported APIs and
   teardown races remain limits. A bounded probe on 2026-11-17 confirmed the
   first: a helper whose parent exits before the first discovery pass survives. Linux session escapes and Windows need platform
@@ -186,15 +192,15 @@ none is implemented.
 
 | ID | Description | Status |
 |---|---|---|
-| S-01 | A crafted DMG could make 7-Zip write outside the extraction folder | Risk reduced by an existing change: members are streamed with `7z e -so` (`600d8bc`); those tests skip here (no 7-Zip) |
-| S-03 | Concurrent canary checks race on the last signature | Still not reproduced. Because I-4 runs the scheduled check on its own thread (and the real-time watcher already ran one), the compare-and-set now runs under a lock (`f8af202`); the two-thread test still passes |
-| S-04 | `requirements.lock` does not install on Python 3.9 | A recorded CI exception: the 3.9 job installs the latest releases instead (`tests.yml`) |
-| H-03, OOM-H | Nested containers keep each level in memory; XAR TOC and pypdf memory hypotheses | Not measured: memory measurements are excluded on this Mac (VM only). L-D1's range check (`e68d50a`) removes one of the XAR paths |
-| SU-1 to SU-4 | API token from the environment with trailing white space never matches; spooled upload files after an interrupted form; per-address limits behind a Kubernetes Service; deep JSON to intel giving 500 | Not reproduced (review 2026-11-27) |
-| RV-S6 | Canary watcher `running` checks only that an observer exists; a webhook redirect counted as delivered (and its body read unbounded); an empty canary registry disarming canaries; an alert whose channels are all disabled marked sent | Not reproduced (review 2026-11-27) |
-| RV-I1 | Intel capabilities are kept for the life of an `IntelClient`, so a restarted intel with another LLM model would keep the old model in the cache key | No cache-key impact found: with intel configured the analysis side keeps no cache (`scanner.cache is None`), and every API upload is scanned in a freshly spawned worker that reads capabilities on first use. Residual: a spare worker started before an intel restart can use the old capabilities for its one scan. No code change |
+| S-01 | A crafted DMG could make 7-Zip write outside the extraction folder | CR-84. Existing streamed extraction with 7-Zip passed the local link and traversal checks, with 41 DMG and package tests passing. No new extraction change. |
+| S-03 | Concurrent canary checks race on the last signature | CR-84. An older clean result could clear a newer trip and repeat an alert. Serialize verification and comparison per scanner. Two alerts became one in the controlled race. |
+| S-04 | `requirements.lock` does not install on Python 3.9 | CR-84. Reproduced on Python 3.9.13. At least 30 current pins require newer Python. A replacement lock is blocked on unavailable offline dependencies. The 3.9 CI exception remains. |
+| H-03, OOM-H | Nested containers keep each level in memory; XAR TOC and pypdf memory hypotheses | CR-84. Peak memory remains unmeasured. High-memory tests need an isolated environment. The existing XAR range check (`e68d50a`) removes one path. |
+| SU-1 to SU-4 | API token from the environment with trailing white space never matches; spooled upload files after an interrupted form; per-address limits behind a Kubernetes Service; deep JSON to intel giving 500 | CR-82. Whitespace already fails at startup. Truncated uploads and JSON recursion reproduced and corrected. A shared address still shares one limit. The example uses local traffic policy. No new cluster run. |
+| RV-S6 | Canary watcher `running` checks only that an observer exists; a webhook redirect counted as delivered (and its body read unbounded); an empty canary registry disarming canaries; an alert whose channels are all disabled marked sent | CR-83 and CR-84. Reproduced and corrected false receipts, redirect handling, a dead observer reporting active and loss of known canaries. Both saved lists can still be lost before startup. |
+| RV-I1 | Intel capabilities are kept for the life of an `IntelClient`, so a restarted intel with another LLM model would keep the old model in the cache key | CR-22 already expires capabilities at 300 seconds and invalidates failures. CR-82 verified the model change at expiry. Stale state remains possible within that interval. |
 | B4-O2 | olefile's `loadfat` follows a DIFAT chain `num_fat_sectors`-times even when it repeats one sector | Measured (bounded, 512-byte sectors): memory linear, about 124 KB per repeat; time quadratic (40 repeats 0.21 s, 160 repeats 4.05 s, 19.9 MiB). Far too slow to match B4's 4 GB in 11 to 17 s; bounded by the scan time limit. Not patched (another private olefile method). olefile's directory read is already bounded: it cuts the FAT to the file |
-| RV-S5 | The outbox writes without `fsync`; a power loss could leave an empty file | Not reproduced (no power-loss test here). Checked the consequence: an empty entry is removed with an ERROR naming the alert id, so the loss would be visible, not silent. Uncertainty: whether the platform's file system can leave an empty renamed file |
+| RV-S5 | The outbox writes without `fsync`; a power loss could leave an empty file | CR-83. Missing file sync confirmed. Sync now precedes replacement and directory sync is best effort on POSIX. Failure injection retained the prior record. No power-loss experiment. |
 
 ## 4. Deferred improvements (not started on purpose)
 
@@ -405,3 +411,16 @@ files). Runs, tables and limits: [verification matrix](VERIFICATION_MATRIX.md), 
 | CR-75 | gap (missed content), wrong behaviour | virtual disk contents were skipped and a VHD could appear complete | bounded standalone VHD and VHDX reads on `fix/detection-gaps`. Unsupported layouts stay partial |
 | CR-76 | gap (missed malicious) | a link to a program or archive hosted on a literal IP address was treated like an ordinary page in PDF and Office documents | one static link contribution on `fix/detection-gaps`, no link followed |
 | CR-77 | gap (missed content), suspected false positives | late or repeated JAR launch classes were missed and ZIP contents could be missed with a stream suffix | prioritise declared launchers within existing limits on `fix/detection-gaps`. The nine JAR alarms remain because the packages give no reliable basis for a discount |
+| CR-78 | wrong behaviour (L-E5) | a refused signal after exec was discarded and one failure could interrupt cleanup | bounded retries with the original identity, failure isolation and no macOS group fallback on `fix/runtime-safety` |
+| CR-79 | missed warning | encrypted-looking changes silently aged out when no process could be identified | alert-only fallback for the main file watcher on `fix/runtime-safety`, no process or session response |
+| CR-80 | wrong containment | a decoy response could stop neighbouring writers, readers and unrelated children | verify one writable holder per changed file with a process handle or audit token on `fix/runtime-safety` |
+| CR-81 | missed warning | memory inspection failures were visible only at debug level | bounded warnings and aggregate counts on `fix/runtime-safety` |
+| CR-82 | wrong behaviour (SU-2, SU-4 and CR-21 follow-up) | incomplete uploads, JSON recursion and a worker published after shutdown | close temporary files, require a complete form, report invalid JSON and serialize spare admission with shutdown on `fix/runtime-safety` |
+| CR-83 | wrong behaviour (RV-S5, RV-S6) | redirects and disabled channels could count as delivered and queue writes skipped sync | reject redirects, record delivery per channel and sync before replacement on `fix/runtime-safety` |
+| CR-84 | wrong behaviour (RV-S6, S-03) | a shortened registry hid decoys, conflicting records could remove files, and stale checks repeated alerts | recover known records, require agreement for removal, check observer liveness and serialize verification on `fix/runtime-safety` |
+| CR-85 | wrong behaviour (L-E5, CR-80) | a reused helper number could reappear after polling and the writer check could switch files | retain each lifetime, require a nonzero version and recheck the same changed file on `fix/runtime-safety` |
+| CR-86 | wrong behaviour (CR-21, CR-82) | closing the service could leave an unready spare waiting and log an obsolete retry | cancel readiness waits and bound the time spent waiting for pending refills on `fix/runtime-safety` |
+| CR-120 | missed containment (CR-80) | a writer of a decoy that forked, or opened it twice, was reported and left running | check and stop every process that holds the changed decoy for writing on `fix/runtime-safety` |
+| CR-121 | wrong behaviour (CR-85) | in a long scan a later helper with a used process number was neither counted nor stopped | accept it when the kernel names a tracked parent at its start on `fix/runtime-safety` |
+| CR-128 | missed containment | a suspended program that another program resumed worked on without a check, and its process number was never judged again | judge it again, suspend it a second time and kill it at the third stop, unless `--resume-pid` released it, on `fix/runtime-safety` |
+| CR-132 | missed alert | encryption shared by several processes stayed below the limit of each one, and nobody was told | count them together too, at twice the number of files, and raise an alert without a stop, on `fix/runtime-safety` |

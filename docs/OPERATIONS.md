@@ -245,6 +245,18 @@ Intel's 429 is retried after 30 s, like the local hourly and daily caps. At most
 and is logged (metric `<channel>_not_queued`). An existing `OUTBOX_DIR` keeps its
 permissions; the `pending/` and `sent/` folders inside it are always owner-only.
 
+Configure the webhook with its final URL. Only a 2xx reply from that
+receiver confirms delivery. The sender closes replies without reading
+the body and treats redirects as failures. A disabled or permanently
+rejected channel has no delivery receipt. After correcting the settings,
+submit the alert again to reach that channel. Successful channels retain
+their individual receipts for the normal deduplication period.
+
+The outbox syncs a new queue file before replacing the previous entry.
+Directory sync is best effort on POSIX. An interrupted write can still
+leave a temporary file, and a power loss can exceed the guarantees of
+the underlying storage.
+
 **Quarantine keys:** use **Back up…** and **Restore key…** on **Protection**, or
 the CLI commands in section 6. Keep the encrypted backup apart from the vault;
 verify recovery before removing the old installation.

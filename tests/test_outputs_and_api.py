@@ -54,9 +54,10 @@ class Recorder:
     def __init__(self, status=200):
         self.calls, self.status = [], status
 
-    def post(self, url, data=None, headers=None, timeout=None):
+    def post(self, url, data=None, headers=None, timeout=None, **options):
+        assert options["stream"] and not options["allow_redirects"]
         self.calls.append((url, data, headers))
-        return type("R", (), {"status_code": self.status})()
+        return type("R", (), {"status_code": self.status, "close": lambda self: None})()
 
 
 def test_webhook_sends_signed_alerts_above_the_threshold(corpus_results):
@@ -190,9 +191,10 @@ def test_scan_endpoint_isolated_worker(tmp_path):
     from fastapi.testclient import TestClient
 
     from api.server import create_app
-    c = TestClient(create_app(_config(tmp_path), token=TOKEN, isolate=True))
-    r = c.post("/scan", headers=auth(), files={"file": ("invoice.pdf", _pe_bytes(4096))})
+    with TestClient(create_app(_config(tmp_path), token=TOKEN, isolate=True)) as c:
+        r = c.post("/scan", headers=auth(), files={"file": ("invoice.pdf", _pe_bytes(4096))})
     assert r.json()["verdict"] == "Critical" and r.json()["file_name"] == "invoice.pdf"
+    assert c.app.state.service._closed.is_set()
 
 
 def test_api_results_never_show_the_server_work_folder(client):

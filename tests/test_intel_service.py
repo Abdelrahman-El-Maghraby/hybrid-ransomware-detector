@@ -481,3 +481,21 @@ def test_the_token_is_checked_before_the_body_is_parsed(intel, route):
     ok = {"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"}
     expected = 403 if route == "/v1/alert/email" else 422    # no mailer here: refused first
     assert api.post(route, content=b"{not json", headers=ok).status_code == expected
+
+
+def test_excessive_json_nesting_is_reported_as_bad_input(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    import api.intel as service
+
+    async def body():
+        return b"{}"
+
+    def decoder(raw):
+        raise RecursionError("decoder nesting limit")
+
+    monkeypatch.setattr(service, "json", SimpleNamespace(loads=decoder))
+    with pytest.raises(service.HTTPException) as error:
+        asyncio.run(service._json_body(SimpleNamespace(body=body)))
+    assert error.value.status_code == 422

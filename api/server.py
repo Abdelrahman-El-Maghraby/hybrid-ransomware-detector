@@ -60,6 +60,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile as FormFile
+from starlette.formparsers import MultiPartParser
 
 from api import SCHEMA_VERSION, load_schema
 from api.limits import SAFE_EXT as _SAFE_EXT
@@ -141,6 +142,7 @@ class _ScanService:
 
     SPARE_READY_SECONDS = 120.0
     SPARE_RETRY_MAX_SECONDS = 60.0
+    SPARE_CLOSE_SECONDS = 6.0  # one readiness poll and the worker's bounded join
 
     def __init__(self, config: Dict, isolate: bool = True, spares: int = 0):
         from engine.scanner import RansomwareScanner
@@ -148,7 +150,8 @@ class _ScanService:
         self.config = dict(config, _uploads=True)
         self.scanner = RansomwareScanner(self.config)
         self.isolate = isolate
-        self._lock = threading.Lock()
+        self._lock = threading.Condition()
+        self._starting = 0
         self._closed = threading.Event()
         self._spares: queue.SimpleQueue[Any] = queue.SimpleQueue()
         self._warm: Tuple[bool, str] = (True, "not checked yet")
@@ -161,6 +164,18 @@ class _ScanService:
 
     def _refill(self) -> None:
         def start() -> None:
+            with self._lock:
+                if self._closed.is_set():
+                    return
+                self._starting += 1
+            try:
+                fill()
+            finally:
+                with self._lock:
+                    self._starting -= 1
+                    self._lock.notify_all()
+
+        def fill() -> None:
             from engine.workers import start_worker, wait_ready
             pause = 1.0
             while not self._closed.is_set():
@@ -169,11 +184,15 @@ class _ScanService:
                 except Exception as e:      # counted like any failed start
                     METRICS.worker_start(False, reason=f"{type(e).__name__}: {e}")
                     w = None
-                if w is not None and wait_ready(w, self.SPARE_READY_SECONDS):
-                    if self._closed.is_set():
-                        w.kill()
-                    else:
-                        self._spares.put(w)
+                if w is not None and wait_ready(w, self.SPARE_READY_SECONDS, self._closed):
+                    # No queue insertion may slip past the final drain.
+                    with self._lock:
+                        if not self._closed.is_set():
+                            self._spares.put(w)
+                            return
+                    self._stop_spare(w)
+                    return
+                if self._closed.is_set():
                     return
                 logger.warning("Could not start a spare scan worker; retrying in %.0fs.", pause)
                 self._closed.wait(pause)
@@ -195,11 +214,25 @@ class _ScanService:
     def spare_count(self) -> int:
         return self._spares.qsize()
 
+    @staticmethod
+    def _stop_spare(spare: Any) -> None:
+        try:
+            spare.kill()
+        except Exception as exc:
+            logger.error("Could not stop a spare scan worker (%s).", type(exc).__name__)
+
     def close(self) -> None:
         """Stop the idle spares (their temp folders go with them)."""
-        self._closed.set()
-        while (spare := self._take_spare()) is not None:
-            spare.kill()
+        with self._lock:
+            self._closed.set()
+            if not self._lock.wait_for(lambda: not self._starting, self.SPARE_CLOSE_SECONDS):
+                logger.warning("%d spare worker start(s) still pending at shutdown.", self._starting)
+        while True:
+            try:
+                spare = self._spares.get_nowait()
+            except queue.Empty:
+                return
+            self._stop_spare(spare)
 
     def scan(self, path: str, display: str) -> Dict:
         """One upload; raises IsolationUnavailable when no isolated worker could
@@ -353,27 +386,49 @@ class _Auth:
         return None
 
 
+class _ScanForm(MultiPartParser):
+    """A returned form can omit the unfinished last part at end of stream."""
+    complete = False
+
+    def on_end(self) -> None:
+        super().on_end()
+        self.complete = True
+
+    def close_spools(self) -> None:
+        # Starlette tracks every opened file here, including files that never
+        # reach FormData. Older versions clean up only some parser failures.
+        for spool in self._files_to_close_on_error:
+            if not spool.closed:
+                spool.close()
+
+
 async def _scan_upload(request: Request, service: _ScanService, alerts: _Alerts) -> Dict:
     """M4: parse the multipart body (after authentication), store the file in a
     work folder of its own and scan it. Starlette's spooled copies are closed
     and the work folder removed whatever happens."""
+    media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+    if media_type != "multipart/form-data":
+        raise HTTPException(status_code=422, detail="a file field named 'file' is required")
+    parser = _ScanForm(request.headers, request.stream(), max_files=1, max_fields=10)
     try:
-        form = await asyncio.wait_for(request.form(max_files=1, max_fields=10), UPLOAD_SECONDS)
-    except asyncio.TimeoutError:
-        METRICS.reject("upload_timeout")
-        raise HTTPException(status_code=408, detail=f"the upload did not arrive within "
-                                                     f"{UPLOAD_SECONDS:g} s") from None
-    except HTTPException:
-        raise
-    except Exception:
-        raise HTTPException(status_code=400, detail="the body is not a multipart form") from None
-    try:
+        try:
+            form = await asyncio.wait_for(parser.parse(), UPLOAD_SECONDS)
+        except asyncio.TimeoutError:
+            METRICS.reject("upload_timeout")
+            raise HTTPException(status_code=408, detail=f"the upload did not arrive within "
+                                                         f"{UPLOAD_SECONDS:g} s") from None
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(status_code=400, detail="the body is not a multipart form") from None
+        if not parser.complete:
+            raise HTTPException(status_code=400, detail="incomplete multipart form")
         upload = form.get("file")
         if not isinstance(upload, FormFile):
             raise HTTPException(status_code=422, detail="a file field named 'file' is required")
         return await run_in_threadpool(_store_and_scan, upload, service, alerts)
     finally:
-        await form.close()
+        parser.close_spools()
 
 
 def _store_and_scan(upload: Any, service: _ScanService, alerts: _Alerts) -> Dict:

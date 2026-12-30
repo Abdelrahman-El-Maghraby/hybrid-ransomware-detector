@@ -378,3 +378,68 @@ def test_coverage_lists_what_each_platform_supports(monkeypatch):
 
 def test_wait_for_gives_up_after_the_time():
     assert F.wait_for(lambda: False, 0.1) is False
+
+
+@pytest.mark.parametrize(("error", "category"), [
+    (PermissionError, "permission denied"), (ProcessLookupError, "process ended"),
+    (TimeoutError, "timeout"), (RuntimeError, "scan error"),
+])
+def test_memory_read_failure_is_visible_and_does_not_fabricate_a_hit(
+        monkeypatch, tmp_path, caplog, error, category):
+    (tmp_path / "a.yar").write_text("rule a { condition: true }", encoding="utf-8")
+    _yara(monkeypatch, error=error("private diagnostic"))
+    scanner = F.MemoryScanner(tmp_path)
+    with caplog.at_level(logging.WARNING, logger=F.logger.name):
+        assert scanner.scan(42, "private name") == []
+    assert "Memory scan of pid 42" in caplog.text and category in caplog.text
+    assert "incomplete" in caplog.text and "private" not in caplog.text
+    assert scanner.available and scanner.completed == 0 and scanner.failures == {category: 1}
+
+
+def test_memory_failure_log_is_bounded_without_hiding_other_categories(
+        monkeypatch, tmp_path, caplog):
+    (tmp_path / "a.yar").write_text("rule a { condition: true }", encoding="utf-8")
+    _yara(monkeypatch)
+    scanner = F.MemoryScanner(tmp_path)
+    now = 5
+    monkeypatch.setattr(F, "time", types.SimpleNamespace(monotonic=lambda: now))
+
+    def fail(pid, timeout):
+        if pid <= 200:
+            raise PermissionError
+        if pid == 201:
+            raise TimeoutError
+        return [Match("Marker", severity="high")] if pid == 202 else []
+
+    scanner._rules.match = fail
+    with caplog.at_level(logging.WARNING, logger=F.logger.name):
+        for pid in range(101, 202):
+            assert scanner.scan(pid) == []
+        assert len(caplog.messages) == 2
+        now += 61
+        assert scanner.scan(180) == []
+        assert len(caplog.messages) == 3 and "101" in caplog.messages[-1]
+        assert scanner.scan(202)[0].severity == F.HIGH
+        assert scanner.scan(203) == []
+    assert scanner.completed == 2 and scanner.failures == {"permission denied": 101, "timeout": 1}
+    scanner.failures.clear()
+    assert len(scanner.failures) == 2
+
+
+def test_memory_scanning_unavailable_is_visible_and_does_not_leak_diagnostics(
+        monkeypatch, tmp_path, caplog):
+    (tmp_path / "a.yar").write_text("rule a { condition: true }", encoding="utf-8")
+
+    def broken(filepaths):
+        raise SyntaxError("private diagnostic")
+    _yara(monkeypatch, compile_=broken)
+    scanner = F.MemoryScanner(tmp_path)
+    monkeypatch.setattr(F, "MemoryScanner", lambda: scanner)
+    with caplog.at_level(logging.WARNING, logger=F.logger.name):
+        assert F.watcher_from_config({"runtime_fileless_yara": False}, print).scanner is None
+        assert not caplog.messages
+        assert F.watcher_from_config({}, print).scanner is None
+        assert "without memory scanning" in caplog.text and "compile" in caplog.text
+        assert scanner.scan(42) == []
+    assert scanner.failures == {"unavailable": 1}
+    assert "private" not in caplog.text

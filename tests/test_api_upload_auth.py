@@ -102,3 +102,71 @@ def test_scan_results_and_limits_are_unchanged(tmp_path, monkeypatch):
     assert client.post("/scan", headers=auth,
                        files={"file": ("big.txt", b"x" * 5000)}).status_code == 413
     assert client.post("/scan", files={"file": ("a.txt", b"x")}).status_code == 401
+
+
+@pytest.mark.parametrize("end", ["truncated", "disconnect", "cancel", "timeout", "complete"])
+def test_each_spool_is_closed_even_without_a_returned_form(monkeypatch, end):
+    """Retain the handle so garbage collection cannot mask missing cleanup."""
+    from starlette import formparsers
+    from starlette.requests import Request
+
+    from api import server
+
+    real = formparsers.SpooledTemporaryFile
+    spools, calls = [], []
+
+    def track(*args, **kwargs):
+        spool = real(*args, **kwargs)
+        spools.append(spool)
+        return spool
+
+    def store(upload, *_):
+        assert not upload.file.closed
+        calls.append(upload.size)
+        return {}
+
+    monkeypatch.setattr(formparsers, "SpooledTemporaryFile", track)
+    monkeypatch.setattr(server, "_store_and_scan", store)
+    sent = False
+
+    async def receive():
+        nonlocal sent
+        if not sent:
+            sent = True
+            return {"type": "http.request", "body": BIG if end == "complete" else BIG[:-16],
+                    "more_body": end not in ("truncated", "complete")}
+        if end == "cancel":
+            raise asyncio.CancelledError
+        if end == "timeout":
+            raise asyncio.TimeoutError
+        return {"type": "http.disconnect"}
+
+    scope = {"type": "http", "headers": [(b"content-type",
+             f"multipart/form-data; boundary={BOUNDARY}".encode())]}
+    request = Request(scope, receive)
+    try:
+        if end == "complete":
+            assert asyncio.run(server._scan_upload(request, None, None)) == {}
+        elif end == "cancel":
+            with pytest.raises(asyncio.CancelledError):
+                asyncio.run(server._scan_upload(request, None, None))
+        else:
+            with pytest.raises(server.HTTPException) as err:
+                asyncio.run(server._scan_upload(request, None, None))
+            assert err.value.status_code in ({408} if end == "timeout" else {400, 422})
+        assert len(spools) == 1
+        assert spools[0].closed
+        assert calls == ([2 * 1024 * 1024] if end == "complete" else [])
+    finally:
+        for spool in spools:
+            spool.close()
+
+
+def test_multipart_with_no_final_boundary_does_not_dispatch_an_earlier_file(app, monkeypatch):
+    from api import server
+    sent = []
+    monkeypatch.setattr(server, "_store_and_scan", lambda *_: sent.append(True) or {})
+    body = _multipart(b"plain text").rsplit(b"--", 1)[0] + b'\r\nContent-Disposition: form-data; name="note"\r\n\r\nunfinished'
+    status, _, _ = _call(app, body, f"Bearer {TOKEN}")
+    assert status in (400, 422)
+    assert not sent

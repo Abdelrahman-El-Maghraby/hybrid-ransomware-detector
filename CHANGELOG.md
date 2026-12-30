@@ -6,6 +6,23 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed (2026-12-30, live protection, service and helpers, CR-78 to CR-86, CR-120, CR-121, CR-128 and CR-132)
+
+- **Decoy files.** A program that touches a decoy is stopped also when it has forked or opened the file
+  twice, and its neighbours and unrelated children are left alone (CR-80, CR-120). A shortened registry no
+  longer hides decoys, and conflicting records no longer remove files (CR-84).
+- **Resumed programs.** A program that was suspended and that another program resumes is judged again and
+  killed at the third stop. Before, it could finish its work without another check (CR-128).
+- **Several processes at work.** Encryption that is shared by many processes, or by one new process for each
+  file, raises an alert. Nothing is stopped then (CR-132).
+- **Warnings.** Changes that look encrypted are reported also when no process can be named for them
+  (CR-79), and a memory inspection that fails is no longer a debug message only (CR-81).
+- **Scan helpers.** A helper is counted and stopped also when its process number was used before, or when it
+  refuses the first signal (CR-78, CR-85, CR-121).
+- **Service.** Incomplete uploads, deeply nested JSON, redirects and channels that are switched off no
+  longer count as received or delivered, and closing the service leaves no worker behind (CR-82, CR-83,
+  CR-86).
+
 ### Fixed (2026-12-30, detection: a review of every reader, CR-98 to CR-136)
 
 - **Archives and disks.** ZIP, RAR, 7z, tar, CAB, ARJ, ACE, ISO and UDF files whose records are odd,

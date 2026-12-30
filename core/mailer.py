@@ -153,8 +153,13 @@ def build_message(fields: Mapping[str, Any], sender: str, to: List[str]) -> Emai
                   reasons=", ".join(f["reason_codes"]) or "-",
                   file_name=f["file_name"] or "-", sha256=f["sha256"] or "-",
                   scan_id=f["scan_id"] or "-")
+    subject = SUBJECTS[f["kind"]]
+    if f["kind"] == "runtime" and "runtime_writer_unknown" in f["reason_codes"]:
+        subject = "Aegis Sentinel alert: encrypted-looking files from an unknown writer"
+        values["intro"] = ("Alert only. The writer could not be identified. No containment was "
+                           "attempted. Check the host log and investigate the affected files.")
     msg = EmailMessage()
-    msg["Subject"] = clean_text(SUBJECTS[f["kind"]].format(**values), 200)
+    msg["Subject"] = clean_text(subject.format(**values), 200)
     msg["From"] = sender
     msg["To"] = ", ".join(to)
     msg["Date"] = formatdate(localtime=False)

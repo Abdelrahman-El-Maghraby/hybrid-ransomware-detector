@@ -140,6 +140,7 @@ class RansomwareScanner(StagedPipelineMixin, ProtectionMixin, ReportMixin, Exter
                                                              ".canary_registry_copy.json"))
         self._vault: Optional[QuarantineVault] = None
         self._last_canary_signature: Optional[tuple] = None
+        self._canary_lock = threading.Lock()
         self.last_impact: Optional[Dict] = None
         self.last_outcome: Dict[str, Any] = scan_outcome([], None, None)
         # L-E7: per thread (GUI scan, folder monitor, API alerts share one scanner):

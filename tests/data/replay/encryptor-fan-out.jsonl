@@ -1,4 +1,4 @@
-{"about": "8 worker processes encrypt 6 files each at the same time", "expect": "no_trip", "known_gap": "missed: counts are per process, and each of 8 workers writes only 6 files", "source": "file", "trace": "gap-fan-out"}
+{"about": "8 worker processes encrypt 6 files each at the same time", "expect": "trip", "expect_pids": [0], "max_lost": 20, "source": "file", "trace": "encryptor-fan-out"}
 {"content": "random", "path": "Documents/report-000.docx.fan", "pid": 6300, "process": "worker.exe", "t": 0.0}
 {"content": "random", "path": "Documents/photo-010.docx.fan", "pid": 6301, "process": "worker.exe", "t": 0.01}
 {"content": "random", "path": "Documents/letter-020.docx.fan", "pid": 6302, "process": "worker.exe", "t": 0.02}

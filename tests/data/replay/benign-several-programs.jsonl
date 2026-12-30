@@ -1,0 +1,17 @@
+{"about": "four programs save 4 files each that look encrypted, in the same 3 seconds", "expect": "no_trip", "source": "file", "trace": "benign-several-programs"}
+{"content": "random", "path": "Vault0/item-000.bin", "pid": 9600, "process": "app0.exe", "t": 0.0}
+{"content": "random", "path": "Vault1/item-000.bin", "pid": 9601, "process": "app1.exe", "t": 0.1}
+{"content": "random", "path": "Vault2/item-000.bin", "pid": 9602, "process": "app2.exe", "t": 0.2}
+{"content": "random", "path": "Vault3/item-000.bin", "pid": 9603, "process": "app3.exe", "t": 0.3}
+{"content": "random", "path": "Vault0/item-001.bin", "pid": 9600, "process": "app0.exe", "t": 0.8}
+{"content": "random", "path": "Vault1/item-001.bin", "pid": 9601, "process": "app1.exe", "t": 0.9}
+{"content": "random", "path": "Vault2/item-001.bin", "pid": 9602, "process": "app2.exe", "t": 1.0}
+{"content": "random", "path": "Vault3/item-001.bin", "pid": 9603, "process": "app3.exe", "t": 1.1}
+{"content": "random", "path": "Vault0/item-002.bin", "pid": 9600, "process": "app0.exe", "t": 1.6}
+{"content": "random", "path": "Vault1/item-002.bin", "pid": 9601, "process": "app1.exe", "t": 1.7}
+{"content": "random", "path": "Vault2/item-002.bin", "pid": 9602, "process": "app2.exe", "t": 1.8}
+{"content": "random", "path": "Vault3/item-002.bin", "pid": 9603, "process": "app3.exe", "t": 1.9}
+{"content": "random", "path": "Vault0/item-003.bin", "pid": 9600, "process": "app0.exe", "t": 2.4}
+{"content": "random", "path": "Vault1/item-003.bin", "pid": 9601, "process": "app1.exe", "t": 2.5}
+{"content": "random", "path": "Vault2/item-003.bin", "pid": 9602, "process": "app2.exe", "t": 2.6}
+{"content": "random", "path": "Vault3/item-003.bin", "pid": 9603, "process": "app3.exe", "t": 2.7}

@@ -181,3 +181,12 @@ def test_track_descendants_without_libproc_fails_closed(monkeypatch, error):
         raise error
     monkeypatch.setattr(hp, "MacProcesses", unavailable)
     assert hp.track_descendants(10) is None
+
+
+def test_decoy_stop_requires_the_program_version_that_held_the_file():
+    lib = FakeLibproc(_tree())
+    processes = MacProcesses(lib)
+    assert not processes.signal(20, 200, 19, version=7)
+    assert not lib.sent
+    assert processes.signal(20, 200, 19, version=8)
+    assert lib.sent == [(20, 8, 19)]

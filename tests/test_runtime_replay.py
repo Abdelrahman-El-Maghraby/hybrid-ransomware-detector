@@ -48,6 +48,14 @@ def test_the_set_covers_both_sources_and_both_outcomes():
     assert sum(t.expect == "no_trip" and not t.known_gap for t in traces) >= 5
 
 
+def test_the_times_of_a_trace_are_not_mixed_with_the_clock_of_this_computer(monkeypatch):
+    """The clock of Python 3.9 starts at zero on macOS. A program that goes on after its trip, as nothing is
+    stopped in a replay, was then taken for one that somebody had resumed, and judged again."""
+    monkeypatch.setattr("core.runtime_guard.time.monotonic", lambda: 0.0)
+    result = R.replay(R.load(os.path.join(TRACES, "encryptor-in-place.jsonl")))
+    assert [(trip.pid, trip.lost) for trip in result.trips] == [(5150, 10)] and result.ok
+
+
 def test_a_mismatch_is_reported_not_hidden():
     events = [{"t": i * 0.05, "pid": 10, "path": f"d/{i}.bin", "content": "random"}
               for i in range(20)]

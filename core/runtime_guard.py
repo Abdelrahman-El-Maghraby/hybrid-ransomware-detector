@@ -34,6 +34,8 @@ response already uses (protected-process list, pid-reuse check, this tool and
 its parents never touched), the suspension is recorded so `--resume-pid` can
 undo it, an alert (kind "runtime") goes through the alert outbox, and any
 actions in RUNTIME_GUARD_RESPONSE (lock_folders, network_off, script, ...) run.
+A suspended process that runs again without `--resume-pid` was resumed by another
+program: it is judged again, and killed at its third trip (CR-128).
 
 WHERE THE EVENTS COME FROM (core/runtime_sources.py)
 -----------------------------------------------------
@@ -126,15 +128,18 @@ def inhibit_reason(what: str) -> str:
     return INHIBIT_REASON
 
 FILELESS_REASON = "ran code from memory or a fileless loader"
+RESUMED_REASON = ", after another program had resumed it"
 SUSPECT_REASON = ("ran a suspicious script or in-memory code and wrote encrypted-looking "
                   "files")
+LATE_SECONDS = 1.0               # what a stopped process wrote before can still arrive so long
+LAST_SUSPENSION = 2              # resumed twice by another program: the next stop kills
 SUSPECT_SECONDS = 300.0          # a medium fileless finding marks the process this long
 
 
 # ------------------------------------------------------------------ events
 @dataclass
 class FileEvent:
-    """One finished write, attributed to a process.
+    """One finished write, or an explicit alert-only observation without a writer.
 
     `encrypted` is the content verdict when the source already read the file
     (fanotify reads through the event's own descriptor); None means the tracker
@@ -161,12 +166,16 @@ class Verdict:
     window: float
     rate: float                               # encrypted-looking files per second
     command: str = ""                         # the command line, for an "inhibit" trip
+    resumed: int = 0                          # how often another program resumed it after a stop
 
     def summary(self) -> str:
         name = f"{self.process} (pid {self.pid})" if self.process else f"pid {self.pid}"
+        if self.pid == 0:
+            name = self.process or "Unknown writer"
+        reason = self.reason + (RESUMED_REASON if self.resumed else "")
         if self.command:
-            return f"{name} {self.reason}: {self.command[:300]}"
-        return (f"{name} {self.reason}: {len(self.encrypted_files)} encrypted-looking "
+            return f"{name} {reason}: {self.command[:300]}"
+        return (f"{name} {reason}: {len(self.encrypted_files)} encrypted-looking "
                 f"file(s) in {self.window:g} s ({self.rate:.1f}/s)"
                 + (f", {len(self.notes)} ransom note(s)" if self.notes else ""))
 
@@ -189,9 +198,14 @@ class BehaviourTracker:
         self._names: Dict[int, str] = {}
         self._suspects: Dict[int, Tuple[float, str]] = {}   # pid -> (ts, finding)
         self.tripped: Set[int] = set()
+        self._unknown: Deque[Tuple[float, str, str]] = deque(maxlen=MAX_EVENTS_PER_PID)
+        self._shared: Deque[Tuple[float, str, str, int]] = deque(maxlen=MAX_EVENTS_PER_PID)   # ... of all, with the pid
+        self._next_alert = float("-inf")
 
     def feed(self, event: FileEvent) -> Optional[Verdict]:
         """Record one event; return a Verdict the first time its process trips."""
+        if event.kind == "unattributed":
+            return self._unattributed(event) if event.pid == 0 else None
         if event.pid in self.tripped or event.pid <= 0:
             return None
         if event.kind == "inhibit":                # one such command is enough
@@ -215,7 +229,42 @@ class BehaviourTracker:
             history = self._events[event.pid] = deque(maxlen=MAX_EVENTS_PER_PID)
         history.append((event.ts, event.path, signal))
         self._expire(history, event.ts)
-        return self._judge(event.pid, history, event.ts)
+        return self._judge(event.pid, history, event.ts) or self._together(event, signal)
+
+    def _together(self, event: FileEvent, signal: str) -> Optional[Verdict]:
+        """Processes that share the work, each below the line of one: many workers, or a script that
+        starts an encryption tool once for each file. None of them is proven to be the one to stop,
+        so this only raises an alert, at twice the number of files. (CR-132)"""
+        self._shared.append((event.ts, event.path, signal, event.pid))
+        while event.ts - self._shared[0][0] > self.window:
+            self._shared.popleft()
+        rest = [e for e in self._shared if e[3] not in self.tripped]
+        writers = sorted({e[3] for e in rest})
+        if len(writers) < 2 or event.ts < self._next_alert:
+            return None
+        verdict = self._judge(0, deque(e[:3] for e in rest), event.ts, 2 * self.encrypted_files)
+        if verdict:
+            names = sorted({self._names.get(p) or f"pid {p}" for p in writers})
+            verdict.process = (f"{len(writers)} processes ({', '.join(names[:3])}"
+                               f"{', …' if len(names) > 3 else ''})")
+            self._next_alert = event.ts + self.window
+            self._shared.clear()
+        return verdict
+
+    def _unattributed(self, event: FileEvent) -> Optional[Verdict]:
+        """Use the file thresholds without assigning these writes to any process."""
+        signal = self._signal(event)
+        if signal is None:
+            return None
+        self._unknown.append((event.ts, event.path, signal))
+        self._expire(self._unknown, event.ts)
+        if event.ts < self._next_alert:
+            return None
+        verdict = self._judge(0, self._unknown, event.ts)
+        if verdict:
+            self._next_alert = event.ts + self.window
+            self._unknown.clear()
+        return verdict
 
     def _memory(self, event: FileEvent) -> Optional[Verdict]:
         """A fileless finding: high trips now; medium marks the process, which
@@ -264,28 +313,35 @@ class BehaviourTracker:
         while history and now - history[0][0] > self.window:
             history.popleft()
 
-    def _judge(self, pid: int, history: Deque[Tuple[float, str, str]], now: float) -> Optional[Verdict]:
+    def _judge(self, pid: int, history: Deque[Tuple[float, str, str]], now: float,
+               limit: int = 0) -> Optional[Verdict]:
         encrypted = sorted({p for _t, p, s in history if s == "encrypted"})
         notes = sorted({p for _t, p, s in history if s == "note"})
         command = ""
-        if len(encrypted) >= self.encrypted_files:
+        if len(encrypted) >= (limit or self.encrypted_files):
             reason = "wrote encrypted-looking files at ransomware speed"
         elif notes and len(encrypted) >= self.note_files:
             reason = "wrote a ransom note and encrypted-looking files"
-        elif len(encrypted) >= self.note_files and self.suspect(pid, now):
+        elif pid and len(encrypted) >= self.note_files and self.suspect(pid, now):
             reason, command = SUSPECT_REASON, self.suspect(pid, now)
         else:
             return None
-        self.tripped.add(pid)
         span = max(now - history[0][0], 0.001)
         verdict = Verdict(pid, self._names.get(pid, ""), reason, encrypted, notes,
                           self.window, len(encrypted) / span, command)
-        self.forget(pid)
-        self._suspects.pop(pid, None)
+        if pid:
+            self.tripped.add(pid)
+            self.forget(pid)
+            self._suspects.pop(pid, None)
         return verdict
 
     def forget(self, pid: int) -> None:
         self._events.pop(pid, None)
+
+    def release(self, pid: int) -> None:
+        """Judge the writes of a process that tripped before from the start again."""
+        self.tripped.discard(pid)
+        self.forget(pid)
 
     def tracked(self) -> int:
         return len(self._events)
@@ -330,16 +386,21 @@ class RuntimeGuard:
 
     `may_stop(pid)` is the last word on acting: the background service allows
     every process the containment rules allow; tests allow only the simulator
-    they started."""
+    they started. `released(pid)` tells that the user resumed a suspended process
+    (`--resume-pid`): it is left alone for as long as it lives."""
 
     def __init__(self, source: EventSource, tracker: BehaviourTracker,
                  stopper: Stopper, on_trip: Optional[Callable[[Verdict, Dict[str, Any]], None]] = None,
-                 may_stop: Callable[[int], bool] = lambda pid: True):
+                 may_stop: Callable[[int], bool] = lambda pid: True,
+                 released: Callable[[int], bool] = lambda pid: False):
         self.source = source
         self.tracker = tracker
         self.stopper = stopper
         self.on_trip = on_trip
         self.may_stop = may_stop
+        self.released = released
+        self._stopped: Dict[int, Tuple[float, Optional[str]]] = {}     # pid -> (when, its start)
+        self._resumed: Dict[int, int] = {}         # pid -> how often another program resumed it
         self.verdicts: List[Verdict] = []
         self.events_seen = 0
         self.recorder: Optional[Any] = None       # core.recovery.Recorder, when on
@@ -427,6 +488,8 @@ class RuntimeGuard:
             if self.recorder is not None and event.kind == "write":   # last good copy
                 self.recorder.offer(event.path, event.encrypted, event.pid)
             try:
+                if event.pid in self._stopped and self._runs_again(event):
+                    self.tracker.release(event.pid)
                 verdict = self.tracker.feed(event)
             except Exception:                          # one bad event never stops the guard
                 logger.exception("Runtime protection could not judge an event")
@@ -436,14 +499,34 @@ class RuntimeGuard:
                         and self.tracker.has_encrypted(event.pid):
                     self.fileless.inspect_later(event.pid)    # look at its memory too
                 continue
+            verdict.resumed = self._resumed.get(verdict.pid, 0)
             out.append(verdict)
             self.verdicts.append(verdict)
             self._act(verdict)
         return out
 
+    def _runs_again(self, event: FileEvent) -> bool:
+        """Whether a process that this guard stopped is at work again although nobody used
+        `--resume-pid`: another program resumed it (or the system, when the terminal of a
+        suspended program closes), or its number went to a later process. (CR-128)"""
+        from core.containment import is_suspended, process_start
+        when, start = self._stopped[event.pid]
+        if event.ts - when < LATE_SECONDS or is_suspended(event.pid):
+            return False
+        del self._stopped[event.pid]
+        if self.released(event.pid):
+            return False
+        if start is not None and process_start(event.pid) == start:
+            self._resumed[event.pid] = self._resumed.get(event.pid, 0) + 1
+        else:
+            self._resumed.pop(event.pid, None)
+        return True
+
     def _act(self, verdict: Verdict) -> None:
-        if not self.may_stop(verdict.pid):
-            outcome: Dict[str, Any] = {"stopped": [], "skipped": [
+        if verdict.pid <= 0:
+            outcome = _alert_only(verdict.process)
+        elif not self.may_stop(verdict.pid):
+            outcome = {"stopped": [], "skipped": [
                 f"pid {verdict.pid}: outside the processes this guard may stop"],
                 "failed": [], "pids": []}
         else:
@@ -453,9 +536,12 @@ class RuntimeGuard:
                 outcome = {"stopped": [], "skipped": [], "failed": [f"{type(e).__name__}: {e}"],
                            "pids": []}
         stopped = list(outcome.get("pids") or [])
+        from core.containment import process_start
+        for pid in stopped:
+            self._stopped[pid] = (time.monotonic(), process_start(pid))
         if outcome.get("stopped"):             # a remote session has no process of its own
             self.source.forget(stopped or [verdict.pid])
-        if self.recorder is not None:          # its half-encrypted writes are no copy
+        if self.recorder is not None and verdict.pid > 0:
             try:
                 self.recorder.forget([verdict.pid, *stopped])
             except Exception:
@@ -490,6 +576,12 @@ def _outcome_text(outcome: Mapping[str, Any]) -> str:
 
 
 # ------------------------------------------------------------------ wiring
+def _alert_only(writers: str = "") -> Dict[str, Any]:
+    who = "several processes" if writers else "unknown writer"
+    return {"stopped": [], "skipped": [f"{who}, alert only"],
+            "failed": [], "pids": [], "mode": "alert_only"}
+
+
 def make_stopper(config: Mapping[str, Any], system: str = "") -> Stopper:
     """Suspend (or kill) the tripped process tree with the containment rules."""
     terminate = str(config.get("runtime_guard_mode") or "suspend").lower() == "terminate"
@@ -499,6 +591,9 @@ def make_stopper(config: Mapping[str, Any], system: str = "") -> Stopper:
     keep = ancestors(os.getpid(), process_table(system))    # this tool and its parents
 
     def stop(verdict: Verdict) -> Dict[str, Any]:
+        if verdict.pid <= 0:
+            return _alert_only()
+        kill = terminate or verdict.resumed >= LAST_SUSPENSION
         from core.containment import contain_pids, record_suspended
         if config.get("remote_guard", True):
             # The writer is a file server (an smbd child, an SMB session on
@@ -511,13 +606,22 @@ def make_stopper(config: Mapping[str, Any], system: str = "") -> Stopper:
                                                        "is already gone"],
                             "failed": [], "pids": [], "mode": "remote_cut_off", "remote": []}
                 return cut_off(sessions, config, system)
-        res = contain_pids([verdict.pid], terminate=terminate, extra_protected=extra,
+        res = contain_pids([verdict.pid], terminate=kill, extra_protected=extra,
                            system=system, keep=keep)
-        if res.pids and not terminate and state_file:
+        if res.pids and not kill and state_file:
             record_suspended(Path(str(state_file)), res.pids, system)
         return {"stopped": res.stopped, "skipped": res.skipped, "failed": res.failed,
-                "pids": res.pids, "mode": "terminate" if terminate else "suspend"}
+                "pids": res.pids, "mode": "terminate" if kill else "suspend"}
     return stop
+
+
+def resumed_by_user(config: Mapping[str, Any]) -> Callable[[int], bool]:
+    """Whether `--resume-pid` took a process off the record of suspended ones."""
+    state_file = config.get("containment_state_file")
+    if not state_file or str(config.get("runtime_guard_mode") or "").lower() == "terminate":
+        return lambda pid: False                   # nothing is recorded
+    from core.containment import is_recorded
+    return lambda pid: not is_recorded(Path(str(state_file)), pid)
 
 
 def make_on_trip(config: Mapping[str, Any]) -> Callable[[Verdict, Dict[str, Any]], None]:
@@ -525,6 +629,8 @@ def make_on_trip(config: Mapping[str, Any]) -> Callable[[Verdict, Dict[str, Any]
     def on_trip(verdict: Verdict, outcome: Dict[str, Any]) -> None:
         from core.outbox import queue_and_send, runtime_alert
         queue_and_send([runtime_alert(verdict, outcome)], config)
+        if verdict.pid <= 0:
+            return
         actions = str(config.get("runtime_guard_response") or "").strip()
         if actions:
             from core.response import respond
@@ -585,7 +691,7 @@ def guard_from_config(config: Mapping[str, Any]) -> Optional[RuntimeGuard]:
         logger.warning("Runtime protection is on but no event source works here.")
         return None
     guard = RuntimeGuard(source, tracker_from_config(config), make_stopper(config),
-                         make_on_trip(config))
+                         make_on_trip(config), released=resumed_by_user(config))
     try:
         from core.fileless import watcher_from_config
         guard.fileless = watcher_from_config(config, guard.handle)

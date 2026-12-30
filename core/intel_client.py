@@ -313,7 +313,7 @@ class IntelClient:
             raise IntelError(f"intel {url}: unreadable reply ({type(e).__name__})") from None
         try:
             answer = json.loads(raw.decode() or "{}")
-        except ValueError:
+        except (ValueError, RecursionError):
             if status == 200:          # a success must be readable, never read as {}
                 raise IntelError(f"intel {url}: the reply is not JSON", status=status) from None
             answer = {}

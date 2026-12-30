@@ -280,6 +280,7 @@ class _Change:
     when: float
     encrypted: bool
     state: Optional[FileState]
+    reported: bool = False
 
 
 class _Sighting(NamedTuple):
@@ -336,6 +337,7 @@ class WatchdogSource(EventSource):
       all, only the files of the proofs are its work."""
 
     name = "watchdog"
+    report_unattributed = True
 
     def __init__(self, roots: Sequence[str], interval: float = 0.2,
                  holders: Optional[HolderLookup] = None):
@@ -531,6 +533,26 @@ class WatchdogSource(EventSource):
         return min(max(HOT_INTERVAL, 3 * self.look_seconds),
                    max(self.interval, self.look_seconds), max(self.interval, LONGEST_PAUSE))
 
+    def _batch(self, paths: Sequence[str]) -> List[FileEvent]:
+        """Give attribution first chance, then report each unresolved change once.
+
+        Retain evidence for a later identification. A delayed poll may already be
+        beyond the attribution window, so save expiring observations before it.
+        """
+        if not self.report_unattributed or not self._waiting:
+            return self.attribute(paths)
+        now = time.monotonic()
+        updated = set(paths)
+        expired = [c for c in self._waiting.values() if not c.reported
+                   and c.when < now - WAIT_SECONDS and c.path not in updated]
+        batch = self.attribute(paths, now)
+        due = [c for c in self._waiting.values() if not c.reported
+               and c.when <= now - LOOK_SECONDS]
+        for change in expired + due:
+            change.reported = True
+            batch.append(FileEvent(0, change.path, change.when, "unattributed", change.encrypted))
+        return batch
+
     def events(self, stop: threading.Event) -> Iterable[List[FileEvent]]:
         if not self.available():
             return
@@ -541,7 +563,7 @@ class WatchdogSource(EventSource):
             paths = self._take()
             if paths or self._waiting:
                 try:
-                    yield self.attribute(paths)
+                    yield self._batch(paths)
                 except Exception:
                     logger.exception("Runtime protection could not attribute file events")
 

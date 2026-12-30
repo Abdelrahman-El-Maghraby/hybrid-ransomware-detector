@@ -1,6 +1,7 @@
 """v4.2: canary tripwires are verified within about a second of being touched,
 instead of waiting for the next interval check."""
 
+import os
 import threading
 import time
 from pathlib import Path
@@ -130,3 +131,47 @@ def test_refresh_follows_new_deployments(tmp_path):
     mgr.deploy([tmp_path / "Desk"])
     assert w.refresh() and w.running
     w.stop()
+
+
+def test_lost_observer_is_detected_and_refresh_starts_a_replacement(tmp_path, monkeypatch):
+    from core import canary_watch as watch
+
+    observers = []
+
+    class Observer:
+        def __init__(self):
+            self.live = False
+            self.observed = []
+            observers.append(self)
+
+        def schedule(self, handler, folder, recursive):
+            assert recursive is False
+            self.observed.append(folder)
+
+        def start(self):
+            self.live = True
+
+        def is_alive(self):
+            return self.live
+
+        def stop(self):
+            self.live = False
+
+        def join(self, timeout):
+            pass
+
+    monkeypatch.setattr(watch, "WATCHDOG_AVAILABLE", True)
+    monkeypatch.setattr(watch, "Observer", Observer)
+    mgr, folder = deployed(tmp_path)
+    watcher = CanaryWatcher(mgr, lambda: None)
+    assert watcher.start() and watcher.running
+    observers[0].live = False
+    assert not watcher.running
+    assert watcher.refresh() and watcher.running
+    # The manager normalizes each registered path before the watcher
+    # extracts its directory. On Windows the stored key is case-folded.
+    expected = os.path.normcase(str(folder.resolve()))
+    assert len(observers) == 2
+    assert observers[0].observed == observers[1].observed == [expected]
+    watcher.stop()
+    assert not watcher.running

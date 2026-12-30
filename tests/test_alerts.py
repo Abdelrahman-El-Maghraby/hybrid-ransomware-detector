@@ -161,11 +161,12 @@ def test_deliver_sends_signed_webhooks_through_the_outbox(tmp_path, monkeypatch)
     from core.outputs import deliver
     posts, up = [], [False]
 
-    def post(url, data=None, headers=None, timeout=None):
+    def post(url, data=None, headers=None, timeout=None, **options):
+        assert options["stream"] and not options["allow_redirects"]
         if not up[0]:
             raise ConnectionError("refused")
         posts.append((url, data, headers))
-        return SimpleNamespace(status_code=204)
+        return SimpleNamespace(status_code=204, close=lambda: None)
     monkeypatch.setattr("requests.post", post)
     cfg = _config(tmp_path, webhook_url="https://siem.example/hook", webhook_secret="s3cret",
                   webhook_min_verdict="High", outbox_dir=str(tmp_path / "outbox"),
@@ -206,30 +207,30 @@ def test_a_canary_trip_reaches_the_webhook(tmp_path, monkeypatch):
 
 
 def test_s03_concurrent_canary_checks_alert_once(tmp_path, monkeypatch):
-    """S-03: two checks racing on the same new trip alert once. Not confirmed on
-    CPython with the GIL (the comparison and the assignment of the signature run
-    with no call in between, so no thread switch happens there; 0 duplicates in
-    3,000 trials of 8 threads with a 1 microsecond switch interval), so no lock
-    was added (plan: "a lock if confirmed"). This test keeps it that way."""
+    """Start both checks together, before either takes the scanner lock."""
     s = RS.RansomwareScanner(_config(tmp_path))
     gate = threading.Barrier(2)
+    observed = []
 
     def slow_verify():
-        try:
-            gate.wait(timeout=2)
-        except threading.BrokenBarrierError:
-            pass
+        observed.append(True)
         time.sleep(0.2)
         return _tripped()
+
+    def check():
+        gate.wait(timeout=5)
+        s.check_canaries(notify=False)
+
     monkeypatch.setattr(s.canaries, "verify", slow_verify)
     alerts = []
     monkeypatch.setattr(s, "_canary_alert", lambda report, touched, notify: alerts.append(report))
-    threads = [threading.Thread(target=s.check_canaries, kwargs={"notify": False}) for _ in range(2)]
+    threads = [threading.Thread(target=check) for _ in range(2)]
     for t in threads:
         t.start()
     for t in threads:
         t.join(10)
-    assert len(alerts) == 1
+    assert all(not t.is_alive() for t in threads)
+    assert len(observed) == 2 and len(alerts) == 1
 
 
 # ------------------------------------------------------------------ e-mail
@@ -960,9 +961,10 @@ def test_retries_carry_stable_delivery_ids(monkeypatch):
     seen = []
 
     class Session:
-        def post(self, url, data, headers, timeout):
+        def post(self, url, data, headers, timeout, **options):
+            assert options["stream"] and not options["allow_redirects"]
             seen.append(headers)
-            return SimpleNamespace(status_code=200)
+            return SimpleNamespace(status_code=200, close=lambda: None)
     for _ in range(2):
         outputs.post_alert({"alert_id": fields["alert_id"], "verdict": "High"},
                            "https://hooks.example.invalid/x", "s", session=Session())

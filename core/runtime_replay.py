@@ -356,7 +356,7 @@ def replay(trace: Trace, config: Optional[Mapping[str, Any]] = None) -> ReplayRe
 
     def stopper(verdict: Verdict) -> Dict[str, Any]:
         stopped.append(verdict)
-        return {"stopped": [verdict.pid], "skipped": [], "failed": [], "pids": [verdict.pid]}
+        return {"stopped": [verdict.pid], "skipped": [], "failed": [], "pids": []}      # nothing is suspended
 
     guard = RuntimeGuard(EventSource(), tracker, stopper)
     guard._own = -1                                        # trace pids are never ours
@@ -376,7 +376,7 @@ def replay(trace: Trace, config: Optional[Mapping[str, Any]] = None) -> ReplayRe
             for verdict in guard.handle([event]):
                 trips.append(Trip(verdict.pid, verdict.process, verdict.reason,
                                   round(event.ts, 3),
-                                  lost.get(verdict.pid, 0)))
+                                  lost.get(verdict.pid, 0) if verdict.pid else sum(lost.values())))
     return ReplayResult(trace, trips, events, check(trace, trips))
 
 

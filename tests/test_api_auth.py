@@ -258,11 +258,13 @@ def test_a_stalled_upload_gives_up_its_slot(monkeypatch):
     import api.server as server
     monkeypatch.setattr(server, "UPLOAD_SECONDS", 0.2)
 
-    class Stalled:
-        async def form(self, **kwargs):
-            await asyncio.sleep(30)
+    async def stalled():
+        await asyncio.sleep(30)
+
+    request = server.Request({"type": "http", "headers": [
+        (b"content-type", b"multipart/form-data; boundary=test")]}, stalled)
     with pytest.raises(HTTPException) as e:
-        asyncio.run(server._scan_upload(Stalled(), None, None))
+        asyncio.run(server._scan_upload(request, None, None))
     assert e.value.status_code == 408
 
 
@@ -317,3 +319,211 @@ def test_the_server_shutdown_closes_the_scan_service(tmp_path):
         assert client.get("/health").status_code == 200
         assert closed == []
     assert closed == [1]
+
+
+@pytest.mark.parametrize("ending", [" ", "\n", "\t"])
+def test_environment_credential_with_trailing_space_is_rejected_at_start(tmp_path, monkeypatch, ending):
+    pytest.importorskip("fastapi")
+    from api.server import create_app
+    monkeypatch.delenv("AEGIS_API_TOKEN_FILE", raising=False)
+    monkeypatch.setenv("AEGIS_API_TOKEN", TOKEN + ending)
+    with pytest.raises(RuntimeError, match="visible ASCII") as problem:
+        create_app(_config(tmp_path), isolate=False)
+    assert TOKEN not in str(problem.value)
+
+
+def test_shared_proxy_address_shares_the_bucket_until_source_ip_is_preserved():
+    def for_peer(peer):
+        return client_ip({"client": None, "headers": [(b"x-forwarded-for", peer)]}, True)
+    guard = AuthGuard(threshold=1, clock=Clock())
+    first, second = b"192.0.2.7", b"192.0.2.8"
+    # Two callers reach the proxy through the same translated source.
+    # Different caller-supplied prefixes must not defeat the shared limit.
+    translated = b", 192.0.2.10"
+    guard.failure(for_peer(first + translated))
+    assert guard.locked_for(for_peer(second + translated)) > 0
+    # Once the proxy sees two sources it can account for them separately.
+    guard.failure(for_peer(first))
+    assert guard.locked_for(for_peer(first)) > 0
+    assert guard.locked_for(for_peer(second)) == 0
+
+
+def test_spare_publication_cannot_outlive_service_shutdown(tmp_path, monkeypatch):
+    """Hold the last queue insertion open while another thread closes."""
+    import queue
+    import threading
+    from types import SimpleNamespace
+
+    pytest.importorskip("fastapi")
+    import engine.workers as workers
+    from api.server import _ScanService
+
+    service = _ScanService(_config(tmp_path), isolate=True, spares=0)
+    publishing, release, published, closed = (threading.Event() for _ in range(4))
+    stopped = []
+
+    class Queue(queue.SimpleQueue):
+        def put(self, worker):
+            publishing.set()
+            release.wait(5)
+            super().put(worker)
+            published.set()
+
+    worker = SimpleNamespace(proc=SimpleNamespace(is_alive=lambda: True),
+                             kill=lambda: stopped.append(True))
+    monkeypatch.setattr(workers, "start_worker", lambda *_: worker)
+    monkeypatch.setattr(workers, "wait_ready", lambda *_: True)
+    service._spares = Queue()
+
+    def shutdown():
+        service.close()
+        closed.set()
+
+    service._refill()
+    closer = threading.Thread(target=shutdown)
+    try:
+        assert publishing.wait(5)
+        closer.start()
+        closed.wait(0.5)
+    finally:
+        release.set()
+        if closer.ident is not None:
+            closer.join(5)
+    assert published.wait(5) and closed.is_set()
+    assert service.spare_count() == 0 and stopped == [True]
+
+
+def test_one_spare_stop_failure_does_not_abandon_other_workers(tmp_path, caplog):
+    import logging
+    from types import SimpleNamespace
+
+    pytest.importorskip("fastapi")
+    from api.server import _ScanService
+    service = _ScanService(_config(tmp_path), isolate=True, spares=0)
+    called = []
+
+    def failed():
+        called.append("first")
+        raise OSError("private diagnostic")
+
+    proc = SimpleNamespace(is_alive=lambda: True)
+    service._spares.put(SimpleNamespace(proc=proc, kill=failed))
+    service._spares.put(SimpleNamespace(proc=proc, kill=lambda: called.append("second")))
+    with caplog.at_level(logging.WARNING):
+        service.close()
+    assert called == ["first", "second"] and service.spare_count() == 0
+    assert "spare" in caplog.text.lower() and "private diagnostic" not in caplog.text
+
+
+def test_shutdown_waits_for_the_spare_still_starting(tmp_path, monkeypatch, caplog):
+    """A spare accepted by the OS can still be waiting for its first reply."""
+    import logging
+    import threading
+    from types import SimpleNamespace
+
+    pytest.importorskip("fastapi")
+    import engine.workers as workers
+    from api.server import _ScanService
+
+    service = _ScanService(_config(tmp_path), spares=0)
+    waiting, release, stopped = (threading.Event() for _ in range(3))
+    starts = []
+
+    def poll(timeout):
+        waiting.set()
+        release.wait(min(0.05, timeout))
+        return False
+
+    worker = SimpleNamespace(parent=SimpleNamespace(poll=poll), kill=stopped.set,
+                             proc=SimpleNamespace(is_alive=lambda: not release.is_set(), exitcode=0))
+    monkeypatch.setattr(workers, "start_worker", lambda *_: worker)
+    monkeypatch.setattr(workers.METRICS, "worker_start", lambda ok, **kw: starts.append(ok))
+    with caplog.at_level(logging.WARNING):
+        try:
+            service._refill()
+            assert waiting.wait(5)
+            service.close()
+            assert stopped.is_set() and service.spare_count() == 0
+        finally:
+            release.set()
+            assert stopped.wait(5)
+    assert not starts and "retrying" not in caplog.text
+
+
+def test_a_failed_spare_does_not_schedule_a_retry_after_shutdown(tmp_path, monkeypatch, caplog):
+    import logging
+    import threading
+
+    pytest.importorskip("fastapi")
+    import engine.workers as workers
+    from api.server import _ScanService
+
+    service = _ScanService(_config(tmp_path), spares=0)
+    attempted = threading.Event()
+    starters = []
+
+    def begin(*_):
+        starters.append(threading.current_thread())
+        attempted.set()
+        service._closed.wait(5)
+        return None
+
+    monkeypatch.setattr(workers, "start_worker", begin)
+    with caplog.at_level(logging.WARNING):
+        service._refill()
+        assert attempted.wait(5)
+        service.close()
+        starters[0].join(5)
+    assert len(starters) == 1 and not starters[0].is_alive()
+    assert "retrying" not in caplog.text
+
+
+def test_shutdown_reports_a_blocked_start_and_stops_it_when_it_returns(tmp_path, monkeypatch, caplog):
+    import logging
+    import threading
+    from types import SimpleNamespace
+
+    pytest.importorskip("fastapi")
+    import engine.workers as workers
+    from api.server import _ScanService
+
+    service = _ScanService(_config(tmp_path), spares=0)
+    service.SPARE_CLOSE_SECONDS = 0.01
+    entered, release, stopped = (threading.Event() for _ in range(3))
+
+    def delayed(*_):
+        entered.set()
+        release.wait(5)
+        return SimpleNamespace(kill=stopped.set)
+
+    monkeypatch.setattr(workers, "start_worker", delayed)
+    service._refill()
+    try:
+        assert entered.wait(5)
+        with caplog.at_level(logging.WARNING):
+            service.close()
+        assert "still pending" in caplog.text and not stopped.is_set()
+    finally:
+        release.set()
+    assert stopped.wait(5)
+    service.close()
+    assert service.spare_count() == 0
+
+
+def test_cancelling_a_spare_during_a_failed_poll_is_not_a_health_failure(monkeypatch):
+    import threading
+    from types import SimpleNamespace
+
+    import engine.workers as workers
+    cancel = threading.Event()
+    status, stops = [], []
+
+    def interrupted(timeout):
+        cancel.set()
+        raise OSError("pipe closed")
+
+    monkeypatch.setattr(workers.METRICS, "worker_start", lambda *a, **k: status.append(a))
+    worker = SimpleNamespace(parent=SimpleNamespace(poll=interrupted),
+                             proc=SimpleNamespace(exitcode=None), kill=lambda: stops.append(1))
+    assert not workers.wait_ready(worker, 10, cancel)
+    assert not status and stops == [1]

@@ -81,7 +81,8 @@ class CanaryWatcher:
 
     @property
     def running(self) -> bool:
-        return self._observer is not None
+        observer = self._observer
+        return observer is not None and bool(observer.is_alive())
 
     # ---------------------------------------------------------------- control
     def start(self) -> bool:

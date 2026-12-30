@@ -44,6 +44,12 @@ A process trips when, within the window, it wrote
 ransom note and `RUNTIME_GUARD_NOTE_FILES` (3) of them. The verdict carries the
 rate (files per second) and the file list.
 
+Several processes that stay below that line one by one are counted together too
+(CR-132): twice as many files (20) within the window, or a ransom note and 3 files,
+raise an alert. **Nothing is stopped then**, because no single process is proven to be
+the encryptor. An encryptor with many workers works like that, and so does a script
+that starts an encryption tool once for each file.
+
 These are **new thresholds of this layer only**. No existing detection weight,
 threshold, YARA rule or the result schema is used or changed. They are
 starting values to tune; they were checked against a simulator and benign write
@@ -73,7 +79,11 @@ reversible **suspend** and `RUNTIME_GUARD_EXCLUDE` names programs never to stop.
    cannot be read the name alone still protects, because stopping a real system
    process is worse. Names added with `extra_protected` protect by name alone.
 3. The suspension is recorded in the containment state file, so
-   `--resume-pid PID` (or `all`) undoes it after a false alarm, as for the canaries.
+   `--resume-pid PID` (or `all`) undoes it after a false alarm, as for the canaries,
+   and the program is then left alone for as long as it lives. A suspended program
+   that runs again in any other way was resumed by another program (`fg` in a
+   terminal counts as one): it is judged again, suspended a second time, and killed
+   at its third trip, also in `suspend` mode (CR-128).
 4. An alert of the new kind `runtime` goes through the alert outbox to every
    configured channel (webhook and e-mail), like a canary trip. It carries the
    process name and PID, the action taken and the file paths, never content.
@@ -138,6 +148,20 @@ worked out from the files that programs have open:
    Windows also tells how many bytes a process has written: when that cannot be all, only
    the files of the proofs are its work. A look that failed is no proof against anybody.
 
+5. After two seconds without attribution, the main watcher also reports the
+   change once to a separate history, using its original time. The same rules
+   for distinct encrypted-looking paths, notes and the configured window apply.
+   A burst raises an **alert only** (at most one per window). The webhook uses
+   PID 0 to mean unknown and mode `alert_only`. No process or session is stopped,
+   no response action runs and no recovery copy is removed for this alert.
+   Later proof can still identify a writer and trigger normal containment.
+   The parallel Windows SMB observer does not duplicate these local alerts.
+
+Unrelated writers can contribute to the same unidentified burst, including
+legitimate jobs producing headerless random data. Missing file events and files
+changed back before observation can still hide activity. This fallback cannot
+identify the writer on its own.
+
 Who has a file open comes from `/proc` on Linux, `lsof` on macOS (3.5 replaces it) and
 `core/open_files.py` on Windows, through the lookup that the canary containment uses too
 (`core/containment.look_up_holders`). Processes the guard would never stop (critical, system,
@@ -161,7 +185,7 @@ too. On Windows the guard's thread therefore comes one step before those of ordi
 rounds the simulator was not found (0 of 210 with it). And whether a file was changed right after
 it was seen open is read from the times of the file, not only from when the guard came to look.
 
-What this source cannot see:
+What can prevent this source from identifying the writer:
 
 - An encryptor that gives itself a higher priority than the guard, on a computer it keeps busy.
 - An encryptor that is never seen with an open file: one that has each file open for a
@@ -400,6 +424,14 @@ flagged, and when it writes its first encrypted-looking file (the guard asks for
 a deep look then). Every process is not scanned all the time, which keeps the
 cost low.
 
+When memory scanning is enabled, a missing rule set or a compilation
+failure produces a startup warning. A failed process read logs its
+category and running count at most once per minute per category. It
+does not produce a detection or trigger containment. A skipped read
+leaves that process's memory unassessed. The ordinary-process check
+reports `memory_scans_completed` and `memory_scan_failures` alongside
+the findings so the operator can see how many reads succeeded.
+
 Coverage by OS:
 
 | | Linux | Windows | macOS |
@@ -529,12 +561,14 @@ replay builds a 64 KiB head from that. Results with the default settings
 | encryptor-in-place (4 files/s) | trip | 2.25 s | 10 |
 | encryptor-note-first (note, then 1 file per 2 s) | trip | 5 s | 3 |
 | encryptor-next-to-a-backup (only the encryptor trips) | trip | 0.92 s | 10 |
+| encryptor-fan-out (8 processes, 6 files each) | alert, nothing is stopped | 0.43 s | 20 |
+| encryptor-one-process-per-file (10 files/s) | alert, nothing is stopped | 1.9 s | 20 |
 | shadow-copy-delete (vssadmin) | trip | at once | 0 |
 | etw-encryptor-fast | trip | 0.5 s | 10 |
 | etw-shadow-copy-delete (wmic) | trip | at once | 0 |
-| benign-backup-zips, benign-photo-import, benign-video-copy, benign-keepass-saves, benign-user-encryption (gpg, age, openssl), benign-archive-tools, benign-office-autosave, etw-benign-backup | no trip | | |
+| benign-backup-zips, benign-photo-import, benign-video-copy, benign-keepass-saves, benign-user-encryption (gpg, age, openssl), benign-archive-tools, benign-office-autosave, benign-several-programs, etw-benign-backup | no trip | | |
 
-Four traces record known gaps. They pass because they assert today's wrong
+Three traces record known gaps. They pass because they assert today's wrong
 result, so a fix shows up as a changed test, not a silent one (the video-copy
 false positive was such a gap until 2026-12-15; section 4.3):
 
@@ -542,7 +576,6 @@ false positive was such a gap until 2026-12-15; section 4.3):
 |---|---|---|
 | gap-forged-media-header | missed | random bodies behind a copied MP4 header count as video, as they do behind a PNG or ZIP header (header checks can be forged; the file layer's at-rest checks still see these files under a document extension) |
 | gap-slow-encryptor | missed | 1 file every 1.5 s never reaches 10 files in the 10 s window |
-| gap-fan-out | missed | counts are per process; 8 workers with 6 files each stay under 10 |
 | gap-header-kept | missed | intermittent encryption that keeps a known header; the file layer's partial-encryption check finds these at rest |
 
 ### 4.3 Media containers (2026-12-15)

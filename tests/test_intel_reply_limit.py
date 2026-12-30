@@ -409,3 +409,27 @@ def test_capabilities_are_asked_again_after_a_failure_and_after_a_time_limit(mon
     state["llm"] = True                                # changed while intel stays up
     now[0] += IC.CAPABILITIES_MAX_AGE_SECONDS + 1
     assert client.service("llm")["enabled"] is True
+
+
+def test_capability_refresh_observes_a_model_change(monkeypatch):
+    now = [0.0]
+    models = iter(("first", "second"))
+
+    def request(*args):
+        return 200, json.dumps({"llm": {"enabled": True, "model": next(models)}}).encode()
+    monkeypatch.setattr(IC, "unix_request", request)
+    client = IC.IntelClient("/unused.sock", TOKEN, clock=lambda: now[0])
+    assert client.service("llm")["model"] == "first"
+    now[0] += IC.CAPABILITIES_MAX_AGE_SECONDS
+    assert client.service("llm")["model"] == "second"
+
+
+def test_excessive_reply_nesting_is_a_client_error(monkeypatch):
+    from types import SimpleNamespace
+    def decoder(raw):
+        raise RecursionError("decoder nesting limit")
+    monkeypatch.setattr(IC, "json", SimpleNamespace(loads=decoder))
+    monkeypatch.setattr(IC, "unix_request", lambda *args: (200, b"{}"))
+    client = IC.IntelClient("/unused.sock", TOKEN)
+    with pytest.raises(IntelError, match="not JSON"):
+        client.call("GET", "/v1/capabilities")

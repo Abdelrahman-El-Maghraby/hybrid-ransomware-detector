@@ -106,6 +106,9 @@ def test_post_alert_reports_the_http_status(monkeypatch):
     class Resp:
         status_code = 404
 
+        def close(self):
+            pass
+
     class Session:
         def post(self, *a, **kw):
             return Resp()
@@ -196,3 +199,127 @@ def test_a_folder_the_outbox_creates_is_private(tmp_path, clock):
     box = _box(tmp_path, clock)
     box.enqueue(_alert(), ["webhook"])
     assert box.root.stat().st_mode & 0o777 == 0o700
+
+
+@pytest.mark.parametrize("code", [204, 301, 302, 303, 307, 308, 404, 503])
+def test_webhook_never_reads_reply_bodies_or_follows_redirects(code):
+    """Use the actual requests dispatch logic with a local in-memory adapter."""
+    import requests
+
+    from core.outputs import post_alert
+    sent, read, closed = [], [], []
+
+    class Body:
+        def stream(self, *args, **kwargs):
+            read.append(True)
+            yield b"unneeded"
+
+        def close(self):
+            closed.append(True)
+
+        def release_conn(self):
+            pass
+
+    class Stub(requests.adapters.BaseAdapter):
+        def send(self, request, **kwargs):
+            sent.append(request.url)
+            reply = requests.Response()
+            reply.status_code = code if len(sent) == 1 else 200
+            reply.request = request
+            reply.url = request.url
+            reply.raw = Body()
+            if 300 <= reply.status_code < 400:
+                reply.headers["Location"] = "https://second.invalid/unexpected"
+            return reply
+
+        def close(self):
+            pass
+
+    url = "https://first.invalid/receive"
+    with requests.Session() as session:
+        session.trust_env = False
+        session.mount("https://", Stub())
+        if code == 204:
+            post_alert({"kind": "test"}, url, session=session)
+        else:
+            with pytest.raises(WebhookError) as error:
+                post_alert({"kind": "test"}, url, session=session)
+            assert error.value.status == code
+    assert sent == [url] and read == [] and closed == [True]
+
+
+@pytest.mark.parametrize("mix", [False, True])
+def test_disabled_channel_is_not_a_delivery_receipt(tmp_path, clock, mix):
+    box, alert, mail, hook = _box(tmp_path, clock), _alert(), Receiver(True), Receiver(True)
+    channels = ["email", "webhook"] if mix else ["email"]
+    assert box.enqueue(alert, channels)
+    counts = box.flush({"email": OB.email_disabled, "webhook": hook})
+    assert counts["sent"] == int(mix)
+    assert box.status()["pending"] == 0
+    assert not (box.sent / alert["id"]).exists()
+    assert box.enqueue(alert, channels)
+    assert box.flush({"email": mail, "webhook": hook})["sent"] == 1
+    assert len(mail.got) == 1 and len(hook.got) == int(mix)
+    assert not box.enqueue(alert, channels)
+
+
+def test_pending_file_sync_precedes_replace_and_sync_failure_keeps_previous_copy(
+        tmp_path, clock, monkeypatch):
+    import os
+    import stat
+
+    box, alert = _box(tmp_path, clock), _alert()
+    calls = []
+    sync, replace = os.fsync, os.replace
+
+    def track_sync(fd):
+        if stat.S_ISREG(os.fstat(fd).st_mode):
+            assert os.fstat(fd).st_size > 0
+            calls.append("file")
+        else:
+            calls.append("directory")
+        sync(fd)
+
+    def track_replace(src, dst):
+        calls.append("replace")
+        replace(src, dst)
+
+    monkeypatch.setattr(os, "fsync", track_sync)
+    monkeypatch.setattr(os, "replace", track_replace)
+    assert box.enqueue(alert, ["webhook"])
+    assert calls[:2] == ["file", "replace"]
+    if os.name == "posix":
+        assert calls[-1] == "directory"
+    path, = box.pending.glob("*.json")
+    original = path.read_bytes()
+
+    def refused(fd):
+        raise OSError("sync refused")
+
+    monkeypatch.setattr(os, "fsync", refused)
+    with pytest.raises(OSError, match="sync refused"):
+        box._write(path, {"incomplete": True})
+    assert path.read_bytes() == original and not list(box.pending.glob(".alert.*.tmp"))
+
+
+@pytest.mark.parametrize("initial", ["rejected", "disabled", "both"])
+def test_receipts_after_restart_cover_only_the_channels_that_accepted(
+        tmp_path, clock, monkeypatch, initial):
+    box, alert = _box(tmp_path, clock), _alert()
+    mail, hook = Receiver(True), Receiver(True)
+    refused = _raiser(WebhookError("HTTP 410", status=410))
+    assert box.enqueue(alert, ["email", "webhook"])
+    counts = box.flush({
+        "email": mail if initial == "rejected" else OB.email_disabled,
+        "webhook": hook if initial == "disabled" else refused,
+    })
+    assert counts["sent"] == int(initial != "both")
+    assert not (box.sent / alert["id"]).exists()
+    # Only on-disk receipts survive a restart.
+    monkeypatch.setattr(OB, "_DELIVERED", {})
+    fresh = _box(tmp_path, clock)
+    assert fresh.enqueue(alert, ["email", "webhook"])
+    counts = fresh.flush({"email": mail, "webhook": hook})
+    assert counts["sent"] == (2 if initial == "both" else 1)
+    assert len(mail.got) == len(hook.got) == 1
+    assert not fresh.enqueue(alert, ["email", "webhook"])

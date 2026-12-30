@@ -150,6 +150,25 @@ def scenarios() -> Dict[str, Dict[str, Any]]:
         "events": etw_writes(9700, "backup.exe", 100, 0.0, 0.05, "zip",
                              lambda i: f"Backups/part-{i:03d}.zip")}
 
+    # ---------------------------------------------------- shared work (CR-132), alert only: pid 0
+    s["encryptor-fan-out"] = {
+        "header": {"source": "file", "expect": "trip", "expect_pids": [0], "max_lost": 20,
+                   "about": "8 worker processes encrypt 6 files each at the same time"},
+        "events": sorted(sum((file_writes(6300 + w, "worker.exe", 6, w * 0.01, 0.2,
+                                          "random", lambda i, w=w: _doc(w * 10 + i, ".docx.fan"))
+                              for w in range(8)), []), key=lambda e: e["t"])}
+    s["encryptor-one-process-per-file"] = {
+        "header": {"source": "file", "expect": "trip", "expect_pids": [0], "max_lost": 20,
+                   "about": "a script starts an encryption tool once for each of 60 documents"},
+        "events": sum((file_writes(6500 + n, "enc.exe", 1, n * 0.1, 1.0, "random",
+                                   lambda i, n=n: _doc(n, ".docx.enc")) for n in range(60)), [])}
+    s["benign-several-programs"] = {
+        "header": {"source": "file", "expect": "no_trip",
+                   "about": "four programs save 4 files each that look encrypted, in the same 3 seconds"},
+        "events": sorted(sum((file_writes(9600 + w, f"app{w}.exe", 4, w * 0.1, 0.8, "random",
+                                          lambda i, w=w: f"Vault{w}/item-{i:03d}.bin")
+                              for w in range(4)), []), key=lambda e: e["t"])}
+
     # ---------------------------------------------------------- known gaps
     s["gap-forged-media-header"] = {
         "header": {"source": "file", "expect": "no_trip",
@@ -167,14 +186,6 @@ def scenarios() -> Dict[str, Dict[str, Any]]:
                    "about": "encrypts one document every 1.5 seconds, no ransom note"},
         "events": file_writes(6200, "slow.exe", 40, 0.0, 1.5, "random",
                               lambda i: _doc(i, ".docx.slow"))}
-    s["gap-fan-out"] = {
-        "header": {"source": "file", "expect": "no_trip",
-                   "known_gap": "missed: counts are per process, and each of 8 workers "
-                                "writes only 6 files",
-                   "about": "8 worker processes encrypt 6 files each at the same time"},
-        "events": sorted(sum((file_writes(6300 + w, "worker.exe", 6, w * 0.01, 0.2,
-                                          "random", lambda i, w=w: _doc(w * 10 + i, ".docx.fan"))
-                              for w in range(8)), []), key=lambda e: e["t"])}
     s["gap-header-kept"] = {
         "header": {"source": "file", "expect": "no_trip",
                    "known_gap": "missed by the runtime guard: intermittent encryption that "

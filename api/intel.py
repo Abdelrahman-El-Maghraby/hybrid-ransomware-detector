@@ -335,7 +335,7 @@ async def _json_body(request: Request) -> Any:
     parameter is parsed by FastAPI before the route's dependencies run)."""
     try:
         return json.loads(await request.body())
-    except ValueError:
+    except (ValueError, RecursionError):
         raise HTTPException(status_code=422, detail="the body is not JSON") from None
 
 
