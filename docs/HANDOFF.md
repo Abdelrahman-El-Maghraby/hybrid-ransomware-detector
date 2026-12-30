@@ -5,13 +5,13 @@
 - **Claude Code is the active agent. Codex has stopped** and will not continue.
   Only one editor.
 - Branch `fix/detection-gaps`, draft #166 against `main`. The last tested code
-  is `c1009ca` (CR-98 to CR-127): all gates pass, 9,506 tests passed on Python
-  3.14 and 9,448 on Python 3.9 (60 and 91 skipped), strict type count 618, no
-  package above its line.
+  is `43c8b67` (CR-98 to CR-127, CR-130 and CR-131): all gates pass, 9,515 tests
+  passed on Python 3.14 and 9,457 on Python 3.9 (60 and 91 skipped), strict type
+  count 618, no package above its line.
 - Branch `fix/runtime-safety`, draft #167, stacked on #166. The review added
   CR-120 (a decoy's writer that had forked was only reported) and CR-121 (a later
   helper with a used process number was neither counted nor stopped).
-- The evidence for CR-87 to CR-127 is in
+- The evidence for CR-87 to CR-131 is in
   [section 41](VERIFICATION_MATRIX.md) and in the
   [alarm review](ALARM_REVIEW.md). Alarms on 1,002 ordinary Java packages went
   from 20 to 12, none is new.
@@ -21,7 +21,10 @@
 - Hosted checks of #166 before this state: four of `0b196cc` failed. One was the
   strict type count of `engine`, corrected in `f188238`. Three failed on odd ZIP
   files on Python before 3.14, corrected in `9bb7bfb`. The whole suite now also
-  runs on Python 3.9 before a push; that led to CR-127.
+  runs on Python 3.9 before a push; that led to CR-127. Seven of `959b96b`
+  failed. Six tests of odd TAR headers on the newest Python versions and one of a
+  large disk on Windows showed real faults (CR-130, CR-131). The other failures
+  came from tests that depended on the machine; they are corrected.
 - Not explained: one run of the suite at `abf91d7` had a scan helper that
   outlived its dead worker (`tests/test_helper_cleanup.py`). It did not happen
   again in 130 repeats. On `04b2b39` one Windows check failed once in
@@ -38,7 +41,7 @@
    documents and lists (CR-113 to CR-116) were corrected too. **Not tried with
    the programs themselves:** WinRAR, Windows Explorer, Java, Adobe Reader, Word
    and Excel. A trial with harmless files belongs to item 6.
-3. Review the code of #166 and #167. Done: CR-117 to CR-127. **Not tried with the
+3. Review the code of #166 and #167. Done: CR-117 to CR-131. **Not tried with the
    programs themselves:** odd virtual disks, cabinets, shortcuts with much filler
    and template addresses in Windows and Word. They belong to item 6.
 4. Freeze the detection code, then the single measurement on the third,
