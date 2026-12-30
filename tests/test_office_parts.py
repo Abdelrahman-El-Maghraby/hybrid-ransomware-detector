@@ -17,6 +17,7 @@ from detectors.qr_scanner import QRScanner
 from engine import office_parts, text
 from engine.zip_reader import ZipReader
 from tests.helpers import make_docx
+from tests.test_office_hidden import make_pptx
 from tests.test_scanner_integration import _config
 
 XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -168,6 +169,43 @@ def test_a_hidden_slide_is_found_whatever_its_name(tmp_path, folder, space):
                    {"ppt/show.xml": f'<p:presentation xmlns:p="{p}"/>', folder: slide})
     result = PromptGuard().inspect_hidden_content(show)
     assert result.reasons == ["hidden_slide"] and ORDER in " ".join(result.snippets)
+
+
+def _with_a_part_first(path, name, data):
+    """The same document with one more part before all the others."""
+    with zipfile.ZipFile(path) as z:
+        parts = [(info.filename, z.read(info)) for info in z.infolist()]
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for part in ((name, data), *parts):
+            z.writestr(*part)
+    return path
+
+
+@pytest.mark.parametrize("size", ['<p:sldSz cx="999999999" cy="999999999"/>', '<p:sldSz cx="x" cy="0"/>', ""])
+def test_another_size_does_not_hide_a_text_beside_the_slide(tmp_path, size):
+    show = make_pptx(tmp_path / "talk.pptx", [{"shapes": [{"text": ORDER, "x": 20_000_000}]}])
+    assert PromptGuard().inspect_hidden_content(show).reasons == ["text_outside_slide"]
+    _with_a_part_first(show, "a.xml", f'<p:presentation xmlns:p="{FORMATS}presentationml/2006/main">{size}</p:presentation>')
+    assert PromptGuard().inspect_hidden_content(show).reasons == ["text_outside_slide"]
+
+
+@pytest.mark.parametrize("beside, size, reasons", [
+    ("30in", (9144000, 6858000), ["text_outside_slide"]), ("76.2cm", ("10in", "190.5mm"), ["text_outside_slide"]),
+    ("1in", ("720pt", "540pt"), []), ("1.5", ("10in", "7.5in"), []), ("30ft", ("10in", "7.5in"), [])])
+def test_a_position_can_be_written_with_its_unit(tmp_path, beside, size, reasons):
+    show = make_pptx(tmp_path / "talk.pptx", [{"shapes": [{"text": ORDER, "x": beside}]}], size=size)
+    assert PromptGuard().inspect_hidden_content(show).reasons == reasons
+
+
+@pytest.mark.parametrize("first", [False, True])
+def test_a_second_workbook_does_not_hide_the_first(tmp_path, first):
+    path, other = book(tmp_path / "list.xlsx"), f'<workbook xmlns="{FORMATS}spreadsheetml/2006/main"/>'
+    if first:
+        _with_a_part_first(path, "a.xml", other)
+    else:
+        with zipfile.ZipFile(path, "a") as z:
+            z.writestr("z.xml", other)
+    assert {"very_hidden_sheet", "microscopic_font"} <= set(PromptGuard().inspect_hidden_content(path).reasons)
 
 
 # ------------------------------------------------------------------ the text of a document

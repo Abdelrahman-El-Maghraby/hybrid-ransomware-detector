@@ -489,11 +489,12 @@ class PromptGuard:
         if not DEFUSEDXML_AVAILABLE or not is_zip(path):
             return
         with ZipReader(path) as zf:
-            pres = next((root for _, root in _roots(zf, found, "presentation") if root.tag == _P + "presentation"), None)
-            size = pres.find(f"{_P}sldSz") if pres is not None else None
-            # An unreadable slide size disables the off-slide check, as a missing one does.
-            slide_w = (_coordinate(size.get("cx", 0)) or 0) if size is not None else 0
-            slide_h = (_coordinate(size.get("cy", 0)) or 0) if size is not None else 0
+            sizes = [root.find(f"{_P}sldSz") for _, root in _roots(zf, found, "presentation")]
+            # An unreadable slide size disables the off-slide check, as a missing one does. Of several
+            # presentation parts only one is shown: the smallest size, so that no other part hides a text.
+            slide_w, slide_h = (min((length for length in (_coordinate(size.get(side, 0)) for size in sizes
+                                                           if size is not None) if length), default=0)
+                                for side in ("cx", "cy"))
             slides = sorted(parts_by_kind(zf, ("sld",)), key=lambda part: _slide_number(part_name(part[1])))
             for _, info in slides:
                 root = _read_xml(zf, info, found)
@@ -532,8 +533,7 @@ class PromptGuard:
             if off is not None and ext is not None:
                 box = [_coordinate(v) for v in (off.get("x", 0), off.get("y", 0),
                                                 ext.get("cx", 0), ext.get("cy", 0))]
-                # A coordinate that is not a plain EMU integer (strict OOXML also
-                # allows "1in", "2.5cm") is unknown: only this position check is skipped.
+                # Of a coordinate that cannot be told only this position check is skipped.
                 if None not in box:
                     x, y, cx, cy = (int(v or 0) for v in box)
                     if x >= slide_w or y >= slide_h or x + cx <= 0 or y + cy <= 0:
@@ -690,10 +690,15 @@ class _Findings:
                                 error=self.error, not_checked="; ".join(notes))
 
 
+_EMU = {"in": 914_400, "cm": 360_000, "mm": 36_000, "pt": 12_700, "pc": 152_400, "pi": 152_400}
+
+
 def _coordinate(value) -> Optional[int]:
-    """An OOXML coordinate in EMU, or None when it is not a plain integer."""
-    text = str(value).strip()
-    return int(text) if re.fullmatch(r"[+-]?\d{1,18}", text) else None
+    """An OOXML coordinate in EMU, or None when it cannot be told. Strict documents may write "1in"."""
+    match = re.fullmatch(r"([+-]?\d{1,18})(\.\d{1,18})?(in|cm|mm|pt|pc|pi)?", str(value).strip())
+    if not match or (match[2] and not match[3]):
+        return None
+    return round(float(match[1] + (match[2] or "")) * _EMU[match[3]]) if match[3] else int(match[1])
 
 
 _CELL_REF = re.compile(r"([A-Z]*)(\d*)")

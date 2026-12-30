@@ -5411,6 +5411,37 @@ about presentations. The inert documents were not opened in Word, Excel or
 PowerPoint. That Office finds the parts through the lists of links is how the
 format works; which odd documents it opens was not tried.
 
+Two smaller points of the same review: a second presentation part with a huge
+slide size switched off the check for texts beside the slide, and positions with
+a unit ("30in") were not compared. Both are read now.
+
+#### CR-136. Registry files (2026-12-30)
+
+An import of a `.reg` file changes what `reg add` changes. The scanner read only
+the Run keys of such a file. The same inert changes before and after:
+
+| Change | Batch file | `.reg` before | `.reg` now |
+|---|---|---|---|
+| Defender off by policy, or its service disabled | 68 | 0 | 68 |
+| User Account Control, firewall, System Restore or Task Manager off | 40 | 0 | 40 |
+| local program at Winlogon, a debugger entry or a logon script | 25 | 0 | 25 |
+| local program at `Policies\Explorer\Run` | 0, now 25 | 25 | 25 |
+| Active Setup, `AutoRun` of the command window, `Load`, `AppInit_DLLs` | 0, now 25 | 0 | 25 |
+| program for `ms-settings` (no question before it starts as administrator) | 68 | 0 | 68 |
+| the `Userinit` value of Windows itself | 25, now 0 | 0 | 0 |
+
+A start entry whose command fetches something gives at least 50 at every one of
+these places. A command that deletes the shadow copies, or that fetches and
+starts a program, counts in whatever key it stands. A command that only starts a
+program does not: ordinary registry files are full of them. A new service counts
+in neither form, because every installer adds some.
+
+How remarks and continued lines are read follows the importer of Wine; the one of
+Windows itself was not tried. None of 9,256 ordinary files changed its score,
+status or evidence. There is no `.reg` file among them, so that ordinary registry
+files stay without an alarm rests on constructed examples only. A file of 4 MB
+with 96,000 ordinary values takes 1.1 s instead of 0.6 s.
+
 #### Results after CR-99 to CR-116 (2026-12-29)
 
 `9a8c78e` (before CR-98) and `788605c` were compared on everything that is

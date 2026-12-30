@@ -105,8 +105,13 @@ def _registry(*first: str) -> Tuple[_Rule, ...]:
              r"(?:image file execution options|silentprocessexit)\\", r"\b(?:debugger|monitorprocess)\b"),
         # not the value that Windows itself has there
         rule("persistence", "starts with the desktop", r"\\winlogon\b",
-             r"\b(?:shell|userinit)\b(?!.{0,60} (?:explorer|[^ ]{0,60}userinit)\.exe(?:\Z| [/-]))"),
-        rule("persistence", "starts at logon", r"\buserinitmprlogonscript\b"),
+             r"\b(?:shell|userinit)\b(?!\.exe|.{0,60} (?:explorer|[^ ]{0,60}userinit)\.exe(?:\Z| [/-]))"),
+        rule("persistence", "starts at logon",
+             r"\buserinitmprlogonscript\b|\\policies\\explorer\\run\b"
+             r"|\\active setup\\installed components\\.{0,200}\bstubpath\b"
+             r"|\\windows nt\\currentversion\\windows (?:/v|-name) (?:load|run)\b"),
+        rule("persistence", "starts with every command window", r"\\command processor\b.{0,40}\bautorun\b"),
+        rule("persistence", "loaded into every program", r"\bappinit_dlls\b.{0,200}\.dll\b"),
     )
 
 
@@ -452,6 +457,31 @@ def _passed(tests: Sequence[_Test], low: str, at: int, line: str) -> Iterator[_T
         if test.told.match(whole if test.line else said) and (
                 test.after is None or test.after.search(loose(_line_before(low, at)))):
             yield test
+
+
+def registry_uses(changes: Sequence[str]) -> Tuple[List[Tuple[int, Use]], bool]:
+    """What changes of the registry do, each with its number, and did a limit stop the search?
+    A change is told like the rest of a `reg` command in lower case: " add KEY /v NAME /t TYPE /d DATA /f"."""
+    uses: List[Tuple[int, Use]] = []
+    left = MAX_USES
+    for first in range(0, len(changes), 500):
+        block = changes[first:first + 500]
+        possible = _possible("reg" + "\n".join(block))
+        for number, change in enumerate(block, first) if possible else ():
+            said = loose(change[:MAX_TOLD])
+            for test in _possible("reg" + change, possible):
+                left -= 1
+                if left < 0:
+                    return uses, True
+                if test.told.match(said):
+                    uses.extend((number, use) for use in test.uses)
+    return uses, False
+
+
+def _possible(low: str, tests: Optional[Sequence[_Test]] = None) -> List[_Test]:
+    """The tests for `reg` whose words all stand in the text."""
+    return [test for test in (_FOR_WINDOWS["reg"] if tests is None else tests)
+            if not any(put_together(words, low) for words in test.words)]
 
 
 def _in_row(low: str, row: _Row) -> bool:

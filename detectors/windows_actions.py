@@ -11,12 +11,14 @@ import io
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Dict, FrozenSet, Iterable, Iterator, Optional, Tuple
+from typing import Dict, FrozenSet, Iterable, Iterator, List, NamedTuple, Optional, Tuple
 from xml.etree.ElementTree import ParseError
 
 from .container_extractor import EXECUTABLE_EXTENSIONS, windows_name
 from .launch_targets import COMMANDS, command_in
 from .office_commands import in_sheet
+from .script_commands import registry_uses
+from .script_markers import lowered
 from .web_address import address, by_number
 
 NAMES = {
@@ -30,15 +32,20 @@ _LAUNCH = "launch_action"
 _REMOTE = "external_action"
 _DDE = re.compile(r"""\A[=+@-]\s*['"]?(?:[^|\r\n]{0,240}[\\/])?(?:cmd|powershell|pwsh|mshta|wscript|cscript|rundll32|regsvr32)(?:\.exe)?['"]?\s*\|""", re.I)
 _RUN = re.compile(
-    r"\A\[(?:hkey_local_machine|hkey_current_user|hklm|hkcu)\\software\\(?:wow6432node\\)?"
-    r"microsoft\\windows\\currentversion\\(?:policies\\explorer\\run|run(?:once(?:ex)?)?)\]\Z", re.I)
+    r"\A(?:hkey_local_machine|hkey_current_user|hklm|hkcu|(?:hkey_users|hku)\\[^\\]+)\\software\\(?:wow6432node\\)?"
+    r"microsoft\\windows\\currentversion\\(?:policies\\explorer\\run|run(?:once)?|runonceex(?:\\[^\\]+)?)\Z", re.I)
 _REG_DATA = re.compile(r'\A(?:@|"(?:[^"\\]|\\.)*")\s*=')
+# A remark may follow a value, and the backslash that continues a list of bytes in the next line.
+_REG_TEXT = re.compile(r'\A"((?:[^"\\]|\\.)*)"\s*(?:;.*)?\Z')
+_REG_NEXT = re.compile(r",[ \t]*\\[ \t]*(?:;[^\r\n]*)?(?:\r?\n[ \t]*(?:;[^\r\n]*)?(?=[\r\n]))*\r?\n[ \t]*")
 _PANEL = re.compile(r'(?:%windir%\\system32\\)?control(?:\.exe)?\s+[\w-]+\.cpl', re.I)
 _XML_DECL = re.compile(r"\A<\?xml\b", re.I)
 
 # A partial archive cannot establish that the named program is absent.
 _CARRIED: ContextVar[Optional[FrozenSet[str]]] = ContextVar("carried_programs", default=frozenset())
 _PERSISTENCE = ("persistence", "registry entry requests a program at sign-in")
+_STARTED = (_LAUNCH, "registry entry starts a command or remote program at sign-in")
+_ONE_TIME = ("one_time_start", "RunOnce requests one local program at sign-in (program not verified)")
 _CODE_EXTENSIONS = EXECUTABLE_EXTENSIONS | {".msc", ".inf", ".py", ".pyw", ".sct", ".xsl", ".jnlp"}
 _CODE_ARGUMENT = re.compile(r"(?:" + "|".join(map(re.escape, sorted(_CODE_EXTENSIONS))) + r")(?!\w)")
 _WRITABLE = frozenset({
@@ -158,55 +165,111 @@ def _formula(text: str) -> bool:
     return any(_DDE.match(cell.lstrip()) and "!" in cell for row in rows for cell in row)
 
 
-def _startup_text(data: str) -> str:
-    """Read string values only, without expanding environment variables."""
-    if data.startswith('"') and data.endswith('"'):
-        return data[1:-1].replace(r"\\", "\\").replace(r'\"', '"').strip()
-    if data.lower().startswith(("hex(1):", "hex(2):")):
-        if len(data) > 65536:
-            raise ValueError("start command exceeds the inspection limit")
-        raw = bytes.fromhex(data[7:].replace(",", " "))
+def _unescaped(text: str) -> str:
+    return re.sub(r'\\([\\"])', r"\1", text)
+
+
+def _written(data: str) -> str:
+    """A value of a registry file as text: strings without expanding variables, numbers in digits."""
+    text = _REG_TEXT.match(data)
+    if text:
+        return _unescaped(text.group(1)).strip()
+    kind, _, digits = data.partition(";")[0].strip().partition(":")
+    kind = kind.lower()
+    if kind == "dword":
+        return str(int(digits, 16)) if re.fullmatch(r"\s*[0-9a-f]{1,8}\s*", digits, re.I) else ""
+    if not kind.startswith("hex"):
+        return ""
+    if len(data) > 65536:
+        raise ValueError("start command exceeds the inspection limit")
+    raw = bytes.fromhex(digits.replace(",", " "))
+    if kind in ("hex(1)", "hex(2)"):
         return raw.decode("utf-16-le").partition("\0")[0].strip()
-    return ""
+    return str(int.from_bytes(raw, "big" if kind == "hex(5)" else "little")) if 0 < len(raw) <= 8 else ""
 
 
-class PartialAction(ValueError):
-    """Another entry was unreadable. Keep evidence from the entries we could read."""
-
-    def __init__(self, action: Optional[Tuple[str, str]]) -> None:
-        super().__init__("unreadable registry start value")
-        self.action = action
+class _Value(NamedTuple):
+    name: str
+    text: Optional[str]                          # None: could not be read
+    gone: bool = False
 
 
-def _registry(text: str, complete: bool) -> Optional[Tuple[str, str]]:
-    startup = once = incomplete = False
-    action = None
-    for line in _lines(text.replace("\\\r\n", "").replace("\\\n", "")):
+class RegistryFile(NamedTuple):
+    actions: List[Tuple[str, str]]               # what the import does
+    commands: List[str]                          # in its values, in whatever key they stand
+    unread: str = ""
+
+
+def _keys(text: str) -> Iterator[Tuple[str, List[_Value]]]:
+    """The keys of a registry file with their values; a key that is removed starts with "-"."""
+    key, values = "", []                         # type: str, List[_Value]
+    for line in _lines(_REG_NEXT.sub(",", text)):
         if line.startswith("["):
-            startup = bool(_RUN.fullmatch(line))
-            once = line.casefold().endswith("\\runonce]")
-        elif startup and line.startswith(('"', "@")):
-            match = _REG_DATA.match(line)
-            if not match:
-                continue
+            yield key, values
+            key, values = line[1:line.rfind("]")] if "]" in line else "", []
+            continue
+        match = _REG_DATA.match(line)
+        if match:
+            name, data = line[:match.end() - 1].rstrip(), line[match.end():].strip()
+            written: Optional[str] = None
             try:
-                value = _startup_text(line[match.end():].strip())
-            except ValueError:
-                incomplete = True
-                continue
-            if not value or (action and action[0] == _LAUNCH):
-                continue
-            if command_in(value, any_program=False) or _remote(value.lstrip('"')):
-                action = _LAUNCH, "registry entry starts a command or remote program at sign-in"
-            elif action is None and complete and once and _single_program(value):
-                action = "one_time_start", "RunOnce requests one local program at sign-in (program not verified)"
+                written = _written(data)
+            except ValueError:                   # also of a text that is not UTF-16
+                pass
+            values.append(_Value("" if name == "@" else _unescaped(name[1:-1]), written, data[:1] == "-"))
+    yield key, values
+
+
+def _at_logon(key: str, values: List[_Value], complete: bool) -> Iterator[Tuple[str, str]]:
+    """What the keys for programs at sign-in ask for."""
+    for value in values if _RUN.fullmatch(key) else ():
+        if value.text and not value.gone and not value.text.isdigit():
+            if command_in(value.text, any_program=False) or _remote(value.text.lstrip('"')):
+                yield _STARTED
+            elif complete and key.casefold().endswith("\\runonce") and _single_program(value.text):
+                yield _ONE_TIME
             else:
-                action = _PERSISTENCE
-    if incomplete:
-        if action and action[0] == "one_time_start":
-            action = _PERSISTENCE
-        raise PartialAction(action)
-    return action
+                yield _PERSISTENCE
+
+
+def _told(key: str, values: List[_Value]) -> Iterator[Tuple[str, str]]:
+    """What `reg` would be told for the same changes, and the text of each value."""
+    if key.startswith("-"):
+        yield f" delete {key[1:]} /f", ""
+    for value in values:
+        name = f"/v {value.name}" if value.name else "/ve"
+        text = value.text or ""
+        yield (f" delete {key} {name} /f", "") if value.gone else (f" add {key} {name} /t x /d {text} /f", text)
+
+
+def read_registry(text: str, *, complete: bool = True) -> RegistryFile:
+    """What a registry file (.reg) does. An import changes what `reg add` changes, so the rules
+    for that command judge it (CR-136)."""
+    logon: List[Tuple[str, str]] = []
+    told: List[Tuple[str, str]] = []
+    commands, unread = [], ""                    # type: List[str], str
+    for key, values in _keys(text.lstrip("\ufeff \r\n\t")):
+        if any(value.text is None for value in values) and _RUN.fullmatch(key):
+            unread = "unreadable registry start value"
+        logon.extend(_at_logon(key, values, complete))
+        told.extend(_told(key, values))
+        commands.extend(value.text for value in values if value.text and command_in(value.text, any_program=False))
+    uses, cut = registry_uses([lowered(change) for change, _ in told])
+    if cut:
+        unread = unread or "more registry values than are judged"
+    actions: Dict[Tuple[str, str], None] = {}
+    if logon:                                    # the strongest entry counts
+        once = logon == [_ONE_TIME] and not unread
+        actions[_STARTED if _STARTED in logon else _ONE_TIME if once else _PERSISTENCE] = None
+    for number, use in uses:
+        value = told[number][1]
+        if use.category != "persistence":
+            actions[use.category, use.label] = None
+        elif command_in(value, any_program=False) or _remote(value.lstrip('"')):
+            actions[_LAUNCH, "registry entry starts a command or remote program"] = None
+        elif value:                              # an empty value ends it
+            actions[use.category, use.label] = None
+    return RegistryFile(list(actions), commands, unread)
 
 
 def _action(ext: str, text: str) -> Optional[Tuple[str, str]]:
@@ -238,12 +301,9 @@ def _action(ext: str, text: str) -> Optional[Tuple[str, str]]:
     return None
 
 
-def inspect_action(ext: str, text: str, *, complete: bool = True) -> Optional[Tuple[str, str]]:
+def inspect_action(ext: str, text: str) -> Optional[Tuple[str, str]]:
     """Bad input is an inspection gap, not a negative result."""
-    text = text.lstrip("\ufeff \r\n\t")
-    if ext == ".reg":
-        return _registry(text, complete)
     try:
-        return _action(ext, text)
+        return _action(ext, text.lstrip("\ufeff \r\n\t"))
     except (ValueError, ImportError, ParseError, csv.Error) as exc:
         raise ValueError("could not read the action fields") from exc
