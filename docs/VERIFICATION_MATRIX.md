@@ -4796,6 +4796,12 @@ of their content and count as contradictory; a program that only a header
 names, behind more than 40,000 others outside the sequence, is not
 searched for and the scan is `partial`.
 
+Addition of 2026-12-29: `zipfile.is_zipfile` raises an error on Python before
+3.14 for an end record that names several disks, so such a file was not opened
+as an archive there. The hosted checks with Python 3.9 and 3.12 found it with
+five of the new tests; it is corrected, and the whole suite now also runs on
+Python 3.9 before a push.
+
 There were no score, status, verdict or rule differences between `9a8c78e`
 and `196fb14` on the 7,681 and 284 paths, the two development draws
 (12 of 5,382 and 10 of 4,450 at Medium or higher) or the 480 generated
@@ -5117,6 +5123,196 @@ give the same entries in the same order as `olefile`.
 
 Known limit: folders nested deeper than 100 are not listed. Whether Office
 opens such a file was not tried.
+
+#### CR-117. Words in front of a hidden download command (2026-12-29)
+
+The rule `PowerShell_Download_Cradle` looked for its pairs of words (a hidden
+or encoded command, `iex`, a start command and a word that downloads) only
+from the first 30 places of the download word. A comment that repeats the
+words 31 times in front of the command switched the rule off. Each pair is now
+looked for from both words, and when both stand there more than 30 times the
+distance between them no longer counts. All 20 new cases fail with the old
+rule. 5,614 ordinary documents and texts: no changed result.
+
+Known limit: in a page, script or settings file a hidden option and a download
+word more than 512 bytes apart are not connected.
+
+#### CR-118. Web pages in other forms (2026-12-29, 2026-12-30)
+
+A browser reads more forms of a page than the checks did. The SANS Internet
+Storm Center describes [a phishing attachment of July
+2026](https://isc.sans.edu/diary/33144) that writes the whole page from
+`\uXXXX` escapes and carries a comment of 430,000 letters behind it.
+
+| Form | Before | Now |
+|---|---|---|
+| smuggled file, login form, hidden instruction, drawing with a script, in UTF-16 | 0 | 100, 35, 65, 60 as in UTF-8 |
+| login form written from `\u` or `\x` escapes, or from base64 | 0 | 35 |
+| the same with 2.5 MB of comment | 0 | 35, `partial` |
+| pages named `.xht`, `.shtm`, `.htm.` | 0 to 15 | as `.html` |
+| saved pages `.mht`, `.mhtml` | 0 to 15 | as `.html` |
+| copied command in escapes, base64 or numbers | 0 | 65 (73 for `mshta` and an encoded command) |
+
+The pages were tried in Chrome 159, not in other browsers. 9,256 ordinary
+pages, documents, texts and XML files: no new alarm. A page of 20 MiB written
+to cost time needs at most 5.1 s.
+
+Known limits: a page that a script calculates (XOR, reversed text, letters
+taken out) is not read, and more than 40 MiB of written pages are `partial`.
+
+#### CR-119. A ransom demand in other kinds of files (2026-12-29)
+
+Real groups leave their demand as a page, too: CISA lists
+`HOW_TO_RECOVER_DATA.html` for
+[MedusaLocker](https://www.cisa.gov/news-events/cybersecurity-advisories/aa22-181a)
+and `info.hta` for
+[Phobos](https://www.cisa.gov/news-events/cybersecurity-advisories/aa24-060a).
+The check read `.txt` files only.
+
+| File | Before | Now |
+|---|---|---|
+| `.txt`, ZIP with a `.txt` | 60 | 60 |
+| no ending, `.md`, `.log`, `.html`, `.rtf`, `.docx`, `.eml`, `.TXT.locked` | 0 | 60 |
+| `.hta` | 60 | 100 |
+
+Outside `.txt` a demand must name a payment address, a page or an ID, so five
+of the six short sample notes stay at 0 there. In some files the weaker rule
+for the language of notes (40) had replaced the finding (60);
+`test_existing_note_evidence_is_not_counted_twice` therefore asks for 60 now.
+
+Known limits: a demand that never speaks of encryption, one of more than
+12,000 letters, and one with only an e-mail address outside `.txt` are not
+recognised. A short page that quotes a complete note is taken for one.
+
+#### CR-122. Connected Java actions that hide (2026-12-29, 2026-12-30)
+
+CR-105 and CR-112 connect dangerous actions step by step. An attacker needs
+one place that the reader cannot follow. Actions are now also connected across
+the whole package, and what was made unreadable is a finding of its own:
+`java_unread_code`, 35 points. Running out of time never gives points.
+
+| Form | Before | Now |
+|---|---|---|
+| class that packs tightly, 3 MB of filler, 60,000 constants, a very long name or method | 0 | 35 |
+| class of 20 or 40 MB | 0, `partial` | 35, `partial` |
+| two classes of one name, or in a wrong folder | 0 | 35 |
+| address, download and start in different classes or fields | 0 | 35 |
+| the same behind 4,200 to 17,000 empty classes | 10 | 45, `partial` |
+| a method with thousands of branches | 0 | 35, `partial` |
+| JAR inside a JAR as `assets/data.bin` | 0 | 35 |
+| quiet class, acting copy under `META-INF/versions/9` | 0 | 35 |
+
+Old class versions accept over-long letters
+([utf8.cpp](https://raw.githubusercontent.com/openjdk/jdk/master/src/hotspot/share/utilities/utf8.cpp)),
+so such a class is read as well. Of 114 new tests 98 fail on the code before.
+1,002 ordinary packages: 12 alarms before and now, none from the new findings.
+Hostile packages need at most 3.8 s. The samples are symbolic class files that
+were never run.
+
+Tests changed with their reason: `test_java_flow.py` has eight cases that
+asked for "no connection" and now ask for "possible", never "reachable",
+because the wide search knows no order of events. `test_java_coverage.py` and
+`test_java_class.py` pinned that an unreadable class ended the reading.
+`test_archive_manifest_is_local_to_its_container` now also sees the inner JAR.
+
+Known limits: texts calculated in loops, a text held only in the constant value
+of a field, flattened control flow in reversed order, functions given to
+`Files.walk(...).forEach`, and a package alone under a name of no archive.
+
+#### CR-123. Filler against the size limits of the rules (2026-12-30)
+
+Eleven YARA rules had a condition such as `filesize < 64KB`. A shortcut with
+64 KB of spaces behind it was `Clean`. Ten of 13 samples fell to 0 with filler
+in front or behind, three lost points; now all keep their finding. The limit is
+gone from the rules for pasted commands, `.url` and `.msc` files, search
+links, safe mode, notes with a Tor page, theft notes, ESXi and the encrypting
+scripts. 2,890 ordinary files above 64 KB: no new match.
+
+The limit stays in two payment rules (one and three ordinary files would
+match), in two rules for programs above 20 MB (no ordinary program of that size
+was there to measure) and in the two macro rules for raw text.
+
+#### CR-124. Virtual disks: size, damage, exFAT (2026-12-30)
+
+CR-75 read small, sound disks. Windows opens more than that.
+
+| Form, each with a program | Before | Now |
+|---|---|---|
+| 200 MiB, 1 GiB, 20 GiB on paper | 0, `partial` | 35, `complete` |
+| one odd entry in the partition table | 0 | 35 |
+| FAT without its format name, or with other odd fields | 0 | 35 |
+| exFAT, NTFS without its last bytes | 0 | 35 |
+| damaged first or last copy of footer, header, directory | 0 | 35, `partial` |
+
+A disk is now read block by block, up to 64 TiB on paper and 64 volumes. A
+fault costs the part that it stands in and is reported. FAT and NTFS go to
+7-Zip as a private copy, in which fields that
+[the FAT driver of Windows](https://raw.githubusercontent.com/microsoft/Windows-driver-samples/main/filesys/fastfat/fsctrl.c)
+does not check have their usual values. Of 78 tests 53 fail on the code before.
+Nine volumes made by macOS (FAT16, FAT32, exFAT; alone, with an old and with a
+GPT table) were read in full. A disk of 2 TiB whose blocks all lie at one place
+needs 1.0 s, 8,192 partitions need 1.3 s.
+
+Five tests that pinned the refusal were replaced; the new ones ask that the
+remaining copy, the shared block and the disk without its end are read.
+
+Known limits: disks with a parent, a VHDX log that is not replayed
+(`partial`), more than 1,000 MiB of data, VMDK, VDI and QCOW2. **Not tried:**
+whether Windows opens each of these forms.
+
+#### CR-125. Addresses in odd spellings, local templates (2026-12-30)
+
+Chrome 159 was asked for 31 spellings without a network: a number, octal and
+hexadecimal parts, `http:\\host\`, `http:host`, a line break inside and coded
+letters all lead to `http://192.0.2.1/`. The checks knew the usual spelling
+only. One module now reads addresses for documents, shortcuts, QR codes and
+settings files, and agrees with Chrome on all 31.
+
+| Form | Before | Now |
+|---|---|---|
+| link to a program at a number in another spelling | 0 | 35 |
+| the same with 9,000 letters behind a `?` | 0 | 35 |
+| remote template or object as `http:\\host`, `http:/host`, `file:\\host` | 0 | 70 |
+| RTF template in escapes, groups or split lines | 0 | 70 |
+| picture on `file:///\\number\share` | 0 | 70 |
+| template on the same disk, `file:///C:\...` | 70 | 0 |
+| template on a server of the own network | 70 | 0 |
+
+The escapes are a real case: [Proofpoint
+describes](https://www.proofpoint.com/us/blog/threat-insight/injection-new-black-novel-rtf-template-inject-technique-poised-widespread)
+a group that wrote RTF template addresses as signed Unicode numbers in 2021.
+That Word itself names a local template with `file:///C:\` is shown by [a
+published
+example](https://www.ired.team/offensive-security/initial-access/phishing-with-ms-office/inject-macros-from-a-remote-dotm-template-docx-with-macros).
+Of 179 tests 113 fail on the code before. 5,614 ordinary documents and texts:
+no changed result.
+
+Known limit: a picture or link on a share with a public name, written as Office
+writes it, cannot be told from a company's own share and is not reported.
+**Not tried:** which odd template addresses Word really opens.
+
+#### CR-126. Marks and odd headers of CAB, ARJ and ACE (2026-12-30)
+
+One bit in the header says that an archive has another part. It was enough to
+keep the archive closed: 0 points, `partial`. The reason for the refusal was
+good, because 7-Zip opens a neighbouring file whose name stands in a cabinet
+([CabHandler.cpp](https://raw.githubusercontent.com/ip7z/7zip/main/CPP/7zip/Archive/Cab/CabHandler.cpp)),
+but a second header behind a broken first one passed it.
+
+| Form, each with a program | Before | Now |
+|---|---|---|
+| cabinet with the mark for a next or previous part, six forms | 0 | 35, `partial` |
+| cabinet with odd reserved fields, version, marks or size, eleven forms | 0 | 35 |
+| ARJ or ACE archive of a set | 0 | 35, `partial` |
+| ACE archive with data for repairs in front | 0 | 35 |
+
+An odd cabinet goes to 7-Zip as a private copy with the usual values and
+without the names of other parts. `tar` of macOS reads ten of the eleven odd
+headers, 7-Zip 26.06 none of them. Of 48 tests 23 fail on the code before.
+`test_multipart_never_consults_another_file` asked for the refusal; its
+successors ask that the archive is read and the neighbour is not.
+
+**Not tried:** Windows Explorer and `expand.exe` with these cabinets.
 
 #### Results after CR-99 to CR-116 (2026-12-29)
 

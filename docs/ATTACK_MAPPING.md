@@ -40,7 +40,7 @@ indicator alone proves the technique.
 | `xlm_macros` | T1059 Command and Scripting Interpreter | Excel 4.0 macro sheets (no sub-technique exists) | main |
 | `xll_addin` | T1137.006 Office Application Startup: Add-ins | Excel add-in code | main |
 | `onenote_embedded_file` | T1204.002, T1566.001 Spearphishing Attachment | Runnable file inside a OneNote page | main |
-| `document_download_link` | T1204.001 Malicious Link, T1566.002 Spearphishing Link | A document action, field, formula or external hyperlink names a program or archive at an IP address | main |
+| `document_download_link` | T1204.001 Malicious Link, T1566.002 Spearphishing Link | A document action, field, formula or external hyperlink names a program or archive at an IP address, in any spelling that a browser accepts | main |
 | `document_program`, `document_script` | T1204.002, T1566.001, T1027.009 Embedded Payloads | A program or a script packed in an Office, RTF or PDF document | main |
 | `document_exploit_object` | T1203 Exploitation for Client Execution | An Equation Editor object that holds code, a link that starts a script, JavaScript that fills the memory | main |
 | `document_remote_object` | T1187 Forced Authentication, T1105, T1203 | An object, or a PDF action, that loads something from a server without a click | main |
@@ -62,7 +62,7 @@ indicator alone proves the technique.
 | `emulated_dropper` | T1105, T1204.002 | Emulation saw download-and-run | main |
 | `emulated_network` | T1105 | Emulation saw a URL being contacted | main |
 | `sandbox_behaviour` | Depends on what ran | Generic sandbox signal | main |
-| `external_relationship` | T1221 Template Injection, T1187 Forced Authentication, T1203 Exploitation for Client Execution | Kinds: remote template and frames/subdocuments (T1221), UNC paths that leak NTLM (T1187), exploit schemes and Follina-style OLE (T1203) | main |
+| `external_relationship` | T1221 Template Injection, T1187 Forced Authentication, T1203 Exploitation for Client Execution | Kinds: remote template and frames/subdocuments (T1221; a template on the same disk or in the own network does not count), UNC paths that leak NTLM (T1187), exploit schemes and Follina-style OLE (T1203) | main |
 | `disguised_executable` | T1036.008 | A program behind a document extension | main |
 | `image_appended_payload` | T1027.009 Embedded Payloads | Payload after the end of an image | main |
 | `hidden_content` | None in ATT&CK | Hidden text runs and invisible PDF text; supports the prompt-injection checks | main |
@@ -104,7 +104,7 @@ indicator alone proves the technique.
 | `archive_hidden_program` | T1564.001 Hidden Files and Directories, T1204.002 | The archive or disk image shows a shortcut and marks the program beside it as hidden | main |
 | `qr_code_suspicious_url`, `qr_code_url` | T1566.002 | QR-code phishing | main |
 | `web_credential_capture` | T1056.003 Web Portal Capture | A password form in a local HTML file | main |
-| `ransom_note_text` | T1486 Data Encrypted for Impact | A claim and demand in a text file, without proof that encryption took place | main |
+| `ransom_note_text` | T1486 Data Encrypted for Impact | A claim and demand in a text file, page, document or mail, without proof that encryption took place | main |
 | `web_delivery_context` | T1027.006, T1566.002, T1056.003 | Risky automatic download name, decoded redirect or POST of a password form | main |
 | `web_redirect` | T1566.002 | Page that sends the reader elsewhere | main |
 

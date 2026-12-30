@@ -19,7 +19,10 @@
   repository.
 - Hosted checks: `lint-and-types` failed on `0b196cc`, because the strict type
   count of `engine` had grown by one. The local gate compared the total only; it
-  now compares each package, and the line is corrected since `f188238`. On
+  now compares each package, and the line is corrected since `f188238`. Three
+  more checks (Windows with Python 3.9 and 3.12, macOS with 3.12) failed on
+  five tests of odd ZIP files: a real gap on Python before 3.14, corrected in
+  `9bb7bfb`. The whole suite now also runs on Python 3.9 before a push. On
   `04b2b39` one Windows check with Python 3.12 failed once:
   `test_no_false_positives_on_ordinary_processes` found nothing for the ordinary
   PowerShell process whose command line it should report. The cause is not known

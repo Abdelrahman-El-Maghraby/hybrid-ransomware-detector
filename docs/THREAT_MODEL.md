@@ -119,8 +119,12 @@ to the time limit.
 - Virtual disks stay offline. The reader walks local sectors only, checks
   block ranges, and gives the filesystem decoder a bounded private copy.
   It never attaches a disk, follows a parent locator or replays a log.
-  Unsupported filesystems, ambiguous layouts, unavailable readers and
-  oversized logical disks leave an incomplete result.
+  A fault costs the part that it stands in, not the whole disk. That part,
+  unsupported filesystems, unavailable readers and more than 1,000 MiB of
+  data leave an incomplete result.
+- A cabinet can name another file as its next part, and 7-Zip then opens the
+  neighbour of that name. 7-Zip gets such a cabinet as a private copy in which
+  no other file is named.
 - A worker killed for a timeout or the memory limit cannot run its own clean-up;
   each worker has its own temporary folder, which the parent deletes when it kills
   or stops the worker, so hostile files cannot fill `/tmp` one timeout at a time.
