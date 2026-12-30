@@ -199,7 +199,7 @@ rule ClickFix_Paste_And_Run_Lure
         $r2  = /\bWin(dows)?\b[^\r\n+<]{0,24}\+\s*["']?X\b/ nocase ascii wide
         $r3  = "Run dialog"             nocase ascii wide
     condition:
-        filesize < 5MB and any of ($cb*) and (
+        any of ($cb*) and (
             (any of ($d*) and (any of ($r*) or ($explorer and $focus)))
             or ($shell and $terminal and $paste))
 }
@@ -218,7 +218,7 @@ rule Internet_Shortcut_Remote_Payload
         $u3  = /\bURL\s*=\s*https?:\/\/[^\r\n?#]{1,300}\.(exe|scr|com|pif|hta|vbs|vbe|js|jse|wsf|bat|cmd|ps1|msi|cpl|dll|lnk)(["'?#]|\s|$)/ nocase ascii wide
         $i1  = /\bIconFile\s*=\s*(\\\\|file:(\/\/|\\\\)[^\/\\\r\n])/ nocase ascii wide
     condition:
-        filesize < 64KB and $hdr in (0..1024) and any of ($u*, $i1)
+        $hdr in (0..1024) and any of ($u*, $i1)
 }
 
 rule Search_MS_Remote_WebDAV_Location
@@ -234,7 +234,7 @@ rule Search_MS_Remote_WebDAV_Location
         $l1 = /crumb=location:\s*(\\\\|%5C%5C)[^&"'\s<]{0,200}(@SSL|@[0-9]{2,5}|DavWWWRoot)/ nocase ascii wide
         $l2 = /crumb=location:\s*(https?:|%68%74%74%70)/ nocase ascii wide
     condition:
-        filesize < 5MB and any of ($s*) and any of ($l*)
+        any of ($s*) and any of ($l*)
 }
 
 rule MSC_Console_Runs_Script_Or_Command
@@ -264,6 +264,6 @@ rule MSC_Console_Runs_Script_Or_Command
         $x4   = "DownloadString"       nocase ascii wide
         $x5   = /\b(iex|iwr|irm)\b/   nocase ascii wide
     condition:
-        filesize < 10MB and $mmc in (0..1024)
+        $mmc in (0..1024)
         and ($apds or $js or ($task and any of ($h*) and any of ($x*)))
 }

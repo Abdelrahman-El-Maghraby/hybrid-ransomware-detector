@@ -38,7 +38,7 @@ rule PowerShell_Recursive_File_Encryption
         $n4 = "your files"                    nocase ascii wide
         $n5 = ".onion"                        nocase ascii wide
     condition:
-        filesize < 2MB and any of ($w*) and any of ($r*) and any of ($a*) and $e
+        any of ($w*) and any of ($r*) and any of ($a*) and $e
         and any of ($d*) and any of ($n*)
 }
 
@@ -69,7 +69,7 @@ rule Python_Recursive_File_Encryption
         $n4 = "your files"                    nocase ascii wide
         $n5 = ".onion"                        nocase ascii wide
     condition:
-        filesize < 5MB and any of ($w*) and any of ($c*) and $e and any of ($d*)
+        any of ($w*) and any of ($c*) and $e and any of ($d*)
         and any of ($n*)
 }
 
@@ -94,7 +94,7 @@ rule WSH_Script_File_Encryption
         $n4  = "your files"                   nocase ascii wide
         $n5  = ".onion"                       nocase ascii wide
     condition:
-        filesize < 2MB and $fso and $sub and any of ($c*) and any of ($d*) and any of ($n*)
+        $fso and $sub and any of ($c*) and any of ($d*) and any of ($n*)
 }
 
 rule Boot_Record_Overwrite_With_Ransom_Screen

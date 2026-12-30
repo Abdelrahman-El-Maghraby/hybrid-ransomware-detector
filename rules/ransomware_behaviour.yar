@@ -55,7 +55,7 @@ rule Ransomware_Safe_Mode_Boot
         $b3 = "\\SafeBoot\\Network\\" nocase ascii wide
         $r  = "shutdown"              nocase ascii wide
     condition:
-        $b1 or (($b2 or $b3) and $r and filesize < 5MB)
+        $b1 or (($b2 or $b3) and $r)
 }
 
 rule Event_Log_Clearing
@@ -137,7 +137,7 @@ rule Ransom_Note_Tor_Negotiation
         $n5    = "leak"               nocase ascii wide
         $n6    = "negotiat"           nocase ascii wide
     condition:
-        filesize < 1MB and $onion and any of ($tor*) and 2 of ($n*)
+        $onion and any of ($tor*) and 2 of ($n*)
 }
 
 
@@ -168,7 +168,7 @@ rule ESXi_VM_Shutdown_Before_Encryption
         $n3 = "bitcoin"                  nocase ascii wide
         $n4 = "Tox ID"                   nocase ascii wide
     condition:
-        filesize < 20MB and ($k1 or $k2) and any of ($k3, $k4, $t*) and $e1 and any of ($n*)
+        ($k1 or $k2) and any of ($k3, $k4, $t*) and $e1 and any of ($n*)
 }
 
 rule Data_Theft_Extortion_Note
@@ -188,5 +188,5 @@ rule Data_Theft_Extortion_Note
         $c4 = /\b[0-9A-F]{76}\b/ ascii wide
         $c5 = "Session ID" nocase ascii wide
     condition:
-        filesize < 1MB and $s1 and $y and $p1 and any of ($c*)
+        $s1 and $y and $p1 and any of ($c*)
 }
