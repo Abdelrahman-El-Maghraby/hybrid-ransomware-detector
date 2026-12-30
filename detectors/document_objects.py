@@ -33,6 +33,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Iterator, List, Tuple
 
 from engine.document_type import document_ending
+from engine.office_parts import imported_pages, macro_sheets
 from engine.office_types import ANY_KIND, OFFICE, ZIPPED
 from engine.zip_reader import ZipReader, is_zip, part_name
 
@@ -268,16 +269,20 @@ def _is_office(z: ZipReader) -> bool:
     return bool(lists) or len(z.named("[Content_Types].xml")) > 8
 
 
-def _office_parts(z: ZipReader) -> Iterator[Tuple[Any, bytes]]:
-    """(part, first bytes) of the parts that hold a file or can hold a command, whatever
-    their name."""
-    for info in z.infolist()[:MAX_PARTS] if _is_office(z) else ():
+def _office_parts(z: ZipReader) -> Iterator[Tuple[Any, bytes, str]]:
+    """(part, first bytes, ending) of the parts that hold a file or can hold a command, whatever
+    their name. `ending`: of a page that Word reads into the document."""
+    if not _is_office(z):
+        return
+    pages = imported_pages(z)
+    for info in z.infolist()[:MAX_PARTS]:
         try:
             head, more = _first_bytes(z, info)
         except Exception:                 # encrypted, or packed in a way Office cannot read
             continue
-        if _holds_a_file(head) or is_worth_reading(head, more=more):
-            yield info, head
+        ending = pages.get(part_name(info), "")
+        if ending or _holds_a_file(head) or is_worth_reading(head, more=more):
+            yield info, head, ending
 
 
 def _first_bytes(z: ZipReader, info: Any) -> Tuple[bytes, bool]:
@@ -294,9 +299,11 @@ def _holds_a_file(head: bytes) -> bool:
 def _ooxml(z: ZipReader, out: DocumentObjects) -> None:
     if z.more or len(z.infolist()) > MAX_PARTS:
         out.skipped.append(f"objects after the first {MAX_PARTS:,} parts not read")
-    for info, head in _office_parts(z):
+    for info, head, ending in _office_parts(z):
         base = PurePosixPath(info.filename).name
-        if not _holds_a_file(head):
+        if not base.lower().endswith(ending):
+            base += ending
+        if not ending and not _holds_a_file(head):
             _text_part(z, info, out)
             continue
         if not out.room_for(base, 0):
@@ -336,11 +343,14 @@ def _can_act(data: bytes) -> bool:
         with ZipReader(data) as z:
             parts = z.infolist()
             if (z.odd or len(parts) > MAX_PARTS or not z.named("[Content_Types].xml")
-                    or any(_NESTED_ACTIVE.search(part_name(info)) for info in parts)):
+                    or any(_NESTED_ACTIVE.search(part_name(info)) for info in parts)
+                    or macro_sheets(z) or imported_pages(z)):
                 return True               # an ordinary ZIP archive is unpacked like any other
             left = MAX_READ
             for info in parts:
                 head, more = _first_bytes(z, info)
+                if _holds_a_file(head):               # macros too, whatever their part is called
+                    return True
                 if info.filename.lower().endswith(".rels"):
                     limit = min(left, 2 * 1024 * 1024)
                     raw = z.read(info, limit + 1)

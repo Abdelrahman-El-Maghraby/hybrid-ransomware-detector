@@ -36,8 +36,8 @@ v4 additions
   as proof, which Microsoft's Solver add-in has.
 * **Excel 4.0 (XLM) macros**: legacy macro sheets (`EXEC`, `CALL`, `REGISTER`)
   that never touch VBA and were a favourite of Emotet/Qakbot loaders. Detected
-  in BIFF .xls files via olevba and in OOXML workbooks by the presence of
-  `xl/macrosheets/` parts.
+  in BIFF .xls files via olevba and in OOXML workbooks by the parts that
+  are macro sheets.
 
 NOTE: this is purely *static* analysis. No macro is ever executed.
 """
@@ -58,8 +58,9 @@ from typing import Dict, Iterator, List, Optional, Tuple
 from detectors import macro_code, macro_modules, single_file
 from engine import own_temp
 from engine.document_type import document_ending
+from engine.office_parts import macro_sheets
 from engine.office_types import ADD_INS, ANY_KIND, OFFICE
-from engine.zip_reader import ZipReader, is_zip, part_name
+from engine.zip_reader import ZipReader, is_zip
 
 logger = logging.getLogger("RansomwareScanner.macro")
 
@@ -284,9 +285,7 @@ class MacroAnalyzer:
         try:
             if is_zip(file_path):                    # OOXML workbooks
                 with ZipReader(file_path) as zf:
-                    evidence.extend(dict.fromkeys(
-                        info.filename for info in zf.infolist()
-                        if part_name(info).startswith("xl/macrosheets/")))
+                    evidence.extend(macro_sheets(zf))
         except Exception as e:  # pragma: no cover
             logger.debug("OOXML macrosheet check failed for %s: %s", file_path, e)
         return evidence
