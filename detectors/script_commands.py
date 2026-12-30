@@ -109,9 +109,9 @@ def _registry(*first: str) -> Tuple[_Rule, ...]:
         rule("persistence", "starts at logon",
              r"\buserinitmprlogonscript\b|\\policies\\explorer\\run\b"
              r"|\\active setup\\installed components\\.{0,200}\bstubpath\b"
-             r"|\\windows nt\\currentversion\\windows (?:/v|-name) (?:load|run)\b"),
+             r"|\\windows nt\\currentversion\\windows(?:\\| |.{0,300} (?:/v|-name) )(?:load|run)\b"),
         rule("persistence", "starts with every command window", r"\\command processor\b.{0,40}\bautorun\b"),
-        rule("persistence", "loaded into every program", r"\bappinit_dlls\b.{0,200}\.dll\b"),
+        rule("persistence", "loaded into every program", r"\bappinit_dlls\b", r"\.dll\b"),
     )
 
 

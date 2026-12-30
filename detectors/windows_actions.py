@@ -169,7 +169,7 @@ def _unescaped(text: str) -> str:
     return re.sub(r'\\([\\"])', r"\1", text)
 
 
-def _written(data: str) -> str:
+def _written(data: str, coding: str) -> str:
     """A value of a registry file as text: strings without expanding variables, numbers in digits."""
     text = _REG_TEXT.match(data)
     if text:
@@ -184,7 +184,7 @@ def _written(data: str) -> str:
         raise ValueError("start command exceeds the inspection limit")
     raw = bytes.fromhex(digits.replace(",", " "))
     if kind in ("hex(1)", "hex(2)"):
-        return raw.decode("utf-16-le").partition("\0")[0].strip()
+        return raw.decode(coding).partition("\0")[0].strip()
     return str(int.from_bytes(raw, "big" if kind == "hex(5)" else "little")) if 0 < len(raw) <= 8 else ""
 
 
@@ -203,17 +203,19 @@ class RegistryFile(NamedTuple):
 def _keys(text: str) -> Iterator[Tuple[str, List[_Value]]]:
     """The keys of a registry file with their values; a key that is removed starts with "-"."""
     key, values = "", []                         # type: str, List[_Value]
+    coding = "latin-1" if text[:8].upper() == "REGEDIT4" else "utf-16-le"        # of texts in bytes
     for line in _lines(_REG_NEXT.sub(",", text)):
         if line.startswith("["):
-            yield key, values
-            key, values = line[1:line.rfind("]")] if "]" in line else "", []
+            if "]" in line and not line[1].isspace():    # any other line is skipped and ends no key
+                yield key, values
+                key, values = line[1:line.rfind("]")], []
             continue
         match = _REG_DATA.match(line)
         if match:
             name, data = line[:match.end() - 1].rstrip(), line[match.end():].strip()
             written: Optional[str] = None
             try:
-                written = _written(data)
+                written = _written(data, coding)
             except ValueError:                   # also of a text that is not UTF-16
                 pass
             values.append(_Value("" if name == "@" else _unescaped(name[1:-1]), written, data[:1] == "-"))

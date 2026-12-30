@@ -98,6 +98,30 @@ def test_remarks_hide_nothing(scan, key, name, data):
     assert scan("entry.reg", _reg(key, name, data))["risk_score"] >= 50
 
 
+@pytest.mark.parametrize("line", ["[ a]", "[\ta]", "[HKEY_CURRENT_USER\\a", "["])
+def test_a_line_that_is_no_key_does_not_end_the_key_before(scan, line):
+    text = f'{HEAD}[{WINDOWS}\\Run]\r\n{line}\r\n"a"={_text(LOCAL)}\r\n'
+    assert scan("entry.reg", text)["risk_score"] >= 25
+
+
+def test_the_old_format_writes_texts_in_single_bytes(scan):
+    data = "hex(2):" + ",".join(f"{byte:02x}" for byte in (LOCAL + "\0").encode())
+    result = scan("entry.reg", _reg(WINDOWS + r"\Run", "a", data).replace(HEAD, "REGEDIT4\r\n\r\n"), "ascii")
+    assert result["risk_score"] >= 25 and result["scan_status"] == "complete"
+
+
+@pytest.mark.parametrize("name, form", [
+    ("a.bat", 'reg add "HKCU{key}" /v {value} /t REG_SZ /d "{data}" /f'), ("b.bat", 'reg add "HKCU{key}" /d "{data}" /f /v {value}'),
+    ("a.ps1", "New-ItemProperty 'HKCU:{key}' {value} -Value '{data}' -Force"),
+    ("b.ps1", "Set-ItemProperty -Value '{data}' -Path 'HKCU:{key}' -Name {value}"),
+    ("a.vbs", 'CreateObject("WScript.Shell").RegWrite "HKCU{key}\\{value}", "{data}"')])
+def test_the_places_count_in_every_form_of_a_script(scan, name, form):
+    key = r"\Software\Microsoft\Windows NT\CurrentVersion\Windows"
+    for value, data in (("load", LOCAL), ("Run", LOCAL), ("AppInit_DLLs", LOCAL.replace("exe", "dll"))):
+        assert scan(name, form.format(key=key, value=value, data=data), "ascii")["risk_score"] >= 25, value
+    assert scan(name, form.format(key=key, value="Device", data=r"C:\Tools\run.exe"), "ascii")["risk_score"] == 0
+
+
 def test_a_library_for_every_program_counts(scan):
     data = r"C:\Users\Public\a.dll"
     assert scan("entry.reg", _reg(NT + r"\Windows", "AppInit_DLLs", _text(data)))["risk_score"] >= 25
