@@ -8,9 +8,24 @@
   is `936084e` (CR-98 to CR-127, CR-130, CR-131, CR-133 to CR-136): all gates
   pass, 9,651 tests passed on Python 3.14 and 9,593 on Python 3.9 (60 and 91
   skipped), strict type count 618, no package above its line.
-- Branch `fix/runtime-safety`, draft #167, stacked on #166. The review added
-  CR-120 (a decoy's writer that had forked was only reported) and CR-121 (a later
-  helper with a used process number was neither counted nor stopped).
+- Branch `fix/runtime-safety`, draft #167, stacked on #166, which it contains. The
+  review added CR-120 (a decoy's writer that had forked was only reported), CR-121
+  (a later helper with a used process number was neither counted nor stopped),
+  CR-128 (a suspended program that another program resumed was never looked at
+  again) and CR-132 (encryption shared by several processes was not reported). The
+  last tested code is `abcef2d`: all gates pass, 9,811 tests passed on
+  Python 3.14 and 9,753 on Python 3.9 (60 and 91 skipped), strict type count 618.
+  Its detectors, rules and weights are those of `936084e`.
+- **The work stopped here on 2026-12-30, on the owner's word.** Item 3 is done
+  except for the results of the hosted checks of the two new heads. Item 4 is
+  next: the third set has not been drawn. Measure it with `abcef2d`; no detector,
+  rule or weight may change before.
+- Only on this Mac, without a pull request: branch `refactor/code-structure` at
+  `89f3bf9` (item 5), which contains `abcef2d`. Its whole test run and the
+  comparison of scores and reports are still to be done. Three of its documents
+  are uncommitted because the place for those results is still empty.
+- Item 6: the guide for a Windows PC is on that branch too. Its table of expected
+  results is still empty, and the harmless files for it have not been made yet.
 - The evidence for CR-87 to CR-136 is in
   [section 41](VERIFICATION_MATRIX.md) and in the
   [alarm review](ALARM_REVIEW.md). Alarms on 1,002 ordinary Java packages went
@@ -31,9 +46,13 @@
   job reached its limit too: seven tests had a whole file as their name, up to 21
   million characters. They gave the only 14 errors, and the log ends where those
   errors were to be printed. The names are short now.
-- Seen once: on `0853a87` a test process on Python 3.9 had finished all its tests
-  and did not end. Its stack shows the interpreter waiting, while it closed down,
-  for another thread to take over, and none was left.
+- **Open, small:** on Python 3.9 a test process had finished all its tests and did
+  not end, so it was ended by hand. It happened in two whole runs on 2026-12-30
+  (`0853a87` and `abcef2d`), not in the one between them (`936084e`). The stack
+  shows the interpreter waiting, while it closes down, for another thread to take
+  over. Likely cause, not proven: `fuzz/oom_trace.py` starts a thread that never
+  ends, and `tests/test_fuzz_oom_trace.py` ran in both of those processes. A
+  hosted Python 3.9 job can reach its time limit for the same reason.
 - Not explained: one run of the suite at `abf91d7` had a scan helper that
   outlived its dead worker (`tests/test_helper_cleanup.py`). It did not happen
   again in 130 repeats. On `04b2b39` one Windows check failed once in
@@ -124,11 +143,10 @@
 
 ### Earlier detection baseline
 
-Runtime and service safety work through CR-86 includes the
-CR-84 Windows watcher test correction. The implementation remains
-at `f729adc`. The Python 3.9 lock and memory trials have limits.
-See [VERIFICATION_MATRIX.md](VERIFICATION_MATRIX.md), section 42, and
-pull request #167 for the results and limitations. Previous technical
+The runtime and service work (CR-78 to CR-86, CR-120, CR-121, CR-128 and CR-132)
+has its results and limits in
+[VERIFICATION_MATRIX.md](VERIFICATION_MATRIX.md), section 42. The Python
+3.9 lock and memory trials have limits. Previous technical
 checkpoints remain in the task branch history.
 
 Follow [AI_WORKFLOW.md](AI_WORKFLOW.md) when starting another authorised
