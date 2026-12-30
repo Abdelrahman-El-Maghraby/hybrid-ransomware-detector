@@ -123,6 +123,7 @@ from engine import own_temp
 from engine.zip_reader import ZipReader, is_folder, is_package, is_zip
 
 from . import archive_7z, archive_iso, archive_rar, java_analysis, java_launch
+from .exfat import ExFat
 from .legacy_archives import ace_chunks, ace_files
 from .macos_packages import (
     FS_IMAGE_SUFFIXES,
@@ -144,7 +145,7 @@ from .macos_packages import (
     stream_decompress,
     xar_read_entry,
 )
-from .virtual_disks import DiskError, disk_copy, disk_kind, partition_copy, volumes
+from .virtual_disks import Disk, DiskError, Volume, disk_kind, open_disk, volumes
 
 logger = logging.getLogger("RansomwareScanner.archive")
 
@@ -222,6 +223,10 @@ _GZIP_HEADER = 70_000               # with the longest field in front of the nam
 # the listing itself stops after this many entries (names past it are not checked).
 # CR-57: and after twice the byte limit, for all archives of one scan together.
 _TAR_LIST_LIMIT = 10_000
+_DISK_COPIES = 10                       # times the byte limit: the volumes of virtual disks, copied for 7-Zip
+# What NTFS keeps for itself, as 7-Zip shows it. Windows opens none of it for a person, and the log can be large.
+_NTFS_OWN = re.compile(r"\[SYSTEM\][/\\]\$(?:MFT|MFTMirr|LogFile|Volume|AttrDef|Bitmap|Boot|BadClus|Secure|UpCase"
+                       r"|Extend[/\\]\$(?:ObjId|Quota|Reparse|UsnJrnl))")
 # tarfile reads a PAX or GNU long-name header whole, at the size the archive
 # declares: no single read may be larger than this (real ones are a few KB).
 _TAR_HEADER_LIMIT = 8 * 1024 * 1024
@@ -407,6 +412,7 @@ class ContainerResult:
     links_out: int = 0              # links to somewhere on the computer: never followed
     on_disk: int = 0                # the size of the file that was given
     unrolled: int = 0               # bytes that were decompressed only to look at them
+    copied: int = 0                 # bytes of the volumes of virtual disks
     waiting: Deque[Tuple[Path, str, int, str]] = field(default_factory=deque)   # archives to look into
     installers: List[str] = field(default_factory=list)            # the .pkg and .dmg among them
     password_used: Optional[str] = None
@@ -1280,32 +1286,48 @@ class ContainerExtractor:
 
     def _walk_disk(self, kind: str, archive: Path, display: str, sandbox: Path,
                    depth: int, res: ContainerResult) -> None:
-        # Only a checked, local filesystem copy reaches an external tool. The
-        # logical disk and partition reads consume the shared look-ahead limit.
-        with tempfile.TemporaryDirectory(dir=sandbox) as root:
-            disk = Path(root) / "disk.raw"
+        # Only a local copy of one filesystem reaches an external tool.
+        faults: List[str] = []
+        with tempfile.TemporaryDirectory(dir=sandbox) as root, open(archive, "rb") as source:
             try:
-                limit = min(self.max_total_bytes - res.total_uncompressed, self._look_ahead(res))
-                length = disk_copy(archive, kind, disk, limit)
-                res.unrolled += length
-                for i, volume in enumerate(volumes(disk, length), 1):
+                disk = open_disk(source, kind)
+                faults = disk.faults
+                for i, volume in enumerate(volumes(disk), 1):
                     if res.zip_bomb:
                         break
-                    shown, image = display, disk
-                    if not volume.kind:
-                        self._rest(display, "unsupported partition filesystem", res)
+                    shown = f"{display}!/partition-{i}" if volume.offset else display
+                    if volume.kind == "exfat":
+                        self._walk_exfat(disk, volume, shown, sandbox, depth, res)
                         continue
-                    if volume.offset:
-                        if volume.size > self._look_ahead(res):
-                            self._rest(display, "partition exceeds the remaining scan budget", res)
-                            break
-                        shown = f"{display}!/partition-{i}"
-                        image = Path(root) / f"volume-{i}.raw"
-                        partition_copy(disk, volume, image)
-                        res.unrolled += volume.size
+                    res.copied += disk.held(volume)
+                    if res.copied > _DISK_COPIES * self.max_total_bytes:
+                        disk.fault("the volumes exceed the scan budget")
+                        break
+                    image = Path(root) / f"volume-{i}.raw"
+                    disk.copy(volume, image)
                     self._typed_archive(volume.kind, image, shown, sandbox, depth, res)
+                    image.unlink()
             except DiskError as exc:
-                self._rest(display, str(exc), res)
+                faults = [*faults, str(exc)]
+        for fault in faults:
+            self._rest(display, fault, res)
+
+    def _walk_exfat(self, disk: Disk, volume: Volume, display: str, sandbox: Path, depth: int,
+                    res: ContainerResult) -> None:
+        entries: List[_Entry] = []
+        try:
+            reader = ExFat(disk.read, volume.offset)
+            for item in itertools.islice(reader.files(), _TAR_LIST_LIMIT):
+                entries.append(_Entry(item.name, item.size, info=item))
+        except ValueError as exc:
+            self._rest(display, str(exc), res)
+        if len(entries) == _TAR_LIST_LIMIT:
+            self._rest(display, "more files than this reader lists", res)
+        for entry, member in self._chosen(entries, display, disk.length, res):
+            target = self._target(entry.name, sandbox, res)
+            if self._stream_into(target, reader.content(entry.info), res) == "ok":
+                member.extracted, member.path = True, str(target)
+            self._finish(member, target, depth, res)
 
     def _walk_ace(self, archive: Path, display: str, sandbox: Path, depth: int,
                   res: ContainerResult) -> None:
@@ -1370,7 +1392,8 @@ class ContainerExtractor:
         if not items:
             self._rest(display, "archive contains no readable directory", res)
             return
-        entries = [_Entry(i.path, i.size, link="" if i.is_link else None) for i in items if not i.is_dir]
+        entries = [_Entry(i.path, i.size, link="" if i.is_link else None) for i in items
+                   if not i.is_dir and not (kind == "ntfs" and _NTFS_OWN.fullmatch(i.path))]
         for entry, member in self._chosen(entries, display, archive.stat().st_size, res):
             target = self._target(entry.name, sandbox, res)
             status = self._stream_image_member(tool, archive, entry.name, entry.size, target, work, res, kind=kind)

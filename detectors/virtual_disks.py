@@ -1,27 +1,39 @@
-"""Bounded, read-only views of standalone virtual disks (CR-75).
+"""Bounded, read-only views of standalone virtual disks (CR-75, CR-124).
 
 Only bytes in this file can supply a sector. Never mount a disk, replay a log,
 look up a parent or pass a virtual disk to an external disk driver.
+A fault costs the part that it stands in, not the whole disk: `Disk.faults`
+says what was not read.
 """
 
 from __future__ import annotations
 
 import os
+import struct
+import sys
 import zlib
+from array import array
+from bisect import bisect_left
 from pathlib import Path
 from typing import BinaryIO, Dict, Iterator, List, NamedTuple, Optional, Tuple
 from uuid import UUID
 
 _MIB = 1 << 20
+_LARGEST = 64 << 40                         # no format allows more. Only what the file holds is copied
+_TABLE = 16 * _MIB                          # so much is read of a list of blocks
 _CHUNK = 65536
+_DRIVES = 64                                # volumes that are read in one disk
+_EXTENDED = (5, 15, 0x85)
 _BAT = UUID("2dc27766-f623-4200-9d64-115e9bfd4a08").bytes_le
 _META = UUID("8b7ca206-4790-4b9a-b8fe-575f050f886e").bytes_le
 _PARAMETERS = UUID("caa16737-fa36-4d43-b3b6-33f0aa44e76b").bytes_le
 _SIZE = UUID("2fa54224-cd1b-4876-b211-5dbed83bf4b8").bytes_le
 _LOGICAL = UUID("8141bf1d-a96f-4709-ba47-f233a8faab5f").bytes_le
-_PHYSICAL = UUID("cda348c7-445d-4471-9cc9-e9885251c556").bytes_le
-_DISK_ID = UUID("beca12ab-b2e6-4523-93ef-c309e000c746").bytes_le
+_KNOWN = {_PARAMETERS: 8, _SIZE: 8, _LOGICAL: 4,
+          UUID("cda348c7-445d-4471-9cc9-e9885251c556").bytes_le: 4,           # physical sector size
+          UUID("beca12ab-b2e6-4523-93ef-c309e000c746").bytes_le: 16}          # the name of the disk
 _PARENT = UUID("a8d35f2d-b30b-454d-abf7-d3d84834ab0c").bytes_le
+_RESERVED = UUID("e3c9e316-0b5c-4db8-817d-f92df00215ae").bytes_le             # Windows keeps no files there
 
 
 class DiskError(ValueError):
@@ -34,11 +46,100 @@ class Volume(NamedTuple):
     size: int
 
 
+def _require(ok: bool, reason: str = "invalid virtual disk metadata") -> None:
+    if not ok:
+        raise DiskError(reason)
+
+
+def _read(source: BinaryIO, offset: int, size: int) -> bytes:
+    _require(offset >= 0 and 0 <= size <= _TABLE)
+    source.seek(offset)
+    data = source.read(size)
+    _require(len(data) == size, "truncated virtual disk")
+    return data
+
+
+def _sparse(target: BinaryIO) -> bool:
+    """May the file have gaps? Windows fills them with zeros unless it is told not to."""
+    if sys.platform == "win32":
+        import ctypes
+        import msvcrt
+        handle = ctypes.c_void_p(msvcrt.get_osfhandle(target.fileno()))
+        return bool(ctypes.windll.kernel32.DeviceIoControl(
+            handle, 0x900C4, None, 0, None, 0, ctypes.byref(ctypes.c_ulong()), None))
+    return True
+
+
+class Disk:
+    """The sectors of a virtual disk. What the file does not hold is read as zeros."""
+
+    def __init__(self, source: BinaryIO, size: int, block: int, sector: int = 512):
+        _require(512 <= size <= _LARGEST)
+        self.source, self.size, self.block, self.sector = source, size, block, sector
+        self.length = os.fstat(source.fileno()).st_size
+        self.blocks = (size + block - 1) // block
+        self.order = array("Q")              # the blocks with data, from the first to the last ...
+        self.places = array("Q")             # ... and where each of them begins in the file
+        self.faults: List[str] = []
+
+    def fault(self, reason: str) -> None:
+        if reason not in self.faults:
+            self.faults.append(reason)
+
+    def add(self, index: int, start: int) -> None:
+        end = start + min(self.block, self.size - index * self.block)
+        if end > self.length:
+            self.fault("a part of the disk is missing in the file")
+        if start < self.length:
+            self.order.append(index)
+            self.places.append(start)
+
+    def _held(self, offset: int, count: int) -> Iterator[Tuple[int, int, int]]:
+        """What the file holds of a range: the place in the range, the place in the file and the size."""
+        end = offset + count
+        for i in range(bisect_left(self.order, offset // self.block), len(self.order)):
+            begin = self.order[i] * self.block
+            if begin >= end:
+                break
+            low, high = max(begin, offset), min(begin + self.block, end)
+            yield low - offset, self.places[i] + low - begin, high - low
+
+    def read(self, offset: int, count: int) -> bytes:
+        data = bytearray(count)
+        for at, start, size in self._held(offset, count):
+            self.source.seek(start)
+            part = self.source.read(size)
+            data[at:at + len(part)] = part
+        return bytes(data)
+
+    def held(self, volume: Volume) -> int:
+        """How much of a volume the file holds, to the size of a block."""
+        first = bisect_left(self.order, volume.offset // self.block)
+        last = bisect_left(self.order, (volume.offset + volume.size + self.block - 1) // self.block)
+        return min(volume.size, (last - first) * self.block)
+
+    def copy(self, volume: Volume, target: Path) -> None:
+        """Write one volume into a private temporary file, with the first sector as 7-Zip wants it."""
+        try:
+            with target.open("xb") as dst:
+                _require(_sparse(dst) or volume.size <= 1 << 30, "no room for a copy of the disk")
+                for at, start, size in self._held(volume.offset, volume.size):
+                    dst.seek(at)
+                    self.source.seek(start)
+                    for left in range(size, 0, -_CHUNK):
+                        dst.write(self.source.read(min(_CHUNK, left)))
+                dst.seek(0)
+                dst.write(_plain(self.read(volume.offset, 512), volume.kind))
+                dst.truncate(volume.size)
+        except OSError as exc:
+            raise DiskError("no room for a copy of the disk") from exc
+
+
 def disk_kind(path: Path) -> Optional[str]:
     with path.open("rb") as src:
         signature = src.read(8)
-        if path.suffix.lower() == ".vhdx":
-            return "vhdx" if signature == b"vhdxfile" else None
+        if signature == b"vhdxfile":
+            return "vhdx"
         if signature == b"conectix":
             return "vhd"
         if os.fstat(src.fileno()).st_size >= 512:
@@ -48,71 +149,46 @@ def disk_kind(path: Path) -> Optional[str]:
     return None
 
 
-def _require(ok: bool, reason: str = "invalid virtual disk metadata") -> None:
-    if not ok:
-        raise DiskError(reason)
-
-
-def _read(source: BinaryIO, offset: int, size: int) -> bytes:
-    _require(offset >= 0 and 0 <= size <= _CHUNK)
-    source.seek(offset)
-    data = source.read(size)
-    _require(len(data) == size, "truncated virtual disk")
-    return data
-
-
-def _check_size(size: int, budget: int) -> None:
-    _require(size >= 512 and size % 512 == 0)
-    _require(size <= budget, "logical disk exceeds the remaining scan budget")
-
-
-def _vhd_header(raw: bytes, magic: bytes, at: int) -> None:
+def _sound(raw: bytes, magic: bytes, at: int) -> bool:
     checksum = int.from_bytes(raw[at:at+4], "big")
-    _require(raw.startswith(magic) and (checksum + sum(raw[:at]) + sum(raw[at+4:])) == 0xffffffff)
+    return raw.startswith(magic) and (checksum + sum(raw[:at]) + sum(raw[at+4:])) == 0xffffffff
 
 
-def _vhd(source: BinaryIO, length: int, budget: int) -> Tuple[int, int, List[int]]:
-    footer = _read(source, length - 512, 512)
-    _vhd_header(footer, b"conectix", 64)
-    size = int.from_bytes(footer[48:56], "big")
-    _check_size(size, budget)
-    kind = int.from_bytes(footer[60:64], "big")
+def _vhd(source: BinaryIO, length: int) -> Disk:
+    # The footer stands at the end. The copy at the beginning of a growing disk is for a damaged one.
+    found = [f for f in (_read(source, at, 512) for at in (length - 512, 0)) if _sound(f, b"conectix", 64)]
+    _require(bool(found), "the footer of the VHD is damaged")
+    footer = found[0]
+    size, kind = int.from_bytes(footer[48:56], "big"), int.from_bytes(footer[60:64], "big")
     if kind == 2:
-        _require(length == size + 512 and footer[16:24] == b"\xff" * 8)
-        return size, size, [0]
+        disk = Disk(source, size, max(_MIB, size))
+        disk.add(0, 0)
+        return disk
     _require(kind == 3, "differencing or unsupported VHD, no parent opened")
-    _require(_read(source, 0, 512) == footer, "inconsistent VHD footer copies")
-    offset = int.from_bytes(footer[16:24], "big")
-    _require(512 <= offset <= length - 1536 and offset % 512 == 0)
-    header = _read(source, offset, 1024)
-    _vhd_header(header, b"cxsparse", 36)
-    _require(not any(header[40:56] + header[576:768]), "VHD contains parent references")
-    table = int.from_bytes(header[16:24], "big")
-    count = int.from_bytes(header[28:32], "big")
-    block = int.from_bytes(header[32:36], "big")
+    header = _read(source, int.from_bytes(footer[16:24], "big"), 1024)
+    _require(_sound(header, b"cxsparse", 36), "the header of the VHD is damaged")
+    table, block = int.from_bytes(header[16:24], "big"), int.from_bytes(header[32:36], "big")
     _require(512 * 1024 <= block <= 256 * _MIB and (block & (block - 1)) == 0)
-    needed = (size + block - 1) // block
-    _require(needed <= count and table >= offset + 1024 and table + count * 4 <= length - 512)
     bitmap = ((block // 512 + 4095) // 4096) * 512
-    positions = []
-    for i in range(needed):
-        sector = int.from_bytes(_read(source, table + 4 * i, 4), "big")
-        if sector == 0xffffffff:
-            positions.append(-1)
-        else:
-            start = sector * 512
-            _require(start >= table + count * 4 and start + bitmap + block <= length - 512)
-            # A standalone dynamic VHD allocates whole blocks. Partial bitmaps
-            # require different sector semantics and are not treated as complete.
-            sectors = min(block, size - i * block) // 512
-            bits = _read(source, start, bitmap)
-            _require(all(bits[n // 8] & (128 >> (n % 8)) for n in range(sectors)),
-                     "unsupported VHD sector bitmap")
-            positions.append(start + bitmap)
-    allocated = sorted(p for p in positions if p >= 0)
-    _require(all(a + block + bitmap <= b for a, b in zip(allocated, allocated[1:])),
-             "overlapping VHD blocks")
-    return size, block, positions
+    disk = Disk(source, size, block)
+    if any(f[48:64] != footer[48:64] for f in found):
+        disk.fault("the two footers of the VHD differ")
+    for index, place in enumerate(_table(disk, "I", table, int.from_bytes(header[28:32], "big"), "big")):
+        if place != 0xffffffff:
+            disk.add(index, place * 512 + bitmap)
+    return disk
+
+
+def _table(disk: Disk, form: str, start: int, count: int, order: str) -> array[int]:
+    """The list of blocks, as far as it stands in the file."""
+    rows = array(form)
+    room = min(count * rows.itemsize, max(0, disk.length - start), _TABLE)
+    rows.frombytes(_read(disk.source, start, room // rows.itemsize * rows.itemsize))
+    if order != sys.byteorder:
+        rows.byteswap()
+    if len(rows) < disk.blocks:
+        disk.fault("the list of blocks is too short")
+    return rows[:disk.blocks] if form == "I" else rows
 
 
 def _crc_word(value: int) -> int:
@@ -138,167 +214,165 @@ def _le(data: bytes, start: int, width: int = 4) -> int:
     return int.from_bytes(data[start:start + width], "little")
 
 
-def _regions(source: BinaryIO, length: int) -> Dict[bytes, Tuple[int, int]]:
+def _regions(source: BinaryIO, faults: List[str]) -> Dict[bytes, Tuple[int, int]]:
     headers = [_read(source, n * _CHUNK, 4096) for n in (1, 2)]
     valid = [h for h in headers if _valid(h, b"head")]
     _require(bool(valid), "VHDX header checksum failed")
     head = max(valid, key=lambda data: _le(data, 8, 8))
     _require(sum(h[8:16] == head[8:16] for h in valid) == 1, "ambiguous VHDX headers")
-    _require(_le(head, 66, 2) == 1 and not any(head[48:64]), "VHDX needs log replay or a different version")
-    log, log_size = _le(head, 72, 8), _le(head, 68)
-    _require(log >= _MIB and log % _MIB == 0 and log_size >= _MIB
-             and log_size % _MIB == 0 and log + log_size <= length)
-    tables = [_read(source, n * _CHUNK, _CHUNK) for n in (3, 4)]
-    _require(tables[0] == tables[1] and _valid(tables[0], b"regi"), "inconsistent VHDX directories")
-    table = tables[0]
-    count = _le(table, 8)
+    _require(_le(head, 66, 2) == 1, "unsupported VHDX version")
+    if any(head[48:64]):
+        faults.append("the VHDX has a log with changes, which is not replayed")
+    tables = [t for t in (_read(source, n * _CHUNK, _CHUNK) for n in (3, 4)) if _valid(t, b"regi")]
+    _require(bool(tables), "both VHDX directories are damaged")
+    if any(t != tables[0] for t in tables):
+        faults.append("the VHDX has two different directories")
+    count = _le(tables[0], 8)
     _require(count <= 2047)
-    regions: Dict[bytes, Tuple[int, int]] = {b"log": (log, log_size)}
-    for i in range(count):
-        pos = 16 + 32 * i
-        tag = table[pos:pos+16]
-        start, size = _le(table, pos+16, 8), _le(table, pos+24)
-        _require(tag in (_BAT, _META) or not _le(table, pos+28) & 1, "unknown required VHDX region")
-        _require(tag not in regions and start >= _MIB and start % _MIB == 0 and size % _MIB == 0
-                 and size >= _MIB and start + size <= length)
-        regions[tag] = start, size
-    _require(_BAT in regions and _META in regions)
-    spans = sorted(regions.values())
-    _require(all(a + size <= b for (a, size), (b, _) in zip(spans, spans[1:])), "overlapping VHDX regions")
+    regions: Dict[bytes, Tuple[int, int]] = {}
+    for pos in range(16, 16 + 32 * count, 32):
+        tag = tables[0][pos:pos+16]
+        if tag in (_BAT, _META):
+            _require(tag not in regions)
+            regions[tag] = _le(tables[0], pos+16, 8), _le(tables[0], pos+24)
+        else:
+            _require(not _le(tables[0], pos+28) & 1, "unknown required VHDX region")
+    _require(len(regions) == 2)
     return regions
 
 
-def _parameters(source: BinaryIO, region: Tuple[int, int]) -> Tuple[int, int]:
-    base, span = region
+def _vhdx(source: BinaryIO, length: int) -> Disk:
+    faults: List[str] = []
+    regions = _regions(source, faults)
+    base, _ = regions[_META]
     meta = _read(source, base, _CHUNK)
     count = _le(meta, 10, 2)
     _require(meta.startswith(b"metadata") and count <= 2047)
     values = {}
-    sizes = {_PARAMETERS: 8, _LOGICAL: 4, _PHYSICAL: 4, _SIZE: 8, _DISK_ID: 16}
-    for n in range(count):
-        pos = 32 + n * 32
-        tag = meta[pos:pos+16]
-        rel, size = _le(meta, pos+16), _le(meta, pos+20)
-        _require(tag != _PARENT, "VHDX parent locator, no related files opened")
-        if tag not in sizes:
-            _require(not _le(meta, pos+24) & 4, "unknown required VHDX metadata")
-            continue
-        _require(tag not in values and _CHUNK <= rel and rel + size <= span and size == sizes[tag])
-        values[tag] = _read(source, base + rel, size)
-    _require(values.keys() == sizes.keys())
-    _require(_le(values[_PARAMETERS], 4) in (0, 1), "VHDX with a parent or unsupported parameters")
-    _require(_le(values[_LOGICAL], 0) == 512, "unsupported VHDX logical sector size")
-    return _le(values[_SIZE], 0, 8), _le(values[_PARAMETERS], 0)
-
-
-def _vhdx(source: BinaryIO, length: int, budget: int) -> Tuple[int, int, List[int]]:
-    _require(_read(source, 0, 8) == b"vhdxfile")
-    regions = _regions(source, length)
-    size, block = _parameters(source, regions[_META])
-    _check_size(size, budget)
-    _require(_MIB <= block <= 256 * _MIB and (block & (block - 1)) == 0)
+    for pos in range(32, 32 + 32 * count, 32):
+        tag, size = meta[pos:pos+16], _le(meta, pos+20)
+        if tag in _KNOWN:
+            _require(tag not in values and size == _KNOWN[tag])
+            values[tag] = _read(source, base + _le(meta, pos+16), size)
+        else:
+            _require(tag == _PARENT or not _le(meta, pos+24) & 4, "unknown required VHDX metadata")
+    _require(values.keys() >= {_PARAMETERS, _SIZE, _LOGICAL})
+    _require(not _le(values[_PARAMETERS], 4) & 2, "VHDX with a parent, no related files opened")
+    block, sector = _le(values[_PARAMETERS], 0), _le(values[_LOGICAL], 0)
+    _require(_MIB <= block <= 256 * _MIB and (block & (block - 1)) == 0 and sector in (512, 4096))
+    disk = Disk(source, _le(values[_SIZE], 0, 8), block, sector)
+    disk.faults += faults
+    step = (sector << 23) // block + 1       # the last entry of so many is about the sectors of a parent
     table, room = regions[_BAT]
-    positions = []
-    per_chunk = (1 << 32) // block  # a 1 MiB bitmap describes this many 512-byte sector blocks
-    for i in range((size + block - 1) // block):
-        rel = (i + i // per_chunk) * 8
-        _require(rel + 8 <= room)
-        entry = _le(_read(source, table + rel, 8), 0, 8)
-        state = entry & 7
-        _require(state in (0, 2, 6) and not entry & 0xffff8, "unsupported VHDX block state")
-        if state != 6:
-            positions.append(-1)
+    for index, entry in enumerate(_table(disk, "Q", table, room // 8, "little")):
+        number = index - index // step
+        if number >= disk.blocks:
+            break
+        if index % step == step - 1 or entry & 7 not in (4, 5, 6, 7):
             continue
-        start = entry & ~(_MIB - 1)
-        _require(start >= _MIB and start + block <= length)
-        _require(all(start >= base + span or start + block <= base for base, span in regions.values()),
-                 "VHDX data overlaps a reserved region")
-        positions.append(start)
-    allocated = sorted(p for p in positions if p >= 0)
-    _require(all(a + block <= b for a, b in zip(allocated, allocated[1:])), "overlapping VHDX blocks")
-    return size, block, positions
+        if entry & 7 != 6:
+            disk.fault("unsupported VHDX block state")
+        disk.add(number, entry >> 20 << 20)
+    return disk
 
 
-def _copy(source: BinaryIO, dest: BinaryIO, start: int, count: int) -> None:
-    while count:
-        n = min(_CHUNK, count)
-        dest.write(bytes(n) if start < 0 else _read(source, start, n))
-        if start >= 0:
-            start += n
-        count -= n
+def open_disk(source: BinaryIO, kind: str) -> Disk:
+    return (_vhd if kind == "vhd" else _vhdx)(source, os.fstat(source.fileno()).st_size)
 
 
-def disk_copy(archive: Path, kind: str, target: Path, budget: int) -> int:
-    """Write only the bounded logical sectors into a private temporary file."""
-    with archive.open("rb") as src:
-        length = os.fstat(src.fileno()).st_size
-        reader = _vhd if kind == "vhd" else _vhdx
-        size, block, positions = reader(src, length, budget)
-        with target.open("xb") as dst:
-            for index, offset in enumerate(positions):
-                _copy(src, dst, offset, min(block, size - index * block))
-    return size
+def _volume(disk: Disk, start: int) -> Optional[Volume]:
+    """The filesystem that begins here, by what the drivers of Windows look at. The one for FAT asks neither for
+    the name of the format nor for the last two bytes (FatIsBootSectorFat in the published source of fastfat).
+    The size is the one that the volume gives, because a wrong one in the partition table would cut it."""
+    boot = disk.read(start, 512)
+    size, cluster, reserved, tables, roots, small, media, span = struct.unpack_from("<HBHBHHBH", boot, 11)
+    large, wide, _, version = struct.unpack_from("<IIHH", boot, 32)
+    if boot[3:11] == b"EXFAT   ":
+        return Volume("exfat", start, disk.size - start)
+    if boot[3:11] == b"NTFS    ":
+        kind, count = "ntfs", _le(boot, 40, 8) + 1
+    elif (boot[0] in (0xe9, 0xeb, 0x49) and size in (512, 1024, 2048, 4096)
+          and cluster and not cluster & (cluster - 1) and reserved and tables and (small or large)
+          and (roots if span else wide and not version) and (media == 0xf0 or media >= 0xf8)):
+        kind, count = "fat", small or large
+    else:
+        return None
+    return Volume(kind, start, max(512, min(count * size, disk.size - start)))
 
 
-def _filesystem(sector: bytes) -> str:
-    if sector[510:512] == b"\x55\xaa":
-        if sector[3:11] == b"NTFS    ":
-            return "ntfs"
-        if sector[54:62] in (b"FAT12   ", b"FAT16   ") or sector[82:90] == b"FAT32   ":
-            return "fat"
-    return ""
+def _plain(sector: bytes, kind: str) -> bytes:
+    """The first sector of a volume with the usual values where Windows does not look, but 7-Zip does."""
+    data = bytearray(sector)
+    data[510:512] = b"\x55\xaa"
+    if kind == "ntfs":
+        data[:3], data[21], data[36:40] = b"\xeb\x52\x90", 0xf8, b"\x80\0\x80\0"
+    elif data[22:24] == bytes(2):
+        data[:3], data[52:64] = b"\xeb\x58\x90", bytes(12)
+    else:
+        data[:3] = b"\xeb\x3c\x90"
+    return bytes(data)
 
 
-def _gpt(source: BinaryIO, length: int) -> Iterator[Tuple[int, int]]:
-    header = _read(source, 512, 512)
-    used = _le(header, 12)
-    _require(header.startswith(b"EFI PART") and 92 <= used <= 512 and _le(header, 24, 8) == 1)
-    crc = zlib.crc32(header[:16] + bytes(4) + header[20:used])
-    _require(crc == _le(header, 16), "invalid GPT header checksum")
-    first, last = _le(header, 40, 8), _le(header, 48, 8)
-    start = _le(header, 72, 8)
-    count, stride = _le(header, 80), _le(header, 84)
-    _require(2 <= start < first <= last < length // 512)
-    _require(1 <= count <= 256 and stride in (128, 256) and count * stride <= (first - start) * 512)
-    table = _read(source, start * 512, count * stride)
-    _require(zlib.crc32(table) == _le(header, 88), "invalid GPT directory checksum")
-    for pos in range(0, len(table), stride):
-        if any(table[pos:pos+16]):
-            low, high = _le(table, pos+32, 8), _le(table, pos+40, 8)
-            _require(first <= low <= high <= last)
-            yield low * 512, (high - low + 1) * 512
-
-
-def _partitions(source: BinaryIO, size: int, sector: bytes) -> Iterator[Tuple[int, int]]:
-    _require(sector[-2:] == b"\x55\xaa", "unrecognised disk filesystem")
-    positions = [i for i in range(446, 510, 16) if sector[i+4]]
-    if any(sector[i+4] == 0xee for i in positions):
-        _require(len(positions) == 1, "hybrid partition table not supported")
-        yield from _gpt(source, size)
+def _gpt(disk: Disk) -> Iterator[int]:
+    """Where the partitions begin, by the directory in front, or by its copy at the end if that one is damaged."""
+    for at in (disk.sector, disk.size - disk.sector):
+        header = disk.read(at, 512)
+        used, count, stride = _le(header, 12), _le(header, 80), _le(header, 84)
+        if (not header.startswith(b"EFI PART") or not 92 <= used <= 512 or not 0 < count * stride <= _MIB
+                or stride % 128 or zlib.crc32(header[:16] + bytes(4) + header[20:used]) != _le(header, 16)):
+            continue
+        table = disk.read(_le(header, 72, 8) * disk.sector, count * stride)
+        if zlib.crc32(table) != _le(header, 88):
+            continue
+        for pos in range(0, len(table), stride):
+            if table[pos:pos+16] not in (bytes(16), _RESERVED):
+                yield _le(table, pos+32, 8) * disk.sector
         return
-    for pos in positions:
-        _require(sector[pos+4] not in (5, 15, 0x85), "extended partitions are not followed")
-        yield _le(sector, pos+8) * 512, _le(sector, pos+12) * 512
+    disk.fault("both GPT directories are damaged")
 
 
-def volumes(disk: Path, size: int) -> Iterator[Volume]:
-    """Unpartitioned volumes, primary MBR partitions or the checked primary GPT."""
-    with disk.open("rb") as src:
-        first = _read(src, 0, 512)
-        fmt = _filesystem(first)
-        if fmt:
-            yield Volume(fmt, 0, size)
-            return
-        ranges: List[Tuple[int, int]] = []
-        for start, span in _partitions(src, size, first):
-            _require(start >= 512 and span > 0 and start + span <= size, "invalid partition bounds")
-            _require(all(start >= end or start + span <= lo for lo, end in ranges), "overlapping partitions")
-            ranges.append((start, start + span))
-        _require(bool(ranges), "no readable disk filesystem")
-        for start, end in ranges:
-            yield Volume(_filesystem(_read(src, start, 512)), start, end - start)
+def _entries(disk: Disk, at: int) -> Iterator[Tuple[int, int]]:
+    """The kind and the start of each partition in a table of the old form."""
+    sector = disk.read(at, 512)
+    if sector[510:512] == b"\x55\xaa":
+        for pos in range(446, 510, 16):
+            if sector[pos+4]:
+                yield sector[pos+4], _le(sector, pos+8) * disk.sector
 
 
-def partition_copy(disk: Path, volume: Volume, target: Path) -> None:
-    with disk.open("rb") as src, target.open("xb") as dst:
-        _copy(src, dst, volume.offset, volume.size)
+def _partitions(disk: Disk) -> Iterator[int]:
+    for kind, start in _entries(disk, 0):
+        if kind == 0xee:
+            yield from _gpt(disk)
+        elif kind not in _EXTENDED:
+            yield start
+        else:                                # each table names one drive and the place of the next table
+            here: Optional[int] = start
+            for _ in range(_DRIVES):
+                if here is None:
+                    break
+                table, here = here, None
+                for inner, place in _entries(disk, table):
+                    if inner in _EXTENDED:
+                        here = start + place
+                    else:
+                        yield table + place
+
+
+def volumes(disk: Disk) -> Iterator[Volume]:
+    """The disk as one volume, its partitions, or both if its first sector can be read in both ways."""
+    whole = _volume(disk, 0)
+    if whole:
+        yield whole
+    seen, found = {0}, 0
+    for start in _partitions(disk):
+        if start in seen:
+            continue
+        seen.add(start)
+        volume = _volume(disk, start)
+        if volume and found < _DRIVES:
+            found += 1
+            yield volume
+        elif not whole:
+            disk.fault("unsupported partition filesystem")
+    _require(bool(whole) or len(seen) > 1, "unrecognised disk filesystem")
