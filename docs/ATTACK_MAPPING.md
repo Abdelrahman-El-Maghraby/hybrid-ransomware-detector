@@ -40,6 +40,7 @@ indicator alone proves the technique.
 | `xlm_macros` | T1059 Command and Scripting Interpreter | Excel 4.0 macro sheets (no sub-technique exists) | main |
 | `xll_addin` | T1137.006 Office Application Startup: Add-ins | Excel add-in code | main |
 | `onenote_embedded_file` | T1204.002, T1566.001 Spearphishing Attachment | Runnable file inside a OneNote page | main |
+| `document_download_link` | T1204.001 Malicious Link, T1566.002 Spearphishing Link | A document action, field, formula or external hyperlink names a program or archive at an IP address, in any spelling that a browser accepts | main |
 | `document_program`, `document_script` | T1204.002, T1566.001, T1027.009 Embedded Payloads | A program or a script packed in an Office, RTF or PDF document | main |
 | `document_exploit_object` | T1203 Exploitation for Client Execution | An Equation Editor object that holds code, a link that starts a script, JavaScript that fills the memory | main |
 | `document_remote_object` | T1187 Forced Authentication, T1105, T1203 | An object, or a PDF action, that loads something from a server without a click | main |
@@ -48,9 +49,12 @@ indicator alone proves the technique.
 | `chm_shortcut_command` | T1218.001 Compiled HTML File | Help file runs a command | main |
 | `msi_script_custom_action` | T1218.007 Msiexec | Installer script custom action | main |
 | `script_behaviour` | T1059.001 PowerShell, .003, .004 Unix Shell, .005, .007 JavaScript, T1105, T1140, T1218 System Binary Proxy Execution, T1027.009 Embedded Payloads | Scripts that download, unpack or run code, or carry a program or shellcode | main |
+| `script_behaviour` | T1204.002, T1187, T1547.001, T1021.001, T1559.002 | Windows and spreadsheet actions including remote folders, Run keys, RemoteApp redirection and DDE | main |
+| `script_behaviour` | T1547.001 Registry Run Keys | One local RunOnce request remains evidence at a lower weight when the command and the archive supply no stronger signal (CR-72) | main |
+| `script_behaviour` | T1486 Data Encrypted for Impact | Encrypts after deleting protectors, or password-protects an archive while removing originals | main |
 | `script_behaviour` | T1490 Inhibit System Recovery | Restore points, backups or snapshots deleted, start-up repair off | main |
 | `script_behaviour` | T1562.001 Disable or Modify Tools, .002, .004, T1548.002 Bypass User Account Control, T1553.001 Gatekeeper Bypass, T1036.003, T1112 | Protection, firewall, logs or the question for permission switched off; a Windows tool copied under another name | main |
-| `script_behaviour` | T1053.005 Scheduled Task, T1547.001, .004, T1546.003, .008, .012, T1197 BITS Jobs | Starts again after a restart, at logon, or on an event | main |
+| `script_behaviour` | T1053.005 Scheduled Task, T1547.001, .004, .014, T1037.001, T1546.003, .008, .010, .012, T1197 BITS Jobs | Starts again after a restart, at logon, or on an event | main |
 | `script_behaviour` | T1003.001, .002, .003, T1555.003, T1056.002 GUI Input Capture, T1048 | Copies the passwords that Windows or a browser keeps, asks for one and sends it, sends data to a bare address | main |
 | `shortcut_trick` | T1204.002, T1036 Masquerading, T1036.007 Double File Extension, T1027.009 Embedded Payloads, T1027.012 LNK Icon Smuggling, T1187 Forced Authentication | A Windows shortcut that hides its command, names two targets, carries data, or reaches for a stranger's server for its target, icon or working folder; what the command does is `script_behaviour` | main |
 | `script_encoded` | T1027.010 Command Obfuscation | Encoded scripts (JSE/VBE, base64 blobs) | main |
@@ -58,7 +62,7 @@ indicator alone proves the technique.
 | `emulated_dropper` | T1105, T1204.002 | Emulation saw download-and-run | main |
 | `emulated_network` | T1105 | Emulation saw a URL being contacted | main |
 | `sandbox_behaviour` | Depends on what ran | Generic sandbox signal | main |
-| `external_relationship` | T1221 Template Injection, T1187 Forced Authentication, T1203 Exploitation for Client Execution | Kinds: remote template and frames/subdocuments (T1221), UNC paths that leak NTLM (T1187), exploit schemes and Follina-style OLE (T1203) | main |
+| `external_relationship` | T1221 Template Injection, T1187 Forced Authentication, T1203 Exploitation for Client Execution | Kinds: remote template and frames/subdocuments (T1221; a template on the same disk or in the own network does not count), UNC paths that leak NTLM (T1187), exploit schemes and Follina-style OLE (T1203) | main |
 | `disguised_executable` | T1036.008 | A program behind a document extension | main |
 | `image_appended_payload` | T1027.009 Embedded Payloads | Payload after the end of an image | main |
 | `hidden_content` | None in ATT&CK | Hidden text runs and invisible PDF text; supports the prompt-injection checks | main |
@@ -92,10 +96,16 @@ indicator alone proves the technique.
 | `mail_archive_password_in_body` | T1566.001, T1027.013 | The archive password is in the mail, to get past scanners | main |
 | `mail_double_extension`, `archive_double_extension`, `file_double_extension` | T1036.007 Double File Extension | | main |
 | `mail_rtlo_spoof`, `archive_rtlo_spoof`, `file_rtlo_spoof` | T1036.002 Right-to-Left Override | | main |
+| `archive_java_launcher` | T1204.002 | Fully inspected Java launcher limited to return or a fixed console line | main |
+| `archive_java_library` | T1204.002 | Scripts inside a Java library that starts nothing when it is opened, read to its end, without a way to run them | main |
+| `java_connected_actions` | T1105, T1620, T1486, T1059, T1547 | Java code in a package without a declared start (a plug-in, a mod): one value goes from a download to a start, from decoded data to a class loader, from found files through a cipher and back, into a hidden shell or into a startup place | main |
+| `java_unread_code` | T1027, T1027.001 | Java code in such a package that starts a program or loads code, in a method or a class that is built so that it cannot be read within fixed limits | main |
 | `archive_executable` | T1204.002 | Program inside an archive, without the files that ordinary software brings with it | main |
 | `archive_hidden_program` | T1564.001 Hidden Files and Directories, T1204.002 | The archive or disk image shows a shortcut and marks the program beside it as hidden | main |
 | `qr_code_suspicious_url`, `qr_code_url` | T1566.002 | QR-code phishing | main |
 | `web_credential_capture` | T1056.003 Web Portal Capture | A password form in a local HTML file | main |
+| `ransom_note_text` | T1486 Data Encrypted for Impact | A claim and demand in a text file, page, document or mail, without proof that encryption took place | main |
+| `web_delivery_context` | T1027.006, T1566.002, T1056.003 | Risky automatic download name, decoded redirect or POST of a password form | main |
 | `web_redirect` | T1566.002 | Page that sends the reader elsewhere | main |
 
 ### No ATT&CK technique

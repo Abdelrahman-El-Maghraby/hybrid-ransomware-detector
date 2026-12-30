@@ -36,24 +36,31 @@ v4 additions
   as proof, which Microsoft's Solver add-in has.
 * **Excel 4.0 (XLM) macros**: legacy macro sheets (`EXEC`, `CALL`, `REGISTER`)
   that never touch VBA and were a favourite of Emotet/Qakbot loaders. Detected
-  in BIFF .xls files via olevba and in OOXML workbooks by the presence of
-  `xl/macrosheets/` parts.
+  in BIFF .xls files via olevba and in OOXML workbooks by the parts that
+  are macro sheets.
 
 NOTE: this is purely *static* analysis. No macro is ever executed.
 """
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
+import re
+import shutil
 import sys
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, Iterator, List, Optional, Tuple
 
-from detectors import macro_code
-from engine.office_types import ADD_INS, OFFICE
+from detectors import macro_code, macro_modules, single_file
+from engine import own_temp
+from engine.document_type import document_ending
+from engine.office_parts import macro_sheets
+from engine.office_types import ADD_INS, ANY_KIND, OFFICE
+from engine.zip_reader import ZipReader, is_zip
 
 logger = logging.getLogger("RansomwareScanner.macro")
 
@@ -73,8 +80,7 @@ def _import_vba_parser():
             sink = open(os.devnull, "w", encoding="utf-8")
             sinks.append(sink)
             setattr(sys, name, sink)
-        from oletools.olevba import VBA_Parser as parser
-        return parser
+        return macro_modules.connect()
     except Exception:  # absence is a valid runtime state
         return None
     finally:
@@ -91,6 +97,7 @@ OLEVBA_AVAILABLE = VBA_Parser is not None
 TYPE_AUTOEXEC = "AutoExec"
 TYPE_SUSPICIOUS = "Suspicious"
 TYPE_IOC = "IOC"
+TYPE_SLK = "SLK"
 TYPE_TEXT = "Text"             # olevba: neither a compound file, a zip nor XML
 
 # A subset of SUSPICIOUS keywords we consider *critical* execution/download
@@ -148,7 +155,10 @@ class MacroAnalyzer:
 
     # File types worth even attempting. olevba happily rejects others, but
     # short-circuiting avoids spurious warnings on PDFs etc.
-    SUPPORTED_EXTS = OFFICE        # a .docx can still hold a vbaProject.bin
+    SUPPORTED_EXTS = OFFICE | ANY_KIND        # a .docx can still hold a vbaProject.bin
+
+    def applies(self, file_path: str) -> bool:
+        return document_ending(file_path) in self.SUPPORTED_EXTS
 
     def analyze_file(self, file_path: str) -> MacroResult:
         if not OLEVBA_AVAILABLE:
@@ -162,58 +172,62 @@ class MacroAnalyzer:
         # plain .pdf) as candidate VBA *source* and detect_vba_macros() reports
         # a false positive. Restricting to real Office containers keeps the
         # layer accurate for the formats macros can actually live in.
-        ext = Path(file_path).suffix.lower()
-        if ext not in self.SUPPORTED_EXTS:
+        if not self.applies(file_path):
             return MacroResult(
                 available=True, has_macros=False,
                 detail="Not an Office document; macro analysis skipped.",
             )
 
-        parser = None
         try:
-            parser = VBA_Parser(file_path)
-            if getattr(parser, "type", None) == TYPE_TEXT:
-                # olevba takes every text for the source of a macro; Office only shows it.
-                return MacroResult(available=True, has_macros=False,
-                                   detail="A plain text file; Office runs nothing in it.")
-            has_vba = bool(parser.detect_vba_macros())
-            xlm_evidence = self._detect_xlm(parser, file_path)
-            if not has_vba and not xlm_evidence:
-                return MacroResult(available=True, has_macros=False,
-                                   detail="No VBA/XLM macros found.")
-            if not has_vba:
-                return MacroResult(
-                    available=True, has_macros=True, xlm_macros=True,
-                    xlm_evidence=xlm_evidence,
-                    detail="Excel 4.0 (XLM) macro sheet(s) present: "
-                           + ", ".join(xlm_evidence[:4]) + ".")
-
-            return self._vba_result(parser, file_path, xlm_evidence)
+            with _readable(file_path) as (path, left_out):
+                result = self._analyze(path, file_path)
+            result.error = "; ".join(filter(None, (result.error, left_out)))
+            return result
         except Exception as e:
             logger.warning("Macro analysis failed for %s: %s", file_path, e)
             return MacroResult(available=True, has_macros=False,
                                detail=f"Macro analysis error: {e}",
                                error=f"{type(e).__name__}: {e}"[:200])
+
+    def _analyze(self, path: str, file_path: str) -> MacroResult:
+        """What olevba finds in `path`: the document itself, or a copy that it can read."""
+        if not path:
+            return MacroResult(available=True, has_macros=False,
+                               detail="A text without a macro; Office runs nothing in it.")
+        parser = VBA_Parser(path)
+        try:
+            if getattr(parser, "type", None) == TYPE_TEXT:
+                # olevba takes every text for the source of a macro; Office only shows it.
+                return MacroResult(available=True, has_macros=False,
+                                   detail="A plain text file; Office runs nothing in it.")
+            has_vba, unsure = macro_modules.present(parser)
+            xlm_evidence = self._detect_xlm(parser, file_path)
+            if not has_vba and not xlm_evidence:
+                return MacroResult(available=True, has_macros=False,
+                                   detail="No VBA/XLM macros found.", error=unsure)
+            if not has_vba:
+                return MacroResult(
+                    available=True, has_macros=True, xlm_macros=True,
+                    xlm_evidence=xlm_evidence,
+                    detail="Excel 4.0 (XLM) macro sheet(s) present: "
+                           + ", ".join(xlm_evidence[:4]) + ".", error=unsure)
+
+            return self._vba_result(parser, file_path, xlm_evidence)
         finally:
-            if parser is not None:
-                try:
-                    parser.close()
-                except Exception:  # pragma: no cover
-                    pass
+            with contextlib.suppress(Exception):
+                parser.close()
 
     def _vba_result(self, parser, file_path: str, xlm_evidence: List[str]) -> MacroResult:
         """Classify the VBA keywords olevba reports and check for VBA stomping."""
-        source, excel4, forms = self._extract(parser, file_path)
-        code = macro_code.read(source, forms)
+        macros = macro_modules.read(parser)
+        source = "\n".join(code for stream, code in macros.sources if stream != "xlm_macro")
+        excel4 = "\n".join(code for stream, code in macros.sources if stream == "xlm_macro")
+        code = macro_code.read(source, macros.forms)
         # This is what analyze_macros() searches. The lines of Excel 4 macros all look like
         # remarks (olevba writes them so) and are left as they are.
         parser.vba_code_all_modules = f"{code.text}\n{excel4}"
         autoexec, suspicious, critical, iocs = self._classify(parser, code)
-        stomping = False
-        try:
-            stomping = macro_code.stomped(parser.extract_pcode(), source)
-        except Exception as e:  # pcodedmp can choke on damaged projects
-            logger.debug("VBA stomping check failed for %s: %s", file_path, e)
+        stomping = macro_code.stomped(macros.compiled, source)
         if not (suspicious or critical or stomping or xlm_evidence) \
                 and Path(file_path).suffix.lower() in ADD_INS:
             autoexec = []        # an add-in is there to start by itself: no finding (CR-60)
@@ -227,23 +241,8 @@ class MacroAnalyzer:
             autoexec=autoexec, suspicious=suspicious, critical=critical,
             iocs=iocs, vba_code_size=len(source) + len(excel4), vba_stomping=stomping,
             xlm_macros=bool(xlm_evidence), xlm_evidence=xlm_evidence,
-            detail=detail,
+            detail=detail, error=macros.problem,
         )
-
-    @staticmethod
-    def _extract(parser, file_path: str) -> Tuple[str, str, List[str]]:
-        """(source of the VBA modules, lines of the Excel 4 macros, texts of the forms)."""
-        source: List[str] = []
-        excel4: List[str] = []
-        forms: List[str] = []
-        try:
-            for (_fname, stream, _vba_name, vba_code) in parser.extract_all_macros():
-                if vba_code:
-                    (excel4 if stream == "xlm_macro" else source).append(vba_code)
-            forms.extend(text for (_fname, _stream, text) in parser.extract_form_strings())
-        except Exception as e:  # extraction can fail on damaged streams
-            logger.debug("Macro extraction issue for %s: %s", file_path, e)
-        return "\n".join(source), "\n".join(excel4), forms
 
     @staticmethod
     def _classify(parser, code: macro_code.MacroCode
@@ -277,18 +276,92 @@ class MacroAnalyzer:
         """Evidence of Excel 4.0 macro sheets (empty list if none)."""
         evidence: List[str] = []
         try:
-            if parser.detect_xlm_macros():           # BIFF (.xls) via plugin_biff
+            # BIFF (.xls) via plugin_biff. A list that begins with "ID;P" looks like SYLK: only one with a
+            # record for a macro sheet has macros.
+            if parser.detect_xlm_macros() and (parser.type != TYPE_SLK or _macro_sheet(file_path)):
                 evidence.append("Excel 4.0 macro sheet (BIFF)")
         except Exception as e:
             logger.debug("XLM detection failed for %s: %s", file_path, e)
         try:
-            if zipfile.is_zipfile(file_path):        # OOXML workbooks
-                with zipfile.ZipFile(file_path) as zf:
-                    evidence.extend(n for n in zf.namelist()
-                                    if n.lower().startswith("xl/macrosheets/"))
+            if is_zip(file_path):                    # OOXML workbooks
+                with ZipReader(file_path) as zf:
+                    evidence.extend(macro_sheets(zf))
         except Exception as e:  # pragma: no cover
             logger.debug("OOXML macrosheet check failed for %s: %s", file_path, e)
         return evidence
+
+
+_MACRO_SHEET = re.compile(rb"(?:^|[\r\n])O;(?:[^\r\n;]*;)*E[ \t]*[;\r\n]")
+
+
+def _macro_sheet(file_path: str) -> bool:
+    with open(file_path, "rb") as fh:
+        return bool(_MACRO_SHEET.search(fh.read(_MAX_COPIED)))
+
+
+_OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+_MAX_COPIED = 64 * 1024 * 1024        # OLE files of one document, together
+
+
+@contextlib.contextmanager
+def _readable(file_path: str) -> Iterator[Tuple[str, str]]:
+    """(what olevba gets to read, why that is not everything). It opens the parts of a document with
+    zipfile and by name, so a part that zipfile refuses, or a second one of the same name, hid the macros
+    from it (CR-98). Such a document is given to it as an archive that holds only its OLE files."""
+    parts, left_out = _ole_parts(file_path)
+    if not parts:
+        yield file_path if parts is None else "", left_out
+        return
+    folder = own_temp.make("hrd_vba_")
+    try:
+        copy = folder / f"document{Path(file_path).suffix}"
+        with zipfile.ZipFile(copy, "w") as zf:
+            for name, data in parts:
+                zf.writestr(name, data)
+        yield str(copy), left_out
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def _ole_parts(file_path: str) -> Tuple[Optional[List[Tuple[str, bytes]]], str]:
+    """(the parts that olevba needs of this document, what was left out); None: it finds them itself."""
+    with open(file_path, "rb") as fh:
+        head = fh.read(8)
+        if head == _OLE_MAGIC:
+            return None, ""
+        if not is_zip(file_path):             # one text
+            parts, whole = single_file.ole_files(head + fh.read(single_file.MAX_READ))
+            left_out = "" if whole else f"macros after the first {single_file.MAX_READ >> 20} MiB not checked"
+            if not parts and (_macro_sheet(file_path) or single_file.is_xml(Path(file_path))):
+                return None, left_out         # olevba reads these two itself
+            return [(f"{n}.bin", part) for n, part in enumerate(parts)], left_out
+    try:
+        archive = ZipReader(file_path)
+    except zipfile.BadZipFile:            # not one part in it
+        return None, ""
+    found: List[Tuple[str, bytes]] = []
+    left, unusual, names = _MAX_COPIED, False, set()
+    with archive as zf:
+        for info in zf.infolist():
+            try:
+                data = zf.read(info, 8)
+                if data == _OLE_MAGIC:
+                    data = zf.read(info, left + 1)
+                    unusual |= info.filename in names
+                    names.add(info.filename)
+                    if len(data) <= left:
+                        left -= len(data)
+                        found.append((f"{len(found)}.bin", data))
+                    else:
+                        left = -1
+            except Exception:             # encrypted, or packed in a way Office cannot read
+                unusual = True
+            unusual |= not zf.whole(info)
+        if not (unusual or zf.odd):
+            return None, ""
+        for name in ("[Content_Types].xml", "_rels/.rels"):       # they say which program it is for
+            found += [(name, data) for data in zf.contents(name)][:1]
+        return found, "" if left >= 0 else f"macros after the first {_MAX_COPIED >> 20} MiB not checked"
 
 
 def _dedup(items: List[str]) -> List[str]:

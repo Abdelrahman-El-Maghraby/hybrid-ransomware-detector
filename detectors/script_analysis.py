@@ -60,7 +60,7 @@ from pathlib import Path
 from typing import Deque, Dict, Iterable, Iterator, List, NamedTuple, Optional, Set, Tuple, Union
 
 from .known_installers import without_installers
-from .script_commands import Use, commands_in
+from .script_commands import Use, commands_in, js_link_fields_only
 from .script_data import carried, text_in, unpacked
 from .script_markers import (
     CARRIES,
@@ -76,6 +76,8 @@ from .script_markers import (
     words_of,
 )
 from .script_spelling import READ_AS, Languages, drives_windows, language_of, spelled
+from .windows_actions import NAMES as ACTIONS
+from .windows_actions import RegistryFile, inspect_action, read_registry
 
 logger = logging.getLogger("RansomwareScanner.script")
 
@@ -89,11 +91,19 @@ _LANG = {".js": "JScript", ".jse": "JScript (encoded)", ".vbs": "VBScript",
          ".hta": "HTML Application", ".ps1": "PowerShell", ".psm1": "PowerShell",
          ".bat": "batch", ".cmd": "batch", ".sh": SHELL, ".command": SHELL}
 
+# What a command does that counts wherever it stands. A registry file often names a program to
+# start, so starting something is not enough there.
+_BY_ITSELF = frozenset({
+    "destructive_encryption", "recovery", "dropper", "shellcode", "remote_shell", "protection_off",
+    "ransom_note", "carries_program", "credential_theft", "defence_evasion"})
+
 MAX_READ = 5 * 1024 * 1024
 MAX_DECODED = 1024 * 1024
 MAX_URLS = 20                            # in the report
 
 _I = re.I
+# A non-capturing regular expression group listing words is not a shell pipeline.
+_WORD_ALTERNATIVES = re.compile(r"\(\?:[\w-]{1,50}(?:\|[\w-]{1,50}){1,40}\)")
 _ENCODED_SCRIPT = re.compile(rb"#@~\^[A-Za-z0-9+/]{6}==")
 # PowerShell takes any beginning of -EncodedCommand, "/" or a long dash for "-", and quotes.
 _PS_ENC = re.compile(r"[\s\"',][-/\u2013-\u2015](?:e|ec|en|enc[odecman]{0,11})[\s\"',]{1,9}([a-z0-9+/]{16,}={0,2})", _I)
@@ -498,6 +508,7 @@ class ScriptResult:
     truncated: bool = False
     cut: bool = False                        # a limit left a part of it encoded or unread
     detail: str = ""
+    unread: str = ""
 
     @property
     def dropper(self) -> bool:
@@ -509,7 +520,9 @@ class ScriptResult:
                "decoded_fragments": self.decoded_fragments, "behaviour": self.categories,
                "dropper": self.dropper, "obfuscation": self.obfuscation,
                "urls": self.urls[:10], "truncated": self.truncated, "detail": self.detail}
-        if self.truncated:      # audit D7: the scan must not read as complete
+        if self.unread:
+            out["not_checked"] = self.unread
+        elif self.truncated:      # audit D7: the scan must not read as complete
             out["not_checked"] = (f"script text after the first {MAX_READ // (1024 * 1024)} MiB "
                                   "not analysed")
         elif self.cut:          # CR-47: nor when a limit stopped the decoding
@@ -524,6 +537,10 @@ def _suffix(path: PathLike) -> str:
 
 def is_script(path: PathLike) -> bool:
     return _suffix(path) in SCRIPT_EXTENSIONS
+
+
+def is_action(path: PathLike) -> bool:
+    return _suffix(path) in ACTIONS
 
 
 def _decode_b64_text(blob: str, utf16: bool) -> str:
@@ -558,7 +575,8 @@ class ScriptAnalyzer:
     def analyze_file(self, path: PathLike, data: Optional[bytes] = None, language: str = "") -> ScriptResult:
         """`language`: of a script that its content shows, whatever its name."""
         p = Path(path)
-        language = language or _LANG.get(_suffix(p), "")
+        ext = _suffix(p)
+        language = language or _LANG.get(ext, ACTIONS.get(ext, ""))
         res = ScriptResult(is_script=bool(language), language=language)
         if not res.is_script:
             res.detail = "Not a script file."
@@ -570,11 +588,46 @@ class ScriptAnalyzer:
                 with open(p, "rb") as fh:
                     raw = fh.read(self.max_read + 1)
             except OSError as e:
-                res.detail = f"Could not read script: {e}"
+                res.detail = res.unread = f"Could not read script: {e}"
                 return res
         if len(raw) > self.max_read:
             raw, res.truncated = raw[: self.max_read], True
+        if ext in ACTIONS and language == ACTIONS[ext]:
+            text = _text_of(raw)
+            try:
+                if ext == ".reg":
+                    found = read_registry(text, complete=not res.truncated)
+                else:
+                    action = inspect_action(ext, text)
+                    found = RegistryFile([action] if action else [], [])
+            except ValueError:
+                res.detail = res.unread = f"Could not read {language} action fields"
+                return res
+            res.unread = found.unread
+            for category, label in found.actions:
+                res.categories.setdefault(category, []).append(label)
+            for category, labels in self._carried(found.commands).items():
+                res.categories.setdefault(category, []).extend(labels)
+            res.detail = self.summary(res)
+            return res
         return self.analyze_bytes(raw, res)
+
+    def _carried(self, commands: List[str]) -> Dict[str, List[str]]:
+        """What the commands in the values of a registry file do. Each stands for itself: one that
+        fetches something and another one that starts something are no pair."""
+        alone: Dict[str, List[str]] = {}
+        parts, left = [commands], 3 * sum(map(len, commands)) + 10_000
+        while parts:
+            part = parts.pop()
+            left -= sum(map(len, part))
+            does = self.analyze_bytes("\n".join(part).encode(), ScriptResult(True, _LANG[".bat"])).categories
+            alone.update({category: does[category] for category in _BY_ITSELF.intersection(does)})
+            if drops(does):
+                if len(part) == 1 or left < 0:
+                    return {**does, **alone}
+                half = len(part) // 2
+                parts += [part[half:], part[:half]]
+        return alone
 
     def analyze_bytes(self, raw: bytes, res: ScriptResult) -> ScriptResult:
         res.encoded = bool(_ENCODED_SCRIPT.search(raw))
@@ -595,7 +648,15 @@ class ScriptAnalyzer:
         full = "\n".join([written] + shown.texts)
 
         low_text = lowered(text)
-        needed, cut = self._behaviour(res, full, shell)
+        # A view made by joining strings and stripping escape marks is
+        # useful for finding commands but no longer has JavaScript syntax.
+        sources: List[str] = []
+        if (res.language.startswith("JScript") and res.decoded_layers < 2
+                and not (res.truncated or res.encoded or res.unread or unwound.cut or unwound.packed
+                         or shown.cut or shown.programs or shown.packed)
+                and not any("://" in part for part in unwound.fresh)):
+            sources = [text, *unwound.fresh, *shown.texts]
+        needed, cut = self._behaviour(res, full, shell, sources)
         res.cut = unwound.cut or shown.cut or cut
         for kind in shown.programs:
             res.categories[SHELLCODE if kind == SHELLCODE else CARRIES] = [f"{kind} in its data"]
@@ -618,14 +679,18 @@ class ScriptAnalyzer:
         return res
 
     @staticmethod
-    def _behaviour(res: ScriptResult, full: str, shell: bool) -> Tuple[Set[Tuple[str, ...]], bool]:
+    def _behaviour(res: ScriptResult, full: str, shell: bool, sources: List[str]) -> Tuple[Set[Tuple[str, ...]], bool]:
         """What the text does, into `res.categories`. Returns the words that this rests on, and
         whether a limit stopped the search."""
         full = without_installers(full)
+        if res.language.startswith("JScript"):
+            full = _WORD_ALTERNATIVES.sub(" ", full)
         low = lowered(full)
         uses, cut = commands_in(low, shell)
         uses += [Use(cat, label, (words_of(rx),)) for cat, pats in MARKERS if not shell or cat == "ransom_note"
                  for label, rx in pats if found(rx, full, low) and (label not in WRITES or WRITES[label].search(full))]
+        if sources and not cut and not res.categories and js_link_fields_only(sources, low, uses):
+            return set(), False
         for use in uses:
             labels = res.categories.setdefault(use.category, [])
             if use.label not in labels:

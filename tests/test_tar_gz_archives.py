@@ -60,13 +60,14 @@ def test_detect_container_knows_tar_and_gzip(tmp_path):
 
 
 def test_detect_container_needs_the_content_too(tmp_path):
+    """A ZIP file called .tar is one all the same (CR-102): programs that unpack archives go by the content."""
     (tmp_path / "fake.tar").write_bytes(b"not a tar archive at all" * 40)
     (tmp_path / "fake.gz").write_bytes(b"not gzip")
     z = tmp_path / "zip.tar"
     with zipfile.ZipFile(z, "w") as zf:
         zf.writestr("x.txt", "x")
-    for name in ("fake.tar", "fake.gz", "zip.tar"):
-        assert detect_container(tmp_path / name) is None, name
+    for name, kind in (("fake.tar", None), ("fake.gz", None), ("zip.tar", "zip")):
+        assert detect_container(tmp_path / name) == kind, name
 
 
 # --------------------------------------------------------------------- tar

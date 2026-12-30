@@ -20,6 +20,19 @@ def _steps(job):
     return {s.get("name", ""): s for s in job["steps"]}
 
 
+def test_no_test_has_a_name_that_windows_refuses(request):
+    """pytest writes the name into the environment, where Windows takes at most 32,767 characters. Names of
+    21 million characters, a file as the parameter, also kept the job printing until its time was over."""
+    assert max(len(item.nodeid) for item in request.session.items) < 1000
+
+
+def test_a_long_parameter_gets_a_short_name():
+    from tests.conftest import pytest_make_parametrize_id as name
+    assert name(None, "x" * 60, "text") is None and name(None, 5, "number") is None
+    long = [name(None, value, "data") for value in ("x" * 61, b"x" * 61, b"y" * 61, "\udc80" * 99)]
+    assert len(set(long[1:])) == 3 and all(each.startswith("data-") and len(each) < 40 for each in long)
+
+
 def test_matrix_installs_the_lock_first_and_states_the_dependency_set():
     job = _load("tests.yml")["jobs"]["pytest"]
     assert job["strategy"]["matrix"]["python"] == ["3.9", "3.12"]

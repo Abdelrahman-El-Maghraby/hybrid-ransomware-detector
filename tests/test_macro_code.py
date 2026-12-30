@@ -274,9 +274,9 @@ def test_a_word_of_every_day_counts_where_it_was_hidden(tmp_path, hidden, seen):
 
 def test_the_lines_of_an_excel_4_macro_are_no_remarks():
     class Parser:
-        vba_code_all_modules = None
+        vba_code_all_modules, ole_file, ole_subfiles = None, None, ()
 
-        def extract_all_macros(self):
+        def extract_macros(self):
             return [("a.xls", "VBA/Module1", "Module1.bas", "' run\nx = 1"),
                     ("xlm_macro", "xlm_macro", "xlm_macro.txt", "' CELL:A1 , FullEvaluation , EXEC(\"a\")")]
 
@@ -286,9 +286,6 @@ def test_the_lines_of_an_excel_4_macro_are_no_remarks():
         def analyze_macros(self):
             code = self.vba_code_all_modules
             return [("Suspicious", word, "") for word in ("run", "EXEC") if word in code]
-
-        def extract_pcode(self):
-            return ""
 
     r = macro_analysis.MacroAnalyzer()._vba_result(Parser(), "a.xls", [])
     assert r.critical == ["EXEC"]

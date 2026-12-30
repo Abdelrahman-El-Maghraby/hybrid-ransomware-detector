@@ -9,7 +9,7 @@ links they carry.
 Where images come from
   * an image file itself (.png, .jpg, .gif, .bmp, .webp), including images that
     arrive as e-mail attachments or archive members;
-  * the media folder of an Office Open XML document (word/media, xl/media, ppt/media);
+  * the pictures in an Office Open XML document, in whatever folder;
   * the image objects on the first pages of a PDF.
 
 Decoders (optional, the first one found is used)
@@ -26,17 +26,20 @@ Every step is bounded: number of images, bytes per image, and pixels per image
 from __future__ import annotations
 
 import io
-import ipaddress
 import logging
-import zipfile
+import re
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 from urllib.parse import urlsplit
 
+from engine.document_type import document_ending
 from engine.office_types import ZIPPED
+from engine.zip_reader import ZipReader, is_zip, part_name
 
+from .pdf_reader import begins_later, pdf_pages
 from .prompt_guard import release_decoded_streams
+from .web_address import by_number, plain
 
 logger = logging.getLogger("RansomwareScanner")
 
@@ -68,6 +71,7 @@ QR_INSTALL_HINT = "pip install pyzbar (plus the zbar library) or opencv-python-h
 
 IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp"})
 _OOXML_MEDIA = ("word/media/", "xl/media/", "ppt/media/")
+_IMAGE = re.compile(rb"\x89PNG|\xff\xd8\xff|GIF8|BM.{4}\0{4}|II\*\0|MM\0\*|RIFF.{4}WEBP", re.S)
 
 SHORTENERS = frozenset({
     "bit.ly", "tinyurl.com", "t.co", "goo.gl", "is.gd", "ow.ly", "cutt.ly", "rebrand.ly",
@@ -120,6 +124,14 @@ class QRResult:
                 **({"error": self.error} if self.error else {})}
 
 
+def _is_image(z: ZipReader, info: Any) -> bool:
+    """A document can keep its pictures in any folder and under any name."""
+    try:
+        return _IMAGE.match(z.read(info, 12)) is not None
+    except Exception:                   # encrypted, or packed in a way Office cannot read
+        return False
+
+
 def assess_url(url: str) -> Tuple[bool, List[str]]:
     """(is_url, reasons) for a decoded payload. Reasons are empty for an ordinary link.
 
@@ -128,7 +140,7 @@ def assess_url(url: str) -> Tuple[bool, List[str]]:
     http, a lure word in the address, a throw-away TLD, a deep subdomain chain) count
     only when two of them occur together.
     """
-    text = url.strip()
+    text = plain(url)
     low = text.lower()
     if low.startswith(("javascript:", "data:", "vbscript:")):
         return True, [f"{low.split(':', 1)[0]}: scheme"]
@@ -148,11 +160,8 @@ def assess_url(url: str) -> Tuple[bool, List[str]]:
     weak: List[str] = []
     if "@" in (parts.netloc or ""):
         strong.append("user name in the address (the real host comes after '@')")
-    try:
-        ipaddress.ip_address(host.strip("[]"))
+    if by_number(host):
         strong.append("bare IP address instead of a domain")
-    except ValueError:
-        pass
     if "xn--" in host:
         strong.append("punycode host (look-alike characters)")
     if host in SHORTENERS or any(host.endswith("." + s) for s in SHORTENERS):
@@ -181,7 +190,7 @@ class QRScanner:
 
     @staticmethod
     def applies(path: PathLike) -> bool:
-        ext = Path(path).suffix.lower()
+        ext = document_ending(path)
         return ext in IMAGE_EXTENSIONS or ext in ZIPPED or ext == ".pdf"
 
     def analyze_file(self, path: PathLike) -> QRResult:
@@ -224,7 +233,7 @@ class QRScanner:
     # ------------------------------------------------------------- collection
     def _collect(self, path: Path, notes: List[str]) -> List[Tuple[str, bytes]]:
         """The images to decode; what a limit leaves out is added to `notes` (L-D5)."""
-        ext = path.suffix.lower()
+        ext = document_ending(path)
         if ext in IMAGE_EXTENSIONS:
             if path.stat().st_size <= self.max_image_bytes:
                 return [(path.name, path.read_bytes())]
@@ -244,47 +253,50 @@ class QRScanner:
 
     def _ooxml_images(self, path: Path, notes: List[str]) -> List[Tuple[str, bytes]]:
         out: List[Tuple[str, bytes]] = []
-        if not zipfile.is_zipfile(path):
+        if not is_zip(path):
             return out
-        big = over = 0
-        with zipfile.ZipFile(path) as z:
-            for info in z.infolist():
+        big = over = damaged = 0
+        with ZipReader(path) as z:
+            for info in sorted(z.infolist(), key=lambda info: not part_name(info).startswith(_OOXML_MEDIA)):
                 name = info.filename
-                if not (name.startswith(_OOXML_MEDIA)
-                        and PurePosixPath(name).suffix.lower() in IMAGE_EXTENSIONS
-                        and info.file_size > 0):
+                usual = part_name(info).startswith(_OOXML_MEDIA) and PurePosixPath(name).suffix.lower() in IMAGE_EXTENSIONS
+                if not usual and not _is_image(z, info):
                     continue
-                if info.file_size > self.max_image_bytes:
+                full, data = len(out) >= self.max_images, b""
+                if not full:
+                    try:
+                        data = z.read(info, self.max_image_bytes + 1)
+                    except Exception as e:         # encrypted, or packed in a way Office cannot read
+                        logger.debug("Image %s unreadable: %s", name, e)
+                        damaged += 1
+                        continue
+                    damaged += not z.whole(info)
+                size = info.file_size if full else len(data)       # what the file says can be a trick
+                if size > self.max_image_bytes:
                     big += 1
-                elif len(out) >= self.max_images:
-                    over += 1
-                else:
-                    out.append((name, z.read(info)))
+                elif full:
+                    over += size > 0
+                elif data:
+                    out.append((name, data))
         if big:
             notes.append(self._over_size(big))
         if over:
             notes.append(f"{over} image(s) over the {self.max_images}-image limit not decoded")
+        if damaged:
+            notes.append(f"{damaged} damaged image(s) checked only as far as they can be read")
         return out
 
     def _pdf_images(self, path: Path, notes: List[str]) -> List[Tuple[str, bytes]]:
         out: List[Tuple[str, bytes]] = []
-        try:
-            from pypdf import PdfReader  # type: ignore
-        except ImportError:
-            try:
-                from PyPDF2 import PdfReader  # type: ignore
-            except ImportError:
-                return out
         with open(path, "rb") as fh:            # A2: a program merely named .pdf is not
-            if b"%PDF" not in fh.read(1024):     # a PDF the layer failed to read
+            if b"%PDF" not in fh.read(1024) and not begins_later(path):     # a PDF the layer failed to read
                 return out
-        reader = PdfReader(str(path), strict=False)
-        total = len(reader.pages)
+        pages, total = pdf_pages(io.BytesIO(path.read_bytes()), self.max_pdf_pages, notes.append)
         if total > self.max_pdf_pages:
             notes.append(f"pages {self.max_pdf_pages + 1}-{total} not checked "
                          f"(limit {self.max_pdf_pages})")
         big, unreadable = 0, []
-        for pno, page in enumerate(reader.pages[: self.max_pdf_pages], 1):
+        for pno, page in pages:
             try:
                 images = list(page.images)
             except Exception as e:
@@ -292,7 +304,7 @@ class QRScanner:
                 unreadable.append(str(pno))
                 continue
             finally:                     # B4: the encoded copies in `images` are kept
-                release_decoded_streams(reader)
+                release_decoded_streams(page.pdf)
             for img in images:
                 if len(out) >= self.max_images:
                     notes.append(f"image limit ({self.max_images}) reached on page {pno}: "

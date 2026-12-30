@@ -21,21 +21,39 @@ workbook. Everything is bounded: the parts, the objects, and the bytes kept.
 
 from __future__ import annotations
 
+import contextlib
 import io
+import logging
 import re
 import struct
 import uuid
-import zipfile
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Iterator, List, Tuple
 
+from engine.document_type import document_ending
+from engine.office_parts import imported_pages, macro_sheets
+from engine.office_types import ANY_KIND, OFFICE, ZIPPED
+from engine.zip_reader import ZipReader, is_zip, part_name
+
+from . import single_file
 from .container_extractor import EXECUTABLE_EXTENSIONS, visible_name, windows_name
 from .file_integrity import detect_format
-from .office_commands import Event, in_part, in_rtf, in_word_stream, in_workbook_stream, is_worth_reading
+from .launch_targets import DOCUMENT_TARGETS
+from .office_commands import (
+    Event,
+    in_part,
+    in_rtf,
+    in_sheet,
+    in_word_stream,
+    in_workbook_stream,
+    is_worth_reading,
+)
 from .ole_objects import compobj_progid, object_payload, parse_ole10native, stream_names, what_runs
-from .pdf_objects import attached_files, open_pdf, what_it_does, worth_reading
+from .pdf_objects import attached_files, what_it_does, worth_reading
+from .pdf_reader import MAX_READ, begins_later, needs_password, pdf_documents
+from .relationship_scanner import RelationshipScanner
 from .rtf_objects import OLE_MAGIC, ole1_object, rtf_objects
 
 try:
@@ -43,19 +61,19 @@ try:
 except ImportError:  # pragma: no cover
     olefile = None
 
-MAX_READ = 64 * 1024 * 1024
+logger = logging.getLogger(__name__)
+
 MAX_FILE = 30 * 1024 * 1024
 MAX_TOTAL = 200 * 1024 * 1024     # packed files kept for the scan, together
 MAX_OBJECTS = 200                 # objects or attached files looked at in one document
-MAX_PARTS = 5000                  # parts of an OOXML package whose first bytes are read
+MAX_PARTS = 50_000                # parts of an OOXML package whose first bytes are read
+MAX_TYPES = 4 * 1024 * 1024       # the list of content types in such a package
 MAX_LISTED = 20                   # commands or addresses named in the report
 
 # Installation manuals do carry scripts for an administrator, so those weigh less.
 SCRIPTS = frozenset({".bat", ".cmd", ".ps1", ".psm1", ".sh", ".command", ".reg"})
 # A saved link (.url) is judged by its own scan.
-PROGRAMS = (EXECUTABLE_EXTENSIONS - SCRIPTS - {".url"}) | frozenset({
-    ".elf", ".macho", ".msc", ".sct", ".wsc", ".settingcontent-ms", ".library-ms", ".search-ms",
-    ".jnlp", ".appinstaller", ".application", ".diagcab", ".inf", ".pyw", ".gadget"})
+PROGRAMS = (EXECUTABLE_EXTENSIONS - SCRIPTS - {".url"}) | DOCUMENT_TARGETS
 _PROGRAM_FORMATS = frozenset({"pe", "elf", "macho", "lnk"})
 
 _OFFICE_TYPE = re.compile(rb"openxmlformats-officedocument|vnd\.ms-(?:word|excel|powerpoint|visio|office)")
@@ -123,10 +141,17 @@ class DocumentObjects:
     skipped: List[str] = field(default_factory=list)
     kept: int = 0
     text_read: int = 0
+    download_link: bool = False
 
     def note(self, events: Iterable[Event]) -> None:
-        """What a document starts ('command') or reaches for ('server')."""
+        """What a document starts, requests or links to."""
         for kind, text in events:
+            if kind == "download-link":
+                self.download_link = True
+                continue
+            if kind == "unread":
+                self.skipped.append(text)
+                continue
             known = self.commands if kind == "command" else self.remote
             text = visible_name(text)
             if text not in known and len(known) < MAX_LISTED:
@@ -155,36 +180,76 @@ class DocumentObjects:
 def document_kind(path: Path, head: bytes) -> str:
     """'office-document', 'rtf-document' or 'pdf-document' for a document that may have
     something packed inside, '' for any other file. Cheap: every scanned file comes here."""
-    if head.startswith(b"PK\x03\x04"):
-        return "office-document" if next(_office_parts(path), None) else ""
     if head.startswith(OLE_MAGIC) and olefile is not None:
         with olefile.OleFileIO(str(path)) as ole:
             objects = _storages(ole) or any(map(ole.exists, (
                 "\x01Ole10Native", "PowerPoint Document", "WordDocument", "Workbook", "Book")))
             return "office-document" if objects else ""
+    if head.startswith(b"PK\x03\x04") or (path.suffix.lower() in ZIPPED and is_zip(path)):
+        with ZipReader(path) as z:
+            return "office-document" if next(_office_parts(z), None) else ""
     if _is_rtf(head):
         data = _read(path)
         return "rtf-document" if b"\\objdata" in data or b"\\fldinst" in data else ""
-    if b"%PDF-" in head[:1024]:
-        return "pdf-document" if path.stat().st_size > MAX_READ or worth_reading(_read(path)) else ""
-    return ""
+    ending = document_ending(path)
+    if ending in OFFICE | ANY_KIND or ending == ".csv" and head.lstrip()[:1] == b"<":       # a table named .csv
+        data = _read(path)
+        if single_file.is_xml(path) or single_file.ole_files(data)[0] or next(in_sheet(_plain(data)), None):
+            return "office-document"
+    return pdf_kind(path) if b"%PDF-" in head[:1024] else ""
+
+
+def pdf_kind(path: Path) -> str:
+    return "pdf-document" if path.stat().st_size > MAX_READ or worth_reading(_read(path)) else ""
+
+
+def also_pdf(path: Path) -> str:
+    """The same for a file named .pdf whose first bytes belong to another kind."""
+    return pdf_kind(path) if begins_later(path) else ""
 
 
 def document_objects(path: Path, kind: str) -> DocumentObjects:
     out = DocumentObjects()
-    if kind == "rtf-document":
-        _rtf(_read(path), out)
-        if path.stat().st_size > MAX_READ:
-            out.skipped.append(f"objects after the first {MAX_READ // (1024 * 1024)} MB not read")
-    elif kind == "pdf-document":
-        _pdf(path, out)
-    elif zipfile.is_zipfile(path):
-        _ooxml(path, out)
-    elif olefile is not None:
-        with olefile.OleFileIO(str(path)) as ole:
-            _ole(ole, "document", out, whole=b"")
-            _ppt(ole, out)
+    with _whatever_was_found(out):
+        if kind == "rtf-document":
+            _rtf(_read(path), out)
+            if path.stat().st_size > MAX_READ:
+                out.skipped.append(f"objects after the first {MAX_READ // (1024 * 1024)} MB not read")
+        elif kind == "pdf-document":
+            _pdf(path, out)
+        elif olefile is not None and olefile.isOleFile(str(path)):    # it can have a ZIP file behind its end
+            with olefile.OleFileIO(str(path)) as ole:
+                with _whatever_was_found(out):
+                    _ole(ole, "document", out, whole=b"")
+                _ppt(ole, out)
+        elif is_zip(path):
+            with ZipReader(path) as z:
+                _ooxml(z, out)
+        elif single_file.is_xml(path):
+            if path.stat().st_size > single_file.MAX_XML:
+                out.skipped.append(f"XML document over {single_file.MAX_XML >> 20} MB not read")
+            else:
+                out.add(*single_file.package(_read(path)))
+        else:
+            data = _read(path)
+            out.note(in_sheet(_plain(data)))
+            for ole in single_file.ole_files(data)[0]:
+                _ole_bytes(ole, "document", out)
     return out
+
+
+def _plain(data: bytes) -> str:
+    return data.replace(b"\0", b"").lstrip(b"\xef\xbb\xbf\xff\xfe").decode("latin-1")
+
+
+@contextlib.contextmanager
+def _whatever_was_found(out: DocumentObjects) -> Iterator[None]:
+    """An error ends a reading; what it found before stays."""
+    try:
+        yield
+    except Exception as e:
+        logger.debug("Document not read to its end: %s", e)
+        out.skipped.append(f"could not be parsed completely ({type(e).__name__})")
 
 
 def _is_rtf(head: bytes) -> bool:
@@ -197,25 +262,33 @@ def _read(path: Path) -> bytes:
 
 
 # ----------------------------------------------------------------------- Office, OOXML
-def _office_parts(path: Path) -> Iterator[Tuple[zipfile.ZipInfo, bytes]]:
-    """(part, first bytes) of the parts that hold a file or can hold a command, whatever
-    their name."""
-    with zipfile.ZipFile(path) as z:
+def _is_office(z: ZipReader) -> bool:
+    """Not a .nupkg, .msix or .vsix file. Their list of content types is never too long to read."""
+    lists = [types for types in z.contents("[Content_Types].xml", MAX_TYPES + 1)
+             if len(types) > MAX_TYPES or _OFFICE_TYPE.search(types.replace(b"\0", b"").lower())]
+    return bool(lists) or len(z.named("[Content_Types].xml")) > 8
+
+
+def _office_parts(z: ZipReader) -> Iterator[Tuple[Any, bytes, str]]:
+    """(part, first bytes, ending) of the parts that hold a file or can hold a command, whatever
+    their name. `ending`: of a page that Word reads into the document."""
+    if not _is_office(z):
+        return
+    pages = imported_pages(z)
+    for info in z.infolist()[:MAX_PARTS]:
         try:
-            types = z.read("[Content_Types].xml") if (
-                z.getinfo("[Content_Types].xml").file_size <= 4 * 1024 * 1024) else b""
-        except KeyError:
-            return
-        if not _OFFICE_TYPE.search(types.replace(b"\0", b"").lower()):    # .nupkg, .msix, .vsix
-            return
-        for info in z.infolist()[:MAX_PARTS]:
-            try:
-                with z.open(info) as fh:
-                    head = fh.read(4096)
-            except Exception:             # damaged or encrypted part: the other layers say so
-                continue
-            if _holds_a_file(head) or is_worth_reading(head):
-                yield info, head
+            head, more = _first_bytes(z, info)
+        except Exception:                 # encrypted, or packed in a way Office cannot read
+            continue
+        ending = pages.get(part_name(info), "")
+        if ending or _holds_a_file(head) or is_worth_reading(head, more=more):
+            yield info, head, ending
+
+
+def _first_bytes(z: ZipReader, info: Any) -> Tuple[bytes, bool]:
+    """(the first bytes of a part, whether more follow). The size that the file gives can be a trick."""
+    head = z.read(info, 4097)
+    return head[:4096], len(head) > 4096
 
 
 def _holds_a_file(head: bytes) -> bool:
@@ -223,40 +296,43 @@ def _holds_a_file(head: bytes) -> bool:
             or detect_format(head) in _PROGRAM_FORMATS)
 
 
-def _ooxml(path: Path, out: DocumentObjects) -> None:
-    with zipfile.ZipFile(path) as z:
-        for info, head in _office_parts(path):
-            base = PurePosixPath(info.filename).name
-            if not _holds_a_file(head):
-                _text_part(z, info, out)
-                continue
-            if not out.room_for(base, info.file_size):
-                continue
-            data = z.read(info)
-            if head.startswith(OLE_MAGIC):
-                _ole_bytes(data, base, out)
-            elif not head.startswith(b"PK") or _can_act(data):
-                out.add(base, data)
+def _ooxml(z: ZipReader, out: DocumentObjects) -> None:
+    if z.more or len(z.infolist()) > MAX_PARTS:
+        out.skipped.append(f"objects after the first {MAX_PARTS:,} parts not read")
+    for info, head, ending in _office_parts(z):
+        base = PurePosixPath(info.filename).name
+        if not base.lower().endswith(ending):
+            base += ending
+        if not ending and not _holds_a_file(head):
+            _text_part(z, info, out)
+            continue
+        if not out.room_for(base, 0):
+            continue
+        data = z.read(info, MAX_FILE + 1)
+        if not out.room_for(base, len(data)):
+            continue
+        if not z.whole(info):
+            out.skipped.append(f"{visible_name(base)}: damaged, checked only as far as it can be read")
+        if head.startswith(OLE_MAGIC):
+            _ole_bytes(data, base, out)
+        elif not head.startswith(b"PK") or _can_act(data):
+            out.add(base, data)
 
 
-def _text_part(z: zipfile.ZipFile, info: zipfile.ZipInfo, out: DocumentObjects) -> None:
+def _text_part(z: ZipReader, info: Any, out: DocumentObjects) -> None:
     """The commands in the text, the notes, a slide, a link or the ribbon of a document."""
-    part = PurePosixPath(info.filename)
-    room = min(MAX_READ, MAX_TOTAL - out.text_read)
-    if room <= 0 or info.file_size > MAX_READ:
+    part = PurePosixPath(part_name(info))
+    room = max(0, min(MAX_READ, MAX_TOTAL - out.text_read))
+    data = z.read(info, room + 1)         # one byte more shows that it goes on
+    if len(data) > room:
         out.skipped.append(f"{part.name}: too large, commands in it not read completely")
-    if room <= 0:
+    if not room:
         return
-    with z.open(info) as fh:
-        data = fh.read(room)
+    data = data[:room]
     out.text_read += len(data)
     relations = b""
     if b"ppaction://program" in data:
-        try:
-            with z.open(str(part.parent / "_rels" / f"{part.name}.rels")) as fh:
-                relations = fh.read(4 * 1024 * 1024)
-        except KeyError:
-            pass
+        relations = b"".join(z.contents(str(part.parent / "_rels" / f"{part.name}.rels"), 4 * 1024 * 1024))
     out.note(in_part(data, relations))
 
 
@@ -264,23 +340,33 @@ def _can_act(data: bytes) -> bool:
     """A nested Office document with macros, objects, commands or a part from a server. The
     plain workbook behind a chart has none of them."""
     try:
-        with zipfile.ZipFile(io.BytesIO(data)) as z:
-            names = [n.lower() for n in z.namelist()]
-            if "[content_types].xml" not in names or any(map(_NESTED_ACTIVE.search, names)):
+        with ZipReader(data) as z:
+            parts = z.infolist()
+            if (z.odd or len(parts) > MAX_PARTS or not z.named("[Content_Types].xml")
+                    or any(_NESTED_ACTIVE.search(part_name(info)) for info in parts)
+                    or macro_sheets(z) or imported_pages(z)):
                 return True               # an ordinary ZIP archive is unpacked like any other
             left = MAX_READ
-            for info in z.infolist()[:MAX_PARTS]:
-                with z.open(info) as fh:
-                    head = fh.read(4096)
-                    if info.filename.lower().endswith(".rels"):
-                        rels = (head + fh.read(1024 * 1024)).replace(b"\0", b"")
-                        if _NESTED_REMOTE.search(rels) and b"External" in rels:
-                            return True
-                    elif is_worth_reading(head):
-                        text = head + fh.read(left)
-                        left -= len(text)
-                        if left <= 0 or next(in_part(text), None):
-                            return True
+            for info in parts:
+                head, more = _first_bytes(z, info)
+                if _holds_a_file(head):               # macros too, whatever their part is called
+                    return True
+                if info.filename.lower().endswith(".rels"):
+                    limit = min(left, 2 * 1024 * 1024)
+                    raw = z.read(info, limit + 1)
+                    left -= len(raw)
+                    rels = raw.replace(b"\0", b"")
+                    if len(raw) > limit or (_NESTED_REMOTE.search(rels) and b"External" in rels):
+                        return True
+                    if next(RelationshipScanner.in_part(info.filename, raw), None):
+                        return True
+                elif is_worth_reading(head, more=more):
+                    text = z.read(info, left + 1)
+                    left -= len(text)
+                    if left <= 0 or next(in_part(text), None):
+                        return True
+                if not z.whole(info):
+                    return True
             return False
     except Exception:
         return True                       # not readable here: let the full scan judge it
@@ -452,20 +538,29 @@ def _root_class(data: bytes) -> str:
 
 # ----------------------------------------------------------------------- PDF
 def _pdf(path: Path, out: DocumentObjects) -> None:
+    if path.stat().st_size > MAX_READ:
+        out.skipped.append(f"larger than {MAX_READ // (1024 * 1024)} MB: not searched for a second document")
     with open(path, "rb") as fh:
-        reader = open_pdf(fh)
-        if reader is None:
+        for reader in pdf_documents(fh):
+            for read in (_pdf_actions, _pdf_files) if not needs_password(reader) else ():
+                with _whatever_was_found(out):
+                    read(reader, out)
+    out.skipped[:] = dict.fromkeys(out.skipped)           # two documents of one file can have the same damage
+
+
+def _pdf_files(reader: Any, out: DocumentObjects) -> None:
+    known = {(file.name, file.data) for file in out.files}
+    for names, stream in attached_files(reader):
+        name = what_runs(names) or "attached-file"
+        if len(out.files) + len(out.skipped) >= MAX_OBJECTS or out.kept >= MAX_TOTAL:
+            out.skipped.append(f"attached files after the first {len(out.files)} not read")
             return
-        _pdf_actions(reader, out)
-        for names, stream in attached_files(reader):
-            name = what_runs(names) or "attached-file"
-            if len(out.files) + len(out.skipped) >= MAX_OBJECTS or out.kept >= MAX_TOTAL:
-                out.skipped.append(f"attached files after the first {len(out.files)} not read")
-                return
-            try:
-                out.add(name, stream.get_data(), names[0] if names else "")
-            except Exception as e:
-                out.skipped.append(f"{visible_name(name)}: could not be read ({type(e).__name__})")
+        try:
+            data = stream.get_data()
+            if (name, data) not in known:
+                out.add(name, data, names[0] if names else "")
+        except Exception as e:
+            out.skipped.append(f"{visible_name(name)}: could not be read ({type(e).__name__})")
 
 
 def _pdf_actions(reader: Any, out: DocumentObjects) -> None:

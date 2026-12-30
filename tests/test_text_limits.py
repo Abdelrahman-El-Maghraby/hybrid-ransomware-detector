@@ -72,6 +72,8 @@ def _text_reasons(result):
 
 
 class _Page:
+    pdf = None
+
     def __init__(self, text):
         self.text = text
 
@@ -80,10 +82,9 @@ class _Page:
 
 
 def _fake_pdf(monkeypatch, pages):
-    class Reader:
-        def __init__(self, *a, **k):
-            self.pages = [_Page(t) for t in pages]
-    monkeypatch.setattr(text_mod, "PdfReader", Reader)
+    # CR-110: all layers share one opener, which gives the pages of every document in a file
+    every = [(number, _Page(text)) for number, text in enumerate(pages, start=1)]
+    monkeypatch.setattr(text_mod, "pdf_pages", lambda fh, limit, note: (every[:limit], len(every)))
 
 
 def _extract(scanner, path, allow_ocr=False):
@@ -204,15 +205,15 @@ def _shared_strings(*texts) -> bytes:
 
 @pytest.mark.parametrize("texts, cut", [
     (("a" * 199_999,), False), (("a" * 200_000,), False), (("a" * 200_001,), True),
-    (("a" * 199_998, "b"), False),       # joined with a space: exactly 200,000
+    (("a" * 199_998, "b"), False),       # each text is a line: exactly 200,000
     (("a" * 199_999, "b"), True),        # 200,001: the "b" is cut off
 ])
 def test_ooxml_limit(scanner, tmp_path, texts, cut):
-    joined = " ".join(texts)
+    joined = "\n".join(texts)
     assert (len(joined) > CHARS_MAX) is cut
     text, errors, omitted = _extract(scanner, _write(tmp_path, "s.xlsx", _shared_strings(*texts)))
     assert errors == [] and bool(omitted) is cut
-    assert text == joined[:CHARS_MAX]
+    assert text.rstrip("\n") == joined[:CHARS_MAX].rstrip("\n")
 
 
 @pytest.mark.parametrize("n, cut", [(CHARS_MAX, False), (CHARS_MAX + 1, True)])

@@ -26,7 +26,7 @@ output) makes such text less likely to work; this module goes further:
    delimiters (`<UNTRUSTED_DATA_9F3A...>`), neutralising look-alike tags so a
    document cannot "close" the data block and smuggle instructions out of it.
 
-All XML is parsed with `defusedxml` (no XXE / entity-expansion bombs from a
+XML that declares entities is parsed with `defusedxml` (no XXE / entity-expansion bombs from a
 hostile document). Without `defusedxml` the .docx check is skipped.
 """
 
@@ -34,13 +34,21 @@ from __future__ import annotations
 
 import html
 import logging
+import posixpath
 import re
 import secrets
 import struct
-import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, Iterator, List, Optional, Tuple, Union
+from urllib.parse import unquote
+
+from engine.document_type import document_ending
+from engine.office_parts import parse, parts_by_kind, read_part
+from engine.zip_reader import ZipReader, is_zip, part_name
+
+from . import web_page
+from .pdf_reader import pdf_pages
 
 logger = logging.getLogger("RansomwareScanner.prompt_guard")
 
@@ -59,6 +67,9 @@ _R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 _PKG_REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
+_STRICT = re.compile(r"\{http://purl\.oclc\.org/ooxml/(\w+)/(\w+)\}")
+_USUAL = r"{http://schemas.openxmlformats.org/\1/2006/\2}"
+Links = Dict[Optional[str], Tuple[str, str]]          # id -> (kind, part)
 _DOCX_EXTS = (".docx", ".docm", ".dotx", ".dotm")
 _XLSX_EXTS = (".xlsx", ".xlsm", ".xltx", ".xltm")
 _XLS_EXTS = (".xls", ".xlt", ".xla")
@@ -148,7 +159,6 @@ class PromptGuardResult:
         }
 
 
-_HTML_EXTS = (".html", ".htm", ".xhtml", ".shtml", ".hta", ".svg")
 _MAX_HTML_BYTES = 2 * 1024 * 1024     # as the web layer's visible-text limit
 _HTML_VOID = frozenset({"area", "base", "br", "col", "embed", "hr", "img", "input", "link",
                         "meta", "param", "source", "track", "wbr"})
@@ -335,7 +345,7 @@ class PromptGuard:
     # ---------------------------------------------------------- hidden text
     def inspect_hidden_content(self, file_path: PathLike) -> HiddenTextResult:
         path = Path(file_path)
-        ext = path.suffix.lower()
+        ext = document_ending(path)
         if ext in _DOCX_EXTS:
             inspect = self._inspect_docx
         elif ext == ".pdf":
@@ -348,13 +358,13 @@ class PromptGuard:
             inspect = self._inspect_xls
         elif ext in _PPT_EXTS:
             inspect = self._inspect_ppt
-        elif ext in _HTML_EXTS:
+        elif ext in web_page.ENDINGS:
             try:
                 with open(path, "rb") as fh:
                     raw = fh.read(_MAX_HTML_BYTES + 1)
             except OSError as e:
                 return HiddenTextResult(error=f"{type(e).__name__}: {e}"[:200])
-            return html_hidden_injection(raw.decode("utf-8", "replace"))
+            return html_hidden_injection(web_page.read(raw)[0].decode("utf-8", "replace"))
         else:
             return HiddenTextResult()
         found = _Findings()
@@ -370,17 +380,10 @@ class PromptGuard:
         return found.result()
 
     def _inspect_docx(self, path: Path, found: _Findings) -> None:
-        if not DEFUSEDXML_AVAILABLE or not zipfile.is_zipfile(path):
+        if not DEFUSEDXML_AVAILABLE or not is_zip(path):
             return
-        with zipfile.ZipFile(path) as zf:
-            parts = [i for i in zf.infolist()
-                     if re.fullmatch(r"word/(document|header\d*|footer\d*|footnotes|endnotes)\.xml",
-                                     i.filename)]
-            for info in parts:
-                if info.file_size > _MAX_XML_BYTES:
-                    found.skip_part(info.filename)
-                    continue
-                root = _DET.fromstring(zf.read(info))
+        with ZipReader(path) as zf:
+            for _, root in _roots(zf, found, "document", "hdr", "ftr", "footnotes", "endnotes"):
                 for run in root.iter(f"{_W}r"):
                     why = self._hidden_run_reasons(run)
                     if not why:
@@ -415,50 +418,52 @@ class PromptGuard:
 
     # ---------------------------------------------------------------- Excel
     def _inspect_xlsx(self, path: Path, found: _Findings) -> None:
-        if not DEFUSEDXML_AVAILABLE or not zipfile.is_zipfile(path):
+        if not DEFUSEDXML_AVAILABLE or not is_zip(path):
             return
-        with zipfile.ZipFile(path) as zf:
-            names = set(zf.namelist())
-            def xml(n, zf=zf):
-                return _read_xml(zf, n, found)
-            shared = _shared_strings(xml("xl/sharedStrings.xml")) if "xl/sharedStrings.xml" in names else []
-            styles = _xlsx_hidden_styles(xml("xl/styles.xml")) if "xl/styles.xml" in names else {}
-            book = xml("xl/workbook.xml")
-            rels = xml("xl/_rels/workbook.xml.rels")
-            if book is None or rels is None:
-                found.clear()                   # not a workbook: nothing to report
-                return
-            targets = {r.get("Id"): r.get("Target", "") for r in rels.iter(f"{_PKG_REL}Relationship")}
+        with ZipReader(path) as zf:
             budget = [_MAX_CELLS]
-            for sheet in book.iter(f"{_S}sheet"):
-                target = targets.get(sheet.get(f"{_R}id"), "")
-                part = target.lstrip("/") if target.startswith("/") else "xl/" + target
-                root = xml(part) if part in names else None
-                if root is None:
-                    continue
-                state = (sheet.get("state") or "visible").lower()
-                sheet_name = sheet.get("name") or part
-                if state in ("hidden", "veryhidden"):
-                    reason = "very_hidden_sheet" if state == "veryhidden" else "hidden_sheet"
-                    text = " ".join(t for _, t in _cells(root, shared, budget))
-                    found.add(reason, f"[{sheet_name}] {text}" if text else "")
-                    continue
-                hidden_rows = {r.get("r") for r in root.iter(f"{_S}row")
-                               if r.get("hidden") in ("1", "true")}
-                hidden_cols = _hidden_columns(root)
-                for cell, text in _cells(root, shared, budget):
-                    ref = cell.get("r") or ""
-                    m = _CELL_REF.match(ref)
-                    col, row = m.groups() if m else ("", "")
-                    if row in hidden_rows:
-                        found.add("hidden_rows", text)
-                    elif _col_index(col) in hidden_cols:
-                        found.add("hidden_columns", text)
-                    for why in styles.get(cell.get("s") or "0", ()):
-                        found.add(why, text)
+            for info, book in _roots(zf, found, "workbook"):
+                self._inspect_sheets(zf, book, _links(zf, info, found), found, budget)
+            if not any(kind for kind, _ in parts_by_kind(zf, ("workbook",))):
+                found.clear()                   # not a workbook: nothing to report
             if budget[0] < 0:
                 found.limit(f"cells after the first {_MAX_CELLS} not checked for hidden "
                             "content")
+
+    @staticmethod
+    def _inspect_sheets(zf: ZipReader, book, linked: Links, found: _Findings, budget: List[int]) -> None:
+        def of_kind(kind, element):
+            """What the workbook refers to, or else what there is."""
+            there = [_part(zf, part, found) for what, part in linked.values() if what == kind]
+            return next((root for root in there if root is not None),
+                        next((root for _, root in _roots(zf, found, element) if root.tag == _S + element), None))
+        shared = _shared_strings(of_kind("sharedstrings", "sst"))
+        styles = _xlsx_hidden_styles(of_kind("styles", "styleSheet"))
+        for sheet in book.iter(f"{_S}sheet"):
+            part = linked.get(sheet.get(f"{_R}id"), ("", ""))[1]
+            root = _part(zf, part, found)
+            if root is None:
+                continue
+            state = (sheet.get("state") or "visible").lower()
+            sheet_name = sheet.get("name") or part
+            if state in ("hidden", "veryhidden"):
+                reason = "very_hidden_sheet" if state == "veryhidden" else "hidden_sheet"
+                text = " ".join(t for _, t in _cells(root, shared, budget))
+                found.add(reason, f"[{sheet_name}] {text}" if text else "")
+                continue
+            hidden_rows = {r.get("r") for r in root.iter(f"{_S}row")
+                           if r.get("hidden") in ("1", "true")}
+            hidden_cols = _hidden_columns(root)
+            for cell, text in _cells(root, shared, budget):
+                ref = cell.get("r") or ""
+                m = _CELL_REF.match(ref)
+                col, row = m.groups() if m else ("", "")
+                if row in hidden_rows:
+                    found.add("hidden_rows", text)
+                elif _col_index(col) in hidden_cols:
+                    found.add("hidden_columns", text)
+                for why in styles.get(cell.get("s") or "0", ()):
+                    found.add(why, text)
 
     # ----------------------------------------------------------- legacy Excel
 
@@ -481,22 +486,21 @@ class PromptGuard:
                 found.add("hidden_slide", f"[slide{number}] {text}" if text else "")
 
     def _inspect_pptx(self, path: Path, found: _Findings) -> None:
-        if not DEFUSEDXML_AVAILABLE or not zipfile.is_zipfile(path):
+        if not DEFUSEDXML_AVAILABLE or not is_zip(path):
             return
-        with zipfile.ZipFile(path) as zf:
-            names = zf.namelist()
-            pres = _read_xml(zf, "ppt/presentation.xml", found) if "ppt/presentation.xml" in names else None
-            size = pres.find(f"{_P}sldSz") if pres is not None else None
-            # An unreadable slide size disables the off-slide check, as a missing one does.
-            slide_w = (_coordinate(size.get("cx", 0)) or 0) if size is not None else 0
-            slide_h = (_coordinate(size.get("cy", 0)) or 0) if size is not None else 0
-            slides = sorted((n for n in names if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)),
-                            key=_slide_number)
-            for part in slides:
-                root = _read_xml(zf, part, found)
+        with ZipReader(path) as zf:
+            sizes = [root.find(f"{_P}sldSz") for _, root in _roots(zf, found, "presentation")]
+            # An unreadable slide size disables the off-slide check, as a missing one does. Of several
+            # presentation parts only one is shown: the smallest size, so that no other part hides a text.
+            slide_w, slide_h = (min((length for length in (_coordinate(size.get(side, 0)) for size in sizes
+                                                           if size is not None) if length), default=0)
+                                for side in ("cx", "cy"))
+            slides = sorted(parts_by_kind(zf, ("sld",)), key=lambda part: _slide_number(part_name(part[1])))
+            for _, info in slides:
+                root = _read_xml(zf, info, found)
                 if root is None:
                     continue
-                label = part.rsplit("/", 1)[-1].replace(".xml", "")
+                label = part_name(info).rsplit("/", 1)[-1].replace(".xml", "")
                 if root.get("show") in ("0", "false"):
                     text = " ".join(t.text or "" for t in root.iter(f"{_A}t")).strip()
                     found.add("hidden_slide", f"[{label}] {text}" if text else "")
@@ -529,8 +533,7 @@ class PromptGuard:
             if off is not None and ext is not None:
                 box = [_coordinate(v) for v in (off.get("x", 0), off.get("y", 0),
                                                 ext.get("cx", 0), ext.get("cy", 0))]
-                # A coordinate that is not a plain EMU integer (strict OOXML also
-                # allows "1in", "2.5cm") is unknown: only this position check is skipped.
+                # Of a coordinate that cannot be told only this position check is skipped.
                 if None not in box:
                     x, y, cx, cy = (int(v or 0) for v in box)
                     if x >= slide_w or y >= slide_h or x + cx <= 0 or y + cy <= 0:
@@ -542,40 +545,35 @@ class PromptGuard:
                 found.add("microscopic_font", "".join(t.text or "" for t in run.iter(f"{_A}t")))
 
     def _inspect_pdf(self, path: Path, found: _Findings) -> None:
+        numbers: List[int] = []
         try:
-            from pypdf import PdfReader
-        except ImportError:  # pragma: no cover
-            try:
-                from PyPDF2 import PdfReader  # type: ignore[no-redef]
-            except ImportError:
-                return
-        pages: List[int] = []
-        try:
-            self._pdf_invisible_pages(PdfReader, path, pages, found)
+            self._pdf_invisible_pages(path, numbers, found)
         finally:                 # pages found before an error are still reported
-            if pages:
-                shown = ", ".join(map(str, pages[:8]))
+            if numbers:
+                shown = ", ".join(map(str, numbers[:8]))
                 found.add("pdf_invisible_text_render_mode",
                           f"Invisible text (render mode 3) on page(s) {shown}")
 
     @staticmethod
-    def _pdf_invisible_pages(PdfReader, path: Path, pages: List[int], found: _Findings) -> None:
+    def _pdf_invisible_pages(path: Path, numbers: List[int], found: _Findings) -> None:
         with path.open("rb") as fh:
-            reader = PdfReader(fh, strict=False)
-            total = len(reader.pages)
+            pages, total = pdf_pages(fh, _MAX_PDF_PAGES, found.limit)
             if total > _MAX_PDF_PAGES:            # L-D8: named, not silently dropped
                 found.limit(f"pages {_MAX_PDF_PAGES + 1}-{total} not checked for invisible "
                             f"text (limit {_MAX_PDF_PAGES})")
-            for number, page in enumerate(reader.pages[:_MAX_PDF_PAGES], start=1):
-                contents = page.get_contents()
-                if contents is None:
+            for number, page in pages:
+                try:
+                    contents = page.get_contents()
+                    data = b"" if contents is None else contents.get_data()
+                except Exception as e:            # the other pages are read all the same
+                    found.limit(f"page {number} not checked for invisible text ({type(e).__name__})")
                     continue
-                data = contents.get_data()
-                release_decoded_streams(reader)
+                release_decoded_streams(page.pdf)
                 # "3 Tr" selects the invisible text render mode; it only matters
                 # if text is actually shown afterwards (Tj / TJ / ' / ").
-                if re.search(rb"(?<![\d.])3\s+Tr\b", data) and re.search(rb"\bT[jJ]\b|['\"]\s", data):
-                    pages.append(number)
+                if (number not in numbers and re.search(rb"(?<![\d.])3\s+Tr\b", data)
+                        and re.search(rb"\bT[jJ]\b|['\"]\s", data)):
+                    numbers.append(number)
 
     # ------------------------------------------------------- classification
     def analyze(self, visible_text: str = "", embedded_strings: str = "",
@@ -630,6 +628,7 @@ class _Findings:
         self.snippets: List[str] = []
         self.skipped: List[str] = []          # XML parts over _MAX_XML_BYTES, not read
         self.limits: List[str] = []           # L-D8: what the cell and page limits left out
+        self.error = ""                       # why the first of the broken parts was not read
 
     def add(self, reason: str, text: str) -> None:
         text = (text or "").strip()
@@ -668,6 +667,10 @@ class _Findings:
         if text not in self.limits:
             self.limits.append(text)
 
+    def broken(self, e: Exception) -> None:
+        """A part that could not be parsed. What the other ones hide is still looked for."""
+        self.error = self.error or f"{type(e).__name__}: {e}"[:200]
+
     def clear(self) -> None:
         """Drop what was found; a part that could not be read is still reported
         (an oversized workbook.xml is why the workbook could not be checked)."""
@@ -684,13 +687,18 @@ class _Findings:
                          f"content: {shown}")
         notes.extend(self.limits)
         return HiddenTextResult(bool(self.snippets), sorted(self.reasons), self.snippets,
-                                not_checked="; ".join(notes))
+                                error=self.error, not_checked="; ".join(notes))
+
+
+_EMU = {"in": 914_400, "cm": 360_000, "mm": 36_000, "pt": 12_700, "pc": 152_400, "pi": 152_400}
 
 
 def _coordinate(value) -> Optional[int]:
-    """An OOXML coordinate in EMU, or None when it is not a plain integer."""
-    text = str(value).strip()
-    return int(text) if re.fullmatch(r"[+-]?\d{1,18}", text) else None
+    """An OOXML coordinate in EMU, or None when it cannot be told. Strict documents may write "1in"."""
+    match = re.fullmatch(r"([+-]?\d{1,18})(\.\d{1,18})?(in|cm|mm|pt|pc|pi)?", str(value).strip())
+    if not match or (match[2] and not match[3]):
+        return None
+    return round(float(match[1] + (match[2] or "")) * _EMU[match[3]]) if match[3] else int(match[1])
 
 
 _CELL_REF = re.compile(r"([A-Z]*)(\d*)")
@@ -882,15 +890,54 @@ def release_decoded_streams(reader) -> None:
             obj.decoded_self = None
 
 
-def _read_xml(zf: zipfile.ZipFile, name: str, found: _Findings):
+def _read_xml(zf: ZipReader, info: Any, found: _Findings):
+    """One part, or None if it is too large or cannot be parsed."""
     try:
-        info = zf.getinfo(name)
-    except KeyError:
-        return None
-    if info.file_size > _MAX_XML_BYTES:
-        found.skip_part(name)
-        return None
-    return _DET.fromstring(zf.read(info))
+        data = read_part(zf, info, _MAX_XML_BYTES)
+        if data is not None:
+            return _usual_names(parse(data))
+        if zf.room:
+            found.skip_part(info.filename)
+        else:
+            found.limit("the document is larger than is read of one, the rest was not checked for hidden content")
+    except Exception as e:
+        found.broken(e)
+    return None
+
+
+def _part(zf: ZipReader, name: str, found: _Findings):
+    """The part with this name, or None. Which one a program takes of two is not known."""
+    there = zf.named(name)
+    if len(there) > 1:
+        found.limit(f"{name} is in the file {len(there)} times, one of them was checked for hidden content")
+    roots = (_read_xml(zf, info, found) for info in reversed(there[-4:]))
+    return next((root for root in roots if root is not None), None)
+
+
+def _usual_names(root):
+    """A document saved as "Strict Open XML" has the same elements under other addresses."""
+    if _STRICT.match(root.tag):
+        for element in root.iter():
+            element.tag = _STRICT.sub(_USUAL, element.tag)
+            element.attrib = {_STRICT.sub(_USUAL, key): value for key, value in element.attrib.items()}
+    return root
+
+
+def _roots(zf: ZipReader, found: _Findings, *kinds: str) -> Iterator[Tuple[Any, Any]]:
+    """(part, its first element) of the parts of these kinds."""
+    for _, info in parts_by_kind(zf, kinds):
+        root = _read_xml(zf, info, found)
+        if root is not None:
+            yield info, root
+
+
+def _links(zf: ZipReader, info: Any, found: _Findings) -> Links:
+    """What a part refers to."""
+    folder, name = posixpath.split(part_name(info))
+    rels = _part(zf, f"{folder}/_rels/{name}.rels", found)
+    return {rel.get("Id"): (rel.get("Type", "").rsplit("/", 1)[-1].lower(),
+                            posixpath.normpath(posixpath.join("/", folder, unquote(rel.get("Target", "")))).lstrip("/"))
+            for rel in (rels.iter(f"{_PKG_REL}Relationship") if rels is not None else ())}
 
 
 def _shared_strings(root) -> List[str]:

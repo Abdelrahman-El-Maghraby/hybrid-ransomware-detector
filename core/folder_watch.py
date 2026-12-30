@@ -54,7 +54,7 @@ if TYPE_CHECKING:
     from engine.scanner import RansomwareScanner
 
 from engine import own_temp
-from engine.file_types import BY_CONTENT, content_extension
+from engine.file_types import by_content, content_extension
 from engine.fsutil import open_regular
 
 logger = logging.getLogger("RansomwareScanner.monitor")
@@ -283,7 +283,7 @@ class FolderMonitor:
     def note(self, path: str) -> None:
         """Record a path from an event (cheap; nothing is opened)."""
         real, listed = self._place(path)
-        if real is None or (not listed and BY_CONTENT.isdisjoint(self.exts)):
+        if real is None or (not listed and not by_content(path, self.exts)):
             with self._lock:
                 self.counts["ignored"] += 1
             return

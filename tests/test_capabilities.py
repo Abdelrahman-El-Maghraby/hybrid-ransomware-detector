@@ -4,6 +4,7 @@ required layers, and the build flavour checks run on the packaged program."""
 import argparse
 import json
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
@@ -45,6 +46,25 @@ def test_yara_without_compiled_rules_is_down(tmp_path):
         pytest.skip("yara-python not installed")
     assert _states(tmp_path, yara_rules_dir=str(empty))["yara"] == {
         "state": cap.DOWN, "detail": "needs compiled YARA rules", "missing": ["compiled YARA rules"]}
+
+
+@pytest.mark.skipif(not container_extractor.RAR_AVAILABLE, reason="rarfile not installed")
+@pytest.mark.parametrize("bsdtar, state", [(True, cap.UP), (False, cap.DOWN)])
+def test_a_7zip_that_cannot_unpack_rar_is_no_decompressor(tmp_path, monkeypatch, bsdtar, state):
+    """Homebrew's has no RAR codec, and was reported as one that opens encrypted RAR files, too."""
+    import rarfile
+    setup = rarfile.ToolSetup(dict(rarfile.SEVENZIP2_CONFIG))
+    monkeypatch.setattr(container_extractor, "_rar_tool_state", True)
+    monkeypatch.setattr(container_extractor, "_rar_codec_state", None)
+    monkeypatch.setattr(rarfile, "CURRENT_SETUP", setup)
+    monkeypatch.setattr(rarfile, "tool_setup", lambda *_a, **_k: rarfile.CURRENT_SETUP)
+    monkeypatch.setattr(rarfile, "BSDTAR_TOOL", "/usr/bin/bsdtar" if bsdtar else "bsdtar")
+    monkeypatch.setattr(container_extractor, "sevenzip_lacks_rar_codec", lambda _: True)
+    monkeypatch.setattr(container_extractor.subprocess, "run", lambda *_a, **_k: SimpleNamespace(stdout=""))
+    found = cap._archive(None)
+    assert found["state"] == state
+    assert ("encrypted RAR members are not opened" in found["detail"]) is bsdtar
+    assert ("rar-decompressor" in found["missing"]) is not bsdtar
 
 
 def test_missing_rar_decompressor_is_a_host_tool(tmp_path, monkeypatch):

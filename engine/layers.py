@@ -31,14 +31,15 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from api import SCHEMA_VERSION
 from core.sandbox import SandboxResult
-from detectors import FUZZY_AVAILABLE
+from detectors import FUZZY_AVAILABLE, web_page
 from detectors.container_extractor import RTLO, double_extension, visible_name
 from detectors.elf_analysis import is_elf
 from detectors.embedded_content import sniff as embedded_sniff
 from detectors.file_integrity import IMAGE_EXTENSIONS
 from detectors.pe_analysis import is_pe
+from detectors.ransom_notes import contains_demand
 from detectors.relationship_scanner import defang
-from detectors.script_analysis import SHELL, ScriptResult, is_script
+from detectors.script_analysis import SHELL, ScriptResult, is_action, is_script
 from detectors.shortcut_file import MAGIC as SHORTCUT_MAGIC
 from detectors.shortcuts import INTERNET, PACKED, STARTUP
 from detectors.signals import (
@@ -60,9 +61,11 @@ from detectors.signals import (
     VirusTotalSignal,
     YaraSignal,
 )
+from detectors.web_content import MAX_READ
 from detectors.yara_engine import SEVERITY_ORDER
 
 from .containers import ArchiveHandler, EmbeddedHandler, MailHandler, WebHandler, scan_container
+from .document_type import document_ending
 from .file_types import content_extension
 from .fsutil import from_internet
 from .office_types import OFFICE, ZIPPED
@@ -129,11 +132,12 @@ class ScanContext:
             "is_malicious": False,
             "scan_results": {},
         }
+        kind = embedded_sniff(path)
         return cls(path=path, display=display, depth=depth, result=result,
                    is_archive=scanner.container_extractor.is_container(path),
                    is_mail=scanner.mail_analyzer.is_mail(path),
-                   is_web=scanner.web_analyzer.is_web(path),
-                   embedded_kind=embedded_sniff(path))
+                   is_web=scanner.web_analyzer.is_web(path) and not (kind and web_page.ending(path) in web_page.SAVED),
+                   embedded_kind=kind)
 
     @property
     def scan_results(self) -> Dict[str, Any]:
@@ -283,7 +287,7 @@ class IntegrityLayer(Layer):
             ctx.scan_results["file_integrity"]["double_extension"] = two_types
         fmt = res.detected_format
         document = (fmt in DOCUMENT_FORMATS
-                    or (fmt in ("zip", "ole") and ctx.path.lower().endswith(OFFICE_EXTENSIONS)))
+                    or (fmt in ("zip", "ole") and document_ending(ctx.path) in OFFICE_EXTENSIONS))
         ctx.scan_results["file_integrity"]["document"] = document
         ctx.signals.integrity = IntegritySignal(
             disguised_executable=res.disguised_executable, encrypted_likely=res.encrypted_likely,
@@ -339,10 +343,13 @@ class ScriptLayer(Layer):
     def run(self, scanner: RansomwareScanner, ctx: ScanContext) -> None:
         if ctx.is_archive or ctx.is_mail:
             return
-        named = is_script(ctx.path)
-        if not named and content_extension(ctx.path) != ".sh":
-            return
-        res = scanner.script_analyzer.analyze_file(ctx.path, data=ctx.data(), language="" if named else SHELL)
+        language = ""
+        if not is_script(ctx.path):
+            if content_extension(ctx.path) == ".sh":
+                language = SHELL
+            elif not is_action(ctx.path):
+                return
+        res = scanner.script_analyzer.analyze_file(ctx.path, data=ctx.data(), language=language)
         ctx.scan_results["script_analysis"] = res.as_dict()
         ctx.signals.script = _script_signal(res)
 
@@ -404,19 +411,22 @@ class PromptGuardLayer(Layer):
 
     def run(self, scanner: RansomwareScanner, ctx: ScanContext) -> None:
         extraction: Dict[str, str] = {}
+        failures: List[str] = []
+        omitted: List[str] = []
         if ctx.is_archive:
             ctx.text = ""
         elif not ctx.is_mail:      # an e-mail's body was captured by its container
-            failures: List[str] = []
-            omitted: List[str] = []
             # CR-12: OCR whenever it is installed, not only with an LLM
             ctx.text = scanner._extract_text_from_file(ctx.path, allow_ocr=True, errors=failures,
                                                        omitted=omitted)
             _yara_on_text(scanner, ctx)
-            if failures:              # a parser failed: no text, not "no text in it"
-                extraction["error"] = failures[0]
-            if omitted:               # TX-1: a limit left text unread (scan_status partial)
-                extraction["not_checked"] = "; ".join(omitted)[:500]
+        if not ctx.is_archive and contains_demand(ctx.path, ctx.text, ctx.data(), omitted):
+            ctx.scan_results["ransom_note_text"] = {"encryption_and_demand": True}
+            ctx.signals.ransom_note_text = True
+        if failures:                  # a parser failed: no text, not "no text in it"
+            extraction["error"] = failures[0]
+        if omitted:                   # TX-1: a limit left text unread (scan_status partial)
+            extraction["not_checked"] = "; ".join(omitted)[:500]
         strings_cut: List[str] = []
         ctx.strings = "" if ctx.is_archive else extract_suspicious_strings(ctx.path,
                                                                            omitted=strings_cut)
@@ -444,12 +454,18 @@ def _yara_on_text(scanner: RansomwareScanner, ctx: ScanContext) -> None:
     """CR-12: run the YARA rules over a document's extracted text as well, and add
     the rules that only the text matched to the yara result (`text_matches`). The
     text is prose, so the rules see it as a .txt file: their prose guards (a quoted
-    command counts only next to an API that runs it) apply as to an advisory."""
-    if not ctx.text.strip() or not ctx.path.lower().endswith(TEXT_YARA_EXTENSIONS):
-        return
-    found = scanner.yara_engine.scan_file(
-        ctx.path, data=ctx.text.encode("utf-8", "replace")[:TEXT_YARA_MAX_BYTES], ext="txt")
-    if not found.matched:
+    command counts only next to an API that runs it) apply as to an advisory.
+    A web page is read with the texts that stand in its scripts in another form (CR-118)."""
+    text, ext = b"", None if ctx.is_web else "txt"
+    if ctx.is_web:
+        page = (ctx.data() or b"")[:MAX_READ]
+        text = web_page.read(page)[0]
+        if text == page:
+            return
+    elif document_ending(ctx.path) in TEXT_YARA_EXTENSIONS:
+        text = ctx.text.strip().encode("utf-8", "replace")[:TEXT_YARA_MAX_BYTES]
+    found = scanner.yara_engine.scan_file(ctx.path, data=text, ext=ext) if text else None
+    if found is None or not found.matched:
         return
     current = ctx.scan_results.get("yara") or {}
     known = {m.get("rule") for m in current.get("matches") or []}

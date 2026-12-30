@@ -22,10 +22,13 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Tuple
 
-from detectors.container_extractor import _priority_name
+from detectors.container_extractor import double_extension, member_priority
 from detectors.embedded_content import DOCUMENTS
+from detectors.java_library import quiet
+from detectors.java_report import explain as explain_java
 from detectors.signals import ArchiveSignal, EmbeddedSignal, MailSignal, WebSignal, WorstMember
 from detectors.software_package import packaged
+from detectors.windows_actions import archive_programs
 
 from .completeness import PARTIAL
 from .completeness import reason as incomplete_reason
@@ -49,6 +52,7 @@ def member_summary(r: Dict[str, Any]) -> Dict[str, Any]:
         "indicators": [c.get("indicator") for c in contributions][:8],
         "archive_password": (r.get("scan_results", {}).get("archive") or {}).get("password_used"),
         "scan_status": r.get("scan_status", "complete"),
+        "incomplete_layers": sorted({x["layer"] for x in r.get("incomplete_reasons") or []}),
     }
 
 
@@ -189,11 +193,22 @@ class ArchiveHandler(ContainerHandler):
         return scanner.container_extractor.open(path)
 
     def opened(self, view: Any, ctx: ScanContext) -> None:
+        if ctx.depth and view.java:
+            view.java["simple"] = False
+        if view.java.get("library") and (ctx.depth or view.contradictory or any(
+                m.damaged or m.name.count("!/") > 1 and m.name.lower().endswith(".class")
+                for m in (*view.members, *view.names_only))):
+            view.java["library"] = False         # it came with something else, or not all of its code was read
         if ctx.depth == 0:       # software does not come by mail, or in a page or a document
             view.set_apart(packaged(view, Path(ctx.path)))
 
     def budget(self, scanner: RansomwareScanner) -> int:
         return scanner.archive_scan_members
+
+    def member_context(self, scanner: RansomwareScanner, view: Any) -> contextlib.AbstractContextManager[None]:
+        complete = not (view.unreadable_members or view.skipped_members or view.names_only
+                        or view.missing_support or view.zip_bomb or view.zip_slip)
+        return archive_programs((m.name for m in view.members), complete)
 
     def items(self, view: Any, ctx: ScanContext) -> Iterator[Tuple[str, str, str]]:
         prefix = os.path.basename(ctx.path) + "!"
@@ -207,8 +222,8 @@ class ArchiveHandler(ContainerHandler):
     def first(self, view: Any, items: List[Tuple[str, str, str]]) -> List[Tuple[str, str, str]]:
         # I-2: programs, scripts, containers and RTLO names take the scan budget
         # first; the sort is stable, so archive order holds inside each group.
-        risky = {m.path for m in view.members if m.executable or _priority_name(m.name)}
-        return sorted(items, key=lambda it: 0 if it[0] in risky else 1)
+        ranks = {m.path: 0 if m.executable else member_priority(m.name) for m in view.members}
+        return sorted(items, key=lambda it: ranks.get(it[0], 2))
 
     def decorate(self, view_dict: Dict[str, Any], summaries: List[Dict[str, Any]]) -> None:
         # Archive-level findings about a member (lure names, executables) are
@@ -220,14 +235,33 @@ class ArchiveHandler(ContainerHandler):
                 if any(str(n).split("!/", 1)[-1] == inner for n in view_dict.get(key, []))]
 
     def signals(self, d: Dict[str, Any]) -> ArchiveSignal:
+        java = d.get("java") or {}
+        # An early worker snapshot has no member results. Only a finished
+        # scan can narrow the finding. Generic integrity may lack a JVM
+        # reader even when the dedicated class walk succeeded.
+        if java and "deep_scanned" in d and (d.get("not_scanned_budget") or d["deep_scanned"] != d["member_count"]):
+            java.update(limited=True, simple=False)
+        simple = bool(java.get("simple") and d.get("deep_scanned") == d.get("member_count") == 2
+                      and len(d.get("executable_members", [])) == 1
+                      and all(m.get("scan_status") in ("complete", "unsupported") and not m.get("risk_score")
+                              for m in d.get("member_results", [])))
+        # CR-103: "page.html.js" in a folder of a library is a file of its developer, "invoice.pdf.js" is not.
+        library = quiet(java, d, {*d["rtlo_members"], *d["hidden_programs"], *(
+            name for name in d["double_extension_members"] if double_extension(name, loose=True))})
+        reasons = {"zip_slip": d["zip_slip_reason"], "zip_bomb": d["zip_bomb_reason"]}
+        if java:
+            java["explanations"] = explain_java(java, d, simple, library)
+            reasons["java"] = java["explanations"][0]
         return ArchiveSignal(
+            simple_java_launcher=simple, java_library=library, java_connected=bool(java.get("flows")),
+            java_unread=bool(java.get("unread")) and not java.get("late"),
             zip_slip=d["zip_slip"], zip_bomb=d["zip_bomb"],
             encrypted_unreadable=d["encrypted_unreadable"],
             skipped_members=d.get("skipped_members", 0),
             executable_members=d["executable_members"],
-            double_extension_members=d["double_extension_members"],
+            double_extension_members=[] if library else d["double_extension_members"],
             rtlo_members=d["rtlo_members"], hidden_programs=d["hidden_programs"],
-            reasons={"zip_slip": d["zip_slip_reason"], "zip_bomb": d["zip_bomb_reason"]})
+            reasons=reasons)
 
 
 class WebHandler(ContainerHandler):
@@ -261,7 +295,7 @@ class WebHandler(ContainerHandler):
             payloads=[p["name"] + " (" + p["format"] + ")" for p in d["payloads"]],
             svg_active=d["svg_active"], credential_form=d["credential_form"],
             credential_reasons=d["credential_reasons"], redirects=d["redirects"],
-            obfuscation=d["obfuscation"])
+            obfuscation=d["obfuscation"], delivery_reasons=d.get("delivery_reasons", []))
 
 
 class EmbeddedHandler(ContainerHandler):
@@ -299,7 +333,7 @@ class EmbeddedHandler(ContainerHandler):
             programs=d.get("programs") or [], scripts=d.get("scripts") or [],
             exploit_objects=d.get("exploit_objects") or [],
             remote_objects=d.get("remote_objects") or [], commands=d.get("commands") or [],
-            opens_file=bool(d.get("opens_file")),
+            opens_file=bool(d.get("opens_file")), download_link=bool(d.get("download_link")),
             encrypted_unopened=bool(d["encrypted"] and not d["decrypted"]),
             password_from_message=d["password_from_message"])
 

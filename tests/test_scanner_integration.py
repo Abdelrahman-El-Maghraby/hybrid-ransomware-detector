@@ -140,7 +140,7 @@ def test_directory_scan_reports_ransomware_impact(scanner, tmp_path):
         (scan / f"photo{i}.jpg.lockbit").write_bytes(os.urandom(100))
     (scan / "~$ok.docx").write_bytes(b"\x05owner")          # Office lock file
     results = scanner.scan_directory(str(scan))
-    assert [Path(r["file_path"]).name for r in results] == ["ok.docx"]
+    assert sorted(Path(r["file_path"]).name for r in results) == ["HOW_TO_DECRYPT_FILES.txt", "ok.docx"]
     assert scanner.last_impact["ransom_note_count"] == 1
     assert scanner.last_impact["ransom_extension_count"] == 3
     report = scanner.generate_report(results, impact=scanner.last_impact)

@@ -272,6 +272,16 @@ def _yara(m: ScoringMatrix, s: Signals) -> List[Contribution]:
               f"YARA rule(s) matched [{names}], top severity '{top}'.")]
 
 
+def _ransom_note(m: ScoringMatrix, s: Signals) -> List[Contribution]:
+    if not s.ransom_note_text:
+        return []
+    points = m.W_RANSOM_NOTE_TEXT
+    if s.yara and s.yara.matched and {"Crypto_Ransom_Extortion_Combo", "Ransom_Note_Language"}.intersection(s.yara.rules):
+        points -= sum(c.points for c in _yara(m, s))  # one demand counts once, with the higher of the two figures
+    return [C("ransom_note_text", "technical", points,
+              "Text claims the reader's files were encrypted and gives a demand for recovery.")] if points > 0 else []
+
+
 def _fuzzy(m: ScoringMatrix, s: Signals) -> List[Contribution]:
     f = s.fuzzy
     if f is None or not f.matched:
@@ -373,6 +383,15 @@ def _appended_payload(m: ScoringMatrix, s: Signals) -> List[Contribution]:
               f"image: a payload hidden in a picture.")]
 
 
+def _document_link(m: ScoringMatrix, s: Signals) -> List[Contribution]:
+    # One link can be represented as both an Office field and a relationship.
+    if ((s.relationships and "download_link" in (s.relationships.kinds or []))
+            or (s.embedded and s.embedded.download_link)):
+        return [C("document_download_link", "technical", m.W_DOCUMENT_LINK,
+                  "The document links to a program or archive at a numeric IP address.")]
+    return []
+
+
 def _relationships(m: ScoringMatrix, s: Signals) -> List[Contribution]:
     r = s.relationships
     kinds = [k for k in (r.kinds if r else []) or [] if k in m.W_RTI]
@@ -411,10 +430,24 @@ def _archive(m: ScoringMatrix, s: Signals) -> List[Contribution]:
         out.append(C("archive_hidden_program", "technical", m.W_ARCHIVE_HIDDEN,
                      "Shows a shortcut and hides a program beside it: "
                      + ", ".join(a.hidden_programs[:3]) + "."))
-    if a.executable_members:
+    if a.simple_java_launcher and len(a.executable_members) == 1 and not a.skipped_members and not a.worst:
+        out.append(C("archive_java_launcher", "technical", m.W_ARCHIVE_JAVA_LAUNCHER,
+                     reasons.get("java") or "Java launcher only returns or prints a fixed line."))
+    elif a.java_library:
+        out.append(C("archive_java_library", "technical", m.W_ARCHIVE_JAVA_LIBRARY,
+                     reasons.get("java") or "Java library that starts nothing when it is opened."))
+    elif a.executable_members:
+        detail = "Executable/script/shortcut inside the archive: " + ", ".join(a.executable_members[:3]) + "."
+        if reasons.get("java"):
+            detail += " " + reasons["java"]
         out.append(C("archive_executable", "technical", m.W_ARCHIVE_EXECUTABLE,
-                     "Executable/script/shortcut inside the archive: "
-                     + ", ".join(a.executable_members[:3]) + "."))
+                     detail))
+    elif a.java_connected:                 # CR-105: no program member, but the code of a mod or a plug-in
+        out.append(C("java_connected_actions", "technical", m.W_JAVA_CONNECTED,
+                     reasons.get("java") or "Java code that connects dangerous actions."))
+    elif a.java_unread:
+        out.append(C("java_unread_code", "technical", m.W_JAVA_UNREAD,
+                     reasons.get("java") or "Java code to start programs or load code could not be read."))
     if a.skipped_members:
         out.append(C("archive_partially_scanned", "technical", m.W_ARCHIVE_PARTIAL,
                      f"{a.skipped_members} archive member(s) past the limits were not "
@@ -499,6 +532,9 @@ def _web(m: ScoringMatrix, s: Signals) -> List[Contribution]:
     if w.redirects:
         out.append(C("web_redirect", "technical", m.W_WEB_REDIRECT,
                      f"Redirects to {len(w.redirects)} external URL(s)."))
+    if w.delivery_reasons:
+        out.append(C("web_delivery_context", "technical", m.W_WEB_DELIVERY,
+                     "Page delivery: " + "; ".join(w.delivery_reasons) + "."))
     if len(w.obfuscation or []) >= 2:
         out.append(C("js_obfuscation", "technical", m.W_JS_OBFUSCATION,
                      "Obfuscated script: " + ", ".join(w.obfuscation) + "."))
@@ -818,7 +854,7 @@ def _plugins(m: ScoringMatrix, s: Signals) -> List[Contribution]:
 # The order here is the order of contributions in reports and breakdowns.
 SCORERS: Tuple[Scorer, ...] = (
     _local_db, _yara, _fuzzy, _macro,
-    _integrity, _file_name, _prompt_guard, _appended_payload, _relationships, _archive,
+    _integrity, _file_name, _ransom_note, _prompt_guard, _appended_payload, _document_link, _relationships, _archive,
     _mail, _web, _elf, _qr, _pe, _script, _shortcut, _embedded, _scan_failed,
     _ml, _emulation, _sandbox, _virustotal, _llm, _plugins,
 )

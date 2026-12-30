@@ -5,6 +5,7 @@ archive. A portable program with its shortcut looks the same but hides nothing."
 import io
 import subprocess
 import zipfile
+from importlib.util import find_spec
 from pathlib import Path
 
 import pytest
@@ -87,7 +88,7 @@ FORMATS = [
     pytest.param("zip", zipped, id="zip"),
     pytest.param("rar", rar, id="rar", marks=pytest.mark.skipif(not ce.RAR_AVAILABLE, reason="rarfile not installed")),
     pytest.param("7z", seven, id="7z", marks=pytest.mark.skipif(not ce.SEVENZIP_AVAILABLE, reason="py7zr not installed")),
-    pytest.param("iso", disk, id="iso", marks=pytest.mark.skipif(not ce.ISO_AVAILABLE, reason="pycdlib not installed")),
+    pytest.param("iso", disk, id="iso", marks=pytest.mark.skipif(find_spec("pycdlib") is None, reason="pycdlib not installed")),
 ]
 
 
@@ -125,7 +126,7 @@ def test_what_an_ordinary_archive_hides(tmp_path, kind, build):
         assert found == [] and "hidden from view" not in res.detail, number
 
 
-@pytest.mark.skipif(not ce.ISO_AVAILABLE, reason="pycdlib not installed")
+@pytest.mark.skipif(find_spec("pycdlib") is None, reason="pycdlib not installed")
 @pytest.mark.parametrize("rock, joliet", [(True, False), (False, True), (False, False)], ids=["Rock Ridge", "Joliet", "short names"])
 def test_every_kind_of_names_in_a_disk_image(tmp_path, rock, joliet):
     path = tmp_path / "a.iso"

@@ -111,8 +111,8 @@ def _qr(s: RansomwareScanner) -> State:
 def _archive(s: RansomwareScanner) -> State:
     from detectors import container_extractor as c
     missing = [pkg for pkg, ok in (("pyzipper", c.AES_ZIP_AVAILABLE), ("py7zr", c.SEVENZIP_AVAILABLE),
-                                   ("pycdlib", c.ISO_AVAILABLE), ("rarfile", c.RAR_AVAILABLE)) if not ok]
-    if c.RAR_AVAILABLE and not c.rar_tool_available():
+                                   ("rarfile", c.RAR_AVAILABLE)) if not ok]
+    if c.RAR_AVAILABLE and not c.rar_unpacks():
         missing.append("rar-decompressor")
     elif c.RAR_AVAILABLE and not c.rar_decrypts():
         return _state(missing, detail="RAR through bsdtar: encrypted RAR members are not "

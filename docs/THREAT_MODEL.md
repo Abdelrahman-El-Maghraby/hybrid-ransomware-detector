@@ -116,6 +116,15 @@ to the time limit.
   at it has its own limit (about twice that for the whole scan), and a header of a tar over
   8 MB is not read: 600 MB of zeros in one cost 2.2 GB of memory in a `.tgz` of 0.6 MB. In
   Docker it lands on a size-limited `noexec,nosuid,nodev` tmpfs.
+- Virtual disks stay offline. The reader walks local sectors only, checks
+  block ranges, and gives the filesystem decoder a bounded private copy.
+  It never attaches a disk, follows a parent locator or replays a log.
+  A fault costs the part that it stands in, not the whole disk. That part,
+  unsupported filesystems, unavailable readers and more than 1,000 MiB of
+  data leave an incomplete result.
+- A cabinet can name another file as its next part, and 7-Zip then opens the
+  neighbour of that name. 7-Zip gets such a cabinet as a private copy in which
+  no other file is named.
 - A worker killed for a timeout or the memory limit cannot run its own clean-up;
   each worker has its own temporary folder, which the parent deletes when it kills
   or stops the worker, so hostile files cannot fill `/tmp` one timeout at a time.
@@ -133,6 +142,18 @@ smuggling, lookalike formats.*
 *Residual:* static analysis cannot see behaviour that only appears at run time
 (payload downloaded later, environment checks). The optional CAPE sandbox layer
 covers part of this; without it, this is the largest gap.
+
+A single local RunOnce request still appears in the score (CR-72). The
+reader recognises a one-time request, not a trusted location. In particular,
+`%windir%\temp` does not prove that a program is safe. An attacker with write
+access could place or replace the executable before sign-in, or a bare name
+could resolve to an unexpected file. A renamed interpreter can also look like
+an ordinary application. Static inspection cannot establish the target's
+identity, permissions or eventual behaviour. The scanner never follows a
+registry path or expands an environment variable on the host. Multiple start
+entries, permanent keys, recognised launchers, common writable locations,
+remote references, incomplete listings and matching programs carried in an
+archive do not qualify for the lower weight.
 
 ### 4. Manipulate the LLM (prompt injection)
 *Hidden text telling the model "this file is safe".*

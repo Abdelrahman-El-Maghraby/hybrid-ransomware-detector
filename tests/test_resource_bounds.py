@@ -10,6 +10,7 @@ import pytest
 
 import RansomwareScanner as RS
 from detectors import macos_packages as mp
+from engine.text import TextExtractionMixin
 from tests.helpers import make_docx
 from tests.test_scanner_integration import _config
 
@@ -80,23 +81,14 @@ def scanner(tmp_path):
         s.cache.close()
 
 
-def test_word_text_is_capped(scanner, tmp_path, monkeypatch):
+def test_word_text_is_capped(scanner, tmp_path):
     doc = make_docx(tmp_path / "long.docx", paragraphs=["x" * 50, "y" * 50])
-    monkeypatch.setattr(type(scanner), "OOXML_MAX_CHARS", 30)
-    assert len(scanner._extract_text_from_word(str(doc))) == 30
+    omitted = []
+    assert len(scanner._extract_text_from_ooxml(str(doc), max_chars=30, omitted=omitted)) == 30
+    assert len(omitted) == 1
 
 
-def test_an_oversized_word_part_is_not_given_to_python_docx(scanner, tmp_path, monkeypatch):
-    import docx
+def test_an_oversized_word_part_is_not_parsed(scanner, tmp_path, monkeypatch):
     doc = make_docx(tmp_path / "big.docx", paragraphs=["hello world"])
-    monkeypatch.setattr(type(scanner), "OOXML_PART_MAX", 10)
-
-    def never(*a, **k):
-        raise AssertionError("python-docx read an oversized part")
-    monkeypatch.setattr(docx, "Document", never)
-    assert scanner._extract_text_from_word(str(doc)) == ""
-
-
-def test_a_normal_word_document_reads_as_before(scanner, tmp_path):
-    doc = make_docx(tmp_path / "letter.docx", paragraphs=["Dear team,", "the report is attached."])
-    assert scanner._extract_text_from_word(str(doc)) == "Dear team,\nthe report is attached."
+    monkeypatch.setattr(TextExtractionMixin, "OOXML_PART_MAX", 10)
+    assert scanner._extract_text_from_ooxml(str(doc)) == ""

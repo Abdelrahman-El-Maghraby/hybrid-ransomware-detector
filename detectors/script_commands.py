@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_right
-from typing import Dict, Iterator, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Dict, Iterator, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 from .saved_files import SHARE, UNNAMED, WEB_FOLDER, SavedFiles, end_of, loose
 from .script_markers import need_of, put_together
@@ -105,8 +105,13 @@ def _registry(*first: str) -> Tuple[_Rule, ...]:
              r"(?:image file execution options|silentprocessexit)\\", r"\b(?:debugger|monitorprocess)\b"),
         # not the value that Windows itself has there
         rule("persistence", "starts with the desktop", r"\\winlogon\b",
-             r"\b(?:shell|userinit)\b(?!.{0,60} (?:explorer|[^ ]{0,60}userinit)\.exe(?:\Z| [/-]))"),
-        rule("persistence", "starts at logon", r"\buserinitmprlogonscript\b"),
+             r"\b(?:shell|userinit)\b(?!\.exe|.{0,60} (?:explorer|[^ ]{0,60}userinit)\.exe(?:\Z| [/-]))"),
+        rule("persistence", "starts at logon",
+             r"\buserinitmprlogonscript\b|\\policies\\explorer\\run\b"
+             r"|\\active setup\\installed components\\.{0,200}\bstubpath\b"
+             r"|\\windows nt\\currentversion\\windows(?:\\| |.{0,300} (?:/v|-name) )(?:load|run)\b"),
+        rule("persistence", "starts with every command window", r"\\command processor\b.{0,40}\bautorun\b"),
+        rule("persistence", "loaded into every program", r"\bappinit_dlls\b", r"\.dll\b"),
     )
 
 
@@ -122,6 +127,7 @@ _DETOUR = "starts a program by a detour"
 _SCAN = "scheduled scan of Defender switched off"
 _PASSWORDS = "copies the passwords that Windows keeps"
 # An address, or a switch for one or for the file: the address may be known only while it runs.
+_FETCH_TOOL = "curl / wget to a URL"
 _FETCHES = rf"{_WEB}| (?:-\w{{0,6}}o|--output(?:-document)?|-out\w{{1,4}}|-uri) "
 # for /f %i in ('curl ...') do %i
 _DONE = r"\bdo (?:@|call |start |cmd(?:\.exe)? /c )*%%?~?\w(?= |\Z)"
@@ -140,6 +146,12 @@ _PIPED = (rf"\| ?{_SUDO}(?:/bin/|/usr/bin/)?(?:(?:env|exec|nohup|busybox) )?(?:"
           r"|(?:perl|ruby|osascript)\b(?! -\w{0,6}[enp]\b| [\w./$~]))")
 
 _WINDOWS: Dict[str, Sequence[_Rule]] = {
+    # Password-protect AND remove the originals in the same command.
+    "rar winrar": (
+        _Rule("destructive_encryption", "password archive removes original files",
+              (r"\A\s*a\b", r"(?:^| )-h?p(?!-)", r"(?:^| )-d[fw]\b")),
+        _Rule("destructive_encryption", "moves files to a password archive",
+              (r"\A\s*m\b", r"(?:^| )-h?p(?!-)"))),
     # ------------------------------------------------ restore points, backups, start-up repair
     "vssadmin": (
         # not `>c:/oldest` or `# /oldest`
@@ -212,7 +224,7 @@ _WINDOWS: Dict[str, Sequence[_Rule]] = {
     "setx": (_Rule(_OFF, _NO_QUESTION, (r"\A windir\b",)),),
     # ------------------------------------------------ downloads
     "curl wget": (
-        _Rule("download", "curl / wget to a URL", (_FETCHES,), saves="download"),
+        _Rule("download", _FETCH_TOOL, (_FETCHES,), saves="download"),
         _Rule("download execute", _ANSWER, (rf"{_WEB}.{{0,300}}\| ?(?:{_CONSOLE}|{_PYTHON})",), line=True),
         _Rule("download execute", _ANSWER, (rf"{_WEB}.{{0,300}}{_DONE}",), after=r"\bfor /f\b", line=True),
         # programs for Node.js run commands of macOS and Linux too
@@ -365,6 +377,14 @@ def _row(does: str, label: str, within: int, *parts: str) -> _Row:
 _CONTROLS = "gives a server a command line"
 # What takes several words that need not stand in one command.
 _ROWS = [
+    # Ordinary BitLocker provisioning alone is not evidence of denying access.
+    _row("destructive_encryption", "removes BitLocker protectors and starts encryption", 2048,
+         r"\bmanage-bde(?:\.exe)?\b[^\n]{0,24}[-/]protectors +[-/]delete\b",
+         r"\bmanage-bde(?:\.exe)?\b[^\n]{0,24}[-/]on\b"),
+    _row("destructive_encryption", "removes BitLocker protectors and starts encryption", 2048,
+         r"\bremove-bitlockerkeyprotector\b", r"\benable-bitlocker\b"),
+    _row("destructive_encryption", "encrypts a volume after removing its protectors", 2048,
+         r"\bwin32_encryptablevolume\b", r"\.deletekeyprotectors?\b", r"\.encrypt\b"),
     _row("recovery", _SHADOWS, 0, r"\bdiskshadow\b", r"\bdelete shadows all\b"),
     _row("recovery", _SHADOWS, 300, r"\bwin32_shadowcopy\b",
          r"\.\s{0,5}delete_?\b|\bremove-(?:wmiobject|ciminstance)\b|\br(?:wmi|cim)\b|name['\"\s]{1,5}delete\b"),
@@ -439,6 +459,31 @@ def _passed(tests: Sequence[_Test], low: str, at: int, line: str) -> Iterator[_T
             yield test
 
 
+def registry_uses(changes: Sequence[str]) -> Tuple[List[Tuple[int, Use]], bool]:
+    """What changes of the registry do, each with its number, and did a limit stop the search?
+    A change is told like the rest of a `reg` command in lower case: " add KEY /v NAME /t TYPE /d DATA /f"."""
+    uses: List[Tuple[int, Use]] = []
+    left = MAX_USES
+    for first in range(0, len(changes), 500):
+        block = changes[first:first + 500]
+        possible = _possible("reg" + "\n".join(block))
+        for number, change in enumerate(block, first) if possible else ():
+            said = loose(change[:MAX_TOLD])
+            for test in _possible("reg" + change, possible):
+                left -= 1
+                if left < 0:
+                    return uses, True
+                if test.told.match(said):
+                    uses.extend((number, use) for use in test.uses)
+    return uses, False
+
+
+def _possible(low: str, tests: Optional[Sequence[_Test]] = None) -> List[_Test]:
+    """The tests for `reg` whose words all stand in the text."""
+    return [test for test in (_FOR_WINDOWS["reg"] if tests is None else tests)
+            if not any(put_together(words, low) for words in test.words)]
+
+
 def _in_row(low: str, row: _Row) -> bool:
     """Do all its parts stand in the text, each near enough to the one before?"""
     if any(put_together(words, low) for words in row.words):
@@ -496,3 +541,120 @@ def commands_in(low: str, shell: bool = False) -> Tuple[List[Use], bool]:
         if _in_row(low, row):
             uses.update(dict.fromkeys(row.uses))
     return list(uses), cut or files.cut
+
+
+# A command window in minified JavaScript can span several properties.
+# Only dispute URLs that are independent literal values in a named,
+# all-string record. Do not match on property names or particular URLs.
+_JS_RECORD = re.compile(r"(?:\A|[\s,;])([\w$]{1,64})[ \t]{0,20}=[ \t]{0,20}(\{[^{}\r\n]{1,2048}\})")
+_JS_FIELD = re.compile(
+    r"""[,{][ \t]{0,20}(?:[\w$]{1,64}|"[\w$-]{1,64}"|'[\w$-]{1,64}')[ \t]{0,20}:[ \t]{0,20}"""
+    r"""("[^"\\\r\n]{0,512}"|'[^'\\\r\n]{0,512}')[ \t]{0,20}(?=[,}])""")
+_JS_LAUNCH = re.compile(
+    r"\b(?:child_process|wscript|cscript|shellexecute|createprocess|cmd\.exe|shell\.application)\b"
+    r"|\b(?:spawn(?:sync)?|execfile(?:sync)?|shell\.run|eval|launch)\s*\(")
+# JavaScript's Function constructor can evaluate text. The lowercase
+# function keyword introduces a declaration or expression.
+_JS_CALL = re.compile(r"""(?:(?:\b(?i:exec|run|execute)|\bFunction)|\[\s*['"](?i:exec|run|execute)['"]\s*\])\s*\(""")
+_JS_READ = re.compile(
+    r"""(?<![\w$])([\w$]{1,64})\s*(?:\??\.\s*([\w$]{1,64})|\[\s*['"]([\w$-]{1,64})['"]\s*\])""")
+_JS_ALIAS = re.compile(r"(?<![\w$])([\w$]{1,64})\s*=\s*([\w$]{1,64})\s*(?=[,;)}]|\Z)")
+_JS_OPTIONS = re.compile(r"\b(?:curl|wget)(?:\.(?:exe|com))?\s+[-/$%]")
+_JS_WORD = re.compile(r"[\w$]+")
+_MAX_JS_ARGUMENTS = 4096  # complete call, including nested expressions and string literals
+_MAX_JS_LINKS = 128
+
+
+def _js_addresses(record: str) -> List[Tuple[int, int, str]]:
+    if _JS_OPTIONS.search(record):
+        return []
+    addresses: List[Tuple[int, int, str]] = []
+    pos = 0
+    while pos < len(record) - 1:
+        field = _JS_FIELD.match(record, pos)
+        if not field:
+            return []
+        value = field[1][1:-1]
+        if value.startswith(("https://", "http://")) and not any(c.isspace() for c in value):
+            start = field.start(1) + 1
+            addresses.append((start, start + value.index(":"), value))
+        pos = field.end()
+    return addresses
+
+
+def _js_supplied(source: str, records: Set[str], fields: Set[Tuple[str, str]]) -> bool:
+    """Keep the claim if a runner uses these fields or arguments are ambiguous."""
+    low = source.lower()
+    if any((read[1], read[2] or read[3]) in fields for read in _JS_READ.finditer(low)):
+        return True
+    if any(alias[2] in records for alias in _JS_ALIAS.finditer(low)):
+        return True
+    remaining = 2 * len(source)  # nested calls must not cost quadratic time
+    for call in _JS_CALL.finditer(source):
+        start = call.end()
+        depth = 1
+        quote = ""
+        for n in range(start, min(start + min(_MAX_JS_ARGUMENTS, remaining), len(source))):
+            char = source[n]
+            if quote:
+                if char == quote and source[n - 1] != "\\":
+                    quote = ""
+            elif char in "'\"`":
+                quote = char
+            elif char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+                if not depth:
+                    remaining -= n + 1 - start
+                    if not records.isdisjoint(word.lower() for word in _JS_WORD.findall(source, start, n)):
+                        return True
+                    break
+        else:
+            return True
+    return False
+
+
+def _js_links(low: str) -> Iterator[Tuple[str, str, int, int, str]]:
+    for obj in _JS_RECORD.finditer(low):
+        window = low[max(obj.start() - MAX_TOLD, 0):obj.end()]
+        if "curl" not in window and "wget" not in window:
+            continue
+        for a, b, value in _js_addresses(obj[2]):
+            yield obj[1], value, obj.start(2) + a, obj.start(2) + b, obj[2]
+
+
+def js_link_fields_only(sources: Sequence[str], low: str, uses: Sequence[Use]) -> bool:
+    """Recheck a lone download claim without joining independent label and link values."""
+    if not uses or any(u.label != _FETCH_TOOL for u in uses) or _JS_LAUNCH.search(low):
+        return False
+    original: Set[Tuple[str, str]] = set()
+    fields: Set[Tuple[str, str]] = set()
+    for index, (name, value, _, _, record) in enumerate(_js_links(sources[0].lower())):
+        if index >= _MAX_JS_LINKS:
+            return False
+        for field in _JS_FIELD.finditer(record):
+            fields.add((name, field[0][1:].split(":", 1)[0].strip(" \t'\"")))
+        original.add((name, value))
+    records: Set[str] = set()
+    disputed: List[Tuple[int, int]] = []
+    for name, value, a, b, _ in _js_links(low):
+        if (name, value) not in original or len(disputed) >= _MAX_JS_LINKS:
+            return False
+        records.add(name)
+        disputed.append((a, b))
+    if not disputed:
+        return False
+    # Check uses throughout the script, including calls before the definition.
+    if any(_js_supplied(source, records, fields) for source in sources):
+        return False
+    # Keep positions, separators and other commands intact. Re-apply the
+    # regular command rules, including output switches and cut-off checks.
+    parts: List[str] = []
+    pos = 0
+    for a, b in disputed:
+        parts.extend((low[pos:a], "_" * (b - a)))
+        pos = b
+    parts.append(low[pos:])
+    other, limited = commands_in("".join(parts))
+    return not other and not limited

@@ -112,6 +112,31 @@ def test_chm_pages_are_scanned_and_shortcut_object_flagged(tmp_path, monkeypatch
     assert "7-Zip" in EmbeddedContentAnalyzer(sevenzip=lambda: None).analyze(p).skipped[0]
 
 
+def test_a_fault_in_a_help_file_does_not_hide_its_pages(tmp_path, monkeypatch):
+    """CR-101: what 7-Zip lists and writes of a damaged help file is read, and the reading is not complete."""
+    import subprocess
+    import sys
+
+    import detectors.macos_packages as mp
+    page = (b'<html><object id=x classid="clsid:adb880a6-d8ff-11cf-9377-00aa003b7a11">'
+            b'<param name="Command" value="ShortCut"></object></html>')
+    listing = f"Path = index.htm\nSize = {len(page)}\n\nPath = cut.htm\nSize = 900\n\n".encode()
+    started = subprocess.Popen
+
+    def runs(argv, **kwargs):
+        out = page if argv[-1] == "index.htm" else b"half"
+        return started([sys.executable, "-c", f"import sys; sys.stdout.buffer.write({out!r}); sys.exit(2)"], **kwargs)
+    monkeypatch.setattr(mp.subprocess, "Popen", runs)
+    real = mp.sevenzip_list
+    monkeypatch.setattr(mp, "sevenzip_list", lambda tool, archive: real(
+        tool, archive, runner=lambda *a, **k: subprocess.CompletedProcess(a, 2, listing)))
+    p = tmp_path / "help.chm"
+    p.write_bytes(b"ITSF" + b"\x00" * 200)
+    with EmbeddedContentAnalyzer(sevenzip=lambda: "7z").open(p) as r:
+        assert r.chm_shortcut and [m.name for m in r.members] == ["index.htm"]
+        assert "cut.htm: could not be read" in r.skipped and "faults" in r.skipped[0]
+
+
 # ------------------------------------------------------------------ MSI
 def test_msi_script_custom_action_and_embedded_program(tmp_path):
     p = msi(tmp_path / "setup.msi", {

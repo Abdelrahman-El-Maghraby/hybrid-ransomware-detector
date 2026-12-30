@@ -102,3 +102,118 @@ def test_macro_analysis_reads_a_looping_stream_within_the_file_size(tmp_path, mo
     result = MacroAnalyzer().analyze_file(str(path))
     assert result.error == "" and not result.has_macros
     assert sizes and max(sizes) <= path.stat().st_size
+
+
+# ------------------------------------------------- how the entries of a document hang together (CR-116)
+def _entries(raw: bytes):
+    """{name: place of the entry} of a file of write_cfb, whose directory is one piece."""
+    sector = 1 << struct.unpack_from("<H", raw, 30)[0]
+    at, found = 512 + struct.unpack_from("<I", raw, 48)[0] * sector, {}
+    while at < len(raw) and raw[at + 66]:
+        found[raw[at:at + struct.unpack_from("<H", raw, at + 64)[0] - 2].decode("utf-16-le")] = at
+        at += 128
+    return found
+
+
+def _chain(tree, count: int = 3000) -> bytes:
+    """Each of `count` empty entries is the right neighbour of the one before; the others hang behind the last."""
+    return write_cfb({**tree, **{f"N{n:04d}": b"" for n in range(count)}})
+
+
+def _to_the_left(tree) -> bytes:
+    raw = bytearray(_chain(tree))
+    for at in _entries(raw).values():
+        raw[at + 68:at + 76] = raw[at + 72:at + 76] + raw[at + 68:at + 72]
+    return bytes(raw)
+
+
+def _folders(tree) -> bytes:
+    """The same entries as folders, each one in the one before."""
+    raw, none = bytearray(_chain(tree)), b"\xff" * 4
+    entries = _entries(raw)
+    root, places = entries["Root Entry"], [at for name, at in entries.items() if name[0] == "N"]
+    raw[places[0] + 72:places[0] + 76] = raw[places[-1] + 72:places[-1] + 76]        # behind it hang the others
+    for at, below in zip(places, places[1:] + [None]):
+        raw[at + 66] = 1
+        raw[at + 76:at + 80] = none if below is None else struct.pack("<I", (below - root) // 128)
+        if at != places[0]:
+            raw[at + 72:at + 76] = none
+    return bytes(raw)
+
+
+def _loop(tree) -> bytes:
+    """The last of the entries names the first one as its neighbour, on the side where nothing hangs."""
+    raw = bytearray(_chain(tree, 50))
+    places = _entries(raw)
+    raw[places["N0049"] + 68:places["N0049"] + 72] = struct.pack("<I", (places["N0000"] - places["Root Entry"]) // 128)
+    return bytes(raw)
+
+
+SHAPES = {"to the right": _chain, "to the left": _to_the_left, "folders in folders": _folders, "in a circle": _loop}
+
+
+@pytest.fixture
+def scan(tmp_path):
+    import RansomwareScanner as RS
+    from tests.test_scanner_integration import _config
+
+    def run(data, name):
+        (tmp_path / name).write_bytes(data)
+        return RS.RansomwareScanner(_config(tmp_path)).scan_file(str(tmp_path / name))
+    return run
+
+
+@pytest.mark.skipif(not OLEVBA_AVAILABLE, reason="oletools not installed")
+@pytest.mark.parametrize("shape", SHAPES)
+def test_a_macro_is_found_beside_thousands_of_entries(scan, monkeypatch, shape):
+    from tests import vba_builder
+    monkeypatch.setattr(vba_builder, "write_cfb", SHAPES[shape])
+    data = vba_builder.project({"M1": 'Sub AutoOpen()\nShell "calc.exe"\nEnd Sub\n'})
+    result = scan(data, "a.doc")
+    assert result["risk_score"] >= 80 and result["scan_status"] == "complete", result["incomplete_reasons"]
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_a_mail_with_thousands_of_entries_is_read(scan, shape):
+    from tests.msg_builder import msg_tree
+    tree = msg_tree(subject="Invoice", attachments=(("invoice.pdf.exe", b"MZ" + bytes(600)),))
+    result, plain = scan(SHAPES[shape](tree), "a.msg"), scan(write_cfb(tree), "b.msg")
+    assert plain["risk_score"] >= 25
+    assert (result["risk_score"], result["scan_status"]) == (plain["risk_score"], plain["scan_status"])
+
+
+def test_the_entries_are_the_same_as_olefiles_own():
+    """Random trees, also with numbers that lead nowhere or to an entry that hangs somewhere already."""
+    import random
+    draw, kind = random.Random(116), olefile.olefile.OleDirectoryEntry
+    new = kind.build_storage_tree
+
+    def listed(raw):
+        with olefile.OleFileIO(raw) as ole:
+            return ole.listdir(True, True), [[kid.sid for kid in entry.kids] for entry in ole.direntries if entry]
+    names = [f"N{n:02d}" for n in range(24)]
+    for damaged in [False] * 150 + [True] * 50:
+        raw = bytearray(write_cfb(dict.fromkeys(names, b"x")))
+        places, numbers = _entries(raw), list(range(1, 25))
+        folders = draw.sample(names, 5)
+
+        def tree(chosen):
+            """A random tree of these entries; the ones of a folder come from the end of the list."""
+            if not chosen:
+                return 0xFFFFFFFF
+            middle = draw.randrange(len(chosen))
+            at = places[names[chosen[middle] - 1]]
+            below = chosen[middle + 1:] if names[chosen[middle] - 1] in folders else []
+            right = [] if below else chosen[middle + 1:]
+            raw[at + 66] = 1 if below else 2
+            struct.pack_into("<III", raw, at + 68, tree(chosen[:middle]), tree(right), tree(below))
+            return chosen[middle]
+        struct.pack_into("<I", raw, places["Root Entry"] + 76, tree(numbers))
+        if damaged:                                         # one more way to an entry, or to none
+            struct.pack_into("<I", raw, places[draw.choice(names)] + draw.choice((68, 72)), draw.choice((3, 99, 0, 24)))
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(kind, "build_storage_tree", new.aegis_original)
+            before = listed(bytes(raw))
+        now = listed(bytes(raw))
+        # an entry with two ways to it can hang in the other folder, but none is lost (0 is the root, no entry of a folder)
+        assert now == before or damaged and sorted(sum(now[1], [])) == sorted(sum(before[1], []))[0 in sum(before[1], []):]

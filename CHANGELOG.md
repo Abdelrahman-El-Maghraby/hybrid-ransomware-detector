@@ -6,6 +6,50 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed (2026-12-30, detection: a review of every reader, CR-98 to CR-136)
+
+- **Archives and disks.** ZIP, RAR, 7z, tar, CAB, ARJ, ACE, ISO and UDF files whose records are odd,
+  doubled or damaged are read the way ordinary unpackers read them, and one odd entry no longer hides the
+  others. Virtual disks are read up to 64 TB of stated size, also with exFAT (CR-98 to CR-102, CR-106,
+  CR-109, CR-111, CR-124, CR-126).
+- **7z on Python 3.9.** Some archives, also ordinary ones with an unknown password, never ended a scan
+  there. Later Python versions were not affected (CR-127).
+- **TAR archives on every Python version.** The newest versions hid an entry with
+  an odd number in its header, older ones a file that looks like a folder
+  (CR-130).
+- **Large virtual disks on Windows.** The temporary copy no longer fills the
+  drive with zeros (CR-131).
+- **Office documents.** The parts of a document are found by what they are, not
+  by their usual names (CR-133). Text in tables, text boxes and headers is read,
+  and so are the web pages and texts that Word imports into a document (CR-134).
+  A small file can no longer keep a scan busy for minutes (CR-135).
+- **Registry files.** A `.reg` file that switches off the virus protection, or that starts a program in
+  another place than the Run keys, counts like the same change in a script. A script that puts back the
+  sign-in program of Windows no longer gets an alarm (CR-136).
+- **Java.** The class that a package starts is found in every tested way of declaring and storing it, and
+  the points of a package come from what its code does: 12 of 1,002 ordinary packages have an alarm
+  instead of 20 (CR-99, CR-103 to CR-105, CR-122).
+- **PDF and Office files.** Damaged PDF files and files with several versions are read by their contents,
+  not only by their table (CR-110). Macros, templates, formulas and hidden orders are found also when the
+  document has another ending or is stored as one text (CR-113 to CR-116).
+- **Scripts, pages and shortcuts.** Filler in front of or behind a command no longer switches a rule off
+  (CR-117, CR-123). Phishing and smuggling pages are found in UTF-16, in web archives and when a script
+  writes them from escapes (CR-118). A ransom demand is recognised in pages and documents too, not only
+  in `.txt` (CR-119). Links to the number of a server in another spelling and template addresses in
+  escapes are found; a Word document made from a template on the same computer no longer gets 70 points
+  (CR-125).
+
+### Fixed (2026-12-28, detection: false alarms and missed contents, CR-64 to CR-95 and CR-97)
+
+- Fewer false alarms on SVG pictures, small PDF colour profiles, reference manuals, receipts of a backup,
+  lists of command names and ordinary software packages (CR-64 to CR-67, CR-88, CR-89).
+- New findings: Windows descriptors and spreadsheet formulas that start something, pages that build a
+  file or fill the clipboard, plain-text demands in five languages, password archives that remove the
+  originals, and links to a program on the bare number of a server (CR-68 to CR-72, CR-76).
+- More is read: XZ and bzip2 streams, CAB, ARJ, ACE, UDF, VHD and VHDX, and all classes of a Java package
+  (CR-73 to CR-75, CR-77, CR-90, CR-91). A report on Java names the action, its value and its target
+  (CR-92 to CR-95, CR-97).
+
 ### Fixed (2026-12-23, detection: encrypted files that begin like gzip, CR-63)
 
 - One encrypted file in 65,536 begins by chance with the two bytes that mark a gzip file. Such a

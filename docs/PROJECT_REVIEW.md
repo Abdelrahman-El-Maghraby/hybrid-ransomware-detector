@@ -2772,6 +2772,7 @@ H-04, the low items, I-T1 and the M15 packaging change.
   a value that is not a plain integer (e.g. `"1in"`) is unknown, and only that
   shape's off-slide check (or, for the slide size, the off-slide check of the
   deck) is skipped, as for a missing value. Other checks are unaffected.
+  Since CR-133 a length with a unit is read, so only one that cannot be told is unknown.
 - **M13 (b).** All hidden-content inspectors write into one `_Findings`
   collector. An exception keeps what was collected (PDF pages found so far
   included) and sets `error`; `PromptGuardResult.as_dict()` adds `error` only

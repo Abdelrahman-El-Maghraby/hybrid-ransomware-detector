@@ -3,6 +3,7 @@ r"""Commands that an Office document starts without a macro (CR-46).
 * A DDE field (Word, RTF) or link (Excel) names a program that Office starts to "talk" to:
   `DDEAUTO c:\\windows\\system32\\cmd.exe "/k ..."`. The field may be cut into many runs, or
   built by the fields inside it: character codes (QUOTE 99 109 100), bookmarks (SET, REF).
+  In a sheet that is one text it is a formula: `=cmd|'/c ...'!A1`.
 * A ribbon (customUI) whose macro is an address: Office loads a document from there.
 * A slide whose link or picture runs a command when it is clicked or touched.
 * A picture or a text included from a bare address: Windows sends a password hash there.
@@ -13,22 +14,26 @@ one pass, and nothing is started.
 
 from __future__ import annotations
 
+import csv
 import html
+import io
 import re
 from typing import Dict, Generator, Iterable, Iterator, List, Optional, Tuple
 from urllib.parse import unquote
 
-from .launch_targets import command_in, reaches_out
+from .launch_targets import command_in, download_link, reaches_out
 from .rtf_objects import TOKEN
 
 MAX_FIELD = 8192              # characters of one field
 MAX_DEPTH = 64                # Word itself stops at 20 fields inside each other
 MAX_NAMES = 2000              # bookmarks that are remembered
+MAX_LINKS = 50_000            # links that one text holds
+MAX_LIST = 5 * 1024 * 1024    # characters of a list that is taken apart into its cells
 
 BEGIN, RESULT, END = "\x13", "\x14", "\x15"         # as the binary Word format marks them
 HIDDEN = "\x1a"               # what a field inside another one gives, when that is not known
 
-Event = Tuple[str, str]       # ('command' or 'server', its text)
+Event = Tuple[str, str]       # command, server or download-link and its evidence; unread and what
 
 # ----------------------------------------------------------------------- XML parts
 # One way to read each byte: a `<?...?>` ends at its first "?>" (a lazy `.*?` tried every later
@@ -37,6 +42,8 @@ _ROOT = re.compile(rb"\A(?:<\?(?:[^?]|\?(?!>))*\?>|\s)*<(?:[\w.\-]+:)?([\w.\-]+)
 _READ = frozenset({b"document", b"hdr", b"ftr", b"footnotes", b"endnotes", b"comments",
                    b"glossaryDocument", b"externalLink", b"customUI", b"sld", b"sldLayout",
                    b"sldMaster"})
+_FORMULA = re.compile(rb"<(?:[\w.\-]+:)?f(?:\s[^<>]{0,500})?>([^<]{1,8192})<")
+_LINK_FORMULA = re.compile(r'\A\s*=?\s{0,32}HYPERLINK\s*\(\s*"([^"]{1,8192})"\s*[,;)]', re.I)
 _PIECE = re.compile(
     rb"<(?:[\w.\-]+:)?(?:fldChar\b[^<>]{0,500}?\bfldCharType\s*=\s*[\"'](\w+)"
     rb"|instrText\b[^<>]{0,500}>([^<]*)"
@@ -52,13 +59,16 @@ _RELATION_SAYS = re.compile(r"\b(Id|Target)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')")
 _XLSB_LINK = re.compile(rb"\xe8\x02[\x80-\xff]{0,3}[\0-\x7f]\x01\0")
 
 
-def is_worth_reading(head: bytes) -> bool:
+def is_worth_reading(head: bytes, *, more: bool = False) -> bool:
     """Whether a part can hold a command, by its first bytes. A part that hides its first
     element behind a long comment is read as well."""
     text = head.replace(b"\0", b"").lstrip(b"\xef\xbb\xbf\xff\xfe \t\r\n")
     if text[:1] != b"<":
         return _XLSB_LINK.match(head) is not None
     root = _ROOT.match(_without_comments(text))
+    if root is not None and root.group(1) == b"worksheet":
+        # A short, complete sheet can be ruled out. A prefix cannot rule out later rows.
+        return more or _FORMULA.search(_without_comments(text)) is not None
     return root is None or root.group(1) in _READ
 
 
@@ -68,6 +78,12 @@ def in_part(data: bytes, relations: bytes = b"") -> Iterator[Event]:
         yield from _xlsb_link(data)
         return
     xml = _without_comments(data.replace(b"\0", b""))            # UTF-16: the marks are ASCII
+    if b"worksheet" in xml and (b"&#" in xml or re.search(rb"hyperlink", xml, re.I)):
+        for formula in _FORMULA.finditer(xml):
+            link = _LINK_FORMULA.match(html.unescape(_text(formula.group(1))))
+            if link and download_link(link.group(1)):
+                yield "download-link", ""
+                break
     if b"instrText" in xml or b"fldSimple" in xml:
         yield from in_fields(_xml_pieces(xml))
     if b"ddeLink" in xml:
@@ -144,7 +160,7 @@ _MARKED = re.compile(rb"[\x13-\x15]|[^\x13-\x15]+")
 def in_word_stream(data: bytes) -> Iterator[Event]:
     """The fields of a legacy .doc: 8-bit or UTF-16 text with fields between marks."""
     data = data.replace(b"\0", b"")
-    if re.search(rb"dde|include|import", data, re.I):
+    if re.search(rb"dde|include|import|hyperlink", data, re.I):
         yield from in_fields(m.group().decode("latin-1") for m in _MARKED.finditer(data))
 
 
@@ -158,8 +174,71 @@ def in_workbook_stream(data: bytes) -> Iterator[Event]:
             yield from _dde(service, topic)
 
 
+# ----------------------------------------------------------------------- a sheet that is one text
+# From one |' the search goes on to the next odd quote, so it reads a text once, however many there are.
+_LINK = re.compile(rf"\|\s{{0,8}}(?:'((?:[^'\r\n]|''){{0,{MAX_FIELD}}})'\s{{0,8}}|([\w.]{{1,255}}))!")
+_BEFORE_A_NAME = re.compile(r"[\s'\"=+\-*/^(,;&<>|@]")
+# One word needs no quotes, but then the text must be a formula.
+_WORD = re.compile(r"[=+\-@(,;&*/^<>]\s{0,8}[\w.]{1,255}\|\s{0,8}[\w.]{1,255}!")
+_SIGN = re.compile(r"([=+\-@(,;&*/^<>])\s{0,8}[\w.]+\Z")
+_BEGINS = re.compile(r"""(?:["'>\n]|;E|\A)\s{0,8}[=+\-@]""")
+_SHOWN = re.compile(r"""(?:\A|[,;\t\r\n"])\s{0,8}'[=+\-@][^,;\t\r\n"]{0,250}\Z""")    # an apostrophe in front of a formula
+_FORMULA_SIGNS = ("=", "+", "-", "@")
+_TAG = re.compile(r"<[^<>]*>")
+
+
+def in_sheet(text: str) -> Iterator[Event]:
+    """The DDE formulas of a list, a SYLK file, an XML or HTML table: program|'what it is told'!cell."""
+    text = html.unescape(text).lstrip("\ufeff")
+    if text.startswith("ID;"):                # SYLK writes a formula without its sign: ;Ecmd|...
+        yield from _links(text.replace(";E", ";E="))
+    elif "<" in text:
+        yield from _links(text)
+        yield from _links(" ".join(_TAG.sub("", text).split()))
+    else:
+        yield from _links(text, listed=True)
+        if _WORD.search(text):
+            yield from _links(_calculated(text))
+
+
+def _links(text: str, listed: bool = False) -> Iterator[Event]:
+    for number, link in enumerate(_LINK.finditer(text)):
+        if number == MAX_LINKS:
+            yield "unread", f"links after the first {MAX_LINKS:,} not checked"
+            break
+        before = text[max(0, link.start() - 260):link.start()].rstrip()
+        if link[2] and (listed or not _in_formula(before)):
+            continue
+        if listed and text[:4].lower() != "sep=" and _SHOWN.search(text, max(0, link.start() - 300), link.start()):
+            continue
+        quoted = before[-1:] == "'"
+        yield from _dde(before[:-1].rpartition("'")[2] if quoted else _BEFORE_A_NAME.split(before)[-1], link[2] or link[1])
+
+
+def _in_formula(before: str) -> bool:
+    sign = _SIGN.search(before)
+    return bool(sign and (sign[1] in "=+-@(" or _BEGINS.search(before)))
+
+
+def _calculated(text: str) -> str:
+    """The cells of a list that Excel calculates: they begin with a sign. The same letters inside a
+    longer text or behind an apostrophe are only shown. What separates the cells is a setting of
+    Windows or the first line, `sep=#`."""
+    if len(text) > MAX_LIST:
+        return text
+    cells: List[str] = []
+    for mark in {",", ";", "\t", text[4:5] if text[:4].lower() == "sep=" else ","} - {"\r", "\n", '"', ""}:
+        try:
+            for row in csv.reader(io.StringIO(text, newline=""), delimiter=mark, skipinitialspace=True):
+                cells.extend(cell for cell in row if "|" in cell and cell.lstrip()[:1] in _FORMULA_SIGNS)
+        except csv.Error:                     # a cell of more than 131,072 characters: it cannot be told
+            return text
+    return "\n".join(cells)
+
+
 # ----------------------------------------------------------------------- RTF
 _FIELD_CODE = re.compile(rb"\\fldinst(?![A-Za-z])(?:-?\d+)? ?")
+_TEMPLATE = re.compile(rb"(?<!\\)(?:\\\\)*\\template(?![A-Za-z])(?:-?\d+)? ?")
 _RTF_CHARACTERS = {b"tab": " ", b"par": " ", b"line": " ", b"ldblquote": '"', b"rdblquote": '"',
                    b"lquote": "'", b"rquote": "'"}
 _RTF_SYMBOLS = {b"\\\\": "\\", b"\\{": "{", b"\\}": "}", b"\\~": " ", b"\\_": "-"}
@@ -179,6 +258,28 @@ def _rtf_pieces(data: bytes) -> Iterator[str]:
         at = yield from _field_code(data, start.end())
         yield END
         start = _FIELD_CODE.search(data, at)
+
+
+def rtf_templates(data: bytes) -> Iterator[str]:
+    """The addresses of attached templates. A real group wrote each letter as an escape (\\u-65432?)."""
+    starts = [found.end() for found in _TEMPLATE.finditer(data)]
+    end = 0
+    for at, following in zip(starts, starts[1:] + [len(data)]):
+        inside = at < end
+        if not inside:
+            whole, end = _group(data, at)
+            yield whole
+        if inside or end > following:                            # one stands inside the other
+            yield "".join(_field_code(data[at:following], 0))
+
+
+def _group(data: bytes, at: int) -> Tuple[str, int]:
+    pieces, reader = [], _field_code(data, at)
+    while True:
+        try:
+            pieces.append(next(reader))
+        except StopIteration as stop:
+            return "".join(pieces), stop.value
 
 
 def _field_code(data: bytes, at: int) -> Generator[str, None, int]:    # returns where it ends
@@ -212,6 +313,8 @@ def _field_code(data: bytes, at: int) -> Generator[str, None, int]:    # returns
             yield RESULT if inner else ""
         elif word == b"uc":
             fallback = int(number or 1)
+        elif word == b"bin":
+            at += max(0, int(number or 0))       # so many bytes of something else
         elif starred and ignored is None:
             ignored = depth
         elif ignored is None and not star:
@@ -246,6 +349,7 @@ def _characters(text: bytes, word: Optional[bytes], number: Optional[bytes],
 _DDE = re.compile(r"\A\s*\"?DDE(?:AUTO)?(?!\w)\s*(.*)", re.I | re.S)
 _FIRST = re.compile(r"\A\s*(?:\"([^\"]*)\"?|(\S+))")
 _INCLUDE = re.compile(r"\A\s*(?:INCLUDEPICTURE|INCLUDETEXT|IMPORT)\s+\"?([^\"\s]+)", re.I)
+_HYPERLINK = re.compile(r'\A\s*HYPERLINK\s+(?:"([^"]+)"|([^\s"]+))', re.I)
 _QUOTE = re.compile(r"\A\s*QUOTE\s+(.*)", re.I | re.S)
 _CODE = re.compile(r"0[xX][0-9a-fA-F]{1,6}|[0-9]{1,7}")
 _SET = re.compile(r"\A\s*SET\s+(\w{1,64})\s+(.*)", re.I | re.S)
@@ -320,6 +424,10 @@ def _character(word: str) -> str:
 
 
 def _field(text: str) -> Iterator[Event]:
+    link = _HYPERLINK.match(text)
+    if link and download_link(link.group(1) or link.group(2)):
+        yield "download-link", ""
+        return
     dde = _DDE.match(text)
     if dde:
         said = dde.group(1).replace("\\\\", "\\")

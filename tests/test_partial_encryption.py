@@ -27,11 +27,14 @@ KEEP = 4096
 
 
 def _xor(data: bytes, spans: List[Tuple[int, int]]) -> bytes:
+    """`data` with these spans encrypted. The key stream is the same in every run: with a new one each
+    time, the smallest pattern below was missed by chance in 14 of 7,000 runs."""
+    stream = random.Random(20261229)
     buf = bytearray(data)
     for a, b in spans:
         b = min(b, len(buf))
         if b > a:
-            buf[a:b] = bytes(x ^ y for x, y in zip(buf[a:b], os.urandom(b - a)))
+            buf[a:b] = bytes(x ^ y for x, y in zip(buf[a:b], stream.randbytes(b - a)))
     return bytes(buf)
 
 
@@ -871,6 +874,47 @@ def test_a_garbled_fat_sector_is_found():
     assert "FAT sector" in (pe._ole_damage(bytes(data), looks_random) or "")
 
 
+def _table_in_front(data: bytes) -> bytes:
+    """The same compound file with its sector table and the beginning of its directory in front, where Office
+    writes them."""
+    sectors = [data[at:at + 512] for at in range(512, len(data), 512)]
+    head = list(struct.unpack("<128I", data[:512]))
+    tables, directory = head[19:19 + head[11]], [head[12]]
+    fat = struct.unpack(f"<{128 * len(tables)}I", b"".join(sectors[n] for n in tables))
+    while fat[directory[-1]] < len(sectors):
+        directory.append(fat[directory[-1]])
+    front = [*tables, directory[0]]
+    place = {old: new for new, old in enumerate(front + [n for n in range(len(sectors)) if n not in front])}
+    for n in directory:
+        entries = bytearray(sectors[n])
+        for at in range(116, 512, 128):
+            start, size = struct.unpack_from("<II", entries, at)
+            if size >= 4096 or entries[at - 50] == 5:                   # the others are in the small stream
+                struct.pack_into("<I", entries, at, place.get(start, start))
+        sectors[n] = bytes(entries)
+    moved = [0xFFFFFFFF] * len(fat)
+    for old, new in place.items():
+        moved[new] = place.get(fat[old], fat[old])
+    for number, n in enumerate(tables):
+        sectors[n] = struct.pack("<128I", *moved[128 * number:128 * number + 128])
+    for at in (12, 15, *range(19, 19 + len(tables))):
+        head[at] = place.get(head[at], head[at])
+    return struct.pack("<128I", *head) + b"".join(sectors[old] for old in place)
+
+
+def test_an_office_file_whose_end_is_missing_is_not_called_encrypted():
+    """CR-108: the entries of its directory name others in the part that is missing. That is an interrupted
+    download, and was reported as encryption by a program (70 points)."""
+    parts = {f"Part {n:02d}": b"small" * 9 for n in range(30)}
+    whole = _table_in_front(_cfb({"Workbook": _biff(), **parts}))
+    for share in (100, 95, 80, 60, 40, 20):
+        cut = bytearray(whole[:len(whole) * share // 100])
+        assert pe._ole_damage(bytes(cut), looks_random) is None, share
+        entry = 512 + 512 * struct.unpack("<I", whole[48:52])[0] + 64
+        cut[entry:entry + 64] = os.urandom(2) + b"\xa7" + os.urandom(61)          # kind 0 is an unused entry
+        assert "directory entry" in (pe._ole_damage(bytes(cut), looks_random) or ""), share
+
+
 def test_ole_files_on_disk_stay_clean():
     assert pe._ole_damage(_cfb({"Workbook": _biff()}), looks_random) is None
     assert pe._ole_damage(_doc(encrypted_flag=True), looks_random) is None
@@ -943,3 +987,15 @@ def test_an_ole_difat_chain_that_loops_ends_quickly():
     _ole_structure(data)
     _ole_damage(data, lambda b: False)
     assert time.monotonic() - start < 2
+
+
+@pytest.mark.parametrize("tail,damaged", [
+    (b" \0\0ab\0" * 7, False),
+    (b"\0" * 64, False),
+    (random.Random(64).randbytes(43), True),
+    (b"\0" * 2048, True),
+], ids=["repeated", "padding", "random", "excessive"])
+def test_profile_trailer_is_bounded_and_repetitive(tmp_path, tail, damaged):
+    path = tmp_path / "image.pdf"
+    path.write_bytes(_with_a_wrong_checksum(_pdf([_profile()[:-4] + tail])))
+    assert A.analyze_file(path).encrypted_likely is damaged

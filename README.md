@@ -58,7 +58,7 @@ The report ends with the verdict (`Clean` for this file), the scan completeness 
 | API contract | [Result JSON schema](api/scan_result.schema.json) · [API limits and health checks](docs/DEPLOYMENT.md#2-the-rest-api-behind-a-tls-reverse-proxy) |
 | Detection content | [Rule packs](docs/RULE_PACKS.md) · [YARA rules](rules/) · [encryptor rules](docs/YARA_RULES_ENCRYPTORS.md) · [partial encryption](docs/PARTIAL_ENCRYPTION.md) · [MITRE ATT&CK mapping](docs/ATTACK_MAPPING.md) · [detector plugins](docs/PLUGINS.md) |
 | Support | [Reporting a false positive or a miss](docs/SUPPORT.md) |
-| Evidence and status | [Verification matrix](docs/VERIFICATION_MATRIX.md) (checks actually run) · [findings register](docs/FINDINGS_REGISTER.md) (status of every finding) · [detection report](docs/DETECTION_REPORT.md) (intermittent encryption, harmless files) · [self-pentest](docs/SELF_PENTEST.md) · [project map](docs/PROJECT_MAP.md) · [project review](docs/PROJECT_REVIEW.md) (history) |
+| Evidence and status | [Verification matrix](docs/VERIFICATION_MATRIX.md) (checks actually run) · [findings register](docs/FINDINGS_REGISTER.md) (status of every finding) · [installed package alarm review](docs/ALARM_REVIEW.md) · [detection report](docs/DETECTION_REPORT.md) (intermittent encryption, harmless files) · [self-pentest](docs/SELF_PENTEST.md) · [project map](docs/PROJECT_MAP.md) · [project review](docs/PROJECT_REVIEW.md) (history) |
 | Releases | [Changelog](CHANGELOG.md) · [releasing](docs/RELEASING.md) · [release readiness (4.7 history)](docs/RELEASE_READINESS.md) · [release scope](docs/RELEASE_SCOPE.md) |
 | Evaluation | [Dataset plan and evaluation procedure](docs/DATASET_PLAN.md) · [third-party notices](docs/THIRD_PARTY.md) |
 | Contributors and agents | [AGENTS.md](AGENTS.md) · [AI workflow](docs/AI_WORKFLOW.md) · [current task handoff](docs/HANDOFF.md) |
@@ -226,7 +226,7 @@ The on-prem production edition (`docs/RELEASE_SCOPE.md`).
 - **Fuzzy signatures from a public feed.** `python tools/import_fuzzy_feed.py export.zip --out fuzzy_signatures.json --family LockBit --since 2026-01-01 --benign BENIGN_DIR` reads a MalwareBazaar CSV export (CC0, downloaded by you; the tool makes no network request), keeps rows with a valid TLSH and ssdeep, drops near-duplicates (`--dedup`, TLSH distance 30) and anything that matches a benign file, and adds at most `--limit` (5000) signatures. `--merge` extends an existing database.
 - **Layered obfuscation.** Scripts are unwound up to five nested encodings (base64 inside a Chr() chain inside a reversed string ...), and every layer is analysed.
 - **Hidden commands.** A script is read as Windows would read it, without running it: batch variables, carets, substrings and loops are filled in; PowerShell, JScript and VBScript texts that are put together from pieces, character codes, formats or replacements are joined; text and programs packed as base64, gzip, hexadecimal digits or numbers (also with one number added or XORed) are unpacked. A command that shows only then counts like one that is written out, and hiding it adds points. A script encoded too deeply or too large to read in full is reported as a partial scan. Not read: what depends on the running system or on a key fetched later, data encrypted with AES, and texts that go through a function of the script itself.
-- **What a document carries, and what it does.** A file packed in a Word, Excel, PowerPoint or RTF document, or attached to a PDF, is taken out under the name that runs (not the one shown under the icon) and scanned like an attachment; a program or a script in a document is a finding by itself. So is an Equation Editor object that holds code, an object that Office loads from a server, a DDE field that starts a command, and a PDF that starts a command, reaches for a server or opens its own attachment. Nothing is run and no address is contacted.
+- **What a document carries, and what it does.** A file packed in a Word, Excel, PowerPoint or RTF document, or attached to a PDF, is taken out under the name that runs (not the one shown under the icon) and scanned like an attachment; a program or a script in a document is a finding by itself. So is an Equation Editor object that holds code, an object that Office loads from a server, a DDE field or a formula that starts a command (also in a CSV, SYLK or XML list), and a PDF that starts a command, reaches for a server or opens its own attachment. A document is judged by its content, whatever its ending says, and a damaged PDF that a viewer would repair is read as well. Nothing is run and no address is contacted.
 - **OneNote, CHM, MSI, XLL, password-protected Office.** The files these carry are carved out or decrypted and scanned like attachments; XLL add-ins and CHM command objects are flagged. A CHM help file is read up to its first 1,000 pages (one 7-Zip run each); a larger one is reported as a partial scan that names the pages not read, since a command object on those pages is not seen. Such a help file, and any other partial or locked scan (an archive or member limit, a stopped layer, an encrypted member), also sends a separate **incomplete-scan notice** (`kind: incomplete_scan`, not a detection, with its reasons) to the configured webhook and e-mail, whatever the verdict; the score, verdict and scan status do not change. A layer that is down on the whole install (for example no QR decoder) is shown in the report header, not notified per file. Locked Office documents are opened with the password from the e-mail when there is one (`pip install msoffcrypto-tool`).
 - **Allowlist.** `python RansomwareScanner.py --allow vendor_setup.ps1 --note "checked"` adds a known-good SHA-256; the file is still scanned and reported but not scored.
 - **Optional sandbox.** Point `SANDBOX_URL` at your own [CAPEv2](https://github.com/kevoreilly/CAPEv2) server and suspicious top-level files are detonated there; behaviour signatures (shadow-copy deletion, encryption, injection ...) are scored in a new *dynamic* category. Nothing is sent anywhere else, and it is off by default.
@@ -236,14 +236,14 @@ The on-prem production edition (`docs/RELEASE_SCOPE.md`).
 ### 4.3
 
 - HTML smuggling now has automated tests (embedded ZIP and executable payloads, split strings, `msSaveOrOpenBlob`, data-URI anchors, phishing forms).
-- **RAR archives** (RAR 4 and RAR 5, including encrypted members and encrypted file names). Names, sizes, symlinks and encryption are read in Python by `rarfile`, so the lure, slip and limit checks always run. Decompressing needs a program that is usually already installed: 7-Zip (found in Program Files on Windows automatically), `unrar`, `unar` or `bsdtar`. The tool is only asked to stream one member to stdout, never to write files, so its own path handling is never trusted.
+- **RAR archives** (RAR 4 and RAR 5, including encrypted members and encrypted file names). Names, sizes, links and encryption are read in Python, also in archives with damaged or unusual headers, so the lure, slip and limit checks always run. Decompressing needs a program that is usually already installed: 7-Zip (found in Program Files on Windows automatically), `unrar`, `unar` or `bsdtar`. The tool is only asked to stream one member to stdout, never to write files, so its own path handling is never trusted.
 - **OLE objects in Outlook messages.** A file pasted into a mail as an icon (the Packager trick: the icon says `invoice.pdf`, double-clicking runs `invoice.pdf.exe`) is unpacked under its **real** name and scanned. Embedded Word/Excel/PowerPoint files and PDFs are extracted too; legacy `.doc/.xls/.ppt` objects are repacked as standalone files so the macro layer can read them. This also works inside forwarded Outlook items.
 
 ### 4.2
 
 Seven limitations listed in 4.1, closed:
 
-- **More archive formats.** AES-encrypted ZIPs (`pyzipper`), **7z** including archives whose file names are encrypted (`py7zr`), and **ISO / IMG** disc images, a common way to smuggle executables past Mark-of-the-Web (`pycdlib`). All three use the same bomb, path and link checks and the same limits as ZIP, the same delivery-password list, and nest inside each other (ISO → 7z → ZIP → document). Without the library the report says the archive could not be opened and which `pip install` fixes it.
+- **More archive formats.** AES-encrypted ZIPs (`pyzipper`), **7z** including archives whose file names are encrypted (`py7zr`), and **ISO / IMG** disc images (ISO 9660 and UDF, read without another program), a common way to smuggle executables past Mark-of-the-Web. All three use the same bomb, path and link checks and the same limits as ZIP, the same delivery-password list, and nest inside each other (ISO → 7z → ZIP → document). An archive is recognised by its content under every extension that belongs to an archive (`invoice.r00`, `invoice.gz` with a RAR inside), because the programs that open it do the same; where one file is two archives, both are read. Without a library that is needed the report says the archive could not be opened and which `pip install` fixes it.
 - **Excel and PowerPoint hidden content.** Hidden and *very hidden* sheets, hidden rows and columns that hold text, white text, ≤ 2 pt fonts, hidden shapes and slides, and text placed outside the visible slide. Prompt-injection phrases inside any of them count as confirmed attempts, as in Word.
 - **Outlook items inside Outlook items.** A forwarded `.msg` attached to a `.msg` is rebuilt as `.eml` with its own headers and attachments and scanned like any other attached mail (up to 3 levels).
 - **Quarantine key backup.** `--export-key` writes the key encrypted with a passphrase (scrypt + AES-GCM); `--import-key` installs it on another machine. A different existing key is never replaced unless you add `--replace-key`, and the old one is kept as a backup.
@@ -266,7 +266,7 @@ Seven limitations listed in 4.1, closed:
 - **File integrity & ransomware impact.** Flags executables disguised as documents (`invoice.pdf` that is really a PE, ELF, Mach-O, `.lnk` or script) and documents that have **already been encrypted** (format signature gone, bytes statistically random), including intermittent encryption that only scrambles the first few KB, and (new) encryption that keeps the header and scrambles chunks further in, found by sampling blocks across the file and checking them against the format's own structure ([docs/PARTIAL_ENCRYPTION.md](docs/PARTIAL_ENCRYPTION.md); GIF, BMP, WebP, 7z and RAR are not covered, and chunks smaller than about 4 KiB between the sampled blocks are missed).
 - **Prompt-injection defence.** Detects hidden text in Word files and PDFs (hidden runs, 1–2 pt fonts, white text, invisible PDF render mode) and text aimed at an AI analyst ("ignore previous instructions…"). LLM prompts now wrap the document in per-request random delimiters.
 - **Office external links.** Remote template injection (T1221), Follina-style OLE links (CVE-2022-30190), `ms-msdt:` / `search-ms:` handlers and NTLM-leaking UNC paths: the macro-less document attacks.
-- **Archive inspection.** ZIP files (including nested and password-protected ones) are unpacked into a temporary folder; zip bombs, zip slip, double extensions (`receipt.pdf.exe`) and RTLO filename spoofing are flagged, and **every member goes through the full pipeline**. A large archive is no bomb and an ordinary link is no attack: what fits into the limits is unpacked, programs first, and the rest is checked by name. A program that comes with the files of ordinary software (its licence, settings, code) is no finding by itself; one that comes alone is.
+- **Archive inspection.** ZIP files (including nested and password-protected ones) are unpacked into a temporary folder; zip bombs, zip slip, double extensions (`receipt.pdf.exe`) and RTLO filename spoofing are flagged, and **every member goes through the full pipeline**. An archive is recognised by its content, also under the ending of another kind, and one odd or damaged entry does not hide the others. A large archive is no bomb and an ordinary link is no attack: what fits into the limits is unpacked, programs first, and the rest is checked by name. A program that comes with the files of ordinary software (its licence, settings, code) is no finding by itself; one that comes alone is.
 - **Macro upgrades.** VBA stomping (P-code vs source mismatch) and Excel 4.0 (XLM) macro sheets. A macro is read as code: a word in a remark or in a message is no finding, and neither is an object that offices use every day.
 - **Canary tripwires** that turn the background mode into a near-real-time ransomware alarm, and an **encrypted quarantine vault** with verify-before-delete.
 - **Safer external calls.** VirusTotal is now **hash-lookup only by default** (uploads are opt-in), requests have timeouts, retries and quota pacing, and VirusTotal/LLM answers are cached by SHA-256.
@@ -371,6 +371,7 @@ Signals fall into five weight categories: **technical** (everything structural, 
 13. **Linux ELF triage (4.4).** Header, packing (UPX or near-random content), a removed section table, and behaviour strings: ransom notes, cryptominer pools, reverse shells, download-and-run one-liners, log/firewall tampering and persistence.
 14. **Windows programs (4.6).** PE structure read without executing it: per-section entropy and packer section names, writable+executable sections, the import table by name (process-injection chain; encrypt + walk + write in unsigned programs; imports resolved only at run time), shadow-copy and backup deletion commands in ASCII and UTF-16 (T1490), programs appended after the sections, near-random overlays that are no known installer, malformed headers, and the Authenticode signature. A signature counts only as a plausible certificate at the end of the file, and is checked against the file and the signer's own key (against a trust store on Windows only, see [limitations](#️-limitations)). One that holds, or that could not be checked (too large, for example), switches off the near-random-overlay and unsigned encrypt-walk-write checks; a broken, self-signed or distrusted one leaves them on, and a program hidden inside the certificate bytes is still flagged. A packed program is scored once: its writable code and hidden imports are the packer's doing, and the ML opinion on the same sections is not added.
 15. **Scripts (4.4).** `.js`, `.jse`, `.vbs`, `.vbe`, `.wsf`, `.hta`, `.ps1`, `.bat`, `.cmd`: up to five nested encodings are unwound (Script Encoder, base64, `Chr()` / `fromCharCode` chains, reversed strings, PowerShell `-EncodedCommand`), then download, execute, recovery tampering (T1490), Defender/AMSI tampering and persistence are looked for. Download *plus* execute (a dropper) is High; either one alone stays Low.
+    The same layer inspects action fields in Windows libraries, Internet shortcuts, settings, shell command files, Excel web queries, CSV, RDP and Registry files, scriptlets, Java launches and App Installer descriptors. A finding describes a possible action. No handler is started.
 16. **Windows shortcuts (unreleased).** The target list, the link information, the variable path, the arguments, the icon and the extra blocks of a `.lnk` file are read, up to 1 MB each. The command line is judged like a script; signs of the shortcut itself add points (T1204.002, T1036, T1027.012), and what is ordinary for a shortcut of one's own is only mentioned. A file or an archive that hangs behind the shortcut is opened and scanned. A shortcut that cannot be read in full makes the scan partial.
 17. **QR codes (4.4).** Codes in images, PDF pages, Office documents and attachments are decoded and their links judged (bare IP, punycode, `user@host`, shorteners, script schemes). Up to 10 PDF pages and 20 images of at most 8 MiB and 25 megapixels are decoded; anything over a limit is named in `qr_codes.not_checked` and the scan is partial. Needs `pyzbar` + zbar or OpenCV.
 18. **Web pages (4.4).** HTML smuggling (a payload rebuilt in the browser from base64 with `Blob`), active SVG, password forms posting elsewhere and redirects. Hidden payloads are decoded and scanned like attachments.
@@ -623,7 +624,7 @@ cp .env.example .env        # Windows: copy .env.example .env
 | `ISOLATE_SCANS`, `SCAN_WORKERS`, `SCAN_TIMEOUT_SECONDS`, `WORKER_MEMORY_MB` | `true`, auto, `300`, `2048` | isolated worker processes for every scan (folders, single files, the API). When workers cannot start, nothing is scanned in the main process: the files get a `failed` result (`isolation_unavailable`), the CLI exits with code 3 and the API answers 503. On Linux `WORKER_MEMORY_MB` must be 0 (no limit) or at least 1024: below that no worker can start, so the program refuses it. `ISOLATE_SCANS=0` is a development-only opt-out, recorded in `provenance.isolation` and refused under `AEGIS_PROFILE=production` |
 | `ML_ENABLED`, `ML_MODEL_PATH` | `true`, data folder | ML layer and a model you trained |
 | `JSONL_PATH`, `WEBHOOK_URL`, `WEBHOOK_SECRET`, `WEBHOOK_MIN_VERDICT` | empty, empty, empty, `High` | SIEM outputs (HMAC-signed webhook). For chat services the webhook URL is itself a credential: keep `.env` private; delivery errors name only its host |
-| `SCAN_DIRECTORIES`, `FILE_EXTENSIONS`, `SCAN_INTERVAL_HOURS` | `~/Downloads`, every supported type except pictures, `6` | folders for folder scans (semicolon-separated), comma-separated file types, hours between scheduled scans. A type also covers a program, shortcut or shell script whose content shows it under another name (`update.dat`). Shared by the CLI, the background service and the GUI, which saves its Scan page choices here |
+| `SCAN_DIRECTORIES`, `FILE_EXTENSIONS`, `SCAN_INTERVAL_HOURS` | `~/Downloads`, every supported type except pictures, `6` | folders for folder scans (semicolon-separated), comma-separated file types, hours between scheduled scans. A type also covers a program, shortcut or shell script whose content shows it under another name (`update.dat`), and an archive under the extension of another one (`invoice.r00`). Shared by the CLI, the background service and the GUI, which saves its Scan page choices here |
 | `WATCH_DIRS`, `WATCH_SETTLE_SECONDS`, `WATCH_MAX_QUEUE`, `WATCH_RETRY_MINUTES` | empty, `2`, `1000`, `5` | desktop monitoring roots (semicolon-separated), settle delay, queue bound and retry delay |
 | `RUNTIME_GUARD`, `RUNTIME_GUARD_DIRS`, `RUNTIME_GUARD_SOURCE` | off, `WATCH_DIRS`, `auto` | runtime protection in background mode; folders it protects; `fanotify`, `etw`, `endpointsecurity`, `fsevents`, `watchdog` or `auto` ([details](docs/RUNTIME_PROTECTION.md#6-settings)) |
 | `RUNTIME_GUARD_WINDOW_SECONDS`, `RUNTIME_GUARD_ENCRYPTED_FILES`, `RUNTIME_GUARD_NOTE_FILES` | `10`, `10`, `3` | window per process; encrypted-looking files that stop it; the same with a ransom note |
@@ -926,8 +927,10 @@ hybrid-ransomware-detector/
 │   ├── secret_store.py          # secrets: environment, OS keyring, .env migration
 │   ├── completeness.py, provenance.py  # scan_status and its reasons; what each result was built with
 │   ├── capabilities.py, readiness.py   # --capabilities report; the production-profile readiness check
-│   ├── file_types.py            # which files a scan takes: by name, or programs by their content
+│   ├── file_types.py            # which files a scan takes: by name, or programs and archives by their content
+│   ├── office_parts.py          # the parts of an Office document, found by what they are
 │   ├── office_types.py          # the endings of Office files, in one place
+│   ├── document_type.py         # which document a file is: what it holds counts, not its name
 │   ├── fsutil.py                # regular-file checks, atomic writes
 │   ├── logs.py, metrics.py      # text / JSON logging; runtime counters (/metrics)
 │   ├── scanner.py               # RansomwareScanner facade: engines, folder walks, runs
@@ -939,6 +942,7 @@ hybrid-ransomware-detector/
 │   ├── own_temp.py              # temporary folders made by this process, skipped by the folder monitor
 │   ├── plugins.py               # detector plugins from installed packages (PLUGINS)
 │   ├── containers.py            # mail / archive / web / embedded content, re-scanned recursively
+│   ├── zip_reader.py            # one reader for ZIP archives and zipped documents, also contradictory or damaged ones
 │   ├── external.py              # LLM + VirusTotal lookups (cached)
 │   ├── text.py                  # text and string extraction
 │   └── report.py                # text + JSON reports
@@ -952,14 +956,45 @@ hybrid-ransomware-detector/
 │   ├── partial_encryption.py    # intermittent encryption that keeps the file's header
 │   ├── macro_analysis.py        # olevba VBA/XLM triage + VBA stomping
 │   ├── macro_code.py            # what the source of a macro does: remarks and everyday objects left out
+│   ├── macro_modules.py         # source and compiled part of macros, read within limits; what was not read
+│   ├── single_file.py           # Office documents that are one text: MHTML, Word 2003 XML, flat Office XML
 │   ├── macro_deeds.py           # what a macro does to the user's files without asking
 │   ├── yara_engine.py, fuzzy_hash.py, tlsh_py.py (TLSH port for Windows), entropy.py
+│   ├── payment_address.py      # local address and checksum validation for payment evidence
 │   ├── prompt_guard.py          # hidden content + prompt-injection detection
 │   ├── relationship_scanner.py  # remote template / Follina / UNC / RTF links
-│   ├── container_extractor.py   # ZIP / AES ZIP / 7z / RAR / ISO, bomb / slip / lures
+│   ├── java_analysis.py         # budgeted archive class pass, independent of general member selection
+│   ├── java_launch.py           # which class Java starts when a JAR is opened, by its manifest
+│   ├── java_limits.py           # per-package work, time and memory accounting
+│   ├── java_graph.py            # conservative JVM entry paths, virtual dispatch, lambdas and threads
+│   ├── java_order.py            # which classes of a crowded package are read first
+│   ├── java_reach.py            # dangerous actions whose parts stand in different methods and classes
+│   ├── java_blocks.py           # bounded control-flow joins and exception boundaries
+│   ├── java_values.py           # symbolic JVM argument tracking, with bounded output
+│   ├── java_strings.py          # texts and numbers that a Java program puts together, and names that it hides
+│   ├── java_paths.py            # possible resource paths across copy loops and local helpers
+│   ├── java_flow.py             # data sources, file identities and related actions
+│   ├── java_network.py          # socket and packet destinations of Java calls, without opening a connection
+│   ├── java_report.py           # explanations of code paths, capabilities and scan limits
+│   ├── java_library.py          # whether a Java package without a start can run the files that it brings along
+│   ├── java_class.py            # bounded Java class and method reference inspection, without a JVM
+│   ├── container_extractor.py   # archives, package and disk-image members, limits and lures
+│   ├── archive_rar.py           # every file of a RAR archive, also behind damaged or unknown headers and in hidden streams
+│   ├── archive_iso.py           # ISO 9660 and UDF discs with all of their lists of names
+│   ├── archive_7z.py            # what a 7z archive says about its files, and methods py7zr does not know
+│   ├── legacy_archives.py       # bounded ACE listing and stored-file checks
+│   ├── virtual_disks.py         # read standalone VHD and VHDX sectors without attaching a disk
+│   ├── web_address.py           # read an address in the odd spellings that programs accept
+│   ├── exfat.py                 # list and read the files of an exFAT volume in a virtual disk
+│   ├── archive_streams.py       # memory-limited XZ streams for single files and tar archives
 │   ├── software_package.py      # programs in an archive that came with the files of ordinary software
+│   ├── bundle_evidence.py       # check a Mach-O package against its embedded page and metadata hashes
 │   ├── mail_analyzer.py         # MailGuard: auth, spoofing, links, attachments, archive passwords
 │   ├── web_content.py           # HTML smuggling, SVG, phishing forms
+│   ├── ransom_notes.py          # nearby encryption claims and recovery demands in plain text
+│   ├── web_delivery.py          # static byte arrays, decoded redirects and external form delivery
+│   ├── web_page.py              # the page as a browser shows it: letters, saved pages, pages that scripts write
+│   ├── windows_actions.py      # static Windows descriptor and spreadsheet action checks
 │   ├── script_analysis.py       # JS / VBS / HTA / PS1 / BAT / shell, layered deobfuscation
 │   ├── script_markers.py        # the words that show what a script does and how it hides
 │   ├── script_commands.py       # what the programs that a script calls are told to do
@@ -972,11 +1007,12 @@ hybrid-ransomware-detector/
 │   ├── shortcut_file.py, shortcuts.py  # Windows shortcuts: the file format; what they start and hide
 │   ├── embedded_content.py      # OneNote / CHM / MSI / XLL / password-protected Office
 │   ├── document_objects.py      # what is packed in Office, RTF and PDF documents; exploit objects
+│   ├── pdf_reader.py            # opens a PDF as programs do: without a table, behind other bytes, two documents in one file
 │   ├── pdf_objects.py, rtf_objects.py, ole_objects.py  # attachments and actions of a PDF; readers for RTF and OLE objects
 │   ├── office_commands.py, launch_targets.py  # DDE fields and links, ribbons, slides that start a command
 │   ├── elf_analysis.py, qr_scanner.py, macos_packages.py
 │   ├── emulation.py             # optional box-js JavaScript emulation
-│   ├── ole_limits.py            # never reads an OLE stream past the size of its file
+│   ├── ole_limits.py            # OLE files: streams end with the file, long chains of entries
 │   ├── ml_classifier.py, llm_backends.py, cfb_writer.py
 ├── core/                        # host-side services
 │   ├── quarantine.py            # AES-256-GCM vault, verify-before-delete

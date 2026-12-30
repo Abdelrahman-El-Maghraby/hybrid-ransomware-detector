@@ -45,13 +45,13 @@ import math
 import os
 import re
 import struct
-import zipfile
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple, Union
 
 from engine.office_types import COMPOUND, ZIPPED
+from engine.zip_reader import is_package
 
 from . import partial_encryption
 from .entropy import byte_counts, shannon_entropy
@@ -503,7 +503,18 @@ def _is_id3(h: _Head) -> bool:
 def _mostly_printable(h: _Head) -> bool:
     sample = h.raw[:4096]
     printable = sum(1 for b in sample if 32 <= b < 127 or b in (9, 10, 13))
-    return printable / max(1, len(sample)) > 0.95
+    if printable / max(1, len(sample)) > 0.95:
+        return True
+    # The byte ratio excludes ordinary accented text and every UTF-16 file.
+    # Require strict decoding, a BOM for wide characters, actual words and
+    # printable text. Never infer a text format from the filename alone.
+    encoding = "utf-16" if sample.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+    try:
+        text = sample.decode(encoding)
+    except UnicodeDecodeError:
+        return False
+    return (any(c.isalpha() for c in text)
+            and all(c.isprintable() or c in "\r\n\t" for c in text))
 
 
 _MACHO = (b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe",
@@ -520,8 +531,6 @@ FORMAT_RULES: Tuple[Tuple[str, Callable[[_Head], bool]], ...] = (
     ("script", lambda h: bool(_SHEBANG.match(h.raw[:_SHEBANG_MAX]))),
     ("zip", _starts(b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")),
     ("ole", _starts(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")),
-    ("pdf", lambda h: b"%PDF-" in h.raw[:1024]),
-    ("rtf", lambda h: h.stripped.startswith(b"{\\rt")),
     ("gzip", _is_gzip),
     ("bzip2", _starts(b"BZh")),
     ("xz", _starts(b"\xfd7zXZ\x00")),
@@ -529,6 +538,9 @@ FORMAT_RULES: Tuple[Tuple[str, Callable[[_Head], bool]], ...] = (
     ("rar", _starts(b"Rar!\x1a\x07")),
     ("zstd", _starts(b"\x28\xb5\x2f\xfd")),
     ("cab", _starts(b"MSCF")),
+    # Readers find the beginning of a PDF in its first KiB: so behind the archives, which begin with their first file.
+    ("pdf", lambda h: b"%PDF-" in h.raw[:1024]),
+    ("rtf", lambda h: h.stripped.startswith(b"{\\rt")),
     ("png", _starts(b"\x89PNG")),
     ("jpeg", _starts(b"\xff\xd8\xff")),
     ("gif", _starts(b"GIF87a", b"GIF89a")),
@@ -829,7 +841,7 @@ class FileIntegrityAnalyzer:
 
         if fmt in expected:
             res.magic_ok = True
-            if fmt == "zip" and ext in ZIPPED and not self._is_ooxml(path):
+            if fmt == "zip" and ext in ZIPPED and not is_package(path):
                 res.format_mismatch = True
                 res.notes.append("ZIP archive without [Content_Types].xml - not a real "
                                  "Office document despite its extension.")
@@ -923,11 +935,3 @@ class FileIntegrityAnalyzer:
         else:
             res.notes.append(f"{len(tail):,} bytes after the end of the image (often camera "
                              f"or editor metadata; not scored).")
-
-    @staticmethod
-    def _is_ooxml(path: Path) -> bool:
-        try:
-            with zipfile.ZipFile(path) as zf:
-                return "[Content_Types].xml" in zf.namelist()
-        except Exception:
-            return False

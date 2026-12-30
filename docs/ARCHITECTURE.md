@@ -77,6 +77,39 @@ plain "Clean".
 
 *Read:* `engine/completeness.py`, `engine/capabilities.py`.
 
+### Inside a Java archive
+
+When an opened JAR contains a program, the extractor calls
+`detectors.java_analysis.read_archive` with the open archive, declared
+launch classes, paths already read and the remaining byte allowance.
+It returns optional evidence under `scan_results.archive.java`. No JVM
+starts. The reader never constructs a host path from a class identifier.
+
+| Component in `detectors` | Responsibility |
+| --- | --- |
+| `java_limits` | Charge bytes, work, elapsed time and workspace to the package. |
+| `java_class` | Check class records and decode constants and instruction boundaries. |
+| `java_graph` | Separate references from invocations. Follow possible calls from main and static initializers. |
+| `java_blocks` and `java_values` | Join agreeing values from incoming paths. Track simple arguments and return values through local calls. |
+| `java_flow` | Connect a source operand, a file or transformation and a later action on the same value. |
+| `java_paths` | Look for a possible route through resource copying loops and helper methods. Check operands on that route. |
+
+The default ceilings are 16,384 directory entries, 4,096 classes, 2 MiB per
+class, 32 MiB of class data, 12 seconds, two million graph operations and
+one million value steps. The 128 MiB workspace estimate covers retained
+and temporary analysis data. The worker separately limits the process.
+The parent archive still limits expansion, total bytes, depth and member
+selection. Only a restricted standalone launcher can qualify for fewer
+points. Additional metadata cannot establish that qualification.
+
+A complete byte pass can coexist with unsupported instructions, unknown
+arguments, calls outside the package or an incomplete member scan. A
+possible route need not be feasible for a real input. The path search
+does not enumerate every branch or bind every callback. It cannot prove a
+resource was actually launched. The caller retains existing archive
+findings and makes the scoring decision separately. See the
+[installed package review](ALARM_REVIEW.md).
+
 ## 4. Static first, dynamic optional
 
 Everything above is static: no file is executed or rendered, links are never
