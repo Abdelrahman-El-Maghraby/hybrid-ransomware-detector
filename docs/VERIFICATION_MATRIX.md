@@ -5379,6 +5379,38 @@ Windows, p7zip 17.05 on the hosted Macs (it lists deleted files of a disc and
 fills a cabinet member with zeros), a path of Windows, and 64 random bytes that
 look like an unused directory entry in 1 of 256 runs.
 
+#### CR-133 to CR-135. Office documents (2026-12-30)
+
+An Office document leads from part to part through lists of links, so the names
+of the parts are free. Several checks looked for the usual names. Now the first
+element of a part says what it is. "Strict Open XML" files, which use other
+addresses for the same elements, are read as well. The same inert documents
+before and after:
+
+| Document | Before | Now |
+|---|---|---|
+| Excel 4.0 macro sheet, usual folder | 55 | 55 |
+| the same in another folder or with a renamed workbook | 0 | 55 |
+| hidden injection text, `word/document.xml` | 65 | 65 |
+| the same in a document part with another name or folder | 0 | 65 |
+| ransom demand in a paragraph | 40 | 40 |
+| the same in a table, a text box, a header or a renamed document part | 0 | 40 |
+| the same in an HTML page or web archive that Word imports | 0 | 40 |
+| the same in an imported text file | 0 | 60 |
+
+A document can be small and unpack to very much. A file of 219 KiB with 200 MiB
+of tiny elements took 54 s and now takes 18 s, reported as partly read. More
+content does not take longer, because one check reads at most 100 MiB of a
+document. Entities stay forbidden: a part with a DOCTYPE still goes through
+`defusedxml`, and only a part without one through the faster parser of Python.
+
+None of 9,256 ordinary files changed its score, its status or its evidence. 378
+of them are zipped Office documents: 228 Word templates, 148 Excel add-ins, one
+document and one presentation. So this says little about workbooks with cells and
+about presentations. The inert documents were not opened in Word, Excel or
+PowerPoint. That Office finds the parts through the lists of links is how the
+format works; which odd documents it opens was not tried.
+
 #### Results after CR-99 to CR-116 (2026-12-29)
 
 `9a8c78e` (before CR-98) and `788605c` were compared on everything that is

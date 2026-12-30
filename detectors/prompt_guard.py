@@ -26,7 +26,7 @@ output) makes such text less likely to work; this module goes further:
    delimiters (`<UNTRUSTED_DATA_9F3A...>`), neutralising look-alike tags so a
    document cannot "close" the data block and smuggle instructions out of it.
 
-All XML is parsed with `defusedxml` (no XXE / entity-expansion bombs from a
+XML that declares entities is parsed with `defusedxml` (no XXE / entity-expansion bombs from a
 hostile document). Without `defusedxml` the .docx check is skipped.
 """
 
@@ -34,14 +34,17 @@ from __future__ import annotations
 
 import html
 import logging
+import posixpath
 import re
 import secrets
 import struct
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, Iterator, List, Optional, Tuple, Union
+from urllib.parse import unquote
 
 from engine.document_type import document_ending
+from engine.office_parts import parse, parts_by_kind, read_part
 from engine.zip_reader import ZipReader, is_zip, part_name
 
 from . import web_page
@@ -64,6 +67,9 @@ _R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 _PKG_REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
+_STRICT = re.compile(r"\{http://purl\.oclc\.org/ooxml/(\w+)/(\w+)\}")
+_USUAL = r"{http://schemas.openxmlformats.org/\1/2006/\2}"
+Links = Dict[Optional[str], Tuple[str, str]]          # id -> (kind, part)
 _DOCX_EXTS = (".docx", ".docm", ".dotx", ".dotm")
 _XLSX_EXTS = (".xlsx", ".xlsm", ".xltx", ".xltm")
 _XLS_EXTS = (".xls", ".xlt", ".xla")
@@ -377,12 +383,8 @@ class PromptGuard:
         if not DEFUSEDXML_AVAILABLE or not is_zip(path):
             return
         with ZipReader(path) as zf:
-            parts = [i for i in zf.infolist()
-                     if re.fullmatch(r"word/(document|header\d*|footer\d*|footnotes|endnotes)\.xml",
-                                     part_name(i))]
-            for info in parts:
-                root = _read_xml(zf, info, found)
-                for run in root.iter(f"{_W}r") if root is not None else ():
+            for _, root in _roots(zf, found, "document", "hdr", "ftr", "footnotes", "endnotes"):
+                for run in root.iter(f"{_W}r"):
                     why = self._hidden_run_reasons(run)
                     if not why:
                         continue
@@ -419,46 +421,49 @@ class PromptGuard:
         if not DEFUSEDXML_AVAILABLE or not is_zip(path):
             return
         with ZipReader(path) as zf:
-            def xml(n, zf=zf):
-                return _part(zf, n, found)
-            shared = _shared_strings(xml("xl/sharedStrings.xml"))
-            styles = _xlsx_hidden_styles(xml("xl/styles.xml"))
-            book = xml("xl/workbook.xml")
-            rels = xml("xl/_rels/workbook.xml.rels")
-            if book is None or rels is None:
-                found.clear()                   # not a workbook: nothing to report
-                return
-            targets = {r.get("Id"): r.get("Target", "") for r in rels.iter(f"{_PKG_REL}Relationship")}
             budget = [_MAX_CELLS]
-            for sheet in book.iter(f"{_S}sheet"):
-                target = targets.get(sheet.get(f"{_R}id"), "")
-                part = target.lstrip("/") if target.startswith("/") else "xl/" + target
-                root = xml(part)
-                if root is None:
-                    continue
-                state = (sheet.get("state") or "visible").lower()
-                sheet_name = sheet.get("name") or part
-                if state in ("hidden", "veryhidden"):
-                    reason = "very_hidden_sheet" if state == "veryhidden" else "hidden_sheet"
-                    text = " ".join(t for _, t in _cells(root, shared, budget))
-                    found.add(reason, f"[{sheet_name}] {text}" if text else "")
-                    continue
-                hidden_rows = {r.get("r") for r in root.iter(f"{_S}row")
-                               if r.get("hidden") in ("1", "true")}
-                hidden_cols = _hidden_columns(root)
-                for cell, text in _cells(root, shared, budget):
-                    ref = cell.get("r") or ""
-                    m = _CELL_REF.match(ref)
-                    col, row = m.groups() if m else ("", "")
-                    if row in hidden_rows:
-                        found.add("hidden_rows", text)
-                    elif _col_index(col) in hidden_cols:
-                        found.add("hidden_columns", text)
-                    for why in styles.get(cell.get("s") or "0", ()):
-                        found.add(why, text)
+            for info, book in _roots(zf, found, "workbook"):
+                self._inspect_sheets(zf, book, _links(zf, info, found), found, budget)
+            if not any(kind for kind, _ in parts_by_kind(zf, ("workbook",))):
+                found.clear()                   # not a workbook: nothing to report
             if budget[0] < 0:
                 found.limit(f"cells after the first {_MAX_CELLS} not checked for hidden "
                             "content")
+
+    @staticmethod
+    def _inspect_sheets(zf: ZipReader, book, linked: Links, found: _Findings, budget: List[int]) -> None:
+        def of_kind(kind, element):
+            """What the workbook refers to, or else what there is."""
+            there = [_part(zf, part, found) for what, part in linked.values() if what == kind]
+            return next((root for root in there if root is not None),
+                        next((root for _, root in _roots(zf, found, element) if root.tag == _S + element), None))
+        shared = _shared_strings(of_kind("sharedstrings", "sst"))
+        styles = _xlsx_hidden_styles(of_kind("styles", "styleSheet"))
+        for sheet in book.iter(f"{_S}sheet"):
+            part = linked.get(sheet.get(f"{_R}id"), ("", ""))[1]
+            root = _part(zf, part, found)
+            if root is None:
+                continue
+            state = (sheet.get("state") or "visible").lower()
+            sheet_name = sheet.get("name") or part
+            if state in ("hidden", "veryhidden"):
+                reason = "very_hidden_sheet" if state == "veryhidden" else "hidden_sheet"
+                text = " ".join(t for _, t in _cells(root, shared, budget))
+                found.add(reason, f"[{sheet_name}] {text}" if text else "")
+                continue
+            hidden_rows = {r.get("r") for r in root.iter(f"{_S}row")
+                           if r.get("hidden") in ("1", "true")}
+            hidden_cols = _hidden_columns(root)
+            for cell, text in _cells(root, shared, budget):
+                ref = cell.get("r") or ""
+                m = _CELL_REF.match(ref)
+                col, row = m.groups() if m else ("", "")
+                if row in hidden_rows:
+                    found.add("hidden_rows", text)
+                elif _col_index(col) in hidden_cols:
+                    found.add("hidden_columns", text)
+                for why in styles.get(cell.get("s") or "0", ()):
+                    found.add(why, text)
 
     # ----------------------------------------------------------- legacy Excel
 
@@ -484,19 +489,17 @@ class PromptGuard:
         if not DEFUSEDXML_AVAILABLE or not is_zip(path):
             return
         with ZipReader(path) as zf:
-            pres = _part(zf, "ppt/presentation.xml", found)
+            pres = next((root for _, root in _roots(zf, found, "presentation") if root.tag == _P + "presentation"), None)
             size = pres.find(f"{_P}sldSz") if pres is not None else None
             # An unreadable slide size disables the off-slide check, as a missing one does.
             slide_w = (_coordinate(size.get("cx", 0)) or 0) if size is not None else 0
             slide_h = (_coordinate(size.get("cy", 0)) or 0) if size is not None else 0
-            names = {part_name(info) for info in zf.infolist()}
-            slides = sorted((n for n in names if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)),
-                            key=_slide_number)
-            for part in slides:
-                root = _part(zf, part, found)
+            slides = sorted(parts_by_kind(zf, ("sld",)), key=lambda part: _slide_number(part_name(part[1])))
+            for _, info in slides:
+                root = _read_xml(zf, info, found)
                 if root is None:
                     continue
-                label = part.rsplit("/", 1)[-1].replace(".xml", "")
+                label = part_name(info).rsplit("/", 1)[-1].replace(".xml", "")
                 if root.get("show") in ("0", "false"):
                     text = " ".join(t.text or "" for t in root.iter(f"{_A}t")).strip()
                     found.add("hidden_slide", f"[{label}] {text}" if text else "")
@@ -885,10 +888,13 @@ def release_decoded_streams(reader) -> None:
 def _read_xml(zf: ZipReader, info: Any, found: _Findings):
     """One part, or None if it is too large or cannot be parsed."""
     try:
-        data = zf.read(info, _MAX_XML_BYTES + 1)
-        if len(data) <= _MAX_XML_BYTES:
-            return _DET.fromstring(data)
-        found.skip_part(info.filename)
+        data = read_part(zf, info, _MAX_XML_BYTES)
+        if data is not None:
+            return _usual_names(parse(data))
+        if zf.room:
+            found.skip_part(info.filename)
+        else:
+            found.limit("the document is larger than is read of one, the rest was not checked for hidden content")
     except Exception as e:
         found.broken(e)
     return None
@@ -901,6 +907,32 @@ def _part(zf: ZipReader, name: str, found: _Findings):
         found.limit(f"{name} is in the file {len(there)} times, one of them was checked for hidden content")
     roots = (_read_xml(zf, info, found) for info in reversed(there[-4:]))
     return next((root for root in roots if root is not None), None)
+
+
+def _usual_names(root):
+    """A document saved as "Strict Open XML" has the same elements under other addresses."""
+    if _STRICT.match(root.tag):
+        for element in root.iter():
+            element.tag = _STRICT.sub(_USUAL, element.tag)
+            element.attrib = {_STRICT.sub(_USUAL, key): value for key, value in element.attrib.items()}
+    return root
+
+
+def _roots(zf: ZipReader, found: _Findings, *kinds: str) -> Iterator[Tuple[Any, Any]]:
+    """(part, its first element) of the parts of these kinds."""
+    for _, info in parts_by_kind(zf, kinds):
+        root = _read_xml(zf, info, found)
+        if root is not None:
+            yield info, root
+
+
+def _links(zf: ZipReader, info: Any, found: _Findings) -> Links:
+    """What a part refers to."""
+    folder, name = posixpath.split(part_name(info))
+    rels = _part(zf, f"{folder}/_rels/{name}.rels", found)
+    return {rel.get("Id"): (rel.get("Type", "").rsplit("/", 1)[-1].lower(),
+                            posixpath.normpath(posixpath.join("/", folder, unquote(rel.get("Target", "")))).lstrip("/"))
+            for rel in (rels.iter(f"{_PKG_REL}Relationship") if rels is not None else ())}
 
 
 def _shared_strings(root) -> List[str]:

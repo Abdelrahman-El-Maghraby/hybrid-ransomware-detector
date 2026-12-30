@@ -946,6 +946,7 @@ hybrid-ransomware-detector/
 │   ├── completeness.py, provenance.py  # scan_status and its reasons; what each result was built with
 │   ├── capabilities.py, readiness.py   # --capabilities report; the production-profile readiness check
 │   ├── file_types.py            # which files a scan takes: by name, or programs and archives by their content
+│   ├── office_parts.py          # the parts of an Office document, found by what they are
 │   ├── office_types.py          # the endings of Office files, in one place
 │   ├── document_type.py         # which document a file is: what it holds counts, not its name
 │   ├── fsutil.py                # regular-file checks, atomic writes

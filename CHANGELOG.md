@@ -23,7 +23,7 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   longer count as received or delivered, and closing the service leaves no worker behind (CR-82, CR-83,
   CR-86).
 
-### Fixed (2026-12-30, detection: a review of every reader, CR-98 to CR-131)
+### Fixed (2026-12-30, detection: a review of every reader, CR-98 to CR-135)
 
 - **Archives and disks.** ZIP, RAR, 7z, tar, CAB, ARJ, ACE, ISO and UDF files whose records are odd,
   doubled or damaged are read the way ordinary unpackers read them, and one odd entry no longer hides the
@@ -36,6 +36,10 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   (CR-130).
 - **Large virtual disks on Windows.** The temporary copy no longer fills the
   drive with zeros (CR-131).
+- **Office documents.** The parts of a document are found by what they are, not
+  by their usual names (CR-133). Text in tables, text boxes and headers is read,
+  and so are the web pages and texts that Word imports into a document (CR-134).
+  A small file can no longer keep a scan busy for minutes (CR-135).
 - **Java.** The class that a package starts is found in every tested way of declaring and storing it, and
   the points of a package come from what its code does: 12 of 1,002 ordinary packages have an alarm
   instead of 20 (CR-99, CR-103 to CR-105, CR-122).

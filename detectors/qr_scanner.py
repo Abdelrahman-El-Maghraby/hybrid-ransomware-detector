@@ -9,7 +9,7 @@ links they carry.
 Where images come from
   * an image file itself (.png, .jpg, .gif, .bmp, .webp), including images that
     arrive as e-mail attachments or archive members;
-  * the media folder of an Office Open XML document (word/media, xl/media, ppt/media);
+  * the pictures in an Office Open XML document, in whatever folder;
   * the image objects on the first pages of a PDF.
 
 Decoders (optional, the first one found is used)
@@ -27,9 +27,10 @@ from __future__ import annotations
 
 import io
 import logging
+import re
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 from urllib.parse import urlsplit
 
 from engine.document_type import document_ending
@@ -70,6 +71,7 @@ QR_INSTALL_HINT = "pip install pyzbar (plus the zbar library) or opencv-python-h
 
 IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp"})
 _OOXML_MEDIA = ("word/media/", "xl/media/", "ppt/media/")
+_IMAGE = re.compile(rb"\x89PNG|\xff\xd8\xff|GIF8|BM.{4}\0{4}|II\*\0|MM\0\*|RIFF.{4}WEBP", re.S)
 
 SHORTENERS = frozenset({
     "bit.ly", "tinyurl.com", "t.co", "goo.gl", "is.gd", "ow.ly", "cutt.ly", "rebrand.ly",
@@ -120,6 +122,14 @@ class QRResult:
                 "codes": [c.as_dict() for c in self.codes], "detail": self.detail,
                 **({"not_checked": self.not_checked} if self.not_checked else {}),
                 **({"error": self.error} if self.error else {})}
+
+
+def _is_image(z: ZipReader, info: Any) -> bool:
+    """A document can keep its pictures in any folder and under any name."""
+    try:
+        return _IMAGE.match(z.read(info, 12)) is not None
+    except Exception:                   # encrypted, or packed in a way Office cannot read
+        return False
 
 
 def assess_url(url: str) -> Tuple[bool, List[str]]:
@@ -247,10 +257,10 @@ class QRScanner:
             return out
         big = over = damaged = 0
         with ZipReader(path) as z:
-            for info in z.infolist():
+            for info in sorted(z.infolist(), key=lambda info: not part_name(info).startswith(_OOXML_MEDIA)):
                 name = info.filename
-                if not (part_name(info).startswith(_OOXML_MEDIA)
-                        and PurePosixPath(name).suffix.lower() in IMAGE_EXTENSIONS):
+                usual = part_name(info).startswith(_OOXML_MEDIA) and PurePosixPath(name).suffix.lower() in IMAGE_EXTENSIONS
+                if not usual and not _is_image(z, info):
                     continue
                 full, data = len(out) >= self.max_images, b""
                 if not full:

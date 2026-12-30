@@ -5,8 +5,6 @@ import os
 import re
 from typing import List, Optional, Tuple
 
-import docx
-
 try:  # OCR is optional (the "ocr" extra plus the tesseract and poppler programs)
     import pytesseract
     from pdf2image import convert_from_path
@@ -21,8 +19,9 @@ from detectors.web_content import MAX_READ as WEB_MAX_READ
 from detectors.web_content import WEB_EXTENSIONS, visible_text
 
 from .document_type import document_ending
+from .office_parts import TEXT, parse, parts_by_kind, read_part, text_pieces
 from .office_types import ZIPPED
-from .zip_reader import ZipReader, part_name
+from .zip_reader import ZipReader
 
 logger = logging.getLogger("RansomwareScanner")
 
@@ -40,6 +39,7 @@ def _trailing_run_start(data: bytes) -> int:
     return len(data) - m.start() if m else 0
 
 
+_ORDER = {"document": 0, "worksheet": 2}  # the other parts of an Office document stand between them
 STRINGS_MAX_BYTES = 32 * 1024 * 1024     # bytes of a file the strings pass reads
 STRINGS_MAX_CHARS = 200_000              # characters of strings it returns
 STRINGS_LOOKAHEAD_BYTES = 32 * 1024 * 1024   # TX-2b: unread bytes searched for one more string
@@ -222,9 +222,6 @@ class TextExtractionMixin:
                         errors.append("no text layer and OCR is not available "
                                       "(pytesseract, pdf2image, tesseract, pdftoppm)")
                 return text
-            elif file_ext == ".docx":
-                return self._extract_text_from_word(file_path, cut) or \
-                    self._extract_text_from_ooxml(file_path, errors=errors, omitted=cut)
             elif file_ext in ZIPPED:
                 return self._extract_text_from_ooxml(file_path, errors=errors, omitted=cut)
             else:
@@ -345,74 +342,46 @@ class TextExtractionMixin:
     OOXML_PART_MAX = 20 * 1024 * 1024     # as _extract_text_from_ooxml
     OOXML_MAX_CHARS = 200_000
 
-    def _extract_text_from_word(self, file_path: str, omitted: Optional[List[str]] = None) -> str:
-        """Extract text from a Word document. L-E4: within the same limits as the
-        other Office formats: python-docx reads the whole main part, so a part
-        declared over OOXML_PART_MAX is left to the bounded reader (which skips
-        it), and the text is cut at OOXML_MAX_CHARS. zipfile reads no more than
-        a part's declared size. The bounded reader also gets a file that python-docx
-        cannot open, or could understand in another way than Word does."""
-        try:
-            with ZipReader(file_path) as zf:
-                parts = zf.named("word/document.xml")
-                if zf.odd or len(parts) != 1 or parts[0].file_size > self.OOXML_PART_MAX:
-                    return ""
-            doc = docx.Document(file_path)
-            text = "\n".join([paragraph.text for paragraph in doc.paragraphs])
-            if text[self.OOXML_MAX_CHARS:].strip() and omitted is not None:
-                omitted.append(f"document text after the first {self.OOXML_MAX_CHARS:,} "
-                               "characters not read")
-            return text[:self.OOXML_MAX_CHARS]
-        except Exception as e:
-            logger.debug("python-docx could not read %s: %s", file_path, e)
-            return ""
-
     @staticmethod
-    def _extract_text_from_ooxml(file_path: str, max_chars: int = 200_000,
+    def _extract_text_from_ooxml(file_path: str, max_chars: int = OOXML_MAX_CHARS,
                                  errors: Optional[List[str]] = None,
                                  omitted: Optional[List[str]] = None) -> str:
-        """Text from any OOXML file (Word/Excel/PowerPoint, incl. macro-enabled),
-        read straight from the XML parts with defusedxml. Parts over 20 MiB are
-        skipped here and named by the hidden-content check (prompt_guard)."""
+        """The text of an Office document: the main part first, then headers, notes, comments, slides and
+        the texts of a workbook. Parts over OOXML_PART_MAX are skipped here and named by the
+        hidden-content check (prompt_guard)."""
         if not DEFUSEDXML_AVAILABLE:
             return ""
-        import defusedxml.ElementTree as DET
-        part_re = re.compile(r"(word/(document|header\d*|footer\d*)\.xml"
-                             r"|xl/sharedStrings\.xml|ppt/slides/slide\d+\.xml)$", re.I)
         part_max = TextExtractionMixin.OOXML_PART_MAX
-        chunks: List[str] = []
-        length = -1                     # of the " "-joined text so far
+        out: List[str] = []
+        length = 0
         broken = ""
         try:
             with ZipReader(file_path) as zf:
-                for info in zf.infolist():
-                    if not part_re.match(part_name(info)):
-                        continue
+                for kind, info in sorted(parts_by_kind(zf, TEXT), key=lambda part: _ORDER.get(part[0], 1)):
                     try:                          # one broken part loses only itself
-                        data = zf.read(info, part_max + 1)
-                        if len(data) > part_max:
+                        data = read_part(zf, info, part_max)
+                        if data is None or (kind == "worksheet" and b"inlineStr" not in data.replace(b"\0", b"")):
                             continue
-                        root = DET.fromstring(data)
+                        root = parse(data)
                     except Exception as e:
                         logger.debug("%s of %s not parsed: %s", info.filename, file_path, e)
                         broken = broken or type(e).__name__
                         continue
-                    for el in root.iter():
-                        tag = str(el.tag)
-                        if (tag.endswith("}t") or tag == "t") and el.text:
-                            chunks.append(el.text)
-                            length, over = _past_limit(length, el.text, max_chars)
-                            if over:
-                                if omitted is not None:
-                                    omitted.append(f"document text after the first "
-                                                   f"{max_chars:,} characters not read")
-                                return " ".join(chunks)[:max_chars]
+                    for piece in text_pieces(root):
+                        out.append(piece)
+                        length, over = _past_limit(length - 1, piece, max_chars)
+                        if over:
+                            if omitted is not None:
+                                omitted.append(f"document text after the first {max_chars:,} characters not read")
+                            return "".join(out)[:max_chars]
+                if not zf.room and omitted is not None:
+                    omitted.append("text of a document that is larger than is read of one")
         except Exception as e:
             logger.debug("OOXML text extraction failed for %s: %s", file_path, e)
             broken = type(e).__name__
         if broken and errors is not None:
             errors.append(f"Office document could not be parsed ({broken})")
-        return " ".join(chunks)[:max_chars]      # anything after the limit is white space
+        return "".join(out)[:max_chars].strip("\n")      # anything after the limit is white space
 
 
 def _past_limit(length: int, chunk: str, limit: int) -> Tuple[int, bool]:

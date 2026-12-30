@@ -743,6 +743,8 @@ class ZipReader:
         self.cut = self.more = False
         self.listed = True
         self.work = _WORK + 256 * self.data.size
+        self.first_elements: Dict[int, Optional[str]] = {}      # both for office_parts
+        self.room = 100 * 1024 * 1024         # what one check still reads of a document
         self._starts: Dict[int, int] = {}
         self._named: Dict[str, List[Any]] = {}
         self._zip: Any = None
