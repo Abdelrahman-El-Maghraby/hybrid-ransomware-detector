@@ -1,10 +1,12 @@
 """CR-75, CR-124. Never mount images or follow a parent reference. A fault costs its part, not the whole disk."""
 
+import sys
 from pathlib import Path
 
 import pytest
 
 from detectors import container_extractor as ce
+from detectors import virtual_disks
 from engine.config import DEFAULT_EXTENSIONS
 from tests.test_scanner_integration import scanner  # noqa: F401
 from tests.virtual_disk_builder import (
@@ -250,6 +252,30 @@ def test_what_ntfs_keeps_for_itself_costs_nothing(tmp_path):
     """The log of a large volume alone would use up two thirds of the byte limit."""
     size = 40 * 1024 * MIB
     assert opened(tmp_path, "disk.vhd", grown(ntfs(size=size, log=200 * MIB), size)) == (1, True)
+
+
+def _room(path):
+    if sys.platform != "win32":
+        return path.stat().st_blocks * 512
+    import ctypes
+    high = ctypes.c_ulong()
+    low = ctypes.windll.kernel32.GetCompressedFileSizeW(str(path), ctypes.byref(high))
+    return (high.value << 32) + (low & 0xffffffff)
+
+
+@pytest.mark.parametrize("size", [MIB, 5 * 1024 * MIB])
+def test_the_copy_of_a_volume_takes_only_the_room_of_its_content(tmp_path, size):
+    """CR-131: on Windows the copy was filled with zeros to its size on paper, which can be 64 TB."""
+    path, copy = tmp_path / "disk.vhd", tmp_path / "copy.raw"
+    path.write_bytes(grown(ntfs(size=size), size))
+    with open(path, "rb") as source:
+        disk = virtual_disks.open_disk(source, "vhd")
+        volume, = virtual_disks.volumes(disk)
+        disk.copy(volume, copy)
+        assert copy.stat().st_size == volume.size == size and _room(copy) < 64 * MIB
+        with open(copy, "rb") as raw:
+            assert raw.read(MIB) == disk.read(0, MIB) and not raw.seek(-512, 2) + 512 - size
+            assert raw.read() == disk.read(size - 512, 512)
 
 
 def test_a_folder_of_exfat_that_leads_back(tmp_path):

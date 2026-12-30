@@ -5337,6 +5337,48 @@ jobs on 3.9 install the same version.
 
 **Not tried:** versions of py7zr between 1.0.0 and 1.1.4, and before 1.0.0.
 
+#### CR-130. TAR headers on every version of Python (2026-12-30)
+
+The hosted checks of `959b96b` failed on Linux in six tests of CR-101 that pass
+on this Mac. Python 3.12.16, 3.13.18 and 3.14.11 read the headers of a TAR
+through two methods of their own and no longer call the ones that CR-101
+replaced. An entry with a date, a mode or a size in an odd spelling was hidden
+again there. The reader now replaces both pairs.
+
+The comparison showed a second gap on the versions without these two methods. A
+long name stands in a header of its own, before the header of the file. When
+that second header has the oldest kind of entry and a name that ends in "/",
+those versions take the file for a folder and never look at its content. 7-Zip
+26.06 and bsdtar show the file under its long name. An entry of the oldest kind
+that has content is now read as a file.
+
+| A script in a `.tar` | Python 3.14.2, before | with the reader of 3.13.18, before | Now, both |
+|---|---|---|---|
+| ordinary entry | 35, complete | 35, complete | 35, complete |
+| odd date, mode or size | 35, complete | 0, partial | 35, complete |
+| long name (GNU or pax), odd date | 35, complete | 0, partial | 35, complete |
+| long name (GNU or pax), looks like a folder | 0, partial | 35, complete | 35, complete |
+| "folder" of the oldest kind with content | 0, partial | 0, partial | 35, complete |
+
+None of 9,256 ordinary files changes its result. `tests/test_archive_neighbours.py`
+holds the forms. The hosted Linux jobs run them with the newest Python.
+
+#### CR-131. Large virtual disks on Windows (2026-12-30)
+
+A volume of a virtual disk is copied to a temporary file for 7-Zip, with gaps
+where the disk holds nothing (CR-124). The last step set the size with
+`truncate`. Python hands that to `_chsize_s` on Windows, which appends zeros up
+to the new size, so a small file that is a disk of 64 TB on paper would have
+filled the drive. That fits the hosted Windows check, where a volume of 40 GiB
+could not be read. The copy now gets its size from one byte at its end. A test
+measures the room that a copy of 5 GiB takes. On this Mac it passes before and
+after the change, so the proof for Windows is the hosted check.
+
+Four tests depended on the machine and are corrected: the line ends of 7-Zip on
+Windows, p7zip 17.05 on the hosted Macs (it lists deleted files of a disc and
+fills a cabinet member with zeros), a path of Windows, and 64 random bytes that
+look like an unused directory entry in 1 of 256 runs.
+
 #### Results after CR-99 to CR-116 (2026-12-29)
 
 `9a8c78e` (before CR-98) and `788605c` were compared on everything that is

@@ -299,7 +299,8 @@ def test_a_fault_in_an_archive_does_not_hide_its_program(tmp_path, ending, how):
     p.write_bytes(_odd_cabinet(how) if ending == "cab" else _arj(b"run.cmd")[:-4 if how else None])
     with ce.ContainerExtractor().open(p) as view:
         run = next(m for m in view.members if m.name.endswith("run.cmd"))
-        assert Path(run.path).read_bytes() == PLAIN and run.executable and run.damaged == (how == "file too large")
+        content = Path(run.path).read_bytes()             # older versions fill it with zeros to the size that is stated
+        assert content.rstrip(b"\0") == PLAIN and run.executable and run.damaged == (how == "file too large")
         assert bool(view.unreadable_members or run.damaged) == bool(how)
 
 

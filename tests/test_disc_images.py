@@ -1,5 +1,6 @@
 """CR-101. Discs as no library makes them: what 7-Zip and bsdtar show of one must be checked. Made block by block
 (tests/disc_builder.py), never mounted, with inert contents."""
+import re
 import struct
 import subprocess
 
@@ -145,10 +146,14 @@ def test_the_files_of_a_udf_disc_are_read_without_another_program(tmp_path, monk
 def test_7zip_shows_the_same_files(tmp_path, metadata):
     """That the discs of the builder are discs. (It says where a disc ends by a guess of its own, and calls some
     of these too long; its list is the same.)"""
+    tool = ce.sevenzip_tool()
+    version = re.search(rb"7-Zip.*? (\d+)\.\d\d", subprocess.run([tool], capture_output=True, timeout=30).stdout)
+    if int(version[1]) < 20:
+        pytest.skip("p7zip 17.05 also lists the deleted file and cannot read the second form")
     path = tmp_path / "a.iso"
     path.write_bytes(udf(ITEMS, metadata=metadata))
-    out = subprocess.run([ce.sevenzip_tool(), "l", "-slt", "-ba", "-tudf", "-sccUTF-8", str(path)],
-                         capture_output=True, timeout=30).stdout.decode()
+    out = subprocess.run([tool, "l", "-slt", "-ba", "-tudf", "-sccUTF-8", str(path)],
+                         capture_output=True, timeout=30).stdout.decode().replace("\r\n", "\n")
     blocks = [dict(line.split(" = ", 1) for line in b.splitlines() if " = " in line) for b in out.split("\n\n")]
     assert {b["Path"].replace("\\", "/"): int(b["Size"]) for b in blocks if b.get("Folder") == "-"} \
         == {name: len(content) for name, content in FILES.items()}

@@ -721,32 +721,53 @@ def _plain_numbers(block: bytes) -> Optional[bytes]:
     return bytes(plain)
 
 
+def _as_others_read(read: Any, block: Any, *args: Any, **options: Any) -> Any:
+    try:
+        info = read(block, *args, **options)
+    except tarfile.HeaderError:
+        plain = _plain_numbers(bytes(block))
+        if not plain:
+            raise
+        info = read(plain, *args, **options)
+    if info.size < 0:                             # some versions of tarfile go backwards then, without an end
+        raise tarfile.HeaderError("negative size")
+    if info.isdir() and info.size and block[156:157] == tarfile.AREGTYPE:
+        info.type = tarfile.REGTYPE               # only looks like a folder of the oldest form: a long name before
+    return info                                   # it names a file, or the "folder" has content
+
+
+def _next_header(read: Any, tar: tarfile.TarFile, **options: Any) -> Any:
+    while True:
+        try:
+            return read(tar, **options)
+        except tarfile.HeaderError:
+            if not cast(Any, tar.fileobj).goes_on():
+                raise
+
+
 class _TarInfo(tarfile.TarInfo):
     """A header as other programs read it (CR-101). Python's tarfile takes the first one that it refuses for the
     end of the archive: a block of something else, a damaged extended header, a date with a letter in it.
-    Everything behind that was never seen, and the scan was "complete"."""
+    Everything behind that was never seen, and the scan was "complete".
+
+    Python 3.12.16, 3.13.18, 3.14.11 and others of 2026 read headers through the two methods with an underscore and
+    no longer call the public ones for it (CR-130)."""
 
     @classmethod
     def frombuf(cls, buf: Any, encoding: str, errors: str) -> _TarInfo:
-        try:
-            info = super().frombuf(buf, encoding, errors)
-        except tarfile.HeaderError:
-            plain = _plain_numbers(bytes(buf))
-            if not plain:
-                raise
-            info = super().frombuf(plain, encoding, errors)
-        if info.size < 0:                         # some versions of tarfile go backwards then, without an end
-            raise tarfile.HeaderError("negative size")
-        return info
+        return cast(_TarInfo, _as_others_read(super().frombuf, buf, encoding, errors))
+
+    @classmethod
+    def _frombuf(cls, buf: Any, encoding: str, errors: str, **options: Any) -> _TarInfo:
+        return cast(_TarInfo, _as_others_read(cast(Any, super())._frombuf, buf, encoding, errors, **options))
 
     @classmethod
     def fromtarfile(cls, tar: tarfile.TarFile) -> _TarInfo:
-        while True:
-            try:
-                return super().fromtarfile(tar)
-            except tarfile.HeaderError:
-                if not cast(Any, tar.fileobj).goes_on():
-                    raise
+        return cast(_TarInfo, _next_header(super().fromtarfile, tar))
+
+    @classmethod
+    def _fromtarfile(cls, tar: tarfile.TarFile, **options: Any) -> _TarInfo:
+        return cast(_TarInfo, _next_header(cast(Any, super())._fromtarfile, tar, **options))
 
 
 def _open_tar_stream(raw: BinaryIO) -> Any:

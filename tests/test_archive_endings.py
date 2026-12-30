@@ -3,6 +3,7 @@
 A RAR file called .gz or .r00 was "clean", and one file can be two archives. Every program in it is inert."""
 import gzip
 import io
+import os
 import zipfile
 
 import pytest
@@ -219,4 +220,4 @@ def test_the_folder_monitor_sees_it_too(scanner, tmp_path):
     for name in ("invoice.r00", "invoice.dat"):
         (folder / name).write_bytes(content("zip", tmp_path))
         monitor.note(str(folder / name))
-    assert {name for queue in (monitor._pending, monitor._unnamed) for name in map(lambda p: p.rpartition("/")[2], queue)} == {"invoice.r00"}
+    assert {name for queue in (monitor._pending, monitor._unnamed) for name in map(os.path.basename, queue)} == {"invoice.r00"}

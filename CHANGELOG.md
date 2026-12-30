@@ -21,7 +21,7 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   longer count as received or delivered, and closing the service leaves no worker behind (CR-82, CR-83,
   CR-86).
 
-### Fixed (2026-12-30, detection: a review of every reader, CR-98 to CR-127)
+### Fixed (2026-12-30, detection: a review of every reader, CR-98 to CR-131)
 
 - **Archives and disks.** ZIP, RAR, 7z, tar, CAB, ARJ, ACE, ISO and UDF files whose records are odd,
   doubled or damaged are read the way ordinary unpackers read them, and one odd entry no longer hides the
@@ -29,6 +29,11 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   CR-109, CR-111, CR-124, CR-126).
 - **7z on Python 3.9.** Some archives, also ordinary ones with an unknown password, never ended a scan
   there. Later Python versions were not affected (CR-127).
+- **TAR archives on every Python version.** The newest versions hid an entry with
+  an odd number in its header, older ones a file that looks like a folder
+  (CR-130).
+- **Large virtual disks on Windows.** The temporary copy no longer fills the
+  drive with zeros (CR-131).
 - **Java.** The class that a package starts is found in every tested way of declaring and storing it, and
   the points of a package come from what its code does: 12 of 1,002 ordinary packages have an alarm
   instead of 20 (CR-99, CR-103 to CR-105, CR-122).

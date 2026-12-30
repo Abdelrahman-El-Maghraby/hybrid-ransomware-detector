@@ -911,7 +911,7 @@ def test_an_office_file_whose_end_is_missing_is_not_called_encrypted():
         cut = bytearray(whole[:len(whole) * share // 100])
         assert pe._ole_damage(bytes(cut), looks_random) is None, share
         entry = 512 + 512 * struct.unpack("<I", whole[48:52])[0] + 64
-        cut[entry:entry + 64] = os.urandom(64)
+        cut[entry:entry + 64] = os.urandom(2) + b"\xa7" + os.urandom(61)          # kind 0 is an unused entry
         assert "directory entry" in (pe._ole_damage(bytes(cut), looks_random) or ""), share
 
 
