@@ -5,13 +5,13 @@
 - **Claude Code is the active agent. Codex has stopped** and will not continue.
   Only one editor.
 - Branch `fix/detection-gaps`, draft #166 against `main`. The last tested code
-  is `43c8b67` (CR-98 to CR-127, CR-130 and CR-131): all gates pass, 9,515 tests
-  passed on Python 3.14 and 9,457 on Python 3.9 (60 and 91 skipped), strict type
-  count 618, no package above its line.
+  is `936084e` (CR-98 to CR-127, CR-130, CR-131, CR-133 to CR-136): all gates
+  pass, 9,651 tests passed on Python 3.14 and 9,593 on Python 3.9 (60 and 91
+  skipped), strict type count 618, no package above its line.
 - Branch `fix/runtime-safety`, draft #167, stacked on #166. The review added
   CR-120 (a decoy's writer that had forked was only reported) and CR-121 (a later
   helper with a used process number was neither counted nor stopped).
-- The evidence for CR-87 to CR-131 is in
+- The evidence for CR-87 to CR-136 is in
   [section 41](VERIFICATION_MATRIX.md) and in the
   [alarm review](ALARM_REVIEW.md). Alarms on 1,002 ordinary Java packages went
   from 20 to 12, none is new.
@@ -24,7 +24,16 @@
   runs on Python 3.9 before a push; that led to CR-127. Seven of `959b96b`
   failed. Six tests of odd TAR headers on the newest Python versions and one of a
   large disk on Windows showed real faults (CR-130, CR-131). The other failures
-  came from tests that depended on the machine; they are corrected.
+  came from tests that depended on the machine; they are corrected. At `6f3b542`
+  the Linux and macOS jobs passed. The coverage job reached its limit of 25
+  minutes at 96 % of the tests and now has 40, like the test jobs.
+  On Windows with Python 3.9 no test failed, the one for CR-131 included, but that
+  job reached its limit too: seven tests had a whole file as their name, up to 21
+  million characters. They gave the only 14 errors, and the log ends where those
+  errors were to be printed. The names are short now.
+- Seen once: on `0853a87` a test process on Python 3.9 had finished all its tests
+  and did not end. Its stack shows the interpreter waiting, while it closed down,
+  for another thread to take over, and none was left.
 - Not explained: one run of the suite at `abf91d7` had a scan helper that
   outlived its dead worker (`tests/test_helper_cleanup.py`). It did not happen
   again in 130 repeats. On `04b2b39` one Windows check failed once in
@@ -41,7 +50,7 @@
    documents and lists (CR-113 to CR-116) were corrected too. **Not tried with
    the programs themselves:** WinRAR, Windows Explorer, Java, Adobe Reader, Word
    and Excel. A trial with harmless files belongs to item 6.
-3. Review the code of #166 and #167. Done: CR-117 to CR-131. **Not tried with the
+3. Review the code of #166 and #167. Done: CR-117 to CR-136. **Not tried with the
    programs themselves:** odd virtual disks, cabinets, shortcuts with much filler
    and template addresses in Windows and Word. They belong to item 6.
 4. Freeze the detection code, then the single measurement on the third,
