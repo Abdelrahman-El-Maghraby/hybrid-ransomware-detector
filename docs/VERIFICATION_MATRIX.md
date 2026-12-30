@@ -5366,6 +5366,33 @@ suite passes 8,885 tests with 60 skipped. The comparison above was made at
 `788605c`. The one later change of code, the correction in CR-114, changed no
 result on 5,614 ordinary documents, texts and XML files.
 
+#### Results after CR-117 to CR-127 (2026-12-30)
+
+`9a8c78e` (before CR-98) and `8368bfa` were compared on the same files as above.
+
+| Files | At Medium or higher before | Now | Changed results |
+|---|---|---|---|
+| 7,681 ordinary files, 7,652 of them still there | 19 | 19 | 1, the same as above |
+| 284 more | 0 | 0 | 0 |
+| first development draw, 5,382 | 12 | 9 | as above |
+| second development draw, 4,450 | 10 | 5 | as above |
+| 480 generated reports | 0 | 0 | 0 |
+| 539 imitated attacks | 515 | 515 | none lost, none in a lower band |
+| 327 ordinary imitations | 3 | 3 | none new |
+| 16 review cases | 16 | 16 | 0 |
+
+None of the corrections CR-117 to CR-126 changed the result of an ordinary
+file in these sets. The gates ran on `8368bfa`: links, bidirectional
+characters, ruff, bandit and the Linux and Darwin type checks pass (Windows
+keeps its 18 older diagnostics in six files), and the strict type count is 618.
+The whole suite passed there on Python 3.14 (9,498 passed, 60 skipped) and
+stood still on Python 3.9, which led to CR-127.
+
+`c1009ca` adds CR-127 only. All gates pass on it, with the same strict count;
+9,506 tests passed and 60 were skipped on Python 3.14, 9,448 and 91 on Python
+3.9. The result of 9,256 ordinary pages, documents, lists and XML files is the
+same as before CR-124.
+
 #### Item 4. Second independent draw (2026-12-27)
 
 A second seeded selection (2026122677, fixed before the final correction
