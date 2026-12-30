@@ -44,6 +44,12 @@ A process trips when, within the window, it wrote
 ransom note and `RUNTIME_GUARD_NOTE_FILES` (3) of them. The verdict carries the
 rate (files per second) and the file list.
 
+Several processes that stay below that line one by one are counted together too
+(CR-132): twice as many files (20) within the window, or a ransom note and 3 files,
+raise an alert. **Nothing is stopped then**, because no single process is proven to be
+the encryptor. An encryptor with many workers works like that, and so does a script
+that starts an encryption tool once for each file.
+
 These are **new thresholds of this layer only**. No existing detection weight,
 threshold, YARA rule or the result schema is used or changed. They are
 starting values to tune; they were checked against a simulator and benign write
@@ -555,12 +561,14 @@ replay builds a 64 KiB head from that. Results with the default settings
 | encryptor-in-place (4 files/s) | trip | 2.25 s | 10 |
 | encryptor-note-first (note, then 1 file per 2 s) | trip | 5 s | 3 |
 | encryptor-next-to-a-backup (only the encryptor trips) | trip | 0.92 s | 10 |
+| encryptor-fan-out (8 processes, 6 files each) | alert, nothing is stopped | 0.43 s | 20 |
+| encryptor-one-process-per-file (10 files/s) | alert, nothing is stopped | 1.9 s | 20 |
 | shadow-copy-delete (vssadmin) | trip | at once | 0 |
 | etw-encryptor-fast | trip | 0.5 s | 10 |
 | etw-shadow-copy-delete (wmic) | trip | at once | 0 |
-| benign-backup-zips, benign-photo-import, benign-video-copy, benign-keepass-saves, benign-user-encryption (gpg, age, openssl), benign-archive-tools, benign-office-autosave, etw-benign-backup | no trip | | |
+| benign-backup-zips, benign-photo-import, benign-video-copy, benign-keepass-saves, benign-user-encryption (gpg, age, openssl), benign-archive-tools, benign-office-autosave, benign-several-programs, etw-benign-backup | no trip | | |
 
-Four traces record known gaps. They pass because they assert today's wrong
+Three traces record known gaps. They pass because they assert today's wrong
 result, so a fix shows up as a changed test, not a silent one (the video-copy
 false positive was such a gap until 2026-12-15; section 4.3):
 
@@ -568,7 +576,6 @@ false positive was such a gap until 2026-12-15; section 4.3):
 |---|---|---|
 | gap-forged-media-header | missed | random bodies behind a copied MP4 header count as video, as they do behind a PNG or ZIP header (header checks can be forged; the file layer's at-rest checks still see these files under a document extension) |
 | gap-slow-encryptor | missed | 1 file every 1.5 s never reaches 10 files in the 10 s window |
-| gap-fan-out | missed | counts are per process; 8 workers with 6 files each stay under 10 |
 | gap-header-kept | missed | intermittent encryption that keeps a known header; the file layer's partial-encryption check finds these at rest |
 
 ### 4.3 Media containers (2026-12-15)

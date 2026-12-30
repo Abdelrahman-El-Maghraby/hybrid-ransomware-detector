@@ -6087,6 +6087,30 @@ test beside it held a suspended program, macOS ended the whole group. This was
 repeated in a session of its own, and the two tests now stay in their
 group. The program itself runs that loop only in its workers.
 
+### CR-132. Encryption that several processes share (2026-12-30)
+
+The live protection counted for each process alone. Eight workers with six files
+each were a documented gap, and a script that starts an encryption tool once for
+each file was the same case: every process ends with one file, far below the ten
+that stop one. Nobody was told.
+
+The writes of all processes that were not stopped are now counted together as
+well. Twenty distinct files that look encrypted within ten seconds, from at least
+two processes, or a ransom note and three such files, raise an alert that names
+the programs. Nothing is stopped, because no single process is proven to be the
+encryptor. The alert comes at most once in ten seconds.
+
+| Recorded events | Before | Now |
+|---|---|---|
+| 8 processes, 6 files each | nothing | alert after 20 of 48 files, 0.43 s |
+| one process for each of 60 files | nothing | alert after 20 of 60 files, 1.9 s |
+| four programs that save 4 such files each | nothing | nothing |
+
+Six of eleven new tests failed before (`tests/test_shared_encryption.py`). The other
+recorded events keep their result. **Not tried:** a real encryptor of this kind on Linux or Windows, where
+the event source names every process. Output of `gpg`, `age` and `openssl` with
+their own header counts as ordinary encryption by the user, as before.
+
 ### Review of the remaining changes (CR-78 to CR-86)
 
 The whole difference outside tests was read. No other defect was found.

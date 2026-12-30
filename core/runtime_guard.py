@@ -171,7 +171,7 @@ class Verdict:
     def summary(self) -> str:
         name = f"{self.process} (pid {self.pid})" if self.process else f"pid {self.pid}"
         if self.pid == 0:
-            name = "Unknown writer"
+            name = self.process or "Unknown writer"
         reason = self.reason + (RESUMED_REASON if self.resumed else "")
         if self.command:
             return f"{name} {reason}: {self.command[:300]}"
@@ -199,6 +199,7 @@ class BehaviourTracker:
         self._suspects: Dict[int, Tuple[float, str]] = {}   # pid -> (ts, finding)
         self.tripped: Set[int] = set()
         self._unknown: Deque[Tuple[float, str, str]] = deque(maxlen=MAX_EVENTS_PER_PID)
+        self._shared: Deque[Tuple[float, str, str, int]] = deque(maxlen=MAX_EVENTS_PER_PID)   # ... of all, with the pid
         self._next_alert = float("-inf")
 
     def feed(self, event: FileEvent) -> Optional[Verdict]:
@@ -228,7 +229,27 @@ class BehaviourTracker:
             history = self._events[event.pid] = deque(maxlen=MAX_EVENTS_PER_PID)
         history.append((event.ts, event.path, signal))
         self._expire(history, event.ts)
-        return self._judge(event.pid, history, event.ts)
+        return self._judge(event.pid, history, event.ts) or self._together(event, signal)
+
+    def _together(self, event: FileEvent, signal: str) -> Optional[Verdict]:
+        """Processes that share the work, each below the line of one: many workers, or a script that
+        starts an encryption tool once for each file. None of them is proven to be the one to stop,
+        so this only raises an alert, at twice the number of files. (CR-132)"""
+        self._shared.append((event.ts, event.path, signal, event.pid))
+        while event.ts - self._shared[0][0] > self.window:
+            self._shared.popleft()
+        rest = [e for e in self._shared if e[3] not in self.tripped]
+        writers = sorted({e[3] for e in rest})
+        if len(writers) < 2 or event.ts < self._next_alert:
+            return None
+        verdict = self._judge(0, deque(e[:3] for e in rest), event.ts, 2 * self.encrypted_files)
+        if verdict:
+            names = sorted({self._names.get(p) or f"pid {p}" for p in writers})
+            verdict.process = (f"{len(writers)} processes ({', '.join(names[:3])}"
+                               f"{', …' if len(names) > 3 else ''})")
+            self._next_alert = event.ts + self.window
+            self._shared.clear()
+        return verdict
 
     def _unattributed(self, event: FileEvent) -> Optional[Verdict]:
         """Use the file thresholds without assigning these writes to any process."""
@@ -292,11 +313,12 @@ class BehaviourTracker:
         while history and now - history[0][0] > self.window:
             history.popleft()
 
-    def _judge(self, pid: int, history: Deque[Tuple[float, str, str]], now: float) -> Optional[Verdict]:
+    def _judge(self, pid: int, history: Deque[Tuple[float, str, str]], now: float,
+               limit: int = 0) -> Optional[Verdict]:
         encrypted = sorted({p for _t, p, s in history if s == "encrypted"})
         notes = sorted({p for _t, p, s in history if s == "note"})
         command = ""
-        if len(encrypted) >= self.encrypted_files:
+        if len(encrypted) >= (limit or self.encrypted_files):
             reason = "wrote encrypted-looking files at ransomware speed"
         elif notes and len(encrypted) >= self.note_files:
             reason = "wrote a ransom note and encrypted-looking files"
@@ -502,7 +524,7 @@ class RuntimeGuard:
 
     def _act(self, verdict: Verdict) -> None:
         if verdict.pid <= 0:
-            outcome = _alert_only()
+            outcome = _alert_only(verdict.process)
         elif not self.may_stop(verdict.pid):
             outcome = {"stopped": [], "skipped": [
                 f"pid {verdict.pid}: outside the processes this guard may stop"],
@@ -554,8 +576,9 @@ def _outcome_text(outcome: Mapping[str, Any]) -> str:
 
 
 # ------------------------------------------------------------------ wiring
-def _alert_only() -> Dict[str, Any]:
-    return {"stopped": [], "skipped": ["unknown writer, alert only"],
+def _alert_only(writers: str = "") -> Dict[str, Any]:
+    who = "several processes" if writers else "unknown writer"
+    return {"stopped": [], "skipped": [f"{who}, alert only"],
             "failed": [], "pids": [], "mode": "alert_only"}
 
 
