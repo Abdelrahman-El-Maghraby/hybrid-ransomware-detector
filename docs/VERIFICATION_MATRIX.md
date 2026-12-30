@@ -5436,8 +5436,8 @@ starts a program, counts in whatever key it stands. A command that only starts a
 program does not: ordinary registry files are full of them. A new service counts
 in neither form, because every installer adds some.
 
-How remarks and continued lines are read follows the importer of Wine; the one of
-Windows itself was not tried. None of 9,256 ordinary files changed its score,
+How remarks, continued lines and lines that are no key are read follows the
+importer of Wine; the one of Windows itself was not tried. None of 9,256 ordinary files changed its score,
 status or evidence. There is no `.reg` file among them, so that ordinary registry
 files stay without an alarm rests on constructed examples only. A file of 4 MB
 with 96,000 ordinary values takes 1.1 s instead of 0.6 s.
