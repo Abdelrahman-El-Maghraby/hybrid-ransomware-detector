@@ -130,7 +130,9 @@ class Disk:
                         dst.write(self.source.read(min(_CHUNK, left)))
                 dst.seek(0)
                 dst.write(_plain(self.read(volume.offset, 512), volume.kind))
-                dst.truncate(volume.size)
+                if dst.seek(0, os.SEEK_END) < volume.size:      # `truncate` writes all the zeros on Windows
+                    dst.seek(volume.size - 1)
+                    dst.write(b"\0")
         except OSError as exc:
             raise DiskError("no room for a copy of the disk") from exc
 

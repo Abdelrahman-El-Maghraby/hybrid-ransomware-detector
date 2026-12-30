@@ -173,6 +173,9 @@ def pax(line):
     return tar_entry(b"PaxHeaders/x", line, b"x")
 
 
+LONG_NAME, PAX_NAME = tar_entry(b"././@LongLink", b"invoice.js\0", b"L"), pax(b"19 path=invoice.js\n")
+
+
 @pytest.mark.parametrize("raw, complete", [             # None: older versions of tarfile do not say it
     pytest.param(FIRST + LAST + END, True, id="ordinary"),
     pytest.param(FIRST + LAST, True, id="no end"),
@@ -190,6 +193,13 @@ def pax(line):
     pytest.param(FIRST + pax(b"13 comment=a\n") + b"\1" * 512 + LAST + END, False, id="junk behind a pax header"),
     pytest.param(FIRST + pax(b"13 comment=a\n") + tar_entry(b"invoice.js", SCRIPT, b"1", b"note.txt") + END, False,
                  id="a hard link with content"),
+    pytest.param(FIRST + LONG_NAME + tar_entry(b"x/", SCRIPT, b"\0") + END, True, id="a file that looks like an old folder"),
+    pytest.param(FIRST + PAX_NAME + tar_entry(b"x/", SCRIPT, b"\0") + END, True, id="the same with a pax header"),
+    pytest.param(FIRST + tar_entry(b"invoice.js/", SCRIPT, b"\0") + END, True, id="an old folder with content"),
+    pytest.param(FIRST + tar_entry(b"dir/", kind=b"\0") + LAST + END, True, id="an old folder"),
+    pytest.param(FIRST + LONG_NAME + tar_entry(b"x", SCRIPT, date=NO_NUMBER) + END, True, id="a long name, no date"),
+    pytest.param(FIRST + PAX_NAME + tar_entry(b"x", SCRIPT, date=NO_NUMBER) + END, True, id="a pax name, no date"),
+    pytest.param(FIRST + LONG_NAME + b"\1" * 512 + tar_entry(b"x", SCRIPT) + END, False, id="junk behind a long name"),
     pytest.param(FIRST + tar_entry(b"dir/", b"\1" * 1024, b"5") + LAST + END, False, id="a folder with content before it"),
     pytest.param(FIRST + tar_entry(b"pipe", b"\1" * 1024, b"6") + LAST + END, True, id="a pipe with content before it"),
 ])

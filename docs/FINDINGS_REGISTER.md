@@ -356,6 +356,8 @@ files). Runs, tables and limits: [verification matrix](VERIFICATION_MATRIX.md), 
 | CR-125 | gap (evasion) and false alarm | Links to the number of a server in another spelling, remote templates written `http:\\host` and RTF templates in escapes passed. A Word document made from a template on the same disk got 70 points. | One module reads addresses as a browser does, and all checks use it. Paths on the same disk and servers of the own network are no remote template. |
 | CR-126 | gap (evasion) | One bit in the header ("there is another part") or an odd header field kept a CAB, ARJ or ACE archive closed. A second header could still lead 7-Zip to a neighbouring file. | Such archives are read and called incomplete; an odd cabinet goes to 7-Zip as a private copy that names no other file. |
 | CR-127 | bug, hostile input (Python 3.9) | py7zr 1.0.0, the last version for Python 3.9, never ends on some 7z archives: 20 of 800 ordinary ones with an unknown password, and archives of 45 bytes that claim too much. | `add_checks` ends such reading; the archive is called incomplete. Later versions of the library look themselves. |
+| CR-130 | gap (evasion) | Python 3.12.16, 3.13.18 and 3.14.11 no longer call the methods that CR-101 replaced, so an odd number in a TAR header hid the entry again. Older versions took a file with a long name for a folder when its header looked like one. | Both pairs of methods are replaced, and an entry of the oldest kind with content is read as a file. |
+| CR-131 | bug, hostile input (Windows, from CR-124) | The temporary copy of a virtual disk was filled with zeros to its size on paper, up to 64 TB. | The copy keeps its gaps; its size comes from one byte at its end. |
 
 ### Detection and runtime work
 
