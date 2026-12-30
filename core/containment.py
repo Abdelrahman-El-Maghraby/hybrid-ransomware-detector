@@ -567,6 +567,22 @@ def resume(pid: int, system: str = "") -> str:
         return str(e)
 
 
+def is_suspended(pid: int, system: str = "") -> Optional[bool]:
+    """Whether `pid` is suspended now. None when it ended, or when this system does not tell."""
+    system = system or platform.system()
+    try:
+        if system == "Linux":
+            raw = _read(f"/proc/{pid}/stat")
+            state = raw[raw.rfind(")") + 2:][:1]
+            return None if state in ("", "Z", "X") else state in ("T", "t")
+        if system == "Darwin":
+            from engine.helper_processes import MacProcesses
+            return MacProcesses().suspended(pid)
+    except (OSError, AttributeError):
+        pass
+    return None
+
+
 _pidfd_open = getattr(os, "pidfd_open", None)
 _pidfd_send = getattr(signal, "pidfd_send_signal", None)
 _pidfd_close = os.close
@@ -819,6 +835,10 @@ def record_suspended(state_file: Path, pids: Sequence[int], system: str = "") ->
     for pid in pids:
         suspended[str(pid)] = table.get(pid, (0, ""))[1]
     _save_state(state_file, state)
+
+
+def is_recorded(state_file: Path, pid: int) -> bool:
+    return str(pid) in _load_state(state_file).get("suspended", {})
 
 
 def resume_recorded(state_file: Path, pids: Optional[Sequence[int]] = None,

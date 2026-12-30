@@ -6008,6 +6008,43 @@ runs 60 helpers with one number: before, the second was not tracked; now
 each is tracked and the last one is stopped. The process tables of these
 tests are simulated.
 
+### CR-128. A suspended program that another program resumes (2026-12-30)
+
+The live protection suspends a program that writes encrypted-looking files,
+because a suspension can be undone after a false alarm. It remembered the
+process number and ignored every later event of it. Another program of the
+same user can resume the suspended one, and the system resumes it itself
+when the parent ends and the program ignores the hang-up signal (tried on
+this Mac). From then on it worked without another check or alert.
+
+Measured on this Mac with the harmless simulator, 300 throwaway files and a
+companion that resumes the simulator 0.1 seconds after each stop:
+
+| Simulator | Before | Now |
+|---|---|---|
+| Alone | suspended, 282 of 300 files left | suspended, 285 of 300 files left |
+| With the companion | suspended once, no file left | suspended twice, then killed, 235 of 300 files left |
+
+A program that was stopped and runs again is now judged from the start
+again, unless `--resume-pid` took it off the record. What it wrote before
+the stop can arrive for one second and does not count, and neither does
+anything that arrives while the system reports it as suspended (read on Linux
+and macOS). The second stop suspends it once more. The third one kills it,
+also with `RUNTIME_GUARD_MODE=suspend`, and each alert says that another
+program had resumed it. A later process with the same number starts without
+this record. Before, such a process was never judged.
+
+Known limits: what the program writes in the second after a stop is lost,
+Windows does not tell here whether a program is suspended, and `fg` in a
+terminal counts as another program.
+
+The case came up in the search for the cause of two whole test runs that
+ended in the middle without a message. Two tests ran the loop of a scan worker
+in the test process, which then left its process group. When it ended while a
+test beside it held a suspended program, macOS ended the whole group. This was
+repeated in a session of its own, and the two tests now stay in their
+group. The program itself runs that loop only in its workers.
+
 ### Review of the remaining changes (CR-78 to CR-86)
 
 The whole difference outside tests was read. No other defect was found.

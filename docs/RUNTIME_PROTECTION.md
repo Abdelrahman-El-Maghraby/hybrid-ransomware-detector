@@ -73,7 +73,11 @@ reversible **suspend** and `RUNTIME_GUARD_EXCLUDE` names programs never to stop.
    cannot be read the name alone still protects, because stopping a real system
    process is worse. Names added with `extra_protected` protect by name alone.
 3. The suspension is recorded in the containment state file, so
-   `--resume-pid PID` (or `all`) undoes it after a false alarm, as for the canaries.
+   `--resume-pid PID` (or `all`) undoes it after a false alarm, as for the canaries,
+   and the program is then left alone for as long as it lives. A suspended program
+   that runs again in any other way was resumed by another program (`fg` in a
+   terminal counts as one): it is judged again, suspended a second time, and killed
+   at its third trip, also in `suspend` mode (CR-128).
 4. An alert of the new kind `runtime` goes through the alert outbox to every
    configured channel (webhook and e-mail), like a canary trip. It carries the
    process name and PID, the action taken and the file paths, never content.

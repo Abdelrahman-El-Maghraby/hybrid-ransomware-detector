@@ -34,6 +34,8 @@ response already uses (protected-process list, pid-reuse check, this tool and
 its parents never touched), the suspension is recorded so `--resume-pid` can
 undo it, an alert (kind "runtime") goes through the alert outbox, and any
 actions in RUNTIME_GUARD_RESPONSE (lock_folders, network_off, script, ...) run.
+A suspended process that runs again without `--resume-pid` was resumed by another
+program: it is judged again, and killed at its third trip (CR-128).
 
 WHERE THE EVENTS COME FROM (core/runtime_sources.py)
 -----------------------------------------------------
@@ -126,8 +128,11 @@ def inhibit_reason(what: str) -> str:
     return INHIBIT_REASON
 
 FILELESS_REASON = "ran code from memory or a fileless loader"
+RESUMED_REASON = ", after another program had resumed it"
 SUSPECT_REASON = ("ran a suspicious script or in-memory code and wrote encrypted-looking "
                   "files")
+LATE_SECONDS = 1.0               # what a stopped process wrote before can still arrive so long
+LAST_SUSPENSION = 2              # resumed twice by another program: the next stop kills
 SUSPECT_SECONDS = 300.0          # a medium fileless finding marks the process this long
 
 
@@ -161,14 +166,16 @@ class Verdict:
     window: float
     rate: float                               # encrypted-looking files per second
     command: str = ""                         # the command line, for an "inhibit" trip
+    resumed: int = 0                          # how often another program resumed it after a stop
 
     def summary(self) -> str:
         name = f"{self.process} (pid {self.pid})" if self.process else f"pid {self.pid}"
         if self.pid == 0:
             name = "Unknown writer"
+        reason = self.reason + (RESUMED_REASON if self.resumed else "")
         if self.command:
-            return f"{name} {self.reason}: {self.command[:300]}"
-        return (f"{name} {self.reason}: {len(self.encrypted_files)} encrypted-looking "
+            return f"{name} {reason}: {self.command[:300]}"
+        return (f"{name} {reason}: {len(self.encrypted_files)} encrypted-looking "
                 f"file(s) in {self.window:g} s ({self.rate:.1f}/s)"
                 + (f", {len(self.notes)} ransom note(s)" if self.notes else ""))
 
@@ -309,6 +316,11 @@ class BehaviourTracker:
     def forget(self, pid: int) -> None:
         self._events.pop(pid, None)
 
+    def release(self, pid: int) -> None:
+        """Judge the writes of a process that tripped before from the start again."""
+        self.tripped.discard(pid)
+        self.forget(pid)
+
     def tracked(self) -> int:
         return len(self._events)
 
@@ -352,16 +364,21 @@ class RuntimeGuard:
 
     `may_stop(pid)` is the last word on acting: the background service allows
     every process the containment rules allow; tests allow only the simulator
-    they started."""
+    they started. `released(pid)` tells that the user resumed a suspended process
+    (`--resume-pid`): it is left alone for as long as it lives."""
 
     def __init__(self, source: EventSource, tracker: BehaviourTracker,
                  stopper: Stopper, on_trip: Optional[Callable[[Verdict, Dict[str, Any]], None]] = None,
-                 may_stop: Callable[[int], bool] = lambda pid: True):
+                 may_stop: Callable[[int], bool] = lambda pid: True,
+                 released: Callable[[int], bool] = lambda pid: False):
         self.source = source
         self.tracker = tracker
         self.stopper = stopper
         self.on_trip = on_trip
         self.may_stop = may_stop
+        self.released = released
+        self._stopped: Dict[int, Tuple[float, Optional[str]]] = {}     # pid -> (when, its start)
+        self._resumed: Dict[int, int] = {}         # pid -> how often another program resumed it
         self.verdicts: List[Verdict] = []
         self.events_seen = 0
         self.recorder: Optional[Any] = None       # core.recovery.Recorder, when on
@@ -449,6 +466,8 @@ class RuntimeGuard:
             if self.recorder is not None and event.kind == "write":   # last good copy
                 self.recorder.offer(event.path, event.encrypted, event.pid)
             try:
+                if event.pid in self._stopped and self._runs_again(event):
+                    self.tracker.release(event.pid)
                 verdict = self.tracker.feed(event)
             except Exception:                          # one bad event never stops the guard
                 logger.exception("Runtime protection could not judge an event")
@@ -458,10 +477,28 @@ class RuntimeGuard:
                         and self.tracker.has_encrypted(event.pid):
                     self.fileless.inspect_later(event.pid)    # look at its memory too
                 continue
+            verdict.resumed = self._resumed.get(verdict.pid, 0)
             out.append(verdict)
             self.verdicts.append(verdict)
             self._act(verdict)
         return out
+
+    def _runs_again(self, event: FileEvent) -> bool:
+        """Whether a process that this guard stopped is at work again although nobody used
+        `--resume-pid`: another program resumed it (or the system, when the terminal of a
+        suspended program closes), or its number went to a later process. (CR-128)"""
+        from core.containment import is_suspended, process_start
+        when, start = self._stopped[event.pid]
+        if event.ts - when < LATE_SECONDS or is_suspended(event.pid):
+            return False
+        del self._stopped[event.pid]
+        if self.released(event.pid):
+            return False
+        if start is not None and process_start(event.pid) == start:
+            self._resumed[event.pid] = self._resumed.get(event.pid, 0) + 1
+        else:
+            self._resumed.pop(event.pid, None)
+        return True
 
     def _act(self, verdict: Verdict) -> None:
         if verdict.pid <= 0:
@@ -477,6 +514,9 @@ class RuntimeGuard:
                 outcome = {"stopped": [], "skipped": [], "failed": [f"{type(e).__name__}: {e}"],
                            "pids": []}
         stopped = list(outcome.get("pids") or [])
+        from core.containment import process_start
+        for pid in stopped:
+            self._stopped[pid] = (time.monotonic(), process_start(pid))
         if outcome.get("stopped"):             # a remote session has no process of its own
             self.source.forget(stopped or [verdict.pid])
         if self.recorder is not None and verdict.pid > 0:
@@ -530,6 +570,7 @@ def make_stopper(config: Mapping[str, Any], system: str = "") -> Stopper:
     def stop(verdict: Verdict) -> Dict[str, Any]:
         if verdict.pid <= 0:
             return _alert_only()
+        kill = terminate or verdict.resumed >= LAST_SUSPENSION
         from core.containment import contain_pids, record_suspended
         if config.get("remote_guard", True):
             # The writer is a file server (an smbd child, an SMB session on
@@ -542,13 +583,22 @@ def make_stopper(config: Mapping[str, Any], system: str = "") -> Stopper:
                                                        "is already gone"],
                             "failed": [], "pids": [], "mode": "remote_cut_off", "remote": []}
                 return cut_off(sessions, config, system)
-        res = contain_pids([verdict.pid], terminate=terminate, extra_protected=extra,
+        res = contain_pids([verdict.pid], terminate=kill, extra_protected=extra,
                            system=system, keep=keep)
-        if res.pids and not terminate and state_file:
+        if res.pids and not kill and state_file:
             record_suspended(Path(str(state_file)), res.pids, system)
         return {"stopped": res.stopped, "skipped": res.skipped, "failed": res.failed,
-                "pids": res.pids, "mode": "terminate" if terminate else "suspend"}
+                "pids": res.pids, "mode": "terminate" if kill else "suspend"}
     return stop
+
+
+def resumed_by_user(config: Mapping[str, Any]) -> Callable[[int], bool]:
+    """Whether `--resume-pid` took a process off the record of suspended ones."""
+    state_file = config.get("containment_state_file")
+    if not state_file or str(config.get("runtime_guard_mode") or "").lower() == "terminate":
+        return lambda pid: False                   # nothing is recorded
+    from core.containment import is_recorded
+    return lambda pid: not is_recorded(Path(str(state_file)), pid)
 
 
 def make_on_trip(config: Mapping[str, Any]) -> Callable[[Verdict, Dict[str, Any]], None]:
@@ -618,7 +668,7 @@ def guard_from_config(config: Mapping[str, Any]) -> Optional[RuntimeGuard]:
         logger.warning("Runtime protection is on but no event source works here.")
         return None
     guard = RuntimeGuard(source, tracker_from_config(config), make_stopper(config),
-                         make_on_trip(config))
+                         make_on_trip(config), released=resumed_by_user(config))
     try:
         from core.fileless import watcher_from_config
         guard.fileless = watcher_from_config(config, guard.handle)

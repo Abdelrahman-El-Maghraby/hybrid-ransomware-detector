@@ -57,12 +57,21 @@ class MacProcesses:
         self.lib.proc_signal_with_audittoken.argtypes = [ctypes.c_void_p, ctypes.c_int]
         self.lib.proc_signal_with_audittoken.restype = ctypes.c_int
 
-    def read(self, pid: int) -> Optional[_Process]:
+    def _info(self, pid: int) -> Optional[_Identity]:
         data = _Identity()
         size = ctypes.sizeof(data)
         if self.lib.proc_pidinfo(pid, 18, 0, ctypes.byref(data), size) != size:
             return None
-        if data.bsd.pid != pid or not data.identity.unique:
+        return data if data.bsd.pid == pid and data.identity.unique else None
+
+    def suspended(self, pid: int) -> Optional[bool]:
+        """Whether the process is stopped (SSTOP). None for one that is gone or not readable."""
+        data = self._info(pid)
+        return None if data is None else data.bsd.status == 4
+
+    def read(self, pid: int) -> Optional[_Process]:
+        data = self._info(pid)
+        if data is None:
             return None
         return (int(data.identity.unique), int(data.identity.parent_unique),
                 int(data.bsd.ppid), int(data.identity.version), int(data.identity.parent_version))

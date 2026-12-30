@@ -405,15 +405,18 @@ def make_scripted(cfg):
 
 
 @pytest.fixture
-def program_logger():
-    """_worker_main sets the level of the program's logger, as in a process of its own."""
+def in_this_process(monkeypatch):
+    """_worker_main sets the level of the program's logger and moves to a process group of its
+    own, as in a process of its own. The test process stays in its group: when it left and then
+    ended while a test beside it held a suspended program, the system ended the whole group."""
     logger = W.logging.getLogger("RansomwareScanner")
-    level = logger.level
-    yield logger
+    level, moved = logger.level, []
+    monkeypatch.setattr(W.os, "setpgid", lambda *pids: moved.append(pids), raising=False)
+    yield moved
     logger.setLevel(level)
 
 
-def test_worker_loop_reports_each_outcome(program_logger):
+def test_worker_loop_reports_each_outcome(in_this_process):
     conn = FakeConn(["a.pdf", "mem", "deep", "bad", None])
     W._worker_main({"_scanner_factory": "tests.test_worker_limits:make_scripted"}, 0, conn)
     kinds = [m[0] for m in conn.sent]
@@ -422,9 +425,10 @@ def test_worker_loop_reports_each_outcome(program_logger):
     assert "MemoryError" in conn.sent[2][1] and "RecursionError" in conn.sent[3][1]
     assert conn.sent[4][1] == "KeyError: 'x'"
     assert W._SCANNER.cfg["isolate_scans"] is False and W._SCANNER.cfg["scan_workers"] == 1
+    assert in_this_process == ([(0, 0)] if W.os.name == "posix" else [])
 
 
-def test_worker_loop_ends_when_the_parent_goes_away(program_logger):
+def test_worker_loop_ends_when_the_parent_goes_away(in_this_process):
     conn = FakeConn(["a.pdf"])                           # then EOFError
     W._worker_main({"_scanner_factory": "tests.test_worker_limits:make_scripted"}, 0, conn)
     assert [m[0] for m in conn.sent] == ["ready", "ok"]
