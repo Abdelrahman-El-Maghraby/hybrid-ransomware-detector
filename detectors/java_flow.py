@@ -10,7 +10,7 @@ from __future__ import annotations
 import base64
 import re
 from dataclasses import dataclass
-from typing import Any, Dict, List, NamedTuple, Optional, Set, Tuple, Union
+from typing import Any, Dict, FrozenSet, List, NamedTuple, Optional, Set, Tuple, Union
 from urllib.parse import urlsplit
 
 from . import java_class as jvm
@@ -22,12 +22,12 @@ _PATH = "java/nio/file/Path"
 _OUTPUT = {"java/io/FileOutputStream", "java/io/FileWriter", "java/io/RandomAccessFile"}
 _INPUT = {"java/io/InputStream", "java/io/FileInputStream", "java/io/BufferedInputStream"}
 _READER = {"java/io/InputStreamReader", "java/io/BufferedReader", "java/io/BufferedInputStream", "java/util/Scanner"}
-_AWAY = {"network": "downloaded code loading", "decoded": "decoded code loading"}
+AWAY = {"network": "downloaded code loading", "decoded": "decoded code loading"}
 _LOADER = "java/net/URLClassLoader"
 _MEMBER = {"getMethod", "getDeclaredMethod", "getConstructor", "getDeclaredConstructor"}
 _REFLECTION = {("java/lang/reflect/Method", "invoke"), ("java/lang/reflect/Constructor", "newInstance")}
-_REMOTE = re.compile(r"(?:https?|ftp)://", re.IGNORECASE)
-_OF_JAVA = re.compile(r"(?:java|javax|jdk|sun|com\.sun)\.[\w.$]+")
+REMOTE = re.compile(r"(?:https?|ftp)://", re.IGNORECASE)
+OF_JAVA = re.compile(r"(?:java|javax|jdk|sun|com\.sun)\.[\w.$]+")
 Identity = Union[str, int]
 
 
@@ -81,12 +81,13 @@ class Value:
 
     def store(self, index: Optional[int], item: Value) -> None:
         """Put an item in an array. The array also keeps the origin of an item and the place that it leads to."""
-        if not self.elements or index is None or not 0 <= index < len(self.elements):
-            self.escape()
-            return
-        self.elements[index] = item.text if item.number is None else item.number
+        if self.elements and index is not None and 0 <= index < len(self.elements):
+            self.elements[index] = item.text if item.number is None else item.number
+        elif self.mutable:                               # nobody knows which one it was
+            self.elements = self.text = None
         self.source = item.source or self.source
-        if item.path is not None or _REMOTE.match(item.text or ""):
+        self.hidden = self.hidden or item.hidden
+        if item.path is not None or REMOTE.match(item.text or ""):
             self.path = item.identity()
 
 
@@ -122,10 +123,18 @@ def _decoded(value: Value) -> Optional[List[Union[str, int, None]]]:
         return None
 
 
+# What it means that a file of this origin is started.
+STARTED = {"network": "download and launch", "decoded": "decoded launch",
+            "embedded": "embedded launch", "resource": "embedded launch"}
+
+
 class Flow:
-    def __init__(self, graph: CallGraph, *, possible: bool = False):
+    """With `wanted`, only these findings are kept. They can then rest on a guess, and are called possible."""
+
+    def __init__(self, graph: CallGraph, wanted: FrozenSet[str] = frozenset()):
         self.graph = graph
-        self.possible = possible
+        self.wanted = wanted
+        self.possible = bool(wanted)
         self.serial = 0
         self.files: Dict[Identity, Source] = {}
         self.changes: Dict[Identity, Tuple[Identity, Source]] = {}
@@ -136,12 +145,18 @@ class Flow:
         self.files.clear()
         self.changes.clear()
 
+    def _origin(self, path: Optional[Identity]) -> Optional[Source]:
+        return self.files.get(path) if path is not None else None
+
+    def _forget(self, path: Identity) -> None:
+        self.files.pop(path, None)
+
     def _fresh(self) -> int:
         self.serial += 1
         return self.serial
 
     def _record(self, kind: str, end: Point, source: Optional[Source] = None) -> None:
-        if self.possible and kind != "embedded launch":
+        if self.wanted and kind not in self.wanted:
             return
         points = [end]
         if source:
@@ -154,11 +169,11 @@ class Flow:
         self.graph.budget.keep(4096)
         result = end.description()
         result["kind"] = kind
-        result["level"] = "reachable" if reached else "possible" if self.graph.problems else "instruction"
+        result["level"] = ("reachable" if reached and not self.possible
+                           else "possible" if self.possible or self.graph.problems else "instruction")
         if source:
             result["source"] = source.origin.description()
-            if self.possible:
-                result["level"] = "possible"
+            if self.possible and STARTED.get(source.kind) == kind == "embedded launch":
                 result["member_identified"] = source.kind == "embedded"
             if source.via:
                 result["via"] = source.via.description()
@@ -183,7 +198,7 @@ class Flow:
         if isinstance(path, str) and jvm.startup_path(path):
             self._record("persistence", point)
         if not source:
-            self.files.pop(path, None)
+            self._forget(path)
             return
         self.graph.budget.temporary(768)
         saved = source._replace(via=point)
@@ -198,18 +213,19 @@ class Flow:
         change = self.changes.pop(original, None)
         if change:
             output, saved = change
-            if self.files.get(output) is saved:
+            if self._origin(output) is saved:
                 self._record("bulk encryption", point, saved)
-        self.files.pop(original, None)
+        self._forget(original)
 
     def _launch(self, point: Point, command: Value, process: bool) -> None:
         path, hidden = _command(command) if process else (command.identity(), False)
         if hidden:
             self._record("hidden shell", point)
-        source = self.files.get(path) if path is not None else None
-        if source and source.kind in ("network", "embedded", "resource"):
-            kind = "download and launch" if source.kind == "network" else "embedded launch"
-            self._record(kind, point, source)
+        if process and command.source and command.source.kind == "network":
+            self._record("remote command", point, command.source)
+        source = self._origin(path)
+        if source and source.kind in STARTED:
+            self._record(STARTED[source.kind], point, source)
 
     def _paths(self, point: Point, obj: Value, args: List[Value]) -> Optional[Value]:
         owner, name, _ = point.edge.target
@@ -243,10 +259,10 @@ class Flow:
                 return Value(path=identity, source=obj.source._replace(item=identity))
         if owner == _FILES and name in ("readAllBytes", "newInputStream"):
             path = arg.identity()
-            return Value(mutable=True, source=arg.source or (self.files.get(path) if path is not None else None))
+            return Value(mutable=True, source=arg.source or self._origin(path))
         if owner in (_FILE, _FILES) and name in ("move", "delete", "deleteIfExists", "renameTo"):
             original = (obj if owner == _FILE else arg).identity()
-            saved = self.files.get(original) if original is not None else None
+            saved = self._origin(original)
             self._change(point, original)
             if name in ("move", "renameTo") and args:
                 destination = args[0] if owner == _FILE else args[1] if len(args) >= 2 else Value()
@@ -305,12 +321,12 @@ class Flow:
                     return Value(mutable=True, source=Source("encrypted", point, arg.source.item))
         if owner == "java/util/Base64$Decoder" and name == "decode":
             return Value(mutable=True, source=Source("decoded", point), elements=_decoded(arg))
-        if name in ("defineClass", "defineHiddenClass") and owner.startswith(("java/lang/", "java/security/")):
+        if name in ("defineClass", "defineHiddenClass") and owner.startswith("java/"):
             # The named overload takes the class name before the bytes.
             at = 1 if point.edge.target[2].startswith("(Ljava/lang/String;") else 0
             source = args[at].source if at < len(args) else None
-            if source and source.kind in _AWAY:
-                self._record(_AWAY[source.kind], point, source)
+            if source and source.kind in AWAY:
+                self._record(AWAY[source.kind], point, source)
             return Value()
         return None
 
@@ -319,12 +335,12 @@ class Flow:
         owner, name, _ = point.edge.target
         arg = args[0] if args else Value()
         if (owner, name) in (("java/lang/Class", "forName"), ("java/lang/ClassLoader", "loadClass")):
-            if arg.hidden and _OF_JAVA.fullmatch(arg.text or ""):
+            if arg.hidden and OF_JAVA.fullmatch(arg.text or ""):
                 self._record("hidden Java name", point)       # nobody needs to hide what every Java has
             return Value(arg.text)
         if owner == "java/lang/Class" and name in _MEMBER:
             member = arg.text if name.endswith("Method") else "<init>"
-            if arg.hidden and member and _OF_JAVA.fullmatch((obj.text or "").replace("/", ".")):
+            if arg.hidden and member and OF_JAVA.fullmatch((obj.text or "").replace("/", ".")):
                 self._record("hidden Java name", point)
             return Value(f"{obj.text}#{member}" if obj.text and member else None)
         if (owner, name) in _REFLECTION:
@@ -333,8 +349,8 @@ class Flow:
                 return None                                   # a method that calls itself has no end
             edge = point.edge._replace(target=(owner, member, ""))
             return self.observe(point.caller, edge, arg if name == "invoke" else Value(mutable=True), args[-1:])
-        if owner == _LOADER and name in ("<init>", "newInstance"):
-            if arg.source and arg.source.kind in _AWAY or isinstance(arg.path, str) and _REMOTE.match(arg.path):
+        if owner == _LOADER and name in ("<init>", "newInstance", "addURL"):
+            if arg.source and arg.source.kind in AWAY or REMOTE.match(str(arg.path or arg.text or "")):
                 self._record("downloaded code loading", point)
             else:
                 self._launch(point, arg, False)
@@ -355,10 +371,10 @@ class Flow:
                 "openStream", "getInputStream", "getContent"):
             if obj.source and obj.source.kind in ("embedded", "resource"):
                 return Value(mutable=True, source=obj.source)
-            if obj.source and obj.source.kind in _AWAY:      # the address itself was fetched or decoded
+            if obj.source and obj.source.kind in AWAY:      # the address itself was fetched or decoded
                 return Value(mutable=True, source=Source("network", point))
             try:
-                address = urlsplit((obj.text or arg.text or "")[:1024])
+                address = urlsplit(str(obj.text or obj.path or arg.text or "")[:1024])
                 if address.scheme in {"http", "https", "ftp"} and address.hostname:
                     return Value(mutable=True, source=Source("network", point))
             except ValueError:
@@ -367,14 +383,15 @@ class Flow:
         if (owner, name) in (("java/lang/Runtime", "exec"), ("java/lang/ProcessBuilder", "start")):
             self._launch(point, obj if name == "start" else arg, True)
             return Value()
-        if owner in ("java/lang/System", "java/lang/Runtime") and name == "load":
+        if (owner in ("java/lang/System", "java/lang/Runtime") and name == "load"
+                or (owner, name) == ("java/awt/Desktop", "open")):
             self._launch(point, arg, False)
             return Value()
         if owner.startswith("javax/script/") and name == "eval" and arg.source:
             if arg.source.kind in ("embedded", "resource"):
                 self._record("embedded launch", point, arg.source)
-            elif arg.source.kind in _AWAY:
-                self._record(_AWAY[arg.source.kind], point, arg.source)
+            elif arg.source.kind in AWAY:
+                self._record(AWAY[arg.source.kind], point, arg.source)
             return Value()
         found = self._by_name(point, obj, args)
         if found is not None:

@@ -8,7 +8,7 @@ from __future__ import annotations
 import operator
 from typing import List, Optional
 
-from .java_flow import Value
+from .java_flow import REMOTE, Value
 from .java_graph import Key
 from .java_limits import Budget
 
@@ -40,7 +40,8 @@ def join(parts: List[Value], budget: Budget) -> Value:
     texts = [part.text for part in parts if part.text is not None and part.text != ""]
     size = sum(map(len, texts))
     if size > LONGEST or any(part.text is None for part in parts):
-        return Value(source=source)
+        start = parts[0].path or parts[0].text                     # the beginning of an address says where it leads
+        return Value(source=source, path=start if isinstance(start, str) and REMOTE.match(start) else None)
     budget.temporary(96 + 4 * size)
     cut = any(a[-1].isalnum() and b[0].isalnum() for a, b in zip(texts, texts[1:]))
     return Value("".join(texts), hidden=cut or any(part.hidden for part in parts), source=source)
@@ -73,10 +74,10 @@ def _builder(name: str, desc: str, obj: Value, args: List[Value], budget: Budget
     elif name == "reverse":
         result = Value(obj.text and obj.text[::-1], hidden=True, source=obj.source)
     elif name == "toString":
-        return Value(obj.text, hidden=obj.hidden, source=obj.source)
+        return Value(obj.text, hidden=obj.hidden, path=obj.path, source=obj.source)
     else:
         return None
-    obj.text, obj.hidden, obj.source = result.text, result.hidden, result.source
+    obj.text, obj.hidden, obj.path, obj.source = result.text, result.hidden, result.path, result.source
     return obj
 
 

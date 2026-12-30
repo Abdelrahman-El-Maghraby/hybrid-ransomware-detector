@@ -445,6 +445,9 @@ def _archive(m: ScoringMatrix, s: Signals) -> List[Contribution]:
     elif a.java_connected:                 # CR-105: no program member, but the code of a mod or a plug-in
         out.append(C("java_connected_actions", "technical", m.W_JAVA_CONNECTED,
                      reasons.get("java") or "Java code that connects dangerous actions."))
+    elif a.java_unread:
+        out.append(C("java_unread_code", "technical", m.W_JAVA_UNREAD,
+                     reasons.get("java") or "Java code to start programs or load code could not be read."))
     if a.skipped_members:
         out.append(C("archive_partially_scanned", "technical", m.W_ARCHIVE_PARTIAL,
                      f"{a.skipped_members} archive member(s) past the limits were not "

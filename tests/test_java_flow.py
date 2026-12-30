@@ -37,6 +37,12 @@ def fact(report, kind):
     return next(f for f in report["flows"] if f["kind"] == kind)
 
 
+def levels(report):
+    """Every connection with its level. java_reach adds those that it calls possible: it knows no order of events
+    and takes the more telling value where branches meet, so that a harmless one hides nothing."""
+    return {f["kind"]: f["level"] for f in report["flows"]}
+
+
 def test_same_file_is_written_and_started_and_the_source_is_named():
     rec = Record()
     code = source(rec) + location(rec) + rec.call(*COPY, TWO) + POP
@@ -50,7 +56,7 @@ def test_same_file_is_written_and_started_and_the_source_is_named():
 
 
 @pytest.mark.parametrize("variant", ["other path", "other bytes", "other order", "overwritten", "different branch"])
-def test_unrelated_sources_or_actions_do_not_make_a_chain(variant):
+def test_unrelated_sources_or_actions_do_not_make_a_proven_chain(variant):
     rec = Record()
     write = source(rec) + location(rec) + rec.call(*COPY, TWO) + POP
     start = rec.string("one.inert") + rec.call(*EXEC, ONE) + POP
@@ -68,7 +74,7 @@ def test_unrelated_sources_or_actions_do_not_make_a_chain(variant):
         write, start = branch(rec, write, start), b""
     result = review(rec.main(write + start))
     assert NETWORK in result["references"]
-    assert NETWORK not in {f["kind"] for f in result["flows"]}
+    assert levels(result) == ({} if variant.startswith("other ") and variant != "other order" else {NETWORK: "possible"})
 
 
 def test_file_identity_is_retained_across_locals_and_helpers():
@@ -165,12 +171,12 @@ def test_packaged_stream_is_copied_and_its_file_used(target):
     assert chain["source"]["target"].endswith("getResourceAsStream")
 
 
-def test_method_cooccurrence_in_an_unrelated_class_is_not_data_flow():
+def test_a_method_that_nobody_calls_makes_only_a_possible_chain():
     root, child = Record(), Record(OTHER)
     root.main(source(root) + location(root) + root.call(*COPY, TWO) + POP)
     child.method("unused", child.string("one.inert") + child.call(*EXEC, ONE) + POP)
     result = review(root, child)
-    assert NETWORK in result["references"] and not result["flows"]
+    assert NETWORK in result["references"] and levels(result) == {NETWORK: "possible"}
 
 
 def test_a_classpath_resource_outside_the_archive_is_not_a_proven_embedded_launch():
@@ -229,7 +235,7 @@ def test_renaming_a_file_transfers_or_replaces_the_origin(overwrite):
     code += location(rec, first) + location(rec, last) + rec.call(*MOVE, TWO) + POP
     code += rec.string(last) + rec.call(*EXEC, ONE) + POP
     result = review(rec.main(code))
-    assert (NETWORK in {f["kind"] for f in result["flows"]}) is not overwrite
+    assert levels(result) == {NETWORK: "possible" if overwrite else "reachable"}
 
 
 def test_a_launcher_string_built_from_opaque_input_does_not_prove_a_transfer():
@@ -325,7 +331,7 @@ def test_a_byte_buffer_passed_to_an_unknown_writer_cannot_confirm_the_original_c
     code += location(rec) + b"\x2b" + rec.call(*WRITE, TWO) + POP
     code += rec.string("one.inert") + rec.call(*EXEC, ONE) + POP
     report = review(rec.main(code))
-    assert report["unresolved"] and not report["flows"]
+    assert report["unresolved"] and levels(report) == {NETWORK: "possible"}
 
 
 def test_malformed_network_origin_never_proves_download():
@@ -341,7 +347,7 @@ def test_a_decoded_array_can_change_before_the_loader_reads_it():
     code = rec.string("empty") + rec.call("java/util/Base64$Decoder", "decode", ONE)
     code += b"\x59" + rec.call("external/Processor", "replace", "([B)V")
     result = review(rec.main(code + rec.call(*LOAD, ONE) + POP))
-    assert result["unresolved"] and not result["flows"]
+    assert result["unresolved"] and levels(result) == {DECRYPT: "possible"}
 
 
 @pytest.mark.parametrize("budget", [{"steps": 4000}, {"memory": 2 << 20}])
@@ -399,7 +405,8 @@ def test_reuse_only_instruction_layout_when_arguments_change():
     calls = [rec.string(f"item{i}.inert") + rec.call(rec.name, "lookup", desc) for i in range(20)]
     rec.main(b"".join(calls) + rec.string("first.inert") + rec.call(*EXEC, ONE) + POP)
     with zipfile.ZipFile(io.BytesIO(packed(rec))) as z:
-        report = read_archive(z, {rec.name + ".class"}, limits=Limits(steps=3000))
+        # One third is kept for the search of java_reach, and what costs more than 2,000 is begun twice.
+        report = read_archive(z, {rec.name + ".class"}, limits=Limits(steps=8000))
     assert report["values_complete"], report["stop"]
     assert report["arguments"]["process"] == {"constant": 1, "unknown": 1}
 

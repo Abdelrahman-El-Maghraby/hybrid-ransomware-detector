@@ -122,7 +122,7 @@ def test_every_truncation_and_unknown_constant_stops_inspection():
             read(data[:n])
     for changed in (b"x" + data[1:], data + b"x", sample(extra=b"\x02"), sample(extra=b"\x07\0\0"),
                     sample(extra=b"\x0a\xff\xff\0\x01"), sample(extra=b"\x05" + bytes(8)),
-                    sample(extra=b"\x01\0\x01\xff"), sample(extra=b"\x01\xff\xff")):
+                    sample(extra=b"\x01\xff\xff")):
         with pytest.raises(ValueError):
             read(changed)
 
@@ -302,6 +302,10 @@ def test_startup_write_and_missing_call_evidence_are_distinct():
     assert native.calls == {"native"} and script.calls == {"script"}
 
 
-def test_ordinary_utf8_four_byte_sequence_is_not_a_modified_utf8_constant():
-    with pytest.raises(ValueError):
-        read(sample(words=("\U00010000",)))
+@pytest.mark.parametrize("extra", [
+    b"\x01\0\x01\xff", b"\x01\0\x01\0", b"\x01\0\x04" + "\U00010000".encode()], ids=["no text", "zero", "four bytes"])
+def test_a_text_that_java_would_not_write_bars_the_discount(extra):
+    """It ended the reading before, so that such a text switched every finding of the class off (CR-122)."""
+    assert read(sample()).passive
+    assert not read(sample(extra=extra)).passive
+    assert "process" in read(sample(PROCESS, extra=extra)).references

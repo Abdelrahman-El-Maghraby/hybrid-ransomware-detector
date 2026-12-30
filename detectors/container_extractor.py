@@ -772,6 +772,17 @@ def detect_container(file_path: PathLike) -> Optional[str]:
     return next(iter(container_kinds(file_path)), None)
 
 
+def _holds_classes(path: Path) -> bool:
+    """Is it a package of Java code? Java opens one under any name, and behind any other content."""
+    try:
+        if zipfile.is_zipfile(path):
+            with ZipReader(path) as archive:
+                return any(info.filename.lower().endswith(".class") for info in archive.infolist())
+    except Exception:                    # not a ZIP file, or nothing in it can be listed
+        logger.debug("Unreadable package %s", path)
+    return False
+
+
 def container_kinds(file_path: PathLike, any_ending: bool = False) -> List[str]:
     """What a file is as an archive (CR-102). Windows Explorer and Java go by the ending; WinRAR, 7-Zip and bsdtar
     go by what the file begins with. Where these differ, a person sees the one or the other: both are read."""
@@ -1227,7 +1238,7 @@ class ContainerExtractor:
                     return
                 member.skipped_reason = ""
             kind = next((k for magic, k in _EXEC_MAGIC if head.startswith(magic)), None)
-            if kind and not member.executable:
+            if not member.executable and (kind or _holds_classes(target)):
                 member.executable = True
                 res.executable_members.append(member.name)
         res.members.append(member)
@@ -1401,7 +1412,7 @@ class ContainerExtractor:
                 if member.extracted:
                     unpacked[entry] = member
             unknown = self._mark_start(jar, bool(zf.more or zf.cut), unpacked, display, res)
-            if depth == 1 and is_jar:
+            if depth == 1 and (is_jar or any(entry.name.lower().endswith(".class") for entry in entries)):
                 self._read_classes(jar, unknown, zf, archive, unpacked, res)
 
     def _mark_start(self, jar: _JarStart, cut: bool, unpacked: Dict[_Entry, ArchiveMember], display: str,
@@ -1440,14 +1451,15 @@ class ContainerExtractor:
             zf, jar.classes, extracted=paths,
             limited=bool(res.skipped_members or res.unreadable_members or res.zip_bomb or res.zip_slip),
             blocked=res.zip_bomb or res.zip_slip,
-            allowance=min(self.max_total_bytes - res.total_uncompressed, self._look_ahead(res)),
-            ratio=self.max_ratio)
+            # Only for the outermost JAR, so that other members cannot use it up.
+            allowance=self.max_total_bytes, look=self._look_ahead(res))
         res.unrolled += int(review["additional_bytes"])
         if review["class_complete"]:             # CR-104: also those past the limits, of which it says so
             res.skipped_members -= sum(m.name.lower().endswith(".class") for m in res.names_only)
         # Classes that were not unpacked can still have been read.
         review["start_unknown"] = "" if unknown == "class" and review["class_complete"] else unknown
-        review["library"] = not jar.classes and not unknown       # opening it starts nothing
+        # Opening a library starts nothing.
+        review["library"] = archive.suffix.lower() == ".jar" and not jar.classes and not unknown
         if review["simple"]:
             review["simple"] = _plain_jar(archive, zf, jar.raw)
         res.java = review

@@ -46,11 +46,10 @@ def test_failure_past_the_general_limit_is_not_measured_as_complete(tmp_path):
 
 @pytest.mark.parametrize("bad", [
     ("demo/Example.class", sample()),
-    ("DEMO/EXAMPLE.class", sample(name="DEMO/EXAMPLE")),
     ("demo/Other.class", sample()),
     ("demo/Truncated.class", b"truncated"),
     ("demo/Missing.class", b""),
-], ids=["duplicate", "ambiguous", "wrong declared name", "invalid magic", "empty"])
+], ids=["duplicate", "wrong declared name", "invalid magic", "empty"])
 def test_damage_and_ambiguous_identities_are_not_safety_evidence(tmp_path, bad):
     p = jar(tmp_path / "bad.jar", [bad])
     with ContainerExtractor().open(p) as r:
@@ -73,11 +72,20 @@ def test_no_java_preview_bypasses_the_archive_expansion_limit(tmp_path):
         assert r.zip_bomb and not r.java.get("checked") and not r.java.get("simple")
 
 
-def test_class_reads_use_the_remaining_parent_budget(tmp_path):
+def test_names_that_differ_in_capital_letters_are_two_classes(tmp_path):
+    """Java looks for the exact name. Eight of 1,002 ordinary packages have such names (CR-122)."""
+    p = jar(tmp_path / "letters.jar", [("DEMO/EXAMPLE.class", sample(name="DEMO/EXAMPLE"))])
+    with ContainerExtractor().open(p) as r:
+        assert r.java["class_complete"] and r.java["checked"] == r.java["class_count"] == 2
+        assert not r.java["simple"]
+
+
+def test_class_reads_use_the_parent_budget(tmp_path):
     p = jar(tmp_path / "small.jar", classes(13))
     with ContainerExtractor(max_members=2, max_total_bytes=600).open(p) as r:
         assert not r.java["class_complete"] and r.java["limited"]
-        assert 0 < r.java["class_bytes"] <= 600
+        # One was unpacked and costs nothing more (CR-122: other members cannot use the budget up).
+        assert 0 < r.java["class_bytes"] <= 600 + len(sample())
         assert not r.java["simple"] and r.executable_members
 
 
@@ -161,8 +169,10 @@ def test_a_class_count_limit_cannot_be_bypassed_by_late_padding(tmp_path):
     assert large["checked"] == 13 and large["class_complete"] and not large["simple"]
 
 
-def test_each_record_is_subject_to_the_expansion_ratio(tmp_path):
-    p = jar(tmp_path / "ratio.jar", [("extra.class", bytes(256 << 10))])
+def test_a_record_that_packs_tightly_does_not_end_the_reading(tmp_path):
+    """It did until CR-122, and so switched off what the other classes showed. The byte limits hold for it."""
+    p = jar(tmp_path / "ratio.jar", [("extra.class", bytes(256 << 10)), ("extra2.class", bytes(20 << 20))])
     with ContainerExtractor(max_members=2).open(p) as r:
-        assert r.java["stop"] == "expansion ratio"
-        assert r.java["limited"] and r.java["additional_bytes"] == 0
+        assert r.java["stop"] == "unreadable class" and r.java["unreadable"] == 2
+        assert r.java["limited"] and r.java["additional_bytes"] == 256 << 10
+        assert r.java["checked"] == r.java["class_count"] - 2

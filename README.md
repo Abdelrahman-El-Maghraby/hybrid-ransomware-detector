@@ -966,6 +966,8 @@ hybrid-ransomware-detector/
 │   ├── java_launch.py           # which class Java starts when a JAR is opened, by its manifest
 │   ├── java_limits.py           # per-package work, time and memory accounting
 │   ├── java_graph.py            # conservative JVM entry paths, virtual dispatch, lambdas and threads
+│   ├── java_order.py            # which classes of a crowded package are read first
+│   ├── java_reach.py            # dangerous actions whose parts stand in different methods and classes
 │   ├── java_blocks.py           # bounded control-flow joins and exception boundaries
 │   ├── java_values.py           # symbolic JVM argument tracking, with bounded output
 │   ├── java_strings.py          # texts and numbers that a Java program puts together, and names that it hides

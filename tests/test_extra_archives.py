@@ -166,7 +166,8 @@ def test_archive_manifest_is_local_to_its_container(tmp_path):
         z.writestr("META-INF/MANIFEST.MF", "Main-Class: org.Demo\n")
         z.writestr("dependency.zip", payload.getvalue())
     with ce.ContainerExtractor().open(p) as view:
-        assert not view.executable_members
+        # The inner package itself counts, as an inner .jar does (CR-122). Its class is not the one that this manifest starts.
+        assert view.executable_members == ["lib.jar!/dependency.zip"]
 
 
 def test_xz_unaligned_input_buffer_has_repeatable_end_of_stream():

@@ -181,6 +181,10 @@ def _archive_gaps(sr: Dict, ctx: ScanContext, out: List[Reason]) -> None:
         out.append(reason(PARTIAL, ctx.display, "archive",
                           f"unpacking stopped: {why[:1].lower() + why[1:]}" if why else
                           "unpacking stopped at the size limits (zip bomb)"))
+    java = arc.get("java") or {}
+    if java.get("partial"):
+        why = f": {java['stop']}" if java.get("stop") else ""
+        out.append(reason(PARTIAL, ctx.display, "archive", f"Java code could not be read to its end{why}"))
     # Members that were not extracted are listed above; anything else counted as
     # unreadable is an archive (or nested archive) that could not be opened at all.
     listed = sum(1 for m in arc.get("members") or [] if not m.get("extracted"))

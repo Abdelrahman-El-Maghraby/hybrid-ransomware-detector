@@ -99,6 +99,7 @@ indicator alone proves the technique.
 | `archive_java_launcher` | T1204.002 | Fully inspected Java launcher limited to return or a fixed console line | main |
 | `archive_java_library` | T1204.002 | Scripts inside a Java library that starts nothing when it is opened, read to its end, without a way to run them | main |
 | `java_connected_actions` | T1105, T1620, T1486, T1059, T1547 | Java code in a package without a declared start (a plug-in, a mod): one value goes from a download to a start, from decoded data to a class loader, from found files through a cipher and back, into a hidden shell or into a startup place | main |
+| `java_unread_code` | T1027, T1027.001 | Java code in such a package that starts a program or loads code, in a method or a class that is built so that it cannot be read within fixed limits | main |
 | `archive_executable` | T1204.002 | Program inside an archive, without the files that ordinary software brings with it | main |
 | `archive_hidden_program` | T1564.001 Hidden Files and Directories, T1204.002 | The archive or disk image shows a shortcut and marks the program beside it as hidden | main |
 | `qr_code_suspicious_url`, `qr_code_url` | T1566.002 | QR-code phishing | main |

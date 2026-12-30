@@ -14,6 +14,8 @@ Record = Dict[str, Any]
 
 _BEHAVIOUR = {
     "download and launch": "network data is written to a file passed to a launcher",
+    "remote command": "a command line comes from the network",
+    "decoded launch": "decoded or decrypted bytes are written to a file passed to a launcher",
     "decoded code loading": "decoded or decrypted bytes go to a code loader",
     "downloaded code loading": "a class loader or a script engine takes code from the network",
     "hidden Java name": "the name of a class or a method of Java is put together from hidden parts",
@@ -134,6 +136,8 @@ def explain(java: Record, archive: Record, simple: bool, quiet: bool = False) ->
         summary += " The general member scan is still pending."
     paths = java.get("flows", []) + java.get("resource_paths", [])
     lines = [_path(p) for level in ("reachable", "possible", "instruction") for p in paths if p["level"] == level]
+    if java.get("unread"):
+        lines.append("Code that can start programs or load other code could not be read to its end.")
     coverage = _coverage(java, archive)
     if java.get("stop"):
         lines.extend(coverage)

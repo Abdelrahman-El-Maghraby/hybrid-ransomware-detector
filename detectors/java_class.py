@@ -7,14 +7,14 @@ in full. This reader never loads, verifies with a JVM or invokes a class.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
-from typing import Callable, FrozenSet, List, NamedTuple, Optional, Set, Tuple
+from typing import Callable, FrozenSet, List, Match, NamedTuple, Optional, Set, Tuple
 
 from .java_library import power
 
-MAX_CLASS_BYTES = 2 * 1024 * 1024
+MAX_CLASS_BYTES = 16 * 1024 * 1024       # the largest of 231,764 ordinary classes has 0.7 MB
 MAX_PACKAGE_BYTES = 32 * 1024 * 1024
-_MAX_POOL = 32768
 _MAIN = ("main", "([Ljava/lang/String;)V")
 
 
@@ -42,6 +42,11 @@ class Cursor:
         self.at = end
         return data
 
+    def skip(self, count: int) -> None:
+        self.at += count
+        if self.at > len(self.data):
+            raise ValueError("truncated class")
+
     def number(self, size: int = 2) -> int:
         return int.from_bytes(self.read(size), "big")
 
@@ -57,13 +62,28 @@ class _Entry(NamedTuple):
     text: str = ""
 
 
+# Up to class version 47 Java takes a letter in more bytes than it needs (is_legal_utf8 in its utf8.cpp).
+_LONGER = re.compile(b"[\xc0-\xdf][\x80-\xbf]|[\xe0-\xef][\x80-\xbf]{2}")
+
+
+def _shortest(letter: Match[bytes]) -> bytes:
+    first, *rest = letter.group()
+    value = first & (0x0F if len(rest) == 2 else 0x1F)
+    for byte in rest:
+        value = value << 6 | byte & 0x3F
+    return chr(value).encode("utf-8", "surrogatepass")
+
+
 def _constant(src: Cursor) -> _Entry:
     tag = src.number(1)
     if tag == 1:
         data = src.read(src.number())
-        if b"\x00" in data or (not data.isascii() and max(data) >= 0xF0):
-            raise ValueError("invalid modified UTF-8")
-        return _Entry(tag, text=data.replace(b"\xc0\x80", b"\x00").decode("utf-8", "surrogatepass"))
+        odd = b"\x00" in data or (not data.isascii() and max(data) >= 0xF0)
+        data = data.replace(b"\xc0\x80", b"\x00")
+        try:
+            return _Entry(tag, odd, text=data.decode("utf-8", "surrogatepass"))
+        except UnicodeDecodeError:
+            return _Entry(tag, 1, text=_LONGER.sub(_shortest, data).decode("utf-8", "replace"))
     if tag == 3:
         return _Entry(tag, int.from_bytes(src.read(4), "big", signed=True))
     if tag in (4, 5, 6):
@@ -82,9 +102,10 @@ class ConstantPool:
     def __init__(self, src: Cursor):
         self.check = src.check
         count = src.number()
-        if not 1 < count <= _MAX_POOL:
-            raise ValueError("invalid or excessive constant count")
+        if count < 2:
+            raise ValueError("invalid constant count")
         self.entries = [_Entry(0)]
+        self.odd = False                   # it holds a text that is none
         self.used: Set[int] = set()
         self.powers: Set[str] = set()       # ways to run code (java_library.power)
         while len(self.entries) < count:
@@ -92,6 +113,8 @@ class ConstantPool:
                 self.check()
             entry = _constant(src)
             self.entries.append(entry)
+            if entry.tag == 1 and entry.first:
+                self.odd = True
             if entry.tag in (5, 6):  # Long and double reserve the next slot.
                 self.entries.append(_Entry(0))
         if len(self.entries) != count:
@@ -217,7 +240,16 @@ def related(signs: Set[str]) -> FrozenSet[str]:
 
 
 def _attributes(src: Cursor, pool: ConstantPool) -> List[Tuple[str, bytes]]:
-    return [(pool.text(src.number()), src.read(src.number(4))) for _ in range(src.number())]
+    """Only the content of those that are looked at. The others can be of any size."""
+    found = []
+    for _ in range(src.number()):
+        name, size = pool.text(src.number()), src.number(4)
+        if name in _READ:
+            found.append((name, src.read(size)))
+        else:
+            src.skip(size)
+            found.append((name, b""))
+    return found
 
 
 def _console(code: bytes, pool: ConstantPool) -> bool:
@@ -232,11 +264,24 @@ def _console(code: bytes, pool: ConstantPool) -> bool:
             and call == ("java/io/PrintStream", "println", "(Ljava/lang/String;)V"))
 
 
+_READ = frozenset({"Code", "LineNumberTable", "SourceFile", "BootstrapMethods"})
+
 # JVMS section 6.5. Operand lengths, excluding the opcode itself.
 _ONE = frozenset((16, 18, *range(21, 26), *range(54, 59), 169, 188))
 _TWO = frozenset((17, 19, 20, 132, *range(153, 169), *range(178, 185), 187, 189, 192, 193, 198, 199))
 _FOUR = frozenset((185, 186, 200, 201))
 _WIDE = frozenset((*range(21, 26), *range(54, 59), 132, 169))
+_NOTED = frozenset((18, 19, 170, 171, 196, *range(182, 187)))     # calls, texts, and what has no fixed length
+
+
+def _run(known: FrozenSet[int], operands: int) -> bytes:
+    return b"[" + b"".join(b"\\x%02x" % op for op in sorted(known - _NOTED)) + b"]" + b"." * operands
+
+
+# Everything up to the next instruction that is noted. A program of nothing else costs next to nothing so.
+_PLAIN = re.compile(b"(?:" + b"|".join((
+    _run(frozenset(range(202)) - _ONE - _TWO - _FOUR - {197}, 0) + b"+",
+    _run(_ONE, 1), _run(_TWO, 2), _run(frozenset((197,)), 3), _run(_FOUR, 4))) + b")*", re.DOTALL)
 
 
 def _switch(src: Cursor, op: int) -> None:
@@ -307,8 +352,10 @@ def instruction(src: Cursor) -> int:
 def _calls(code: bytes, pool: ConstantPool, calls: Set[str], detail: Optional[MethodCode]) -> None:
     """Walk instruction boundaries. A call site does not establish reachability."""
     src = Cursor(code)
-    while src.at < len(code):
-        offset = src.at
+    while True:
+        src.at = offset = _PLAIN.match(code, src.at).end()      # type: ignore[union-attr]   # it matches nothing too
+        if offset == len(code):
+            break
         op = instruction(src)
         if 182 <= op <= 186:
             index = int.from_bytes(code[offset + 1:offset + 3], "big")
@@ -448,7 +495,7 @@ def inspect_class(raw: bytes, *, check: Optional[Callable[[], None]] = None,
     if details is not None:
         details.pool, details.parent, details.attributes = pool, base, attrs
     src.finish()
-    passive = (simple and not signs and access == 33 and minor == 0 and 49 <= major <= 65
+    passive = (simple and not signs and not pool.odd and access == 33 and minor == 0 and 49 <= major <= 65
                and not interfaces and not fields and _source(attrs, pool) and base == "java/lang/Object"
                and name.isascii() and all(len(part) >= 3 and part.isidentifier() for part in name.split("/"))
                and len(pool.used) == len(pool.entries) - 1)

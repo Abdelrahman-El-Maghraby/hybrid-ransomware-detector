@@ -254,6 +254,7 @@ class ArchiveHandler(ContainerHandler):
             reasons["java"] = java["explanations"][0]
         return ArchiveSignal(
             simple_java_launcher=simple, java_library=library, java_connected=bool(java.get("flows")),
+            java_unread=bool(java.get("unread")) and not java.get("late"),
             zip_slip=d["zip_slip"], zip_bomb=d["zip_bomb"],
             encrypted_unreadable=d["encrypted_unreadable"],
             skipped_members=d.get("skipped_members", 0),

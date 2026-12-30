@@ -38,6 +38,9 @@ _BY_PACKAGE: Tuple[Tuple[str, str], ...] = (
     ("javax/management/loading/", "remote"), ("javax/management/remote/", "remote"),
     ("javax/security/auth/login/", "remote"),
 )
+# The same as names that a class file must hold for it: all of one group, or a beginning.
+NAMED = ([(name,) for name in _BY_NAME] + [*_BY_MEMBER] + [(owner,) for owner in _BY_OWNER],
+         [package for package, _ in _BY_PACKAGE])
 _LOOKUP = "java/lang/invoke/MethodHandles$Lookup"
 _BEANS = frozenset({"createMBean", "instantiate", "invoke"})
 _INTERNAL = ("sun/", "com/sun/", "jdk/", "com/apple/")

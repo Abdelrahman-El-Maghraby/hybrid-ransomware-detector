@@ -146,6 +146,7 @@ class ArchiveSignal:
     simple_java_launcher: bool = False
     java_library: bool = False
     java_connected: bool = False
+    java_unread: bool = False
 
 
 @dataclass
