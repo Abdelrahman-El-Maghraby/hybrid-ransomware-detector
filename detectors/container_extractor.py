@@ -124,7 +124,7 @@ from engine.zip_reader import ZipReader, is_folder, is_package, is_zip
 
 from . import archive_7z, archive_iso, archive_rar, java_analysis, java_launch
 from .exfat import ExFat
-from .legacy_archives import ace_chunks, ace_files
+from .legacy_archives import PART_OF_A_SET, ace_chunks, ace_files, plain_cabinet, usual_cabinet
 from .macos_packages import (
     FS_IMAGE_SUFFIXES,
     XAR_MAGIC,
@@ -1353,14 +1353,32 @@ class ContainerExtractor:
     def _walk_legacy(self, kind: str, archive: Path, display: str, sandbox: Path,
                      depth: int, res: ContainerResult) -> None:
         with open(archive, "rb") as src:
-            header = src.read(36)
-        if len(header) < 36:
-            self._rest(display, "truncated archive header", res)
+            header, size = src.read(36), archive.stat().st_size
+            if len(header) < 36:
+                self._rest(display, "truncated archive header", res)
+                return
+            if kind == "arj" or usual_cabinet(header, size):
+                self._typed_archive(kind, archive, display, sandbox, depth, res)
+            else:
+                self._copied_cabinet(src, size, display, sandbox, depth, res)
+        if header[8] & 4 if kind == "arj" else header[30] & 3:
+            self._rest(display, PART_OF_A_SET, res)
+
+    def _copied_cabinet(self, source: BinaryIO, size: int, display: str, sandbox: Path, depth: int,
+                        res: ContainerResult) -> None:
+        res.copied += size
+        if res.copied > _DISK_COPIES * self.max_total_bytes:
+            self._rest(display, "the archive exceeds the scan budget", res)
             return
-        if (kind == "cab" and header[30] & 3) or (kind == "arj" and header[8] & 4):
-            self._rest(display, "multi-volume archive, related files are not opened", res)
-            return
-        self._typed_archive(kind, archive, display, sandbox, depth, res)
+        with tempfile.TemporaryDirectory(dir=sandbox) as root:
+            copy = Path(root) / "archive.cab"
+            try:
+                with open(copy, "wb") as out:
+                    plain_cabinet(source, size, out)
+            except ValueError as exc:
+                self._rest(display, str(exc), res)
+                return
+            self._typed_archive("cab", copy, display, sandbox, depth, res)
 
     @staticmethod
     def _reader_dir(sandbox: Path) -> Path:

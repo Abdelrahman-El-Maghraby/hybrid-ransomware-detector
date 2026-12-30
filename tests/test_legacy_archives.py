@@ -80,17 +80,83 @@ def test_reader_missing_lists_the_dependency(tmp_path, monkeypatch, ext, data):
         assert view.unreadable_members
 
 
-@pytest.mark.parametrize("ext,data", [
-    (".arj", _arj(flags=4)),
-    (".cab", _cabinet()[:30] + b"\x01" + _cabinet()[31:]),
-], ids=["arj", "cab"])
-def test_multipart_never_consults_another_file(monkeypatch, tmp_path, ext, data):
-    monkeypatch.setattr(ce, "sevenzip_list", lambda *a, **kw: pytest.fail("must stop before listing"))
-    p = tmp_path / ("demo" + ext)
-    p.write_bytes(data)
+def _headed_cabinet(name=b"notice.cmd", flags=0, extra=b"", unused=(0, 0, 0), version=0x103, size=None):
+    """One file; each field of the header can be chosen. The names of the other parts stand in `extra`."""
+    record = struct.pack("<IIHHHH", len(PLAIN), 0, 0, 0x5421, 0, 0x20) + name + b"\0"
+    first = 36 + len(extra) + 8
+    whole = first + len(record) + 8 + len(PLAIN)
+    return struct.pack("<4s5I6H", b"MSCF", unused[0], whole if size is None else size, unused[1], first, unused[2],
+                       version, 1, 1, flags, 9, 0) + extra \
+        + struct.pack("<IHH", first + len(record), 1, 0) + record + struct.pack("<IHH", 0, len(PLAIN), len(PLAIN)) + PLAIN
+
+
+needs_7zip = pytest.mark.skipif(not ce.sevenzip_tool(), reason="needs 7-Zip")
+AREA = struct.pack("<HBB", 20, 0, 0) + b"x" * 20
+SETS = {
+    "next": (2, b"next.cab\0disk 2\0"), "previous": (1, b"next.cab\0disk 1\0"), "both": (3, b"next.cab\0\0next.cab\0\0"),
+    "area": (6, AREA + b"next.cab\0\0"), "no name": (2, b"\0\0"), "a path": (2, b"../outside.cab\0\0"),
+}
+
+
+@needs_7zip
+@pytest.mark.parametrize("form", SETS)
+def test_a_part_of_a_set_is_read_and_no_other_file(tmp_path, form):
+    """CR-126. One bit in the header said "there is another part", and nothing of the archive was looked at."""
+    near = tmp_path / "near"
+    near.mkdir()
+    for other in (near / "next.cab", tmp_path / "outside.cab"):
+        other.write_bytes(_headed_cabinet(b"other.exe", 1, b"demo.cab\0\0"))
+    p = near / "demo.cab"
+    p.write_bytes(_headed_cabinet(b"notice.cmd", *SETS[form]))
     with ce.ContainerExtractor().open(p) as view:
-        assert view.unreadable_members
-        assert "volume" in view.members[-1].skipped_reason.lower()
+        assert view.executable_members == ["demo.cab!/notice.cmd"]
+        assert [Path(m.path).read_bytes() for m in view.members if m.path] == [PLAIN]
+        assert view.unreadable_members and "volume" in view.members[-1].skipped_reason
+        assert not any("other.exe" in m.name for m in view.members)
+
+
+@needs_7zip
+def test_a_second_header_leads_to_no_other_file(tmp_path):
+    """7-Zip goes on to the next header when the first one is no good, and that one can name a file too."""
+    (tmp_path / "next.cab").write_bytes(_headed_cabinet(b"other.exe", 1, b"demo.cab\0\0"))
+    p = tmp_path / "demo.cab"
+    p.write_bytes(b"MSCF" + bytes(60) + _headed_cabinet(b"notice.cmd", *SETS["next"]))
+    with ce.ContainerExtractor().open(p) as view:
+        assert not any("other.exe" in m.name for m in view.members)
+
+
+@needs_7zip
+@pytest.mark.parametrize("odd", [
+    {"unused": (1, 0, 0)}, {"unused": (0, 1, 0)}, {"unused": (0, 0, 1)}, {"version": 0x102}, {"version": 0x104}, {"version": 0},
+    {"flags": 8}, {"flags": 256}, {"size": 0}, {"size": 36}, {"size": 60},
+], ids=str)
+def test_header_fields_that_others_ignore(tmp_path, odd):
+    """`tar` of macOS, which Windows has too, reads all of them but the first; 7-Zip none."""
+    p = tmp_path / "demo.cab"
+    p.write_bytes(_headed_cabinet(**odd))
+    with ce.ContainerExtractor().open(p) as view:
+        assert view.executable_members == ["demo.cab!/notice.cmd"] and not view.unreadable_members
+
+
+@needs_7zip
+def test_an_arj_part_of_a_set_is_read(tmp_path):
+    (tmp_path / "demo.a01").write_bytes(_arj(b"other.exe"))
+    p = tmp_path / "demo.arj"
+    p.write_bytes(_arj(flags=4))
+    with ce.ContainerExtractor().open(p) as view:
+        assert view.executable_members == ["demo.arj!/notes.cmd"]
+        assert view.unreadable_members and "volume" in view.members[-1].skipped_reason
+
+
+@needs_7zip
+def test_what_cannot_be_copied_is_said(tmp_path, monkeypatch):
+    p = tmp_path / "demo.cab"
+    for raw, copies, why in ((_headed_cabinet(b"a.cmd", 2, b"n" * 40)[:80], 10, "damaged"),
+                             (_headed_cabinet(b"a.cmd", *SETS["next"]), 0, "budget")):
+        monkeypatch.setattr(ce, "_DISK_COPIES", copies)
+        p.write_bytes(raw)
+        with ce.ContainerExtractor().open(p) as view:
+            assert view.unreadable_members and any(why in (m.skipped_reason or "") for m in view.members)
 
 
 def test_legacy_archives_are_included_but_still_need_a_signature(tmp_path):
@@ -101,15 +167,16 @@ def test_legacy_archives_are_included_but_still_need_a_signature(tmp_path):
         assert ce.detect_container(p) is None
 
 
-def _ace(name=b"folder/example.cmd", method=0, wide=False, flags=0, data=PLAIN):
+def _ace(name=b"folder/example.cmd", method=0, wide=False, flags=0, data=PLAIN, whole=0, front=b""):
     def block(body):
         return struct.pack("<HH", ~zlib.crc32(body) & 0xffff, len(body)) + body
 
-    main = b"\0\0\1**ACE**" + bytes([20, 20, 2]) + bytes(13)
+    main = b"\0" + struct.pack("<H", 0x100 | whole) + b"**ACE**" + bytes([20, 20, 2]) + bytes(13)
     start = struct.pack("<BH", 3 if wide else 1, flags | (5 if wide else 1))
     lengths = struct.pack("<QQ" if wide else "<II", len(data), len(data))
     info = struct.pack("<IIIBBHHH", 0, 32, ~zlib.crc32(data) & 0xffffffff, method, 0, 0, 0, len(name))
-    return block(main) + block(start + lengths + info + name) + data
+    front = block(b"\2\1\0" + struct.pack("<I", len(front))) + front if front else b""
+    return block(main) + front + block(start + lengths + info + name) + data
 
 
 @pytest.mark.parametrize("wide", [False, True])
@@ -133,6 +200,19 @@ def test_ace_cannot_claim_full_coverage_of_unread_data(tmp_path, content):
     with ce.ContainerExtractor().open(p) as view:
         assert view.container_type == "ace" and view.unreadable_members
         assert not any(m.extracted for m in view.members)
+
+
+@pytest.mark.parametrize("form,whole", [
+    ({"whole": 0x800}, False), ({"flags": 0x1000}, True), ({"flags": 0x2000}, True), ({"front": b"for repairs"}, True),
+], ids=["part of a set", "from the part before", "goes on in the next", "data for repairs in front"])
+def test_ace_marks_do_not_hide_the_names(tmp_path, form, whole):
+    p = tmp_path / "demo.ace"
+    p.write_bytes(_ace(**form))
+    with ce.ContainerExtractor().open(p) as view:
+        assert view.executable_members == ["demo.ace!/folder/example.cmd"] and bool(view.unreadable_members) != whole
+    p.write_bytes(_ace(front=b"for repairs").replace(struct.pack("<I", 11), struct.pack("<I", 1 << 30), 1))
+    with ce.ContainerExtractor().open(p) as view:
+        assert view.unreadable_members
 
 
 def test_ace_applies_limits_and_refuses_outside_paths(tmp_path):
