@@ -30,6 +30,7 @@ from .saved_files import NEAR
 from .script_analysis import ScriptAnalyzer, ScriptResult
 from .script_markers import HIDDEN
 from .shortcut_file import FOLDERS, ShortcutParts, read_shortcut
+from .web_address import by_number
 
 LANGUAGE = "Windows shortcut"
 MAX_SHOWN = 1000                         # characters of the arguments in a report
@@ -69,7 +70,6 @@ _ODD_CHARACTERS = re.compile("[\x00-\x1f\x7f\xa0\xad\u2000-\u200f\u2028-\u202f\u
 _SERVER = re.compile(r"(?:file:[\\/]{2,5}|(?<![\\/\w])\\[\\/]|(?<![:\\/\w])/[\\/])(?![.?][\\/])"
                      r"([^\\/@:\s\"'<>|]{1,255})(@(?:ssl|\d{1,5})(?:@\d{1,5})?)?[\\/]", re.I)
 _REST = re.compile(r"(?:(?![\s=][\\/]{2})[^\n\"'<>|&;]){0,1000}")
-_NUMBER = re.compile(r"\d{1,3}(?:\.\d{1,3}){3}|\d{8,10}|0x[\da-f]{8}|[\da-f-]{2,39}\.ipv6-literal\.net", re.I)
 _PRIVATE = re.compile(r"\A(?:(?:10|127)\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|fe80|f[cd][\da-f]{2}|0*-*1\."
                       r"|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)", re.I)
 # A file server by its number, as Windows writes it; not a web server that is used as one.
@@ -234,7 +234,7 @@ def servers(text: str) -> Iterator[Tuple[str, bool]]:
         tail = _REST.match(text, found.end())
         rest = tail.group() if tail else ""
         web = bool(port) or rest.lower().startswith("davwwwroot")
-        if _NUMBER.fullmatch(host):
+        if by_number(host):
             if not _PRIVATE.match(host):
                 yield host + port, web or bool(_RUNS_IN.search(rest))
         elif web and _RUNS_IN.search(rest):
@@ -517,7 +517,7 @@ def _strangers(res: ShortcutResult, view: _View) -> None:
     for what, path in [("icon", icon) for icon in view.parts.icons] + [("working folder", view.parts.folder)]:
         for found in _SERVER.finditer(path):
             host = (found.group(1) + (found.group(2) or "")).lower()
-            number = _NUMBER.fullmatch(found.group(1)) and not _PRIVATE.match(found.group(1))
+            number = by_number(found.group(1)) and not _PRIVATE.match(found.group(1))
             if (number or found.group(2)) and host not in known:
                 res.add(REMOTE, f"its {what} is on {host}")
     # `net use z: \\host\share` and `explorer \\host\share` only open a folder
@@ -529,7 +529,7 @@ def _strangers(res: ShortcutResult, view: _View) -> None:
                 folder and not view.origin and "." in host)          # nobody writes 3405803785 without a reason
     for one in view.parts.lists:
         web = _WEB.match(one.address)
-        if web and (_RUNS.search(one.address.split("?")[0]) or _NUMBER.fullmatch(web.group(1)) and not _PRIVATE.match(web.group(1))):
+        if web and (_RUNS.search(one.address.split("?")[0]) or by_number(web.group(1)) and not _PRIVATE.match(web.group(1))):
             res.add(REMOTE, f"its target is {one.address[:200]}")
 
 

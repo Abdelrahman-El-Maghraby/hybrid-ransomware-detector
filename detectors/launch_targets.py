@@ -6,12 +6,12 @@ address is contacted.
 
 from __future__ import annotations
 
-import ipaddress
 import re
 from pathlib import PurePosixPath
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote
 
 from .container_extractor import EXECUTABLE_EXTENSIONS, ContainerExtractor, windows_name
+from .web_address import address, by_number
 
 # Programs of the system that run what they are given.
 COMMANDS = frozenset({
@@ -19,8 +19,6 @@ COMMANDS = frozenset({
     "bitsadmin", "msiexec", "forfiles", "wmic", "bash", "sh", "osascript", "curl", "explorer",
     "installutil", "regasm", "regsvcs", "msbuild", "hh", "control", "schtasks", "conhost",
     "scriptrunner", "odbcconf", "cmstp", "pcalua", "wsl", "ssh"})
-_SERVER = re.compile(r"(?:file:)?[\\/]{2}[^\\/?.]", re.I)               # \\host, file://host; not file:///C:
-_BARE_HOST = re.compile(r"(?:file:)?[\\/]{2}(?:\d{1,3}(?:\.\d{1,3}){3}(?![\w.])|[^\\/]*@)", re.I)
 _COMMAND_IN = re.compile(
     r"(?:^|[\\/\s\"'|=(])(?:" + "|".join(sorted(COMMANDS)) + r")(?:\.exe)?(?![\w.\-])"
     r"|\.(?:com|bat|cmd|scr|hta|jse?|vb[es]|wsf|ps1|lnk)(?!\w)", re.I)
@@ -40,14 +38,8 @@ _DOWNLOADS = EXECUTABLE_EXTENSIONS | DOCUMENT_TARGETS | ContainerExtractor.SUPPO
 
 def download_link(target: str) -> bool:
     """A web link to a program or archive on a literal IP. No DNS, no request."""
-    if len(target) > LINK_LIMIT:
-        return False
-    try:
-        link = urlsplit(target.strip())
-        if link.scheme not in ("http", "https") or not link.hostname or link.port == 0:
-            return False
-        ipaddress.ip_address(unquote(link.hostname))
-    except ValueError:
+    link = address(target)
+    if link is None or not link.kind.startswith("http") or len(link.path) >= LINK_LIMIT or not by_number(link.host):
         return False
     name = unquote(link.path).rsplit("/", 1)[-1].rstrip(" .")
     return PurePosixPath(name).suffix.lower() in _DOWNLOADS
@@ -63,7 +55,9 @@ def reaches_out(target: str, by_itself: bool) -> bool:
     """A Windows share: Windows sends the user's name and password hash there. A link to the
     company's file server is ordinary until the document follows it by itself; one to a bare
     address or a web server is not."""
-    return bool(_SERVER.match(target)) and (by_itself or bool(_BARE_HOST.match(target)))
+    share = address(target)
+    return (share is not None and share.kind == "share"
+            and (by_itself or "@" in share.host or by_number(share.host)))
 
 
 def command_in(text: str, any_program: bool = True) -> bool:

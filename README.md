@@ -983,6 +983,7 @@ hybrid-ransomware-detector/
 │   ├── archive_7z.py            # what a 7z archive says about its files, and methods py7zr does not know
 │   ├── legacy_archives.py       # bounded ACE listing and stored-file checks
 │   ├── virtual_disks.py         # read standalone VHD and VHDX sectors without attaching a disk
+│   ├── web_address.py           # read an address in the odd spellings that programs accept
 │   ├── exfat.py                 # list and read the files of an exFAT volume in a virtual disk
 │   ├── archive_streams.py       # memory-limited XZ streams for single files and tar archives
 │   ├── software_package.py      # programs in an archive that came with the files of ordinary software

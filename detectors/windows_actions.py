@@ -8,17 +8,16 @@ from __future__ import annotations
 
 import csv
 import io
-import ipaddress
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Dict, FrozenSet, Iterable, Iterator, Optional, Tuple
-from urllib.parse import urlsplit
 from xml.etree.ElementTree import ParseError
 
 from .container_extractor import EXECUTABLE_EXTENSIONS, windows_name
-from .launch_targets import COMMANDS, command_in, reaches_out
+from .launch_targets import COMMANDS, command_in
 from .office_commands import in_sheet
+from .web_address import address, by_number
 
 NAMES = {
     ".library-ms": "Windows library", ".settingcontent-ms": "Windows settings",
@@ -104,23 +103,13 @@ def _single_program(value: str) -> bool:
 
 
 def _remote(value: str) -> bool:
-    return reaches_out(value, True) or value.lower().startswith(("http://", "https://"))
+    return address(value) is not None
 
 
 def _untrusted(value: str) -> bool:
     """A bare address, network share or insecure transport. Never consult DNS."""
-    if reaches_out(value, True) or value.lower().startswith("http://"):
-        return True
-    if not value.lower().startswith("https://"):
-        return False
-    host = urlsplit(value).hostname
-    if not host:
-        return True
-    try:
-        ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    return True
+    where = address(value)
+    return where is not None and (where.kind != "https" or not where.host or by_number(where.host))
 
 
 def _xml(ext: str, text: str) -> Optional[Tuple[str, str]]:

@@ -66,7 +66,7 @@ def what_it_does(reader: Any) -> Iterator[Tuple[str, str]]:
                 yield "command", f"{target} {words}".strip()
         elif kind in ("/GoToR", "/GoToE", "/SubmitForm", "/ImportData", "/URI"):
             # A shortened display value can invent a file suffix or hide the real one.
-            target = _target(action.get("/URI") or action.get("/F"), LINK_LIMIT + 1)
+            target = _target(action.get("/URI") or action.get("/F"), 8 * LINK_LIMIT)
             if reaches_out(target, by_itself):
                 yield "server", target[:2048]
             elif kind == "/URI" and download_link(target):

@@ -26,7 +26,6 @@ Every step is bounded: number of images, bytes per image, and pixels per image
 from __future__ import annotations
 
 import io
-import ipaddress
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -39,6 +38,7 @@ from engine.zip_reader import ZipReader, is_zip, part_name
 
 from .pdf_reader import begins_later, pdf_pages
 from .prompt_guard import release_decoded_streams
+from .web_address import by_number, plain
 
 logger = logging.getLogger("RansomwareScanner")
 
@@ -130,7 +130,7 @@ def assess_url(url: str) -> Tuple[bool, List[str]]:
     http, a lure word in the address, a throw-away TLD, a deep subdomain chain) count
     only when two of them occur together.
     """
-    text = url.strip()
+    text = plain(url)
     low = text.lower()
     if low.startswith(("javascript:", "data:", "vbscript:")):
         return True, [f"{low.split(':', 1)[0]}: scheme"]
@@ -150,11 +150,8 @@ def assess_url(url: str) -> Tuple[bool, List[str]]:
     weak: List[str] = []
     if "@" in (parts.netloc or ""):
         strong.append("user name in the address (the real host comes after '@')")
-    try:
-        ipaddress.ip_address(host.strip("[]"))
+    if by_number(host):
         strong.append("bare IP address instead of a domain")
-    except ValueError:
-        pass
     if "xn--" in host:
         strong.append("punycode host (look-alike characters)")
     if host in SHORTENERS or any(host.endswith("." + s) for s in SHORTENERS):

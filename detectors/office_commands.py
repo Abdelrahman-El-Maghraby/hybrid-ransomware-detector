@@ -238,6 +238,7 @@ def _calculated(text: str) -> str:
 
 # ----------------------------------------------------------------------- RTF
 _FIELD_CODE = re.compile(rb"\\fldinst(?![A-Za-z])(?:-?\d+)? ?")
+_TEMPLATE = re.compile(rb"(?<!\\)(?:\\\\)*\\template(?![A-Za-z])(?:-?\d+)? ?")
 _RTF_CHARACTERS = {b"tab": " ", b"par": " ", b"line": " ", b"ldblquote": '"', b"rdblquote": '"',
                    b"lquote": "'", b"rquote": "'"}
 _RTF_SYMBOLS = {b"\\\\": "\\", b"\\{": "{", b"\\}": "}", b"\\~": " ", b"\\_": "-"}
@@ -257,6 +258,28 @@ def _rtf_pieces(data: bytes) -> Iterator[str]:
         at = yield from _field_code(data, start.end())
         yield END
         start = _FIELD_CODE.search(data, at)
+
+
+def rtf_templates(data: bytes) -> Iterator[str]:
+    """The addresses of attached templates. A real group wrote each letter as an escape (\\u-65432?)."""
+    starts = [found.end() for found in _TEMPLATE.finditer(data)]
+    end = 0
+    for at, following in zip(starts, starts[1:] + [len(data)]):
+        inside = at < end
+        if not inside:
+            whole, end = _group(data, at)
+            yield whole
+        if inside or end > following:                            # one stands inside the other
+            yield "".join(_field_code(data[at:following], 0))
+
+
+def _group(data: bytes, at: int) -> Tuple[str, int]:
+    pieces, reader = [], _field_code(data, at)
+    while True:
+        try:
+            pieces.append(next(reader))
+        except StopIteration as stop:
+            return "".join(pieces), stop.value
 
 
 def _field_code(data: bytes, at: int) -> Generator[str, None, int]:    # returns where it ends
@@ -290,6 +313,8 @@ def _field_code(data: bytes, at: int) -> Generator[str, None, int]:    # returns
             yield RESULT if inner else ""
         elif word == b"uc":
             fallback = int(number or 1)
+        elif word == b"bin":
+            at += max(0, int(number or 0))       # so many bytes of something else
         elif starred and ignored is None:
             ignored = depth
         elif ignored is None and not star:
