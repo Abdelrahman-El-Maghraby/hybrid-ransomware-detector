@@ -3,7 +3,8 @@ r"""A web page as a browser shows it. (CR-118)
 The web check, the text and the hidden text all get a page from here, in UTF-8: one with two bytes a letter, one
 with Japanese shift sequences (a browser drops them, so they can stand inside any word), or one that a browser saved
 as a web archive. `written` finds the pages that a script writes or a frame holds, as far as their text stands in the
-file: \u003c, \x3c, %3c, base64, lists of character numbers, srcdoc. `read` joins both. Nothing is run.
+file: \u003c, \x3c, %3c, base64, lists of character numbers, srcdoc. Short texts of these kinds, such as a command for the
+clipboard, are read too. `read` joins both. Nothing is run.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import contextlib
 import email
 import html
 import re
+from functools import lru_cache
 from itertools import chain
 from pathlib import Path
 from typing import Iterator, List, Match, Tuple, Union
@@ -29,12 +31,13 @@ _PAGES = frozenset({"text/html", "application/xhtml+xml", "image/svg+xml"})
 
 _ESCAPED = re.compile(rb"(?:\\u[0-9a-f]{4})+|(?:%u[0-9a-f]{4})+|(?:\\x[0-9a-f]{2})+|(?:%[0-9a-f]{2})+|\\u\{[0-9a-f]{1,6}\}", re.I)
 _JOINED = re.compile(rb"""["'`]\s*\+\s*["'`]""")
-_BASE64 = re.compile(rb"""(?:["'`]|base64,)([a-z0-9+/\s\\]{64,}={0,2})["'`]""", re.I)
+_BASE64 = re.compile(rb"""(?:["'`]|base64,)([a-z0-9+/\s\\]{16,}={0,2})["'`]""", re.I)
 _BREAKS = re.compile(rb"\\[nrt]|[\s\\]")
-_NUMBERS = re.compile(rb"[\[(]\s*((?:(?:0x[0-9a-f]{2}|\d{1,3})\s*,\s*){23,}(?:0x[0-9a-f]{2}|\d{1,3}))", re.I)
+_NUMBERS = re.compile(rb"[\[(]\s*((?:(?:0x[0-9a-f]{2}|\d{1,3})\s*,\s*){15,}(?:0x[0-9a-f]{2}|\d{1,3}))", re.I)
 _FRAME = re.compile(rb"""\bsrcdoc\s*=\s*(?:"([^"]{8,})"|'([^']{8,})')""", re.I)
 _TAG = re.compile(rb"<\s*(?:!doctype|html|head|body|meta|title|style|form|input|script|iframe|object|embed|div|span|table|center"
                   rb"|svg|img|h[1-6]\s*>|p\s*>|b\s*>|br\s*/?>|a\s[^<>]{0,200}href)", re.I)
+_PRINTED = bytes(range(32, 127)) + b"\t\n\r"
 _DEPTH = 3                                  # a page in a page in a page
 _MAX_WRITTEN = 40 * 1024 * 1024
 
@@ -62,6 +65,12 @@ def _letters(raw: bytes) -> bytes:
     return raw
 
 
+def _line(data: bytes) -> bool:
+    """A text that a page can show or copy, such as a command: Windows takes none of more than 8,191 letters."""
+    return 16 <= len(data) < 8192 and not data.translate(None, _PRINTED)
+
+
+@lru_cache(maxsize=4)                       # several layers ask for the same page, or for its beginning
 def read(raw: bytes) -> Tuple[bytes, bool]:
     """The page with the pages in it, and whether these are all of them."""
     page = shown(raw)
@@ -97,11 +106,13 @@ def _inner(text: bytes) -> Iterator[bytes]:
             data = binascii.a2b_base64(_BREAKS.sub(b"", m[1]))
             if _TAG.search(data):
                 yield _letters(data)
+            elif _line(data):
+                yield b'"' + data + b'"'
     for m in _NUMBERS.finditer(flat):
         numbers = [int(n, 16 if n[:2] in (b"0x", b"0X") else 10) for n in map(bytes.strip, m[1].split(b","))]
         data = bytes(n for n in numbers if n < 256)
-        if _TAG.search(data):
-            yield data
+        if _TAG.search(data) or _line(data):
+            yield b'"' + data + b'"'
     for m in _FRAME.finditer(flat):
         yield html.unescape((m[1] or m[2]).decode("utf-8", "replace")).encode("utf-8", "replace")
 

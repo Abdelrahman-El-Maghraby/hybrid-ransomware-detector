@@ -61,6 +61,7 @@ from detectors.signals import (
     VirusTotalSignal,
     YaraSignal,
 )
+from detectors.web_content import MAX_READ
 from detectors.yara_engine import SEVERITY_ORDER
 
 from .containers import ArchiveHandler, EmbeddedHandler, MailHandler, WebHandler, scan_container
@@ -453,12 +454,18 @@ def _yara_on_text(scanner: RansomwareScanner, ctx: ScanContext) -> None:
     """CR-12: run the YARA rules over a document's extracted text as well, and add
     the rules that only the text matched to the yara result (`text_matches`). The
     text is prose, so the rules see it as a .txt file: their prose guards (a quoted
-    command counts only next to an API that runs it) apply as to an advisory."""
-    if not ctx.text.strip() or document_ending(ctx.path) not in TEXT_YARA_EXTENSIONS:
-        return
-    found = scanner.yara_engine.scan_file(
-        ctx.path, data=ctx.text.encode("utf-8", "replace")[:TEXT_YARA_MAX_BYTES], ext="txt")
-    if not found.matched:
+    command counts only next to an API that runs it) apply as to an advisory.
+    A web page is read with the texts that stand in its scripts in another form (CR-118)."""
+    text, ext = b"", None if ctx.is_web else "txt"
+    if ctx.is_web:
+        page = (ctx.data() or b"")[:MAX_READ]
+        text = web_page.read(page)[0]
+        if text == page:
+            return
+    elif document_ending(ctx.path) in TEXT_YARA_EXTENSIONS:
+        text = ctx.text.strip().encode("utf-8", "replace")[:TEXT_YARA_MAX_BYTES]
+    found = scanner.yara_engine.scan_file(ctx.path, data=text, ext=ext) if text else None
+    if found is None or not found.matched:
         return
     current = ctx.scan_results.get("yara") or {}
     known = {m.get("rule") for m in current.get("matches") or []}
