@@ -77,7 +77,7 @@ from .script_markers import (
 )
 from .script_spelling import READ_AS, Languages, drives_windows, language_of, spelled
 from .windows_actions import NAMES as ACTIONS
-from .windows_actions import PartialAction, inspect_action
+from .windows_actions import RegistryFile, inspect_action, read_registry
 
 logger = logging.getLogger("RansomwareScanner.script")
 
@@ -90,6 +90,12 @@ _LANG = {".js": "JScript", ".jse": "JScript (encoded)", ".vbs": "VBScript",
          ".vbe": "VBScript (encoded)", ".wsf": "Windows Script File", ".wsh": "Windows Script File",
          ".hta": "HTML Application", ".ps1": "PowerShell", ".psm1": "PowerShell",
          ".bat": "batch", ".cmd": "batch", ".sh": SHELL, ".command": SHELL}
+
+# What a command does that counts wherever it stands. A registry file often names a program to
+# start, so starting something is not enough there.
+_BY_ITSELF = frozenset({
+    "destructive_encryption", "recovery", "dropper", "shellcode", "remote_shell", "protection_off",
+    "ransom_note", "carries_program", "credential_theft", "defence_evasion"})
 
 MAX_READ = 5 * 1024 * 1024
 MAX_DECODED = 1024 * 1024
@@ -587,20 +593,41 @@ class ScriptAnalyzer:
         if len(raw) > self.max_read:
             raw, res.truncated = raw[: self.max_read], True
         if ext in ACTIONS and language == ACTIONS[ext]:
+            text = _text_of(raw)
             try:
-                action = inspect_action(ext, _text_of(raw), complete=not res.truncated)
-            except PartialAction as exc:
-                res.unread = str(exc)
-                action = exc.action
+                if ext == ".reg":
+                    found = read_registry(text, complete=not res.truncated)
+                else:
+                    action = inspect_action(ext, text)
+                    found = RegistryFile([action] if action else [], [])
             except ValueError:
                 res.detail = res.unread = f"Could not read {language} action fields"
                 return res
-            if action:
-                category, label = action
-                res.categories[category] = [label]
+            res.unread = found.unread
+            for category, label in found.actions:
+                res.categories.setdefault(category, []).append(label)
+            for category, labels in self._carried(found.commands).items():
+                res.categories.setdefault(category, []).extend(labels)
             res.detail = self.summary(res)
             return res
         return self.analyze_bytes(raw, res)
+
+    def _carried(self, commands: List[str]) -> Dict[str, List[str]]:
+        """What the commands in the values of a registry file do. Each stands for itself: one that
+        fetches something and another one that starts something are no pair."""
+        alone: Dict[str, List[str]] = {}
+        parts, left = [commands], 3 * sum(map(len, commands)) + 10_000
+        while parts:
+            part = parts.pop()
+            left -= sum(map(len, part))
+            does = self.analyze_bytes("\n".join(part).encode(), ScriptResult(True, _LANG[".bat"])).categories
+            alone.update({category: does[category] for category in _BY_ITSELF.intersection(does)})
+            if drops(does):
+                if len(part) == 1 or left < 0:
+                    return {**does, **alone}
+                half = len(part) // 2
+                parts += [part[half:], part[:half]]
+        return alone
 
     def analyze_bytes(self, raw: bytes, res: ScriptResult) -> ScriptResult:
         res.encoded = bool(_ENCODED_SCRIPT.search(raw))

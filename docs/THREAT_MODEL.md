@@ -235,6 +235,8 @@ the account.
   stopped when two files are shown to be its work. A program that writes encrypted-looking
   files of its own while an unseen encryptor works beside it can still be taken for the
   writer of both. It is suspended, not killed (undo: `--resume-pid`).
+  Encryption that several programs share raises an alert only, because no single one of them
+  is shown to be the cause (CR-132).
 - **Folder lock** (`lock_folders`) is reversible: original POSIX modes are saved
   and restored by `--unlock-folders`; on Windows a single deny ACE for Everyone is
   added and removed with icacls. A process running as the same user can undo it,
