@@ -6,7 +6,7 @@
 # Change a weight here, run the test suite and the regression corpus, and bump
 # `version` - reports record which registry version scored a file.
 
-version: "2026.12.26-6"
+version: "2026.12.30-1"
 
 caps:            # each category's total is capped, then the total is clamped to max_raw
   technical: 100.0
@@ -62,6 +62,10 @@ weights:         # points when an indicator fires fully
   W_ARCHIVE_HIDDEN: 40.0   # a program marked as hidden, beside a shortcut that everybody sees (CR-55)
   W_FILE_RTLO: 60.0   # the same in the scanned file's own name (M30)
   W_FILE_DOUBLE_EXT: 60.0   # invoice.pdf.exe alone in a folder (CR-41)
+  W_ARCHIVE_JAVA_LAUNCHER: 10.0   # fully inspected launcher limited to return or a fixed console line
+  W_ARCHIVE_JAVA_LIBRARY: 10.0   # library read to its end that cannot start the scripts in its folders (CR-103)
+  W_JAVA_CONNECTED: 35.0   # Java code whose dangerous actions are connected, in a package without a start (CR-105)
+  W_JAVA_UNREAD: 35.0   # such a package whose code to start programs or load code cannot be read (CR-122)
   W_ARCHIVE_EXECUTABLE: 35.0   # executable/script/shortcut inside an archive
   W_ARCHIVE_ENCRYPTED: 20.0   # encrypted content the scanner could not open
   W_ARCHIVE_PARTIAL: 10.0   # more members than the limit: the rest not unpacked
@@ -197,6 +201,10 @@ indicators:      # name -> category, the weight it uses, label in the app
   file_rtlo_spoof: {category: technical, weight: W_FILE_RTLO, label: "spoofed file name"}
   file_double_extension: {category: technical, weight: W_FILE_DOUBLE_EXT, label: "double extension"}
   archive_hidden_program: {category: technical, weight: W_ARCHIVE_HIDDEN, label: "hidden program in archive"}
+  archive_java_launcher: {category: technical, weight: W_ARCHIVE_JAVA_LAUNCHER, label: "simple Java launcher"}
+  archive_java_library: {category: technical, weight: W_ARCHIVE_JAVA_LIBRARY, label: "Java library with scripts"}
+  java_connected_actions: {category: technical, weight: W_JAVA_CONNECTED, label: "connected actions in Java code"}
+  java_unread_code: {category: technical, weight: W_JAVA_UNREAD, label: "Java code that cannot be read"}
   archive_executable: {category: technical, weight: W_ARCHIVE_EXECUTABLE, label: "program inside archive"}
   archive_encrypted: {category: technical, weight: W_ARCHIVE_ENCRYPTED, label: "locked archive"}
   archive_partially_scanned: {category: technical, weight: W_ARCHIVE_PARTIAL, label: "archive only partly unpacked"}

@@ -35,7 +35,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 from .capabilities import DOWN, layer_states
-from .office_types import ZIPPED
+from .document_type import document_ending
+from .office_types import COMPOUND, ZIPPED
+from .zip_reader import is_package
 
 if TYPE_CHECKING:  # pragma: no cover
     from .layers import ScanContext
@@ -77,7 +79,7 @@ def worst(statuses) -> str:
 
 # ------------------------------------------------- does a down layer apply here?
 def _ext(ctx: ScanContext) -> str:
-    return Path(ctx.path).suffix.lower()
+    return document_ending(ctx.path)
 
 
 def _office_xml(scanner: RansomwareScanner, ctx: ScanContext) -> bool:
@@ -87,13 +89,13 @@ def _office_xml(scanner: RansomwareScanner, ctx: ScanContext) -> bool:
 APPLIES: Dict[str, Callable[[Any, Any], bool]] = {
     "fuzzy": lambda s, c: True,
     "yara": lambda s, c: True,
-    "macro": lambda s, c: _ext(c) in s.macro_analyzer.SUPPORTED_EXTS,
+    "macro": lambda s, c: s.macro_analyzer.applies(c.path),
     "prompt-guard": _office_xml,
     "relationships": _office_xml,
     "mail": lambda s, c: c.is_mail and _ext(c) == ".msg",
     "qr": lambda s, c: (s.qr_scanner is not None and not (c.is_archive or c.is_mail)
                         and s.qr_scanner.applies(c.path)),
-    "embedded": lambda s, c: bool(c.embedded_kind) or _ext(c) in (".doc", ".xls", ".ppt"),
+    "embedded": lambda s, c: bool(c.embedded_kind) or _ext(c) in COMPOUND,
     "emulation": lambda s, c: s.emulator is not None and s.emulator.applies(c.path),
     # "archive" is judged from its own result (it knows which format needed what)
 }
@@ -149,9 +151,15 @@ def _archive_gaps(sr: Dict, ctx: ScanContext, out: List[Reason]) -> None:
     for lib in arc.get("missing_support") or []:
         out.append(reason(PARTIAL, ctx.display, "archive", f"needs {lib}"))
     for m in arc.get("members") or []:
-        if m.get("extracted"):
-            continue
         name = str(m.get("name") or ctx.display)
+        if m.get("damaged"):
+            out.append(reason(PARTIAL, name, "archive", "damaged: its content does not fit its size or its "
+                                                        "checksum, only what could be unpacked was checked"))
+        if m.get("extracted"):
+            if m.get("skipped_reason"):
+                out.append(reason(PARTIAL, name, "archive", f"only the part that is here was checked: "
+                                                            f"{m['skipped_reason']}"))
+            continue
         if m.get("encrypted"):
             out.append(reason(LOCKED, name, "archive", "encrypted member not opened "
                               "(password unknown)"))
@@ -173,6 +181,10 @@ def _archive_gaps(sr: Dict, ctx: ScanContext, out: List[Reason]) -> None:
         out.append(reason(PARTIAL, ctx.display, "archive",
                           f"unpacking stopped: {why[:1].lower() + why[1:]}" if why else
                           "unpacking stopped at the size limits (zip bomb)"))
+    java = arc.get("java") or {}
+    if java.get("partial"):
+        why = f": {java['stop']}" if java.get("stop") else ""
+        out.append(reason(PARTIAL, ctx.display, "archive", f"Java code could not be read to its end{why}"))
     # Members that were not extracted are listed above; anything else counted as
     # unreadable is an archive (or nested archive) that could not be opened at all.
     listed = sum(1 for m in arc.get("members") or [] if not m.get("extracted"))
@@ -268,14 +280,21 @@ def pdf_locked(path: str, data: Optional[bytes]) -> bool:
     """True for a PDF that needs a user password to read (an owner-only password,
     which every reader opens, does not count)."""
     head = data if data is not None else _head(path)
-    if not head or b"%PDF-" not in head[:1024] or b"/Encrypt" not in head:
+    if b"/Encrypt" not in head:
         return False
+    # Not at the top: workers.py reads this module, and a worker starts without the detectors.
+    from detectors.pdf_reader import needs_password, pdf_documents
+
+    opened = False
     try:
-        from pypdf import PdfReader
-        reader = PdfReader(path)
-        return bool(reader.is_encrypted) and not reader.decrypt("")
+        with open(path, "rb") as fh:
+            for reader in pdf_documents(fh):
+                if needs_password(reader):
+                    return True
+                opened = True
     except Exception:          # unreadable or unsupported encryption: not opened either way
-        return True
+        pass
+    return not opened
 
 
 def _head(path: str, limit: int = 64 * 1024 * 1024) -> bytes:
@@ -286,26 +305,16 @@ def _head(path: str, limit: int = 64 * 1024 * 1024) -> bytes:
         return b""
 
 
-def _office_package(ctx: ScanContext) -> bool:
-    """An OOXML document is a ZIP the document layers read, not an archive to open."""
-    if _ext(ctx) in ZIPPED:
-        return True
-    try:
-        import zipfile
-        with zipfile.ZipFile(ctx.path) as z:
-            return "[Content_Types].xml" in z.namelist()
-    except Exception:          # damaged: not shown to be a document
-        return False
-
-
 def _format_gaps(ctx: ScanContext, out: List[Reason]) -> None:
     sr = ctx.scan_results
     fmt = str((sr.get("file_integrity") or {}).get("detected_format") or "")
-    if fmt == "pdf" and pdf_locked(ctx.path, ctx.data()):
+    from detectors.pdf_reader import begins_later
+    if (fmt == "pdf" or begins_later(Path(ctx.path))) and pdf_locked(ctx.path, ctx.data()):
         out.append(reason(LOCKED, ctx.display, "prompt-guard",
                           "password-protected PDF: its text was not read"))
     opened = any(isinstance(sr.get(k), dict) for k in _CONTAINER_RESULTS)
-    if fmt in ARCHIVE_FORMATS and not opened and not _office_package(ctx):
+    # An OOXML document is a ZIP the document layers read, not an archive to open.
+    if fmt in ARCHIVE_FORMATS and not opened and not (fmt == "zip" and is_package(ctx.path)):
         out.append(reason(PARTIAL, ctx.display, "archive",
                           f"{fmt} content was not opened (damaged, truncated, or not a "
                           "supported container): members not inspected"))

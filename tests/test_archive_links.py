@@ -140,8 +140,9 @@ def test_a_hard_link_that_reaches_outside_is_refused(tmp_path, name, target, why
 def test_a_link_that_cannot_be_read_is_said(tmp_path):
     res = scan(build_rar(tmp_path / "a.rar", [("x", b"/etc/passwd"), ("ok.txt", b"fine")],
                          unix_modes={"x": LINK}, packed=["x"]))
-    assert not res.zip_slip and res.unreadable_members == 1
-    assert [(m.name, m.skipped_reason) for m in res.members if not m.extracted] == [
+    # CR-109: bsdtar, which could not be used until then, writes zeros for it
+    assert not res.zip_slip and (res.unreadable_members == 1) != res.members[0].damaged
+    assert [(m.name, m.skipped_reason) for m in res.members if m.skipped_reason] == [
         ("a.rar!/x", "a link; where it leads could not be read")]
 
 

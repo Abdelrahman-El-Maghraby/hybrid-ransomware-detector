@@ -1,16 +1,18 @@
 """CR-74. An inert UDF directory, never mounted."""
 
 import io
+from importlib.util import find_spec
 from pathlib import Path
 
 import pytest
 
 from detectors import container_extractor as ce
+from tests.disc_builder import Item, udf
 
 PLAIN = b"rem harmless text\r\n"
 
 
-@pytest.mark.skipif(not ce.ISO_AVAILABLE, reason="pycdlib not installed")
+@pytest.mark.skipif(find_spec("pycdlib") is None, reason="pycdlib not installed")
 def test_udf_path_and_the_original_iso_tree_are_both_inspected(tmp_path):
     import pycdlib
     p = tmp_path / "bridge.iso"
@@ -44,22 +46,22 @@ def _only_udf(p):
     p.write_bytes(data)
 
 
-def test_udf_without_any_iso_namespace(tmp_path):
+def test_udf_without_any_iso_namespace(tmp_path, monkeypatch):
+    # CR-101: until then only 7-Zip read such a disc, now none is needed
+    monkeypatch.setattr(ce, "sevenzip_tool", lambda: None)
     p = tmp_path / "only.iso"
     _only_udf(p)
     assert ce.detect_container(p) == "udf"
     with ce.ContainerExtractor().open(p) as view:
-        if not ce.sevenzip_tool():
-            assert view.missing_support
-            return
         assert view.executable_members == ["only.iso!/note.cmd"]
         assert Path(view.members[0].path).read_bytes() == PLAIN
         assert not view.unreadable_members
 
 
 def test_missing_udf_reader_reports_an_inspection_gap(tmp_path, monkeypatch):
+    # CR-101: with a kind of UDF that the reader does not know, since it reads the ordinary ones itself
     p = tmp_path / "only.img"
-    _only_udf(p)
+    p.write_bytes(udf([Item("note.cmd", PLAIN)], metadata=1, partition="*UDF Sparable Partition"))
     monkeypatch.setattr(ce, "sevenzip_tool", lambda: None)
     with ce.ContainerExtractor().open(p) as view:
         assert view.unreadable_members and view.missing_support

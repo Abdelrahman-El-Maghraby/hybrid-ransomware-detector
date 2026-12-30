@@ -80,6 +80,8 @@ class _Img:
 
 
 class _Page:
+    pdf = None
+
     def __init__(self, images=None, error=None):
         self._images, self._error = images or [], error
 
@@ -90,22 +92,15 @@ class _Page:
         return self._images
 
 
-def _reader(pages):
-    class Reader:
-        def __init__(self, path, strict=False):
-            self.pages = pages
-            self.resolved_objects = {}
-    return Reader
-
-
 @pytest.fixture
 def pdf(tmp_path, monkeypatch):
-    pypdf = pytest.importorskip("pypdf")
     path = tmp_path / "doc.pdf"
     path.write_bytes(b"%PDF-1.7\n% synthetic, never parsed: the reader is a stand-in\n")
 
     def use(pages, **limits):
-        monkeypatch.setattr(pypdf, "PdfReader", _reader(pages))
+        # CR-110: all layers share one opener, which gives the pages of every document in a file
+        monkeypatch.setattr(qr, "pdf_pages",
+                            lambda fh, limit, note: (list(enumerate(pages, start=1))[:limit], len(pages)))
         notes = []
         images = QRScanner(**limits)._pdf_images(path, notes)
         return images, notes

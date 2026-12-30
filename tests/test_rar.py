@@ -16,10 +16,10 @@ from tests.test_file_integrity import _pe_bytes
 from tests.test_scanner_integration import _config, _indicators
 
 pytestmark = pytest.mark.skipif(not ce.RAR_AVAILABLE, reason="rarfile not installed")
-needs_tool = pytest.mark.skipif(not ce.rar_tool_available(),
+needs_tool = pytest.mark.skipif(not ce.rar_unpacks(),
                                 reason="no RAR decompressor (7-Zip / unrar / unar)")
 # bsdtar (on every Mac) reads plain RAR but takes no password (B1)
-needs_decrypting_tool = pytest.mark.skipif(not ce.rar_decrypts(),
+needs_decrypting_tool = pytest.mark.skipif(not (ce.rar_unpacks() and ce.rar_decrypts()),
                                            reason="no RAR tool that decrypts (7-Zip / unrar / unar)")
 FIXTURES = Path(__file__).parent / "data" / "rar"
 
@@ -47,7 +47,17 @@ def no_rar_tool(monkeypatch):
     ce._rar_codec_state = None
 
 
+def test_an_archive_that_begins_with_a_pdf_is_an_archive(tmp_path):
+    """CR-107: it was taken for a PDF with the ending of an archive (15 points)."""
+    pdf = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+           b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 99 99]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n")
+    path = build_rar(tmp_path / "bills.rar", [("bill.pdf", pdf), ("note.txt", b"thanks")])
+    result = RS.RansomwareScanner(_config(tmp_path)).scan_file(str(path))
+    assert result["risk_score"] == 0, result["score_breakdown"]
+
+
 def test_detection_needs_extension_and_magic(tmp_path):
+    """The extension can be that of another archive (CR-102): programs that unpack archives go by the content."""
     rar = build_rar(tmp_path / "a.rar", [("x.txt", b"x")])
     renamed = tmp_path / "a.zip"
     renamed.write_bytes(rar.read_bytes())
@@ -55,7 +65,8 @@ def test_detection_needs_extension_and_magic(tmp_path):
     fake.write_bytes(b"PK\x03\x04 not a rar")
     assert detect_container(rar) == "rar"
     assert detect_container(fixture(tmp_path, "rar5-psw.rar")) == "rar"
-    assert detect_container(renamed) is None and detect_container(fake) is None
+    assert detect_container(renamed) == "rar" and detect_container(fake) is None
+    assert detect_container(rar.rename(tmp_path / "a.dat")) is None
 
 
 def test_members_are_extracted_and_lures_flagged(tmp_path):
@@ -139,12 +150,16 @@ def test_corrupt_archives_are_unreadable_not_empty(tmp_path):
     header[30] ^= 0xFF          # a broken file header must not make the archive look empty
     p.write_bytes(bytes(header))
     with ContainerExtractor().open(p) as res:
-        assert res.unreadable_members == 1 and res.members == []
+        # Until CR-101 the file was not listed. UnRAR only reports the wrong checksum and goes on.
+        assert [m.extracted for m in res.members] == [True, False] and res.unreadable_members == 1
+        assert Path(res.members[0].path).read_bytes().startswith(b"a" * 100)
+        assert "damaged" in res.members[1].skipped_reason
     data = bytearray(raw)
-    data[-20] ^= 0xFF           # a broken member fails its CRC instead of being scanned
+    data[-20] ^= 0xFF           # a broken member fails its CRC
     p.write_bytes(bytes(data))
     with ContainerExtractor().open(p) as res:
-        assert res.unreadable_members == 1 and res.members[0].skipped_reason == "could not extract"
+        # Until CR-101 it was not scanned. Other programs write its content and then name the error.
+        assert res.members[0].extracted and res.members[0].damaged and res.unreadable_members == 0
 
 
 def _volume_set(folder):
@@ -168,15 +183,16 @@ def test_a_whole_volume_set_is_unpacked_from_its_first_volume(tmp_path):
 def test_a_later_volume_alone_is_read_as_far_as_it_goes(tmp_path):
     second = _volume_set(tmp_path)[1]
     with ContainerExtractor().open(second) as res:
-        assert names(res) == ["(continued from an earlier volume)", "b.txt", "invoice.pdf.exe"]
-        tail, inside, lure = res.members
+        # Until CR-101 the first was only called "(continued from an earlier volume)".
+        assert names(res) == ["b.txt", "big.bin", "invoice.pdf.exe"]
+        inside, tail, lure = res.members
         assert tail.skipped_reason == ce.RAR_LATER_VOLUME and not tail.extracted
         assert inside.extracted and Path(inside.path).read_bytes() == b"bee"
-        # The file that runs on into the next volume is not unpacked, but its
-        # name still goes through the lure checks.
-        assert lure.skipped_reason == ce.RAR_MISSING_VOLUME and not lure.extracted
+        # The file runs on into the next volume. What is here of it was not unpacked until CR-101,
+        # but 7-Zip writes it, and in a single archive with that mark it is the whole file.
+        assert lure.skipped_reason == ce.RAR_MISSING_VOLUME and lure.extracted and lure.size == 1024
         assert res.double_extension_members == ["set.part2.rar!/invoice.pdf.exe"]
-        assert res.unreadable_members == 2
+        assert res.unreadable_members == 1
 
 
 def test_a_first_volume_without_the_rest_is_partial(tmp_path):
@@ -187,14 +203,16 @@ def test_a_first_volume_without_the_rest_is_partial(tmp_path):
         assert names(res) == ["a.txt", "big.bin"]
         assert res.members[0].extracted
         assert res.members[1].skipped_reason == ce.RAR_MISSING_VOLUME
-        assert res.unreadable_members == 1
+        assert Path(res.members[1].path).read_bytes() == b"B" * 1500 and res.unreadable_members == 0
 
 
 def test_a_lone_volume_is_scanned_as_partial(tmp_path):
     s = RS.RansomwareScanner(_config(tmp_path))
     r = s.scan_file(str(_volume_set(tmp_path)[1]))
     arc = r["scan_results"]["archive"]
-    assert arc["container_type"] == "rar" and arc["unreadable_members"] == 2
+    # Until CR-101 two: the file that runs on is scanned as far as it is here, and named as unfinished.
+    assert arc["container_type"] == "rar" and arc["unreadable_members"] == 1
+    assert any("only the part that is here" in str(why) for why in r["incomplete_reasons"])
     assert "archive_double_extension" in _indicators(r)
     assert r["scan_status"] == "partial"
 
@@ -272,10 +290,12 @@ def test_codec_less_7zip_is_reported_instead_of_a_password(tmp_path, monkeypatch
     import rarfile
     p = build_rar(tmp_path / "a.rar", [("note.txt", b"hello")])
 
-    def fail(*_a, **_k):
+    def fail(_archive, info, **_k):
+        info.compress_type = rarfile.RAR_M3                   # the builder writes files that need no codec
         raise rarfile.RarExecError("7z: Unsupported Method")
     monkeypatch.setattr(rarfile.RarFile, "open", fail)
     monkeypatch.setattr(ce, "_rar_codec_state", ce.RAR_NO_CODEC)
+    monkeypatch.setattr(ce, "rar_decrypts", lambda: True)      # and no bsdtar beside it, which would unpack the file
     with ContainerExtractor().open(p) as res:
         member = res.members[0]
         assert not member.extracted

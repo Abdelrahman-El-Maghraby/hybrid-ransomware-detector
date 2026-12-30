@@ -39,6 +39,7 @@ from __future__ import annotations
 import base64
 import binascii
 import contextlib
+import html
 import logging
 import re
 import shutil
@@ -49,7 +50,7 @@ from typing import Dict, Iterator, List, Optional, Tuple, Union
 
 from engine import own_temp
 
-from . import web_delivery
+from . import web_delivery, web_page
 from .file_integrity import detect_format
 from .mail_analyzer import _strip_script_style, _strip_tags  # H2: the same patterns, linear
 
@@ -57,9 +58,7 @@ logger = logging.getLogger("RansomwareScanner.web")
 
 PathLike = Union[str, Path]
 
-HTML_EXTENSIONS = frozenset({".html", ".htm", ".shtml", ".xhtml", ".hta"})
-SVG_EXTENSIONS = frozenset({".svg"})
-WEB_EXTENSIONS = HTML_EXTENSIONS | SVG_EXTENSIONS
+WEB_EXTENSIONS = web_page.ENDINGS
 
 MAX_READ = 20 * 1024 * 1024          # bytes of the page that are analysed
 MIN_PAYLOAD_B64 = 256                # shorter base64 strings are not payload candidates
@@ -327,15 +326,15 @@ def _b64decode(blob: bytes) -> Optional[bytes]:
 
 def visible_text(raw: bytes) -> str:
     """Readable text of a page (scripts and styles removed) for the text layers."""
-    text = _strip_script_style(raw.decode("utf-8", errors="replace"))
-    return re.sub(r"\s+", " ", _strip_tags(text, " ")).strip()
+    text = _strip_script_style(web_page.read(raw)[0].decode("utf-8", errors="replace"))
+    return re.sub(r"\s+", " ", html.unescape(_strip_tags(text, " "))).strip()
 
 
 class WebContentAnalyzer:
     """Static analysis of HTML / SVG files; payloads are extracted to a sandbox."""
 
     def is_web(self, file_path: PathLike) -> bool:
-        return Path(file_path).suffix.lower() in WEB_EXTENSIONS
+        return web_page.ending(file_path) in WEB_EXTENSIONS
 
     def analyze(self, file_path: PathLike) -> WebResult:
         """Findings only (no sandbox)."""
@@ -345,7 +344,7 @@ class WebContentAnalyzer:
     @contextlib.contextmanager
     def open(self, file_path: PathLike, extract: bool = True) -> Iterator[WebResult]:
         path = Path(file_path)
-        res = WebResult(kind="svg" if path.suffix.lower() in SVG_EXTENSIONS else "html")
+        res = WebResult(kind="svg" if web_page.ending(path) in web_page.DRAWINGS else "html")
         sandbox = own_temp.make("hrd_web_") if extract else None
         try:
             try:
@@ -358,6 +357,8 @@ class WebContentAnalyzer:
                 return
             if len(raw) > MAX_READ:
                 raw, res.truncated = raw[:MAX_READ], True
+            raw, whole = web_page.read(raw)
+            res.truncated = res.truncated or not whole
             self._inspect(raw, res, sandbox)
             res.detail = self._summary(res)
             yield res

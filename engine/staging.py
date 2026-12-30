@@ -13,6 +13,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple, cast
 
+from detectors import web_page
+
 from .completeness import assess, verdict_label
 from .config import ENGINE_VERSION
 from .layers import Layer, ScanContext
@@ -60,6 +62,8 @@ class StagedPipelineMixin:
         self._run_heavy(heavy, ctx)
 
         result = self._assemble(ctx)
+        if ctx.is_web:
+            web_page.read.cache_clear()      # it can be large
         completed = getattr(self, "completed_listener", None)
         if self._in_worker(ctx) and completed is not None:
             completed(result)  # evidence only; delivery remains in the parent

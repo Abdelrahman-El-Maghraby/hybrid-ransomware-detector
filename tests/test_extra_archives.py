@@ -151,9 +151,10 @@ def test_jar_needs_class_content_not_just_a_matching_name(tmp_path):
 def test_jar_with_an_unread_main_section_reports_the_limit(tmp_path):
     p = tmp_path / "long.jar"
     with zipfile.ZipFile(p, "w") as z:
-        z.writestr("META-INF/MANIFEST.MF", ("Entry: text\n" * 8000) + "Main-Class: A\n")
+        z.writestr("META-INF/MANIFEST.MF", ("Entry: text\n" * 90_000) + "Main-Class: A\n")
     with ce.ContainerExtractor().open(p) as view:
         assert view.unreadable_members
+        assert view.executable_members == [p.name + "!/META-INF/MANIFEST.MF"]
 
 
 def test_archive_manifest_is_local_to_its_container(tmp_path):
@@ -165,7 +166,8 @@ def test_archive_manifest_is_local_to_its_container(tmp_path):
         z.writestr("META-INF/MANIFEST.MF", "Main-Class: org.Demo\n")
         z.writestr("dependency.zip", payload.getvalue())
     with ce.ContainerExtractor().open(p) as view:
-        assert not view.executable_members
+        # The inner package itself counts, as an inner .jar does (CR-122). Its class is not the one that this manifest starts.
+        assert view.executable_members == ["lib.jar!/dependency.zip"]
 
 
 def test_xz_unaligned_input_buffer_has_repeatable_end_of_stream():

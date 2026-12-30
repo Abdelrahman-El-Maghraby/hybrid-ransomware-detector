@@ -135,20 +135,36 @@ rule PowerShell_Download_Cradle
         // a word (both appeared in shell documentation); an option alone is not a cradle.
         // CR-52: nor is a download that nothing runs. "powershell" and "DownloadFile" anywhere
         // in a file were enough before; now it has to be run close by, or be a program that a
-        // PowerShell command line fetches. The first 30 places are looked at, which bounds the
-        // time that a file made for it can cost. "irm ... | iex" is left to the script and web
+        // PowerShell command line fetches. "irm ... | iex" is left to the script and web
         // layers: that is how much ordinary software says it is installed.
+        // CR-117: two words are looked for from the first 30 places of either one, which bounds
+        // the time that a file made for it can cost. A comment with 31 copies of one word in
+        // front of the command changes nothing then, and with both words that often in the
+        // file, "far apart" can no longer be told and does not count.
         $enc or ($ps and (
             // A hidden launch plus an actual download within a script is
             // strong evidence even when documentation separates the two.
             ($hid and any of ($get1, $get2, $get3, $file) and
                 (file_ext == "ps1" or file_ext == "psm1" or file_ext == "bat" or file_ext == "cmd"
-                 or for any i in (1..30) : ($hid in (@ps[i]..@ps[i]+256))))
-            or (for any of ($get*, $file) : (for any i in (1..30) :
-                ($hid in (@[i]-512..@[i]+512) or $enc2 in (@[i]-512..@[i]+512))))
-            or for any of ($get*) : (for any i in (1..30) : ($iex in (@[i]-300..@[i]+300)))
+                 or for any i in (1..30) : (
+                    $hid in (@ps[i]..@ps[i]+256) or $ps in (@hid[i]-256..@hid[i]))
+                 or (#ps > 30 and #hid > 30)))
+            or for any of ($get*, $file) : (
+                for any i in (1..30) : (
+                    $hid in (@[i]-512..@[i]+512) or $enc2 in (@[i]-512..@[i]+512))
+                or (# > 30 and (#hid > 30 or #enc2 > 30)))
+            or for any of ($get*) : (
+                for any i in (1..30) : ($iex in (@[i]-300..@[i]+300))
+                or (# > 30 and #iex > 30))
             or for any i in (1..30) : (
-                $run1 in (@file[i]..@file[i]+300) or $run2 in (@file[i]..@file[i]+300)
-                or $run3 in (@file[i]..@file[i]+300) or $run4 in (@file[i]..@file[i]+300)
-                or ($prog in (@file[i]..@file[i]+250) and $ps in (@file[i]-250..@file[i])))))
+                any of ($get*, $file) in (@hid[i]-512..@hid[i]+512)
+                or any of ($get*, $file) in (@enc2[i]-512..@enc2[i]+512)
+                or any of ($get*) in (@iex[i]-300..@iex[i]+300)
+                or any of ($run*) in (@file[i]..@file[i]+300)
+                or ($prog in (@file[i]..@file[i]+250) and $ps in (@file[i]-250..@file[i]))
+                or ($file in (@prog[i]-250..@prog[i]) and $ps in (@prog[i]-500..@prog[i])))
+            or for any of ($run*) : (
+                for any i in (1..30) : ($file in (@[i]-300..@[i]))
+                or (# > 30 and #file > 30))
+            or (#prog > 30 and #file > 30)))
 }

@@ -14,11 +14,12 @@ Two different gates decide what is analysed:
    regular file (FIFO, socket, device) are skipped during the walk.
 2. **How each layer treats it.** Inside the pipeline most layers decide by **content**
    (magic bytes): PE, ELF, OneNote, CHM, MSI, XLL, encrypted Office and the integrity
-   check's format detection. Others decide by **extension**: scripts, mail, web pages,
-   macro analysis, QR and text extraction. Archives require **both**: the extension *and*
-   matching magic bytes (`ContainerExtractor.is_container`). A real ZIP renamed to `.dat` is
-   therefore not opened; the integrity layer still notices ZIP content and the completeness
-   check reports it as `partial` ("content was not opened").
+   check's format detection, and Office documents (`engine/document_type.py`). Others decide
+   by **extension**: scripts, mail, web pages, QR and text extraction of PDF files. An
+   archive is opened by its content under the extension of any archive
+   (`ContainerExtractor.is_container`). A real ZIP renamed to `.dat` is not opened; the
+   integrity layer still notices ZIP content and the completeness check reports it as
+   `partial` ("content was not opened").
 
 An extension list alone does not prove support. The format matrix at the end of this
 chapter states what each family actually gets.
@@ -82,7 +83,7 @@ Manager API on Windows. TLSH has no Windows wheel, so a pure-Python port is used
 Core Python dependencies (`pyproject.toml`): requests, schedule, python-dotenv, PyYAML,
 pypdf, python-docx, Pillow, defusedxml, cryptography, olefile, keyring. Optional extras add
 the fuzzy hashes (python-tlsh, ppdeep, numpy), oletools, yara-python, the archive libraries
-(pyzipper, py7zr, pycdlib, rarfile), msoffcrypto-tool, pyzbar, OCR (pdf2image, pytesseract),
+(pyzipper, py7zr, rarfile), msoffcrypto-tool, pyzbar, OCR (pdf2image, pytesseract),
 watchdog, the ML stack (scikit-learn, joblib, numpy), the API (fastapi, uvicorn,
 python-multipart) and boto3 for cloud upload. External programs are found with
 `core.tools.trusted_which`, which uses absolute `PATH` entries only and never the current
@@ -100,15 +101,16 @@ capability states, so their absence is visible only in individual results.
 
 | Family | Recognised as | Analysed by | Library or tool | Default folder scan | If the dependency is missing |
 |---|---|---|---|---|---|
-| Office OLE (`.doc .dot .xls .xlm .ppt`) | extension (macro); magic (integrity, encrypted Office) | macro (olevba, VBA stomping, XLM), embedded (encrypted Office), YARA, prompt-guard (legacy `.xls` hidden sheets), strings | `oletools`, `msoffcrypto-tool`, `olefile` | yes | macro layer `down`, scan `partial` ("layer unavailable") |
-| Office Open XML (`.docx .docm .xlsx .xlsm .xlsb .pptx .pptm`, templates, add-ins) | extension, plus `[Content_Types].xml` check | macro, prompt-guard (hidden content, injection), relationships (remote templates, Follina-style links, UNC), QR in media, text, YARA | `oletools`, `defusedxml`, `python-docx`, `pyzbar` | yes (except `.dotx .xltx .potx .ppsx`) | prompt-guard and relationships `down` without `defusedxml` |
+| Office OLE (`.doc .dot .xls .xlm .ppt`) | content | macro (olevba, VBA stomping, XLM), embedded (encrypted Office), YARA, prompt-guard (legacy `.xls` hidden sheets), strings | `oletools`, `msoffcrypto-tool`, `olefile` | yes | macro layer `down`, scan `partial` ("layer unavailable") |
+| Office Open XML (`.docx .docm .xlsx .xlsm .xlsb .pptx .pptm`, templates, add-ins) | content, plus `[Content_Types].xml` check | macro, prompt-guard (hidden content, injection), relationships (remote templates, Follina-style links, UNC), QR in media, text, YARA | `oletools`, `defusedxml`, `python-docx`, `pyzbar` | yes (except `.dotx .xltx .potx .ppsx`) | prompt-guard and relationships `down` without `defusedxml` |
+| Office as one text (`.mht`, Word 2003 XML, flat Office XML, SYLK) | content | macro, remote templates, hidden content, DDE, packed programs | `oletools`, `defusedxml` | `.xml .slk .mht` | what cannot be parsed makes the scan `partial` |
 | Encrypted Office | magic (EncryptedPackage, RC4/XOR) | embedded: decrypt with known defaults, passwords from the e-mail or the file name, then scan the content | `msoffcrypto-tool` | as Office | not decrypted: `locked` |
 | RTF | magic | relationships (RTF remote template, auto-updating OLE), YARA, generic layers | standard library | yes | — |
-| PDF | extension (text, QR); magic (integrity) | prompt-guard (invisible text, injection), text for the LLM, QR in page images, locked-PDF check, YARA | `pypdf`; OCR only with an LLM configured: `pdf2image` + poppler, `pytesseract` + Tesseract | yes | without OCR an image-only PDF yields no text (silently); a parser error makes the scan `partial` |
-| ZIP | extension + magic | archive container: members through the whole pipeline | `zipfile`; AES needs `pyzipper` | yes | AES members unreadable; archive layer `down` |
-| 7z | extension + magic | archive container | `py7zr` | yes | `partial` "needs py7zr" |
-| RAR | extension + magic | archive container | `rarfile` + 7-Zip, unrar, unar or bsdtar | yes | `partial` "needs a RAR decompressor"; bsdtar cannot decrypt |
-| ISO 9660 (`.iso`, `.img`) | extension + `CD001` | archive container | `pycdlib` | yes | `partial` "needs pycdlib"; an `.img` without ISO 9660 is not a container |
+| PDF | extension (text, QR); magic (integrity) | prompt-guard (invisible text, injection), text for the LLM, QR in page images, locked-PDF check, actions and attachments, YARA; one reading for every version that a viewer may show | `pypdf` and own reader; OCR only with an LLM configured: `pdf2image` + poppler, `pytesseract` + Tesseract | yes | without OCR an image-only PDF yields no text (silently); a parser error makes the scan `partial` |
+| ZIP | content under the extension of an archive | archive container: members through the whole pipeline | `zipfile`, own reader for damaged and contradictory files; AES needs `pyzipper` | yes | AES members unreadable; archive layer `down` |
+| 7z | content under the extension of an archive | archive container | `py7zr` | yes | `partial` "needs py7zr" |
+| RAR | content under the extension of an archive | archive container | own header reader, `rarfile` + 7-Zip, unrar, unar or bsdtar | yes | `partial` "needs a RAR decompressor"; bsdtar cannot decrypt |
+| ISO 9660 and UDF (`.iso`, `.img`) | extension + `CD001` or a UDF mark | archive container: every list of names on the disc | own reader; 7-Zip for unusual kinds of UDF | yes | `partial`, naming what could not be read; an `.img` with neither is not a container |
 | macOS `.pkg` / `.mpkg` | extension + XAR magic | archive container: XAR, then Scripts and Payload cpio | pure Python + `defusedxml` | yes | `partial` |
 | macOS `.dmg` | extension + `koly` trailer | archive container, one level into file-system images; encrypted images reported | 7-Zip | yes | `partial` "7-Zip (to open DMG disk images)" |
 | E-mail `.eml`, `.msg` | extension; OLE magic decides `.msg` | mail container: sender authentication results, spoofing, deceptive links, risky attachments, passwords in the body; attachments and attached messages recurse | `email` (stdlib); `.msg` needs `olefile` | yes | `.msg`: "olefile is not installed", `partial` |

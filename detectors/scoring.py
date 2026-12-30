@@ -275,10 +275,11 @@ def _yara(m: ScoringMatrix, s: Signals) -> List[Contribution]:
 def _ransom_note(m: ScoringMatrix, s: Signals) -> List[Contribution]:
     if not s.ransom_note_text:
         return []
+    points = m.W_RANSOM_NOTE_TEXT
     if s.yara and s.yara.matched and {"Crypto_Ransom_Extortion_Combo", "Ransom_Note_Language"}.intersection(s.yara.rules):
-        return []  # one demand should contribute only once
-    return [C("ransom_note_text", "technical", m.W_RANSOM_NOTE_TEXT,
-              "Text claims the reader's files were encrypted and gives a demand for recovery.")]
+        points -= sum(c.points for c in _yara(m, s))  # one demand counts once, with the higher of the two figures
+    return [C("ransom_note_text", "technical", points,
+              "Text claims the reader's files were encrypted and gives a demand for recovery.")] if points > 0 else []
 
 
 def _fuzzy(m: ScoringMatrix, s: Signals) -> List[Contribution]:
@@ -429,10 +430,24 @@ def _archive(m: ScoringMatrix, s: Signals) -> List[Contribution]:
         out.append(C("archive_hidden_program", "technical", m.W_ARCHIVE_HIDDEN,
                      "Shows a shortcut and hides a program beside it: "
                      + ", ".join(a.hidden_programs[:3]) + "."))
-    if a.executable_members:
+    if a.simple_java_launcher and len(a.executable_members) == 1 and not a.skipped_members and not a.worst:
+        out.append(C("archive_java_launcher", "technical", m.W_ARCHIVE_JAVA_LAUNCHER,
+                     reasons.get("java") or "Java launcher only returns or prints a fixed line."))
+    elif a.java_library:
+        out.append(C("archive_java_library", "technical", m.W_ARCHIVE_JAVA_LIBRARY,
+                     reasons.get("java") or "Java library that starts nothing when it is opened."))
+    elif a.executable_members:
+        detail = "Executable/script/shortcut inside the archive: " + ", ".join(a.executable_members[:3]) + "."
+        if reasons.get("java"):
+            detail += " " + reasons["java"]
         out.append(C("archive_executable", "technical", m.W_ARCHIVE_EXECUTABLE,
-                     "Executable/script/shortcut inside the archive: "
-                     + ", ".join(a.executable_members[:3]) + "."))
+                     detail))
+    elif a.java_connected:                 # CR-105: no program member, but the code of a mod or a plug-in
+        out.append(C("java_connected_actions", "technical", m.W_JAVA_CONNECTED,
+                     reasons.get("java") or "Java code that connects dangerous actions."))
+    elif a.java_unread:
+        out.append(C("java_unread_code", "technical", m.W_JAVA_UNREAD,
+                     reasons.get("java") or "Java code to start programs or load code could not be read."))
     if a.skipped_members:
         out.append(C("archive_partially_scanned", "technical", m.W_ARCHIVE_PARTIAL,
                      f"{a.skipped_members} archive member(s) past the limits were not "

@@ -114,3 +114,106 @@ def gpt(volume):
         image[loc*512:loc*512+len(entries)] = entries
     image[34*512:34*512+len(volume)] = volume
     return bytes(image)
+
+
+def _summed(block, at):
+    block[at:at + 4] = bytes(4)
+    struct.pack_into(">I", block, at, ~sum(block) & 0xffffffff)
+    return block
+
+
+def grown(volume, size, *, bits=b"\xff"):
+    """A growing VHD of `size` bytes that holds only its first block. `bits`: which sectors were written."""
+    count = -(-size // (2 * MIB))
+    room = -(-count * 4 // 512) * 512
+    footer, header = bytearray(vhd(volume, 3)[:512]), bytearray(vhd(volume, 3)[512:1536])
+    struct.pack_into(">QQ", footer, 40, size, size)
+    struct.pack_into(">I", header, 28, count)
+    places = bytearray(b"\xff" * room)
+    struct.pack_into(">I", places, 0, (1536 + room) // 512)
+    footer = _summed(footer, 64)
+    return bytes(footer + _summed(header, 36) + places) + bits * 512 + volume.ljust(2 * MIB, b"\0") + bytes(footer)
+
+
+def widened(volume, size):
+    data = bytearray(vhdx(volume))
+    struct.pack_into("<Q", data, 3 * MIB + 65536 + 32, size)
+    return bytes(data)
+
+
+def table(*rows, content=b""):
+    """A partition table of the old form: (kind, first sector, number of sectors). `content` follows it."""
+    sector = bytearray(512)
+    for idx, (kind, start, size) in enumerate(rows):
+        struct.pack_into("<B3sB3sII", sector, 446 + 16 * idx, 0, bytes(3), kind, bytes(3), start, size)
+    sector[510:] = b"\x55\xaa"
+    return bytes(sector) + content
+
+
+def exfat(rows=(("READ.CMD", PLAIN),), *, in_row=True):
+    """An exFAT volume with one folder. Each file gets one cluster of 4 KiB."""
+    image = bytearray(512 * 1024)
+    image[:11] = b"\xeb\x76\x90EXFAT   "
+    struct.pack_into("<QIIIII", image, 72, len(image) // 512, 24, 8, 32, 100, 2)
+    image[108:111], image[510:512] = b"\x09\x03\x01", b"\x55\xaa"
+    clusters = {number: 32 * 512 + (number - 2) * 4096 for number in range(2, 100)}
+    for number in range(2, 5 + len(rows)):
+        struct.pack_into("<I", image, 24 * 512 + 4 * number, 0xffffffff)
+
+    def note(at, name, first, size, folder=False):
+        text = name.encode("utf-16-le")
+        parts = [text[n:n + 30].ljust(30, b"\0") for n in range(0, len(text), 30)]
+        record = struct.pack("<BBHH", 0x85, 1 + len(parts), 0, 16 if folder else 32).ljust(32, b"\0")
+        record += struct.pack("<BBBBHHQIIQ", 0xc0, 3 if in_row else 1, 0, len(name), 0, 0, size, 0, first, size)
+        record += b"".join(b"\xc1\0" + part for part in parts)
+        image[at:at + len(record)] = record
+        return at + len(record)
+
+    note(clusters[2], "Folder", 3, 4096, folder=True)
+    at = clusters[3]
+    for number, (name, data) in enumerate(rows, 4):
+        at = note(at, name, number, len(data))
+        image[clusters[number]:clusters[number] + len(data)] = data
+    return bytes(image)
+
+
+def ntfs(name="READ.CMD", data=PLAIN, size=MIB, log=0):
+    """The first MiB of an NTFS volume: its table of files, a log of `log` bytes, and what Windows adds to every
+    volume, a list of bad places that is as large as the volume on paper."""
+    image = bytearray(MIB)
+    image[:11], image[510:512] = b"\xeb\x52\x90NTFS    ", b"\x55\xaa"
+    struct.pack_into("<HB", image, 11, 512, 8)
+    image[21], image[36], image[38] = 0xf8, 0x80, 0x80
+    struct.pack_into("<QQQbxxxb", image, 40, size // 512 - 1, 4, 2, -10, 1)
+    image[72:80] = bytes(range(8))
+
+    def attribute(kind, content):
+        size = (24 + len(content) + 7) // 8 * 8
+        return struct.pack("<IIBBHHHIHBB", kind, size, 0, 0, 24, 0, 0, len(content), 24, 0, 0) + content.ljust(size - 24, b"\0")
+
+    def record(number, title, body, flags=1):
+        text = title.encode("utf-16-le")
+        row = struct.pack("<Q32xQQIIBB", 5 | 5 << 48, 0, 0, 32, 0, len(title), 3) + text
+        rows = attribute(0x30, row) + body + b"\xff" * 4 + bytes(4)
+        head = struct.pack("<4sHHQHHHHIIQHHI", b"FILE", 48, 3, 0, 1, 1, 56, flags, 56 + len(rows), 1024, 0, 9, 0, number)
+        block = bytearray((head + b"\x01\0" + bytes(6) + rows).ljust(1024, b"\0"))
+        for part in (1, 2):                  # the last two bytes of a sector stand in front, a counter in their place
+            block[48 + 2 * part:50 + 2 * part] = block[512 * part - 2:512 * part]
+            block[512 * part - 2:512 * part] = b"\x01\0"
+        image[4 * 4096 + 1024 * number:4 * 4096 + 1024 * (number + 1)] = block
+
+    def places(length, first, title=""):
+        """The content stands elsewhere: so many bytes from this cluster on, or nowhere (first = 0)."""
+        text = title.encode("utf-16-le")
+        run = struct.pack("<BI", 0x44 if first else 4, length // 4096) + (struct.pack("<I", first) if first else b"")
+        rest = (text + run + b"\0").ljust((len(text + run) + 8) // 8 * 8, b"\0")
+        return struct.pack("<IIBBHHHQQHHIQQQ", 0x80, 64 + len(rest), 1, len(title), 64, 0, 1, 0, length // 4096 - 1,
+                           64 + len(text), 0, 0, length, length, length if first else 0) + rest
+
+    record(0, "$MFT", places(32 * 1024, 4))
+    if log:
+        record(2, "$LogFile", places(log, 200))
+    record(5, ".", b"", flags=3)
+    record(8, "$BadClus", attribute(0x80, b"") + places(size // 4096 * 4096, 0, "$Bad"))
+    record(24, name, attribute(0x80, data))
+    return bytes(image)

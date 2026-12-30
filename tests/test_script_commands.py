@@ -726,3 +726,189 @@ def test_an_address_needs_no_http_in_front(name, text):
 ], ids=range(6))
 def test_what_only_looks_like_an_address_downloads_nothing(name, text):
     assert not ScriptAnalyzer().analyze_file(name, data=text.encode()).dropper
+
+
+# CR-89. Quoted property values are not arguments to a neighbouring program name.
+_JS_INFO = 'var ui={key:"curl",caption:"curl",website:"https://example.invalid/guide",text:"client"};'
+
+
+@pytest.mark.parametrize("text", [
+    _JS_INFO,
+    "const card = {tool:'wget', page: 'https://example.invalid/info'};",
+    'var data = {"name":"curl", "href": "http://example.invalid/"};',
+    'var err = "curl error";' + _JS_INFO,
+    'var value = commands["curl"];' + _JS_INFO,
+    'var info = {label:"curl", doc:"https://example.invalid/", help:"https://example.invalid/book"};',
+])
+def test_independent_js_link_fields_do_not_claim_a_download(text):
+    assert not analyse(text, JS).categories
+
+
+@pytest.mark.parametrize("action", [
+    'var cmd = "curl https://example.invalid/file";',
+    'var cmd = "wget https://example.invalid/file";',
+    'var args = ["curl", "https://example.invalid/file"];',
+    'var name = "curl " + "https://example.invalid/file";',
+    'var field = {task: "curl https://example.invalid/file"};',
+    'var cmd = "curl -o example.txt https://example.invalid/data";',
+    'var cmd = "curl -H x:1 https://example.invalid/data";',
+    'var cmd = "curl.exe https://example.invalid/file";',
+])
+@pytest.mark.parametrize("first", [True, False])
+def test_js_link_fields_do_not_hide_a_direct_command(action, first):
+    text = action + _JS_INFO if first else _JS_INFO + action
+    assert "download" in analyse(text, JS).categories
+
+
+@pytest.mark.parametrize("tail", [
+    "var o = new ActiveXObject('WScript.Shell');o.Run(ui.key+' '+ui.website);",
+    "require('child_process').spawn(ui.key,[ui.website]);",
+    "shell.ShellExecute(ui.key, ui.website);",
+    "shell.run(ui.key + ' ' + ui.website);",
+    "execFile(ui.key,[ui.website]);",
+])
+def test_programs_using_js_fields_as_arguments_retain_the_alarm_evidence(tail):
+    assert "download" in analyse(_JS_INFO + tail, JS).categories
+
+
+def test_program_metadata_does_not_change_other_languages():
+    assert "download" in analyse(_JS_INFO, BATCH).categories
+
+
+@pytest.mark.parametrize("part", ["decoded", "shown", "truncated", "embedded", "nested"])
+def test_js_url_review_needs_an_uninterrupted_read_without_embedded_programs(monkeypatch, part):
+    from detectors import script_analysis as sa
+
+    shown = sa.Shown([], [], ["PE"] if part == "embedded" else [], part == "shown")
+    unwound = sa.Unwound([], 2 if part == "nested" else 0, [], [], part == "decoded")
+    monkeypatch.setattr(sa, "_shown", lambda *args: shown)
+    monkeypatch.setattr(sa, "_unwind", lambda *args: unwound)
+    result = sa.ScriptResult(is_script=True, language=JS, truncated=part == "truncated")
+    assert "download" in sa.ScriptAnalyzer().analyze_bytes(_JS_INFO.encode(), result).categories
+
+
+@pytest.mark.parametrize("program", [
+    'var one = "curl -H Header https://example.invalid";',
+    'var two = "curl -o doc.txt";',
+    'var three = {program:"curl", args:["https://example.invalid/a"]};',
+    'var four = "curl " + "https:" + "//example.invalid/";',
+])
+def test_a_disputed_link_does_not_mask_another_download_window(program):
+    assert "download" in analyse(_JS_INFO + program, JS).categories
+
+
+@pytest.mark.parametrize("call", [
+    "runner.run(ui.key,ui.website);",
+    "execute(ui.key + ' ' + ui.website);",
+    "launch(ui.key,ui.website);",
+    "exec(ui.key + ' ' + ui.website);",
+    "var f=ui.key+' '+ui.website; eval(f);",
+])
+def test_handoff_to_a_dynamic_runner_preserves_the_download_signal(call):
+    assert "download" in analyse(_JS_INFO + call, JS).categories
+
+
+def test_uses_of_object_fields_still_count_across_a_long_script():
+    text = _JS_INFO + " " * 8192 + 'handler.run(ui.key, ui.website);'
+    assert "download" in analyse(text, JS).categories
+
+
+def test_an_unexplained_object_or_expression_is_not_classified_as_a_label_card():
+    for t in ('var client = {name: "curl",link:"https://example.invalid", code: start()};',
+              'var opt = {command:"curl -s",location:"https://example.invalid"};',
+              'use({name:"curl",link:"https://example.invalid"});'):
+        assert "download" in analyse(t, JS).categories
+
+
+@pytest.mark.parametrize("content", [
+    'runner.run(\nui.key,\nui.website);',
+    "runner.run(" + " " * 8192 + "ui.key, ui.website);",
+    "runner.run(makeOptions(), ui.key, ui.website);",
+    "launch = runner.execute; launch(ui.key, ui.website);",
+], ids=["multiple lines", "over budget", "nested arguments", "alias"])
+def test_multiline_and_nested_calls_do_not_explain_an_address(content):
+    assert "download" in analyse(_JS_INFO + content, JS).categories
+
+
+@pytest.mark.parametrize("extra", ["", ',title:"curl"'])
+def test_an_added_label_cannot_erase_a_command_option(extra):
+    text = 'var task = {command:"curl -s",location:"https://example.invalid"' + extra + '};'
+    assert "download" in analyse(text, JS).categories
+
+
+def test_anonymous_js_definition_and_dynamic_function_constructor_are_distinct():
+    body = "var id = function(" + " " * 500 + "p) { return p; };"
+    assert "download" not in analyse(body + _JS_INFO, JS).categories
+    for prefix in ("new Function", "Function"):
+        assert "download" in analyse(_JS_INFO + prefix + "(ui.key + ui.website)()", JS).categories
+
+
+def test_a_long_unrelated_literal_is_checked_to_the_end():
+    literal = 'Function("return ' + ("1 + " * 256) + '1");'
+    assert "download" not in analyse(literal + _JS_INFO, JS).categories
+    used = literal[:-2] + " + ui.key + ui.website);"
+    assert "download" in analyse(used + _JS_INFO, JS).categories
+    assert "download" in analyse(_JS_INFO + 'Function("unfinished', JS).categories
+
+
+def test_command_joining_must_not_destroy_js_template_call_boundaries():
+    # Removing escape marks to recover a command also removes the opening
+    # delimiter of a JavaScript template. That view is not source syntax.
+    code = 'var heading = `title`; Function(`return 1; /* " */`);'
+    assert "download" not in analyse(code + _JS_INFO, JS).categories
+    assert "download" in analyse('Function(`return ${ui.key}`);' + _JS_INFO, JS).categories
+    assert "download" in analyse(code + _JS_INFO + 'var cmd = "cu" + "rl https://example.invalid/a";', JS).categories
+
+
+def test_a_separately_decoded_source_is_not_treated_as_literal_display_data(monkeypatch):
+    from detectors import script_analysis as sa
+
+    unwound = sa.Unwound([_JS_INFO], 1, [_JS_INFO], [], False)
+    monkeypatch.setattr(sa, "_unwind", lambda *args: unwound)
+    assert "download" in analyse("var decoded;", JS).categories
+
+
+def test_unrelated_decoded_text_does_not_turn_a_label_into_an_argument(monkeypatch):
+    from detectors import script_analysis as sa
+
+    text = "another reading of an ordinary sentence"
+    unwound = sa.Unwound([text], 1, [text], [], False)
+    monkeypatch.setattr(sa, "_unwind", lambda *args: unwound)
+    assert not analyse(_JS_INFO, JS).categories
+
+
+def test_a_decoded_runner_that_consumes_a_literal_field_keeps_the_signal(monkeypatch):
+    from detectors import script_analysis as sa
+
+    text = "runner.run(ui.key, ui.website)"
+    unwound = sa.Unwound([text], 1, [text], [], False)
+    monkeypatch.setattr(sa, "_unwind", lambda *args: unwound)
+    assert "download" in analyse(_JS_INFO, JS).categories
+
+
+@pytest.mark.parametrize("tail", [
+    "const cmd = ui.key + ' ' + ui.website; runner.run(cmd);",
+    "const where = ui['website']; runner.run('curl', where);",
+    "const card = ui; runner.execute(card.key, card.website);",
+    "runner['run'](ui);",
+    "var act = runner.run; act(ui.key, ui.website);",
+])
+def test_indirect_use_of_link_fields_is_ambiguous(tail):
+    assert "download" in analyse(_JS_INFO + tail, JS).categories
+
+
+def test_copied_fields_in_the_original_cannot_explain_an_identical_decoded_record(monkeypatch):
+    from detectors import script_analysis as sa
+
+    unwound = sa.Unwound([_JS_INFO], 1, [_JS_INFO], [], False)
+    monkeypatch.setattr(sa, "_unwind", lambda *args: unwound)
+    assert "download" in analyse(_JS_INFO, JS).categories
+
+
+def test_link_budget_counts_repeated_records_before_text_normalization():
+    from detectors import script_commands as sc
+
+    low = _JS_INFO.lower()
+    uses, _ = sc.commands_in(low)
+    assert uses
+    assert not sc.js_link_fields_only([_JS_INFO * (sc._MAX_JS_LINKS + 1)], low, uses)

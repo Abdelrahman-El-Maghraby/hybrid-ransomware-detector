@@ -3,6 +3,7 @@ r"""Commands that an Office document starts without a macro (CR-46).
 * A DDE field (Word, RTF) or link (Excel) names a program that Office starts to "talk" to:
   `DDEAUTO c:\\windows\\system32\\cmd.exe "/k ..."`. The field may be cut into many runs, or
   built by the fields inside it: character codes (QUOTE 99 109 100), bookmarks (SET, REF).
+  In a sheet that is one text it is a formula: `=cmd|'/c ...'!A1`.
 * A ribbon (customUI) whose macro is an address: Office loads a document from there.
 * A slide whose link or picture runs a command when it is clicked or touched.
 * A picture or a text included from a bare address: Windows sends a password hash there.
@@ -13,7 +14,9 @@ one pass, and nothing is started.
 
 from __future__ import annotations
 
+import csv
 import html
+import io
 import re
 from typing import Dict, Generator, Iterable, Iterator, List, Optional, Tuple
 from urllib.parse import unquote
@@ -24,11 +27,13 @@ from .rtf_objects import TOKEN
 MAX_FIELD = 8192              # characters of one field
 MAX_DEPTH = 64                # Word itself stops at 20 fields inside each other
 MAX_NAMES = 2000              # bookmarks that are remembered
+MAX_LINKS = 50_000            # links that one text holds
+MAX_LIST = 5 * 1024 * 1024    # characters of a list that is taken apart into its cells
 
 BEGIN, RESULT, END = "\x13", "\x14", "\x15"         # as the binary Word format marks them
 HIDDEN = "\x1a"               # what a field inside another one gives, when that is not known
 
-Event = Tuple[str, str]       # command, server or download-link and its evidence
+Event = Tuple[str, str]       # command, server or download-link and its evidence; unread and what
 
 # ----------------------------------------------------------------------- XML parts
 # One way to read each byte: a `<?...?>` ends at its first "?>" (a lazy `.*?` tried every later
@@ -169,8 +174,71 @@ def in_workbook_stream(data: bytes) -> Iterator[Event]:
             yield from _dde(service, topic)
 
 
+# ----------------------------------------------------------------------- a sheet that is one text
+# From one |' the search goes on to the next odd quote, so it reads a text once, however many there are.
+_LINK = re.compile(rf"\|\s{{0,8}}(?:'((?:[^'\r\n]|''){{0,{MAX_FIELD}}})'\s{{0,8}}|([\w.]{{1,255}}))!")
+_BEFORE_A_NAME = re.compile(r"[\s'\"=+\-*/^(,;&<>|@]")
+# One word needs no quotes, but then the text must be a formula.
+_WORD = re.compile(r"[=+\-@(,;&*/^<>]\s{0,8}[\w.]{1,255}\|\s{0,8}[\w.]{1,255}!")
+_SIGN = re.compile(r"([=+\-@(,;&*/^<>])\s{0,8}[\w.]+\Z")
+_BEGINS = re.compile(r"""(?:["'>\n]|;E|\A)\s{0,8}[=+\-@]""")
+_SHOWN = re.compile(r"""(?:\A|[,;\t\r\n"])\s{0,8}'[=+\-@][^,;\t\r\n"]{0,250}\Z""")    # an apostrophe in front of a formula
+_FORMULA_SIGNS = ("=", "+", "-", "@")
+_TAG = re.compile(r"<[^<>]*>")
+
+
+def in_sheet(text: str) -> Iterator[Event]:
+    """The DDE formulas of a list, a SYLK file, an XML or HTML table: program|'what it is told'!cell."""
+    text = html.unescape(text).lstrip("\ufeff")
+    if text.startswith("ID;"):                # SYLK writes a formula without its sign: ;Ecmd|...
+        yield from _links(text.replace(";E", ";E="))
+    elif "<" in text:
+        yield from _links(text)
+        yield from _links(" ".join(_TAG.sub("", text).split()))
+    else:
+        yield from _links(text, listed=True)
+        if _WORD.search(text):
+            yield from _links(_calculated(text))
+
+
+def _links(text: str, listed: bool = False) -> Iterator[Event]:
+    for number, link in enumerate(_LINK.finditer(text)):
+        if number == MAX_LINKS:
+            yield "unread", f"links after the first {MAX_LINKS:,} not checked"
+            break
+        before = text[max(0, link.start() - 260):link.start()].rstrip()
+        if link[2] and (listed or not _in_formula(before)):
+            continue
+        if listed and text[:4].lower() != "sep=" and _SHOWN.search(text, max(0, link.start() - 300), link.start()):
+            continue
+        quoted = before[-1:] == "'"
+        yield from _dde(before[:-1].rpartition("'")[2] if quoted else _BEFORE_A_NAME.split(before)[-1], link[2] or link[1])
+
+
+def _in_formula(before: str) -> bool:
+    sign = _SIGN.search(before)
+    return bool(sign and (sign[1] in "=+-@(" or _BEGINS.search(before)))
+
+
+def _calculated(text: str) -> str:
+    """The cells of a list that Excel calculates: they begin with a sign. The same letters inside a
+    longer text or behind an apostrophe are only shown. What separates the cells is a setting of
+    Windows or the first line, `sep=#`."""
+    if len(text) > MAX_LIST:
+        return text
+    cells: List[str] = []
+    for mark in {",", ";", "\t", text[4:5] if text[:4].lower() == "sep=" else ","} - {"\r", "\n", '"', ""}:
+        try:
+            for row in csv.reader(io.StringIO(text, newline=""), delimiter=mark, skipinitialspace=True):
+                cells.extend(cell for cell in row if "|" in cell and cell.lstrip()[:1] in _FORMULA_SIGNS)
+        except csv.Error:                     # a cell of more than 131,072 characters: it cannot be told
+            return text
+    return "\n".join(cells)
+
+
 # ----------------------------------------------------------------------- RTF
 _FIELD_CODE = re.compile(rb"\\fldinst(?![A-Za-z])(?:-?\d+)? ?")
+_TEMPLATE = re.compile(rb"(?<!\\)(?:\\\\)*\\template(?![A-Za-z])(?:-?\d+)? ?")
 _RTF_CHARACTERS = {b"tab": " ", b"par": " ", b"line": " ", b"ldblquote": '"', b"rdblquote": '"',
                    b"lquote": "'", b"rquote": "'"}
 _RTF_SYMBOLS = {b"\\\\": "\\", b"\\{": "{", b"\\}": "}", b"\\~": " ", b"\\_": "-"}
@@ -190,6 +258,28 @@ def _rtf_pieces(data: bytes) -> Iterator[str]:
         at = yield from _field_code(data, start.end())
         yield END
         start = _FIELD_CODE.search(data, at)
+
+
+def rtf_templates(data: bytes) -> Iterator[str]:
+    """The addresses of attached templates. A real group wrote each letter as an escape (\\u-65432?)."""
+    starts = [found.end() for found in _TEMPLATE.finditer(data)]
+    end = 0
+    for at, following in zip(starts, starts[1:] + [len(data)]):
+        inside = at < end
+        if not inside:
+            whole, end = _group(data, at)
+            yield whole
+        if inside or end > following:                            # one stands inside the other
+            yield "".join(_field_code(data[at:following], 0))
+
+
+def _group(data: bytes, at: int) -> Tuple[str, int]:
+    pieces, reader = [], _field_code(data, at)
+    while True:
+        try:
+            pieces.append(next(reader))
+        except StopIteration as stop:
+            return "".join(pieces), stop.value
 
 
 def _field_code(data: bytes, at: int) -> Generator[str, None, int]:    # returns where it ends
@@ -223,6 +313,8 @@ def _field_code(data: bytes, at: int) -> Generator[str, None, int]:    # returns
             yield RESULT if inner else ""
         elif word == b"uc":
             fallback = int(number or 1)
+        elif word == b"bin":
+            at += max(0, int(number or 0))       # so many bytes of something else
         elif starred and ignored is None:
             ignored = depth
         elif ignored is None and not star:

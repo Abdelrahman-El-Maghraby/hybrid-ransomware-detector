@@ -2892,6 +2892,7 @@ reference reader's grows faster).
 
 Not read: file links in legacy objects (a workbook linked from a file server is ordinary),
 scripts in XFA forms, and objects in the single-file XML and MHTML forms of Word.
+(CR-110 and CR-113 read the last two.)
 
 ### CR-46: commands in Office documents without a macro
 
@@ -2908,7 +2909,7 @@ set; for the other rows the code had no reader. The 15,932 ordinary files: no fi
 its points, verdict or status. Every Word file is now opened for its fields; one that starts
 nothing leaves no entry in the result.
 
-Not read: DDE in Word 2003 XML and MHTML files, and a program name that only a document
+Not read: DDE in Word 2003 XML (since CR-113 it is) and MHTML files, and a program name that only a document
 property gives is reported as "put together by other fields", not by its name.
 
 **Found by CI on `2318521` and corrected.** Three patterns of the new readers were slow on hostile
@@ -4167,6 +4168,1230 @@ Both classes also contained the main method name and string-array
 argument descriptor. Both results remain partial. This is an increase
 in alarms on installed software. Execution potential is evidence worth
 reviewing, not evidence that these are malicious programs.
+
+#### CR-87. Follow-up on both draws
+
+[The alarm review](ALARM_REVIEW.md) identifies each contributor, the
+contents and both member limits on the 22 remaining alarms. It also
+tracks the six historical alarms that had already cleared. Both draws
+are development data for this follow-up. The original results stand.
+
+The new page was initially missing from the README documentation
+map. The suite on `6d3c961` failed one documentation test. After the
+link correction, all five safe parts passed at `368e166` (6,482 passed,
+60 skipped, four deselected). Both ordinary lists, the four probe groups
+and 16 review cases matched the previous detection baseline.
+
+#### CR-88. Java class evidence (2026-12-28)
+
+See the [read-only class audit](ALARM_REVIEW.md) for the 10,557 records,
+the limits and all eight declared launchers. Tests distinguish observations
+in the constant pool from invocation instructions. Two inert launcher
+controls changed from 35 to 10. A separate ordinary-member inspection
+limit, extra payload or unrecognized code prevents a reduction.
+
+On `81ee76a` there were no score, contribution, status, verdict or
+rule differences from `f9eccc7` on either installed draw (12 of
+5,382 and 10 of 4,450) or either set of 240 generated reports. All
+their digests were stable. The 7,681-path and 284-path lists were
+unchanged at 18 and zero alarms. All four probe groups and the 16
+review cases matched. No attack imitation or review case dropped a
+band (515 of 539 and 16 of 16 at Medium or above). Three of 327
+ordinary imitations were at least Medium.
+
+Verification on `81ee76a` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 620. The five parts of `suite.py 5` passed
+(6,542 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
+
+#### CR-89. Script link fields and the limited JAR (2026-12-28)
+
+On `86ba05b` only one of the two development draws' 9,832 results
+changed. B1991 went from 55 to 35. The erroneous download contribution
+disappeared, the executable contribution remained and the status stayed
+partial. B2003 kept its 100. The [evidence review](ALARM_REVIEW.md)
+describes both cases and the limits of the second pass. All 744 focused
+checks passed. The development counts remained 12 of 5,382 and 10 of
+4,450. The two sets of 240 generated files remained at zero. All four
+sets had stable content digests.
+
+The main and additional lists still had 18 of 7,681 and zero of 284
+at Medium or above. Contributions, verdicts, scores, statuses and rules
+matched the previous measurement. The four probe groups and the 16
+review cases also matched. There were 515 of 539 attack imitations,
+16 of 16 review cases and 3 of 327 ordinary imitations at Medium or
+above. No attack or review case dropped a band.
+
+Verification on `86ba05b` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 620. The five parts of `suite.py 5` passed
+(6,607 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
+
+#### CR-90. Independent archive launchers (2026-12-28)
+
+The [archive review](ALARM_REVIEW.md) records the two original
+launcher decisions and the 218 focused checks. On `66a2db7` the newly
+added tar imitations kept the 35-point program finding, previously absent.
+Neither generic project companions nor remarks cancelled forwarding.
+A descriptor supplies one supporting kind for standalone programs.
+
+From `86ba05b` to `66a2db7` there were no score, verdict, reason,
+status or rule changes across the 7,681 paths, 284 additional paths,
+5,382 and 4,450 development files or the two sets of 240 generated
+reports. No previously removed alarm returned. The alarm counts were
+18, zero, 12, 10, zero and zero respectively. All 866 imitations and
+16 review cases matched their prior results. There were no lower bands
+among the 539 attack imitations (515 at least Medium) or 16 review
+cases (16 at least Medium). Three of 327 ordinary imitations reached
+Medium. No archive program was executed.
+
+Verification on `66a2db7` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 620. The five parts of `suite.py 5` passed
+(6,633 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
+
+#### CR-91. Independent Java class coverage (2026-12-28)
+
+The general 500-member extraction and 25-member deep scan are separate
+limits. On the 20 JARs only 4,304 of 10,557 available class records
+were read by the original scanner. The first test on a small extractor
+budget read 2 of 522 and missed the final call. Of 17 new checks, 15
+failed. The archive bomb and unsafe path controls held. The first fix
+charged a refused record to the class byte count (638 against 600).
+A monitored reader now confirms the refused member is never opened.
+The focused run passed 299 tests. The duplicate name warning is expected.
+
+The independent reader streams one class at a time. It reuses already
+extracted bytes and charges additional inflation to the parent. The
+normal limits are 16,384 directory records, 4,096 classes, 2 MiB per
+class, 32 MiB in total, a 96 MiB estimated workspace and 12 seconds
+per JAR. The existing archive expansion and path checks still apply.
+The estimate bounds data structures and temporary allocations. It is
+not a ceiling on whole-process resident memory. Damaged, ambiguous,
+encrypted and unsupported entries cannot qualify for a reduction.
+
+The isolated reader covered all 10,557 classes in 6.52 s, including
+3,456 in the largest JAR. A second trial doubled count, aggregate bytes,
+directory and time limits and raised workspace to 128 MiB. It read the
+same 10,557 in 5.92 s. Two JARs contained no classes. A completed class
+read does not settle other members or explain the invocations. The
+next step is to follow calls from the entry point and initializers.
+
+The 40 new inert records combine five behaviours with eight routes
+(direct, indirect lookup, split data, nested package, helper class,
+static initializer, thread and padding). They contain symbolic data
+and intentionally unusable method descriptions. Before the change 35
+scored 35 and five scored 45. No Java process was used.
+
+For this and the following measurements each file gets a fresh offline
+scanner process on macOS with Python 3.14.2. Times cover one scan after
+initialization. Peak RSS is the process high-water mark including imports
+and initialization. These are paired observations, subject to scheduling
+and cache noise. The original 20 JARs took 46.876 s (median 0.715 s,
+maximum 21.226 s), peak 350.2 MiB or 225.7 MiB for those with classes.
+A1666 and B1991 account for the two slowest scans and have no classes.
+The two earlier tar archives took 0.754 s and peaked at 219.8 MiB.
+
+At `fe993a5` the scanner reviewed 10,557 class records. The 20
+JAR scans took 50.395 s in total, with a median of 0.738 s and
+a maximum of 21.294 s. Peak resident memory was 349.6 MiB across
+all 20 and 226.0 MiB for packages containing classes. The two
+tar scans took 0.756 s together, with a peak of 220.4 MiB.
+The same alarms remained at the same scores.
+
+- JARs in draw A were 1666, 1697, 1772, 1782, 1813, 1846, 1864,
+  1867, 1975, 2040 and 2044. A543 was the tar launcher.
+- JARs in draw B were 1645, 1675, 1728, 1745, 1752, 1850, 1919,
+  1991 and 2003. B872 was the tar executable.
+
+No score, contribution, status, verdict or rule differences on the
+7,681 and 284 paths, the two development draws or 480 generated
+reports. The four probe groups and all 16 review cases matched. There
+were 515 of 539 attack imitations, 3 of 327 ordinary imitations and
+16 of 16 review cases at Medium or higher. The 40 Java imitations
+matched the original scores. No attack or review case dropped a band.
+
+Verification on `fe993a5` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 620. The five parts of `suite.py 5` passed
+(6,694 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
+
+#### CR-92. JVM call sites and possible entry paths (2026-12-28)
+
+Of 27 new graph tests the first 13 failed before implementation.
+Later failures exposed inherited implementations, versioned bodies
+overwriting earlier evidence, missing thread and callback targets,
+unbounded work, and missing locations on opaque calls. Two final
+fixtures exposed an overridden thread start and an interface fulfilled
+through a different ancestor. The focused repeat passed 149 tests.
+
+The static graph starts at each declared main method and conservatively
+includes all class initializers. It considers overrides, interfaces,
+lambda targets, threads and submitted tasks. A reference only, an
+invocation instruction and a call on a potential entry path are
+different observations. Unknown dispatch keeps other bodies possible.
+A bounded example gives the class, method, byte offset and target.
+This overapproximation establishes neither actual execution nor safety.
+The implementation uses the JVM specification for
+[method selection](https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-5.html#jvms-5.4.6)
+and [instruction encodings](https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-6.html).
+
+Across 92,016 methods, 27,851 were on modeled paths from these roots.
+The eight launchers reached 2,956 of 4,576 (A1697), 3,566 of 10,232
+(A1772), 1,279 of 1,788 (A1846), 152 of 228 (A1864), 41 of 85
+(A2040), 73 of 317 (B1675), 1,570 of 4,905 (B1752) and 401 of 1,020
+(B1850). All eight still had at least one unresolved path. Doubling the
+class, byte, directory, time and two-million edge budgets and allowing
+128 MiB of workspace read the same 10,557 records in 7.52 s in isolation.
+
+A separate diagnostic raised the general member budgets to 4,096 in
+private scanner instances only, retaining the 100 MiB aggregate byte
+ceiling and bomb checks. The 6,396 extraction omissions in seven files
+and 4,478 deep-scan omissions in 18 files fell to zero. This did not
+make all formats supported. JAR wall time was 77.991 s, median 1.607 s,
+peak 349.3 MiB. The two tar scans took 0.870 s. Every change was reviewed.
+
+- A1772, A1782, B1728 and B1752 went from 45 to 35. A1867 went from
+  65 to 55 and B1745 from 30 to 20. Only the ten-point omission reason
+  disappeared. Script execution evidence remained in A1867 and B1745.
+  B2003 went from a capped 100 to 95, retaining both program and name
+  evidence. A1697 went from 35 to 50 with a member format mismatch.
+- The status changed from partial to unsupported on A1697, A1772, A1782,
+  A1813, A1846, A1864, A1867, A1975, B1645, B1675, B1728, B1745 and
+  B1752 as the count limits were removed. No other statuses changed.
+  B1745 was the only alarm crossing below Medium in the diagnostic.
+  The production member limits and all points remain unchanged. Investigate
+  the script evidence and the new format finding separately.
+
+At `71be40b` the scanner reviewed 10,557 class records. The 20
+JAR scans took 52.570 s in total, with a median of 0.802 s and
+a maximum of 21.335 s. Peak resident memory was 349.4 MiB across
+all 20 and 263.9 MiB for packages containing classes. The two
+tar scans took 0.752 s together, with a peak of 221.0 MiB.
+The same alarms remained at the same scores.
+
+- JARs in draw A were 1666, 1697, 1772, 1782, 1813, 1846, 1864,
+  1867, 1975, 2040 and 2044. A543 was the tar launcher.
+- JARs in draw B were 1645, 1675, 1728, 1745, 1752, 1850, 1919,
+  1991 and 2003. B872 was the tar executable.
+
+No score, contribution, status, verdict or rule differences on the
+7,681 and 284 paths, the two development draws or 480 generated
+reports. The four probe groups and all 16 review cases matched. There
+were 515 of 539 attack imitations, 3 of 327 ordinary imitations and
+16 of 16 review cases at Medium or higher. The 40 Java imitations
+matched the original scores. No attack or review case dropped a band.
+
+Verification on `71be40b` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 620. The five parts of `suite.py 5` passed
+(6,721 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
+
+#### CR-93. What reaches a Java call (2026-12-28)
+
+All 25 initial argument tests failed. The first pass recovered straight
+line literals, object aliases, concatenation recipes, array elements,
+and arguments and return values across unambiguous internal calls.
+On the installed JARs it explained only four of 1,030 call sites under
+review. Of the 853 reflection-related sites, 554 occurred in methods
+with exception handlers. The first implementation discarded those
+methods. It also retained a first-iteration value at a loop header.
+
+Six more failures in twelve controls led to a second approach. Decode
+instruction boundaries, join agreeing values from forward paths, and
+reset values at loop and exception entries. Both switch forms include
+the default path. After an unknown instruction only fresh values can
+supply new facts. Unmodeled code is never a reason to remove points.
+One test exposed a malformed jump incorrectly reported as complete.
+Three further failures concerned launch settings, a command list and a
+fixed program with unknown arguments. A program name can now be shown
+while its invocation remains unresolved. Origins omit credentials, paths
+and queries. Neither command arguments nor raw bytecode enter the result.
+
+The second isolated pass resolved 145 of the same 1,030 sites. Of these,
+135 were related to reflection, seven to loading and three to native
+libraries. These totals include method inspection and network operations
+that may have no relevant argument. They are not counts of dangerous
+actions. The second pass still had no complete process command among 13
+sites or network target among 64. Intermediate results were measured
+before the command-list correction. A fixed million-step budget and a
+maximum internal call depth of eight bound the extra work. The workspace
+limit is now 128 MiB for both graph and value analysis. The largest
+graph consumed 80.6 MiB of the estimate and the corresponding initial
+value index raised this to 97.7 MiB. Parent inflation limits did not
+change. No constant by itself reduces any score.
+
+In the first integrated run at `c8ec6bd`, the 20 JARs took 55.325 s,
+peak RSS 349.3 MiB. A1772 had 32 visits to legacy subroutine instructions
+reported as invalid control flow. All 1,141 records were read, but value
+analysis was incomplete. Three additional tests failed. The revised
+pass explores each return-address target and continuation with unknown
+locals, without guessing a caller or recursively expanding subroutines.
+Malformed offsets still invalidate the reading.
+
+An installed script in the original list changed between runs. The saved
+`71be40b` run had 18 alarms, the next run had 19 of 7,681. File 5576
+went from 0 to 65 with download and execution markers. Rechecked all
+eight newer paths on both revisions with matching content digests
+before and after each scan. The script scored 65 on both and indices
+6533, 6929, 7183, 7189, 7195, 7197 and 7206 all scored zero on both.
+The historical bytes have not been reconstructed. The following
+comparison uses the current file set.
+
+Another 40 inert controls explicitly link sources, destinations and
+actions in the same five families and eight routes. The initial scan
+at `c8ec6bd` found 35 cases at 35 and five at 45. In the nested
+cases the inner records are separate and the outer archive retains
+its program finding.
+
+With legacy continuations supported, the same analysis resolved 154
+sites, up from 145. This includes 140 reflection-related lookups, 11
+loaders and three native operations. The first safe suite on `c8ec6bd`
+passed 6,770 before the subroutine repair, with 60 skipped and four
+deselected. A focused repeat of the expanded member experiment found
+two PNG-named members in A1697 with the same 1,633 leading ASCII bytes
+and no intact PNG signature. Both contributed the same type mismatch.
+Only one member's 15 points counted. No format exception was added.
+
+At `d0fdcd1` the scanner reviewed 10,557 class records. The 20
+JAR scans took 55.063 s in total, with a median of 1.095 s and
+a maximum of 21.420 s. Peak resident memory was 349.5 MiB across
+all 20 and 275.7 MiB for packages containing classes. The two
+tar scans took 0.752 s together, with a peak of 221.2 MiB.
+The same alarms remained at the same scores.
+
+- JARs in draw A were 1666, 1697, 1772, 1782, 1813, 1846, 1864,
+  1867, 1975, 2040 and 2044. A543 was the tar launcher.
+- JARs in draw B were 1645, 1675, 1728, 1745, 1752, 1850, 1919,
+  1991 and 2003. B872 was the tar executable.
+
+No score, contribution, status, verdict or rule differences on the
+7,681 and 284 paths, the two development draws or 480 generated
+reports. The four probe groups and all 16 review cases matched. There
+were 515 of 539 attack imitations, 3 of 327 ordinary imitations and
+16 of 16 review cases at Medium or higher. The 40 Java imitations
+matched the original scores. No attack or review case dropped a band.
+The 40 additional data-linked Java controls also retained their original scores.
+
+Verification on `d0fdcd1` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 620. The five parts of `suite.py 5` passed
+(6,774 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
+
+#### CR-94. JVM sources and actions (2026-12-28)
+
+There were 29 failures before the data-flow pass. A connection, a file
+API and a process API can belong to three unrelated parts of a library.
+For a linked finding, identify the source value, follow the relevant
+operand through modeled transformations and local calls, and track
+writes and subsequent uses of that same file in order. The model
+distinguishes fresh temporary files, explicit overwrite, deletion and
+rename. It discards pending writes at uncertain control-flow joins.
+Its output consists of bounded call locations, separately from scores.
+
+The pass checks a network read followed by a write and start, decoded
+or decrypted data passed as code, output from encryption of a traversed
+item followed by a move or deletion of that item, shell concealment
+options, and writes to startup locations. A traversed item does not
+establish the number of files affected. A separate path checks for an
+archive asset read through a resource API and delivered to execution.
+Missing, ambiguous and external resources cannot establish that link.
+No matching chain does not establish the absence of such a path.
+
+Seven additional controls failed against the first implementation.
+Local or unrecognized URL streams were counted as downloads. A rename
+could leave stale provenance or discard the moved file's provenance.
+The name argument of a loader was confused with the bytes argument.
+An embedded stream wrapped in a reader was lost. Tests cover those
+cases, overwritten files, mixed inputs, unrelated operations, different
+branches, helper calls and matching names in separate traces.
+
+The 40 linked controls retain the earlier 35 or 45 points. Each of
+the five families has a direct case, a split constant, helper, static
+initializer, thread, indirect lookup, nested archive and padded archive.
+An indirect target remains possible. The nested body is tested separately
+as well as through the scanner. A count limit of 32 stops the padded
+body before the final class. A separate 4,097-record case also stops at
+the production budget and cannot earn a lower score.
+
+The first value pass linked no complete resource copy and launch on
+the 20 JARs. A second approach searches the bounded control-flow graph
+for a path through resource input, output and use, then checks argument
+identities on that path. Seven initial controls covered matching and
+distinct files and buffers, separate branches, a loop without exit and
+a returned file. The first search connected two JARs. A shorter catch
+path discarded incoming operands in A2040. One new test failed. Trying
+normal entry before isolated exception handlers restored the third path.
+These are possible paths, independent of the score. The search can miss
+other routes. It neither solves branch conditions nor infers the host
+filesystem or the runtime choice of resource.
+
+Two tests exposed a missing link through an interface or override with
+only one package implementation. Ambiguous dispatch keeps all possible
+calls in the graph and does not supply a unique operand. Two further
+failures showed that an unknown writer could change a large buffer or a
+decoded array before use. Both now lose their definite origin.
+
+At `246a33c`, the full suite passed 6,911 tests (60 skipped, four
+deselected). The 20 installed JARs still took 58.027 s with 349.6 MiB
+peak resident memory. Looking past the scores showed a regression.
+The value pass stopped at the memory bound in A1697 and B1728, and
+at the step limit in A1846. All three had complete class reads. A2040
+also lost its possible resource path. Invalidating a mutable receiver
+at an unknown call had treated URL inspection as a possible rewrite.
+One of two new URL controls failed. Observing the URL now preserves
+its origin without passing the bytes to the displayed string. An
+unknown receiver with a similarly named method still loses provenance.
+
+Re-expanding repeated helpers exhausted the work budget. Two new tests
+failed under smaller memory and instruction bounds. The first approach
+reused calls on equal scalar inputs, excluding mutable objects and file
+state. Two of the three JARs then completed. On A1697 even a separate
+256 MiB, five-million-step diagnostic stopped on memory. Including
+every ancestor in the key avoided reusing results across different
+recursion decisions but two packages then exceeded one million steps.
+
+Four more failures led to a second approach. Share the immutable
+branch layout. Release frame and call-index charges when the frame
+ends. Require the same remaining depth, arguments and recursion
+decisions for every transitive call examined before sharing a result.
+Fall back to another walk on uncertainty. Resource paths, mutable
+inputs or results, writes in progress and changed inputs cannot reuse
+a cached result. Limiting only the retained call summaries does not
+stop the analysis. In the enlarged diagnostic A1697 now finished in
+1,542,266 steps before removing irrelevant ancestors from the check.
+With the original bounds, the three isolated repeats took 874,147
+(A1697), 156,836 (A1846) and 192,517 (B1728) steps. The focused repeat
+passed 120 tests.
+
+A1975 and A2044 had possible paths from class resource input through
+file output to a native load. A2040 had a possible path from a class
+loader resource URL through a stream copy to a native load. In all
+three the resource name remains unknown. None establishes which
+archived program was selected or what it would do.
+
+The input stability check stopped the first repeat of both development
+draws. Three installed gzip archives had changed since the previous run.
+Preserve the old digest lists. The new digests were measured on
+`f9eccc7`, `246a33c` and the corrected implementation. All three versions
+on matching bytes returned 35 for A543, zero for A807 and 35 for B872.
+The exact contribution sets and partial statuses matched the historical
+ones. A543 and B872 each gained one byte of member content in total.
+A543 still forwards arguments seven times with two variable targets.
+B872 still has a 933,600-byte native executable with 23 load commands
+and an entry point. The repeat checked the revised content lists before
+and after each scan. Retain both histories for exclusion from later
+unseen measurements.
+
+The final two cancellations on `b9d1ad3` on macOS reported no available
+hosted runner, zero steps and no job log. The later `6bc36d6` passed all
+17 hosted checks without a manual start.
+
+Against CR-93 the same 1,030 process, network, code loading, native
+and reflection argument sites were inspected. In A1772 one additional
+reflection argument was constant (64 instead of 63), giving 155 in
+total. No fully constant process command appeared. On this repeat the
+slowest scans were A1666 (21.413 s) and B1991 (11.71 s), both with zero
+class records. B2003 grew from 3.03 s to 5.60 s since the initial timing
+and A1697 from 0.53 s to 2.40 s. The peak on JARs containing classes
+rose from 225.7 MiB. These are observations on this machine.
+
+At `0b83618` the scanner reviewed 10,557 class records. The 20
+JAR scans took 56.092 s in total, with a median of 1.160 s and
+a maximum of 21.413 s. Peak resident memory was 349.7 MiB across
+all 20 and 275.3 MiB for packages containing classes. The two
+tar scans took 0.754 s together, with a peak of 222.3 MiB.
+The same alarms remained at the same scores.
+
+- JARs in draw A were 1666, 1697, 1772, 1782, 1813, 1846, 1864,
+  1867, 1975, 2040 and 2044. A543 was the tar launcher.
+- JARs in draw B were 1645, 1675, 1728, 1745, 1752, 1850, 1919,
+  1991 and 2003. B872 was the tar executable.
+
+No score, contribution, status, verdict or rule differences on the
+7,681 and 284 paths, the two development draws or 480 generated
+reports. The four probe groups and all 16 review cases matched. There
+were 515 of 539 attack imitations, 3 of 327 ordinary imitations and
+16 of 16 review cases at Medium or higher. The 40 Java imitations
+matched the original scores. No attack or review case dropped a band.
+The 40 additional data-linked Java controls also retained their original scores.
+
+Verification on `0b83618` used `git diff --check`, the link and bidirectional
+character checks, `ruff check .`, Bandit on the application trees at medium
+severity, `mypy_ci.sh` and `strict_real.py` with mypy 2.5.0. Linux and Darwin
+passed with 18 pre-existing win32 diagnostics in the separate Windows
+type check. The strict count was 620. The five parts of `suite.py 5` passed
+(6,922 passed, 60 skipped, 4 deselected). The exclusions in the handoff
+apply. No live malware, remote reputation service or manual workflow was used.
+
+#### CR-95. Explain Java evidence without changing the score (2026-12-28)
+
+The first 19 tests had 18 failures. Thirteen reports lacked the
+explanation. Five cases mislabeled send, read, close or type inspection.
+The textual archive section and the optional Java result now use the
+same bounded explanations. The first explanation also accompanies the
+existing points. A declared entry identifies the program. A program
+or script can also be present without that declaration.
+
+The report distinguishes a connected path in code from an ability,
+a reference without a call, an instruction without a known route and
+an unresolved path. A connected static path is not evidence that the
+program ran. Resource copies with a variable resource name remain
+possible paths. An incomplete class read identifies the first failed
+record when known. The separate general scan reports member omissions.
+A worker snapshot before the member walk cannot certify the launcher.
+
+Eight more failures covered attribution, the source and destination
+calls on a path, a defanged origin without private arguments, pending
+work and metadata. Four more covered inspection of method modifiers
+and lookup context. At equal reachability the representative call now
+prefers an invocation over a lookup. A method reference alone cannot
+replace a reachable instruction. The focused repeat passed 578 with
+five skips. No weight or indicator was changed.
+
+On the first full comparison at `7f64662` the scores and statuses
+matched. The safe suite passed 6,954 with 60 skipped and four deselected.
+Reading the 20 explanations identified two more issues. Five reachable
+abilities crowded a possible program launch out of A1772. The report
+for B2003 still treated a method property as an indirect call. Six
+additional tests failed, including one for an incomplete member scan
+after successful class inspection. The revised summary retains the
+most relevant potential actions without asserting they ran. It reports
+partial general scans separately from unreadable class records.
+
+At `9a8c78e` the scanner reviewed 10,557 class records. The 20
+JAR scans took 55.828 s in total, with a median of 1.155 s and
+a maximum of 21.284 s. Peak resident memory was 349.6 MiB across
+all 20 and 275.6 MiB for packages containing classes. The two
+tar scans took 0.746 s together, with a peak of 222.2 MiB.
+The same 22 alarms remained at the same scores.
+
+No score, contribution, status, verdict or rule differences on the
+7,681 and 284 paths, the two development draws or 480 generated
+reports. The four probe groups and all 16 review cases matched. There
+were 515 of 539 attack imitations, 3 of 327 ordinary imitations and
+16 of 16 review cases at Medium or higher. No attack or review case
+dropped a band.
+
+Verification on `9a8c78e` used the same gates as CR-94. Linux and Darwin
+type checks passed with 18 pre-existing win32 diagnostics. The strict
+count was 620. The five parts of `suite.py 5` passed (6,960 passed, 60
+skipped, 4 deselected). The logs were read again at the change of agent
+before the push.
+
+#### CR-97. Network destinations and socket data in Java calls (2026-12-28)
+
+A datagram can carry its own destination, or none when its socket is
+connected. The reader did not keep the two apart, and a file written from
+a socket was not linked to a later launch of that file. Of 36 new tests
+17 failed at `9a8c78e`; the other 19 hold conditions that already applied.
+
+The reader now follows literal hosts, addresses and ports through address
+objects, packets and `connect`. A packet that contradicts the connected
+peer, a changed component, an unknown field and a received address remain
+unknown. The stream of a socket counts as network input, so "read, save,
+start" is a connected path in the same way as a download. Nothing is
+resolved or contacted. No weight or indicator was changed.
+
+There were no score, status, verdict or rule differences between `9a8c78e`
+and `abf91d7` on the 7,681 and 284 paths, the two development draws
+(12 of 5,382 and 10 of 4,450 at Medium or higher) or the 480 generated
+reports. 515 of 539 attack imitations, 3 of 327 ordinary imitations and
+16 of 16 review cases stayed at Medium or higher, all in the same band.
+All 80 Java controls kept their points. The connected paths, abilities and
+resource paths of the 20 packages are identical, so this change clears no
+alarm. The explanations of nine of them now also name a call whose target is
+unknown when another call of the same kind has a known one. The 20 scans
+took 56.091 s in total, with a median of 1.165 s, a maximum of 21.296 s and
+a peak of 351.6 MiB.
+
+The gates passed on `abf91d7`: links, bidirectional characters, ruff,
+bandit, the Linux and Darwin type checks with 18 pre-existing win32
+diagnostics, and a strict count of 620. The first run of the suite had one
+failure in 6,996 tests: `test_a_stopped_or_dead_worker_takes_its_helpers_with_it`
+for a `helperexit` worker that died, because the helper process still
+existed after five seconds. CR-97 does not touch that code. The scenario
+did not fail again in 65 repeats on this branch or in 65 on
+`fix/runtime-safety`, and the repeated suite passed (6,996 passed, 60
+skipped, 4 deselected). The cause of the single failure is not proven. It
+is examined together with the review of #166 and #167.
+
+#### CR-98. One reader for ZIP files that contradict themselves (2026-12-29)
+
+A ZIP file says most things twice: in front of each member and once more
+in the directory at its end. Archives and zipped documents were read with
+Python's `zipfile`, which refuses the whole file for one odd record,
+believes the last end mark and stops at the declared size. Unpackers are
+more tolerant, and attacks use the difference:
+[hundreds of joined archives with a shortened end record](https://thehackernews.com/2026/01/gootloader-malware-uses-5001000.html)
+(GootLoader, 2026), [a wrong compression method](https://isc.sans.edu/diary/32786)
+(CVE-2026-0866, 2026) and
+[documents without their directory](https://any.run/cybersecurity-blog/corrupted-files-attack/)
+(2024). A [study of 50 parsers](https://www.usenix.org/conference/usenixsecurity25/presentation/you)
+lists 14 kinds of such contradictions.
+
+146 imitated attacks, each with an alarm as an ordinary ZIP file, were
+packed in 20 such forms and scanned at `abf91d7` and at `196fb14`.
+
+| Form | Alarms before | Alarms now |
+|---|---|---|
+| an end mark, or a second directory, in the comment | 1, 5 | 146, 146 |
+| 70,000 bytes behind the end | 1 | 146 |
+| no end record | 2 | 146 |
+| no directory | 10 | 144 |
+| a harmless ZIP file behind it | 1 | 146 |
+| version 9.9, reserved flag bit 5, bit 6 | 2, 48, 48 | 146 each |
+| a declared size of one byte | 55 | 146 |
+| a damaged name, extra field, ZIP64 locator | 1 each | 146 each |
+| the other seven | 146 each | 146 each |
+
+Without a directory two alarms are missing: in one file the change itself
+cuts the attack away, in the other the finding is the hidden attribute
+that only the directory holds.
+
+`engine/zip_reader.py` now reads ZIP files for the archive scan and for
+all document readers. An ordinary file still goes to `zipfile`. In a
+contradictory one the whole file is searched for records, every reading
+of a member is kept, and its real content counts instead of the declared
+size. The contradiction itself gives no points, but programs in such an
+archive get no allowance for the software files around them. A damaged or
+missing directory makes the scan `partial`. Document parts are now found
+in any spelling (letter case, backslash, doubled or leading slash): of 30
+respelled documents 17 had lost an indicator before, most of them with
+the status `complete`, and none does now.
+
+Of the 50 odd forms in the tests 40 are unpacked completely by at least one
+of 7-Zip, bsdtar, unzip and ditto on this Mac. The other ten follow the
+attacks and the study above. **Not tried: Word, Windows Explorer, WinRAR
+and Java.**
+
+Of 1,629 ordinary ZIP files 1,628 give the same members and the same
+content as `zipfile` (389,296 members); the last one is an empty archive of
+22 bytes. None counts as contradictory. Opening all of them takes 6.3 s
+instead of 1.6 s, reading everything 13.8 s instead of 8.9 s. Of 16 files
+built to cost time the slowest took 5.6 s (20 MB with 676,000 likely
+headers), the others less than 0.8 s. 900,000 members open in 7.6 s
+(`zipfile`: 2.3 s) with a peak of 627 MiB.
+
+Known limits: more than about one million stored members use up the check
+of their content and count as contradictory; a program that only a header
+names, behind more than 40,000 others outside the sequence, is not
+searched for and the scan is `partial`.
+
+Addition of 2026-12-29: `zipfile.is_zipfile` raises an error on Python before
+3.14 for an end record that names several disks, so such a file was not opened
+as an archive there. The hosted checks with Python 3.9 and 3.12 found it with
+five of the new tests; it is corrected, and the whole suite now also runs on
+Python 3.9 before a push.
+
+There were no score, status, verdict or rule differences between `9a8c78e`
+and `196fb14` on the 7,681 and 284 paths, the two development draws
+(12 of 5,382 and 10 of 4,450 at Medium or higher) or the 480 generated
+reports. 515 of 539 attack imitations, 3 of 327 ordinary imitations and
+16 of 16 review cases stayed at Medium or higher, all in the same band.
+
+The gates passed on `196fb14`: links, bidirectional characters, ruff,
+bandit and the Linux and Darwin type checks with 18 pre-existing win32
+diagnostics. 7,375 tests passed, 60 skipped, 4 deselected. The strict count
+is 621, one more than before, from one line of the new module; the next
+change of the code corrects it.
+
+#### CR-99. The class that Java starts, however a JAR hides it (2026-12-29)
+
+A `.jar` counts as a program when the class that its manifest names is in
+it. The scanner compared the two names. The launcher of the JDK does more
+([launcher](https://raw.githubusercontent.com/openjdk/jdk/master/src/java.base/share/classes/sun/launcher/LauncherHelper.java),
+[JAR reader](https://raw.githubusercontent.com/openjdk/jdk/master/src/java.base/share/classes/java/util/jar/JarFile.java)):
+it takes the last of two equal lines, removes blanks, finds a class that is
+stored as a folder entry or only for one version of Java, starts an agent,
+a preloader or a window class first, and loads classes from other files that
+the manifest or an index names.
+
+22 forms of one symbolic package were scanned at `196fb14` and now. Fifteen
+had no point before, all 22 have the 35 points of a program now. When the
+class cannot be read or lies in another file, the manifest counts as the
+program. The source of the launcher was read; **no Java was run**.
+
+Known limits: a package whose class is nowhere and that names no other file
+is broken and does not count. A library inside another archive is not looked
+at once the limits of the scan are used up; the scan is `partial`.
+
+#### CR-100, CR-101, CR-106, CR-109. One odd entry no longer hides the others (2026-12-29)
+
+What an entry of an archive calls itself is a claim of its author: a link, a
+folder, a device, an unknown kind. The scanner believed it and skipped the
+content, or gave up the whole archive for one damaged or unknown entry.
+
+| Form (a document with a macro or an inert script inside) | Before | Now |
+|---|---|---|
+| ZIP, 7z or RAR member marked as a link | 0, `complete` | 35 |
+| 7z member marked as a folder or a reparse point | 0 | 35 |
+| tar: device, pipe, unknown kind, second member of one name, zero block in front | 0, `complete` | 82 |
+| disc image: a name that only one of its name lists has | 0 | 35 |
+| disc image: a harmless name in the list that was read, a program in the other | 15 | 50 |
+| 7z: one damaged or unknown entry | 0, `partial` | 82 |
+| 7z: a filter that `py7zr` does not know (BCJ2, ARM64, Swap) | 35, `partial` | 100, `complete` |
+| RAR: damaged first header | 0, `partial` | 82, `partial` |
+| RAR: unknown block, unknown size, comment with a size, 8-bit letter | 0, `complete` | 82 |
+| RAR: a quick-open list that differs from the files | 0 | 35 |
+| RAR: a document or a script in a hidden NTFS stream | 0, `complete` | 82 or 35 |
+| RAR: a stream whose path leads out of the folder | 0, `complete` | 80, `partial` |
+| RAR: an older version of a file | 0 | 82 |
+| RAR: a locked block behind the files | 0, `partial` | 20, `locked` |
+
+Hidden streams are how [CVE-2025-8088](https://cloud.google.com/blog/topics/threat-intelligence/exploiting-critical-winrar-vulnerability)
+in WinRAR before 7.13 was
+[used in attacks](https://www.welivesecurity.com/en/eset-research/update-winrar-tools-now-romcom-and-others-exploiting-zero-day-vulnerability/):
+a decoy in front, a stream that leads into the startup folder behind it.
+What UnRAR accepts was taken from a mirror of its
+[source](https://raw.githubusercontent.com/aawc/unrar/master/), the rules of
+7-Zip for UDF discs from [its source](https://raw.githubusercontent.com/ip7z/7zip/main/CPP/7zip/Archive/Udf/UdfIn.cpp).
+
+Entries with content are now unpacked and scanned like files, unless the
+content can be nothing but the target of a link. RAR headers
+(`detectors/archive_rar.py`) and the discs of ISO 9660 and UDF are read by
+readers of our own, without an external program. All 22 disc forms of the
+tests are read, among them discs made with macOS, of which nothing was read
+before. An archive in which 7-Zip reports faults is read as far as 7-Zip
+reads it and called incomplete.
+
+CR-109: on a computer whose only RAR program is `bsdtar`, which is every Mac
+without further programs, no compressed RAR member was ever unpacked. Now it is.
+
+16,265 random changes of RAR files were compared with 7-Zip: no member that
+7-Zip shows was missing without a word. 1,629 ordinary ZIP files hold no link
+at all. Listing 60,000 RAR members takes 1.7 s, 60,000 of 7z 1.4 s, 200,000
+of tar 0.3 s; twelve hostile discs at most 0.25 s each.
+
+Known limits: a UDF disc whose main volume list or metadata file is damaged,
+an encrypted RAR file of unknown size, a stored RAR 4 file that began in an
+earlier volume, and more than 10,000 names make the scan `partial`. An
+encrypted 7z file with a method that `py7zr` does not know stays `locked`
+even with the right password. A RAR file whose names are locked with the
+slowest key takes about 32 s for the list of common passwords.
+**Not tried: WinRAR, Windows Explorer and a disc mounted in Windows.**
+
+#### CR-102, CR-111. An archive under the ending of another kind (2026-12-29)
+
+WinRAR, 7-Zip and `bsdtar` open an archive by its content. The scanner went by
+the ending, so a RAR file called `.gz` was `complete` with no point. Such
+files are [sent by mail](https://isc.sans.edu/diary/30958) (RAR files named
+`.txz`, 2024).
+
+| Form (a document with a macro or an inert script inside) | Before | Now |
+|---|---|---|
+| RAR under 21 endings of other archives (`.gz .tar .z .r00 .001 .cab .iso .img …`) | 0, `complete` | 82 or more |
+| ZIP or 7z under the ending of another archive | 0 or 15 | 82 |
+| tar in a plain `.gz` | 0, `unsupported` | 82 |
+| `invoice.gz` whose header names `invoice.js` | 0, `complete` | 35 |
+| RAR behind up to 4 MiB of other data | 15, `complete` | read |
+| renamed archives in a mail, a web page or another archive (`.gz .r00 .z .txz`) | 0, `partial` | 35 |
+| under `.dat`, `.txt` or no ending | 0, `complete` | 0, `partial` |
+
+One file can be two archives. In the pairs that were tried 7-Zip shows the
+first one; Explorer and Java go by the ending. Where the kinds of ending and
+content differ both are read. Folder scans and the folder monitor choose
+these files by their content as well. Of 17,513 ordinary files one is now
+taken for another kind, a damaged `.tar` of 516 bytes.
+
+CR-111: beside a 7-Zip without the RAR codec a stored RAR member with a wrong
+checksum was not read, and `--capabilities` reported RAR as fully supported.
+A production profile that requires the archive layer now refuses to start on
+such a computer.
+
+Known limits: `.Z`, `.lzh`, `.zst`, `.wim` and `.cpio` are not unpacked and
+never `complete`; RAR behind more than 4 MiB of other data is not found.
+
+#### CR-107, CR-108. Two false findings (2026-12-29)
+
+An archive begins with its first file. When that was an uncompressed PDF, a
+RAR, 7z or CAB file was taken for a PDF under a wrong ending (15 points, now
+none). An old Office file whose end is missing was called encryption by a
+program (70 points): of seven ordinary files, cut to 95, 80, 60, 40 and 20
+percent, two or three alarmed at each length, now none does.
+
+#### CR-103, CR-104, CR-105. A Java library is judged by its code (2026-12-29)
+
+A `.jar` without a declared start does nothing when it is opened, but a
+script in one of its folders gave the 35 points of a program in an archive.
+Such a library now gets 10 when every class was read, no class names a way
+to start a program, to load code or to call native code, and the script was
+scanned without a finding. An attacker gains nothing: the same library
+without the script had no points before either.
+
+The other side was open. The classes of a package without a program in it
+were not read at all, and a plug-in or a mod is such a package: another
+program starts it. Mods of this kind were used in
+[2025](https://research.checkpoint.com/2025/minecraft-mod-malware-stargazers/).
+The classes of every scanned package are read now, and connected dangerous
+actions give 35 points (0 before). Classes are unpacked after all other files
+and no longer count as skipped once the class reader has read them.
+
+On 1,002 ordinary packages the alarms fall from 20 to 12, and none is new.
+123 results changed, 109 of them large libraries that lose the 10 points for
+skipped members. One of the twelve rose from 35 to 50: the scan now reaches
+two files named `.png` that hold script text. [ALARM_REVIEW.md](ALARM_REVIEW.md)
+has the evidence and the designs that were tried. 55 of the tests fail on the
+code before.
+
+Known limits: the list of ways to start or load code names direct ones. Not on
+it are extension functions of XSLT, `ServiceLoader`, `Class.forName` alone and
+calls into a library that is not in the package.
+
+#### CR-112. Java code from the network, and names that are put together (2026-12-29)
+
+The class reader followed a download that is saved and then started. The
+first stage of reported attacks does it in other ways: a class loader reads
+the next stage straight from an address
+([2023](https://raw.githubusercontent.com/trigram-mrp/fractureiser/main/docs/tech.md)),
+the address itself comes from the network
+([a mod that asks a blockchain](https://www.sonicwall.com/en-us/blog/fake-minecraft-mod-uses-the-polygon-blockchain-to-deliver-a-python-infostealer)),
+or the names of the classes are spelled with bytes, characters or arithmetic.
+
+| In a package without a declared start | Before | Now |
+|---|---|---|
+| bytes from the network to a class loader | 0 | 35 |
+| a class loader with a remote address, written in seven ways | 0 | 35 |
+| an address that comes from the network, also in Base64 | 0 | 35 |
+| a script from the network to a script engine | 0 | 35 |
+| a saved download that a loader reads or a call by name starts | 0 | 35 |
+| names of Java classes and methods hidden in 13 ways | 0 | 35 |
+
+A call by reflection is judged as the call itself. A plain name, a local file,
+an unknown place, a package's own class and a download that nothing starts
+give no finding, and none of 1,002 ordinary packages has such a flow. Hostile
+code takes at most 2.4 s and 254 MiB.
+
+Known limits: text that a loop or an unknown key decodes stays unknown;
+`new String(bytes, from, length)`, `StringBuilder.insert`, `String.format` and
+`String.join` are not followed; other download libraries are not known. In a
+package that Java can start nothing changes, it has 35 points already. The
+forms are symbolic class files; **no Java was run**.
+
+#### CR-110. PDF files that a viewer repairs, and files with two versions (2026-12-29)
+
+A viewer repairs what it opens: it looks for the header behind other bytes
+and searches the file for its objects when the table is missing or wrong. And
+viewers do not agree which of two versions they show
+([2016](https://www.cs.ucr.edu/~heng/pubs/pdfmalware_ndss16.pdf),
+[two documents in one file, 2026](https://www.opswat.com/blog/concatenated-pdfs-a-simple-trick-that-confuses-anti-malware-engines-and-ai-systems)).
+The scanner read only what the table named.
+
+| 73 forms of a document with a launch action | Before | Now |
+|---|---|---|
+| 8, such as a packed object that the table does not name | 0, `complete` | 70 |
+| 9, such as two documents behind other bytes | 0, `partial` | 70 |
+| 2 locked with an empty password, without a table | 0, `locked` | 70 |
+| 1 behind the mark of a help file | 0, `partial` | 70, `partial` |
+| 4 behind other bytes or the mark of another kind | 15 | 85 |
+| 35 whose table or trailer names another version | 40 | 100 |
+| 14 others | 70 or 100 | the same |
+
+Which version is shown was measured, not taken from the standard. 82
+harmless drawings were opened with Chrome 159, with the renderer of macOS 27.3
+and with poppler 26.12. `detectors/pdf_reader.py` gives each check one reading
+for every version that one of them shows, and none is missed. A simple rule
+such as "the last document counts" does not hold: with two documents of nearly
+the same length all three show the same one in either order.
+
+Actions behind a bookmark, on a form field that is on no page, in XFA forms and
+in every file of an attachment are read as well. 894 of 899 ordinary PDF files
+have exactly one reading, five cannot be read, as before, and no result
+changed. None of 24 files built to cost time takes more than 4.6 s.
+
+Known limits: a file over 64 MB gets no second reading; one with more than
+500,000 objects is read by its table only and the scan is `partial`. **Not
+tried: Adobe Reader, Firefox, Edge and Word.**
+
+#### CR-113. A document under another ending, and documents that are one text (2026-12-29)
+
+Office opens a document by its content. The checks went by the ending, and
+documents that are one text (web archives, Word 2003 XML, flat Office XML)
+were read only in their usual spelling. Macros in web archives were
+[used in attacks](https://threatlabs.netskope.com/blog/2022/01/abusing-microsoft-office-using-malicious-web-archive-files)
+(2022), also [behind a PDF object](https://blogs.jpcert.or.jp/en/2023/08/maldocinpdf.html)
+(2023).
+
+| Form | Before | Now |
+|---|---|---|
+| macro, old or new format, under `.wbk .xlw .xml .txt .odt` or no ending | 0, `complete` | 82 |
+| the same as `.rtf` | 15 | 97 |
+| remote template under a foreign ending | 0 or 15 | 70 or 85 |
+| hidden order to an AI under a foreign ending | 0 or 15 | 65 or 80 |
+| macro in a web archive: small letters, no MIME line, an early "version", behind a PDF object with a text part, named `.mht` | 0 or 15 | 82 or 97 |
+| macro, template, DDE field, program or hidden order in flat Office XML and Word 2003 XML | 0, `complete` | 60 to 100 |
+| Excel 4 macro in a SYLK file, also named `.csv` | not looked at | 100 |
+| a harmless document as `.doc` or `.rtf` | 15 | 15 |
+
+`engine/document_type.py` says which document a file is, and every check asks
+it. Files that another program opens (`.pdf`, `.html`, `.eml`, pictures) keep
+the checks for that program, so a mark in front takes nothing away.
+`detectors/single_file.py` reads the documents that are one text. Of 18 odd
+ways to write one such file none ends `complete` without the finding.
+
+3,114 ordinary documents and texts and 2,500 ordinary `.xml` files: no result
+changed, no finding. Hostile files take at most 8.0 s.
+
+Known limits: a web archive under `.odt`, `.txt` or no ending is not read; Word
+2003 XML with entities of its own is `partial`; in both forms addresses other
+than the template are not judged, and DDE written as a Word field in a web
+archive is not read. **Not tried: Word itself.**
+
+#### CR-114. A command in a list or a table (2026-12-29)
+
+Excel reads `=cmd|'…'!A0` as an order to start a program, in every text that it
+opens as a sheet. A list named `.csv` that did so with WMIC was
+[used in 2022](https://borncity.com/win/2022/02/02/malicious-csv-files-can-install-bazarbackdoor/).
+The scanner looked at `.csv` only, and only with a few separators.
+
+Six forms (list, SYLK, XML, DIF, HTML table with a formula or with text) under
+`.csv .slk .xls .xml`: 23 of 24 were 0 and `complete`, now all have 60 or 70
+points. Letters written as numbers, a program with its path, a call inside a
+sum, one word without quotes, and a path that climbs out of the folder of
+Excel are found as well. Links to other servers (`=REUTER|…`,
+`=Excel|'[a.xls]b'!R1C1`) and tables with `|` give no finding.
+
+In a list only a cell that begins with `=`, `+`, `-` or `@` is calculated. The
+first version (`788605c`) also counted `'=cmd|test!A0`, where the apostrophe
+makes it text, and the same letters inside a longer text in quotes. Two tests
+of CR-68 failed in the local gates before anything was pushed. Now a list is
+taken apart into its cells for a single word without quotes, and a formula
+behind an apostrophe does not count unless `sep=` changes the separator.
+
+No result changed on the 5,614 files of CR-113. Texts of up to 48 MB built to
+cost time take at most 3.4 s. Known limits: more than 50,000 links make the
+scan `partial`. **Not tried: Excel, which asks before it starts the program.**
+
+#### CR-115. Macros whose source cannot be read (2026-12-29)
+
+A macro is stored twice, as a packed source and compiled. A
+[public tool](https://raw.githubusercontent.com/outflanknl/EvilClippy/master/README.md)
+replaces the one and leaves the other. When neither could be read, the
+scan ended with no point and `complete`. And both unpack without a limit: a
+document of 1 KB kept the scanner busy for half a minute.
+
+| Form | Before | Now |
+|---|---|---|
+| module emptied, missing, cut, damaged, with another first byte | 0, `complete` | 0, `partial` |
+| the source goes on behind a part that breaks a rule (two ways) | 0, `complete` | 82, `partial` |
+| list of modules damaged or missing, other names | 82, `complete` | the same |
+| a second module of the same name, and only its compiled part says what it does | 0, `complete` | 90 |
+| source of 926 or 908 bytes that grows | 6.9 s, 27.7 s | 0.1 s, 0.2 s |
+| compiled part of 1.2 KB that grows to 36 MB | 6.0 s | 1.7 s |
+| 500 entries that share one stream of 4 MB | 3.5 s | 0.2 s |
+| 15 MB of remarks in front of a macro, in 1 KB | found | found, 0.2 s |
+
+`detectors/macro_modules.py` reads every stream in a macro folder, whatever the
+project says about it, and puts bounded readers in the place of those of
+`olevba` and `pcodedmp`. What is not read to the end makes the scan `partial`.
+A source over 1 MiB is searched for the words that start something.
+
+148 ordinary documents with 1,134 modules are all read to the end, with the
+same source as before. 26 conditions of the reader were taken out one by one;
+the tests notice each.
+
+Known limits: a macro behind more than 16 MiB of padding ends as `partial`
+without a point. What Office does with a source that breaks a rule is not
+known. **Not tried: Word and Excel.**
+
+#### CR-116. Old documents with a long chain of entries (2026-12-29)
+
+The entries of a folder in an old Office document, a mail or a macro project
+form a tree, and `olefile` calls itself for each of them. A thousand empty
+entries in one chain ended every reader with a `RecursionError`: a macro
+beside them had no point, an attached program was not seen. The tree is now
+walked with a list. 155 ordinary files with 7,800 entries and 150 random trees
+give the same entries in the same order as `olefile`.
+
+Known limit: folders nested deeper than 100 are not listed. Whether Office
+opens such a file was not tried.
+
+#### CR-117. Words in front of a hidden download command (2026-12-29)
+
+The rule `PowerShell_Download_Cradle` looked for its pairs of words (a hidden
+or encoded command, `iex`, a start command and a word that downloads) only
+from the first 30 places of the download word. A comment that repeats the
+words 31 times in front of the command switched the rule off. Each pair is now
+looked for from both words, and when both stand there more than 30 times the
+distance between them no longer counts. All 20 new cases fail with the old
+rule. 5,614 ordinary documents and texts: no changed result.
+
+Known limit: in a page, script or settings file a hidden option and a download
+word more than 512 bytes apart are not connected.
+
+#### CR-118. Web pages in other forms (2026-12-29, 2026-12-30)
+
+A browser reads more forms of a page than the checks did. The SANS Internet
+Storm Center describes [a phishing attachment of July
+2026](https://isc.sans.edu/diary/33144) that writes the whole page from
+`\uXXXX` escapes and carries a comment of 430,000 letters behind it.
+
+| Form | Before | Now |
+|---|---|---|
+| smuggled file, login form, hidden instruction, drawing with a script, in UTF-16 | 0 | 100, 35, 65, 60 as in UTF-8 |
+| login form written from `\u` or `\x` escapes, or from base64 | 0 | 35 |
+| the same with 2.5 MB of comment | 0 | 35, `partial` |
+| pages named `.xht`, `.shtm`, `.htm.` | 0 to 15 | as `.html` |
+| saved pages `.mht`, `.mhtml` | 0 to 15 | as `.html` |
+| copied command in escapes, base64 or numbers | 0 | 65 (73 for `mshta` and an encoded command) |
+
+The pages were tried in Chrome 159, not in other browsers. 9,256 ordinary
+pages, documents, texts and XML files: no new alarm. A page of 20 MiB written
+to cost time needs at most 5.1 s.
+
+Known limits: a page that a script calculates (XOR, reversed text, letters
+taken out) is not read, and more than 40 MiB of written pages are `partial`.
+
+#### CR-119. A ransom demand in other kinds of files (2026-12-29)
+
+Real groups leave their demand as a page, too: CISA lists
+`HOW_TO_RECOVER_DATA.html` for
+[MedusaLocker](https://www.cisa.gov/news-events/cybersecurity-advisories/aa22-181a)
+and `info.hta` for
+[Phobos](https://www.cisa.gov/news-events/cybersecurity-advisories/aa24-060a).
+The check read `.txt` files only.
+
+| File | Before | Now |
+|---|---|---|
+| `.txt`, ZIP with a `.txt` | 60 | 60 |
+| no ending, `.md`, `.log`, `.html`, `.rtf`, `.docx`, `.eml`, `.TXT.locked` | 0 | 60 |
+| `.hta` | 60 | 100 |
+
+Outside `.txt` a demand must name a payment address, a page or an ID, so five
+of the six short sample notes stay at 0 there. In some files the weaker rule
+for the language of notes (40) had replaced the finding (60);
+`test_existing_note_evidence_is_not_counted_twice` therefore asks for 60 now.
+
+Known limits: a demand that never speaks of encryption, one of more than
+12,000 letters, and one with only an e-mail address outside `.txt` are not
+recognised. A short page that quotes a complete note is taken for one.
+
+#### CR-122. Connected Java actions that hide (2026-12-29, 2026-12-30)
+
+CR-105 and CR-112 connect dangerous actions step by step. An attacker needs
+one place that the reader cannot follow. Actions are now also connected across
+the whole package, and what was made unreadable is a finding of its own:
+`java_unread_code`, 35 points. Running out of time never gives points.
+
+| Form | Before | Now |
+|---|---|---|
+| class that packs tightly, 3 MB of filler, 60,000 constants, a very long name or method | 0 | 35 |
+| class of 20 or 40 MB | 0, `partial` | 35, `partial` |
+| two classes of one name, or in a wrong folder | 0 | 35 |
+| address, download and start in different classes or fields | 0 | 35 |
+| the same behind 4,200 to 17,000 empty classes | 10 | 45, `partial` |
+| a method with thousands of branches | 0 | 35, `partial` |
+| JAR inside a JAR as `assets/data.bin` | 0 | 35 |
+| quiet class, acting copy under `META-INF/versions/9` | 0 | 35 |
+
+Old class versions accept over-long letters
+([utf8.cpp](https://raw.githubusercontent.com/openjdk/jdk/master/src/hotspot/share/utilities/utf8.cpp)),
+so such a class is read as well. Of 114 new tests 98 fail on the code before.
+1,002 ordinary packages: 12 alarms before and now, none from the new findings.
+Hostile packages need at most 3.8 s. The samples are symbolic class files that
+were never run.
+
+Tests changed with their reason: `test_java_flow.py` has eight cases that
+asked for "no connection" and now ask for "possible", never "reachable",
+because the wide search knows no order of events. `test_java_coverage.py` and
+`test_java_class.py` pinned that an unreadable class ended the reading.
+`test_archive_manifest_is_local_to_its_container` now also sees the inner JAR.
+
+Known limits: texts calculated in loops, a text held only in the constant value
+of a field, flattened control flow in reversed order, functions given to
+`Files.walk(...).forEach`, and a package alone under a name of no archive.
+
+#### CR-123. Filler against the size limits of the rules (2026-12-30)
+
+Eleven YARA rules had a condition such as `filesize < 64KB`. A shortcut with
+64 KB of spaces behind it was `Clean`. Ten of 13 samples fell to 0 with filler
+in front or behind, three lost points; now all keep their finding. The limit is
+gone from the rules for pasted commands, `.url` and `.msc` files, search
+links, safe mode, notes with a Tor page, theft notes, ESXi and the encrypting
+scripts. 2,890 ordinary files above 64 KB: no new match.
+
+The limit stays in two payment rules (one and three ordinary files would
+match), in two rules for programs above 20 MB (no ordinary program of that size
+was there to measure) and in the two macro rules for raw text.
+
+#### CR-124. Virtual disks: size, damage, exFAT (2026-12-30)
+
+CR-75 read small, sound disks. Windows opens more than that.
+
+| Form, each with a program | Before | Now |
+|---|---|---|
+| 200 MiB, 1 GiB, 20 GiB on paper | 0, `partial` | 35, `complete` |
+| one odd entry in the partition table | 0 | 35 |
+| FAT without its format name, or with other odd fields | 0 | 35 |
+| exFAT, NTFS without its last bytes | 0 | 35 |
+| damaged first or last copy of footer, header, directory | 0 | 35, `partial` |
+
+A disk is now read block by block, up to 64 TiB on paper and 64 volumes. A
+fault costs the part that it stands in and is reported. FAT and NTFS go to
+7-Zip as a private copy, in which fields that
+[the FAT driver of Windows](https://raw.githubusercontent.com/microsoft/Windows-driver-samples/main/filesys/fastfat/fsctrl.c)
+does not check have their usual values. Of 78 tests 53 fail on the code before.
+Nine volumes made by macOS (FAT16, FAT32, exFAT; alone, with an old and with a
+GPT table) were read in full. A disk of 2 TiB whose blocks all lie at one place
+needs 1.0 s, 8,192 partitions need 1.3 s.
+
+Five tests that pinned the refusal were replaced; the new ones ask that the
+remaining copy, the shared block and the disk without its end are read.
+
+Known limits: disks with a parent, a VHDX log that is not replayed
+(`partial`), more than 1,000 MiB of data, VMDK, VDI and QCOW2. **Not tried:**
+whether Windows opens each of these forms.
+
+#### CR-125. Addresses in odd spellings, local templates (2026-12-30)
+
+Chrome 159 was asked for 31 spellings without a network: a number, octal and
+hexadecimal parts, `http:\\host\`, `http:host`, a line break inside and coded
+letters all lead to `http://192.0.2.1/`. The checks knew the usual spelling
+only. One module now reads addresses for documents, shortcuts, QR codes and
+settings files, and agrees with Chrome on all 31.
+
+| Form | Before | Now |
+|---|---|---|
+| link to a program at a number in another spelling | 0 | 35 |
+| the same with 9,000 letters behind a `?` | 0 | 35 |
+| remote template or object as `http:\\host`, `http:/host`, `file:\\host` | 0 | 70 |
+| RTF template in escapes, groups or split lines | 0 | 70 |
+| picture on `file:///\\number\share` | 0 | 70 |
+| template on the same disk, `file:///C:\...` | 70 | 0 |
+| template on a server of the own network | 70 | 0 |
+
+The escapes are a real case: [Proofpoint
+describes](https://www.proofpoint.com/us/blog/threat-insight/injection-new-black-novel-rtf-template-inject-technique-poised-widespread)
+a group that wrote RTF template addresses as signed Unicode numbers in 2021.
+That Word itself names a local template with `file:///C:\` is shown by [a
+published
+example](https://www.ired.team/offensive-security/initial-access/phishing-with-ms-office/inject-macros-from-a-remote-dotm-template-docx-with-macros).
+Of 179 tests 113 fail on the code before. 5,614 ordinary documents and texts:
+no changed result.
+
+Known limit: a picture or link on a share with a public name, written as Office
+writes it, cannot be told from a company's own share and is not reported.
+**Not tried:** which odd template addresses Word really opens.
+
+#### CR-126. Marks and odd headers of CAB, ARJ and ACE (2026-12-30)
+
+One bit in the header says that an archive has another part. It was enough to
+keep the archive closed: 0 points, `partial`. The reason for the refusal was
+good, because 7-Zip opens a neighbouring file whose name stands in a cabinet
+([CabHandler.cpp](https://raw.githubusercontent.com/ip7z/7zip/main/CPP/7zip/Archive/Cab/CabHandler.cpp)),
+but a second header behind a broken first one passed it.
+
+| Form, each with a program | Before | Now |
+|---|---|---|
+| cabinet with the mark for a next or previous part, six forms | 0 | 35, `partial` |
+| cabinet with odd reserved fields, version, marks or size, eleven forms | 0 | 35 |
+| ARJ or ACE archive of a set | 0 | 35, `partial` |
+| ACE archive with data for repairs in front | 0 | 35 |
+
+An odd cabinet goes to 7-Zip as a private copy with the usual values and
+without the names of other parts. `tar` of macOS reads ten of the eleven odd
+headers, 7-Zip 26.06 none of them. Of 48 tests 23 fail on the code before.
+`test_multipart_never_consults_another_file` asked for the refusal; its
+successors ask that the archive is read and the neighbour is not.
+
+**Not tried:** Windows Explorer and `expand.exe` with these cabinets.
+
+#### CR-127. 7z archives on Python 3.9 (2026-12-30)
+
+Python 3.9 gets py7zr 1.0.0, because later versions need 3.10 (S-04). That
+version asks a block that has ended for more without end, and it believes every
+number in the list of an archive. The suite on 3.9 stood still in
+`test_an_open_block_does_not_hide_that_the_next_is_locked`: a wrong password
+turns a block into chance bytes, and some of them ask for more. The desktop
+app stops a scan at its time limit; the command line has none.
+
+| On Python 3.9 | Before | Now |
+|---|---|---|
+| ordinary 7z archives with an unknown password, 800 | 20 never end | all end |
+| eight hostile archives of 45 bytes to 100 KB | none ends in 4 seconds | at most 0.03 seconds, `partial` |
+| the same eight on Python 3.14 (py7zr 1.1.4) | end | end |
+
+The hostile ones hold a block or a list that ends too early, a list of a
+terabyte, 2^40 files, 2^40 files in one block, 3,000 files without names and
+50,000 streams in one block. `add_checks` refuses them in the version that does
+not look itself. The hosted checks can meet the same standstill, because their
+jobs on 3.9 install the same version.
+
+**Not tried:** versions of py7zr between 1.0.0 and 1.1.4, and before 1.0.0.
+
+#### Results after CR-99 to CR-116 (2026-12-29)
+
+`9a8c78e` (before CR-98) and `788605c` were compared on everything that is
+kept for it.
+
+| Files | At Medium or higher before | Now | Changed results |
+|---|---|---|---|
+| 7,681 ordinary files | 19 | 19 | 1 |
+| 284 more | 0 | 0 | 0 |
+| first development draw, 5,382 | 12 | 9 | 68, all `.jar` |
+| second development draw, 4,450 | 10 | 5 | 55, all `.jar` |
+| 480 generated reports | 0 | 0 | 0 |
+| 539 imitated attacks | 515 | 515 | none lost, none in a lower band |
+| 327 ordinary imitations | 3 | 3 | none new |
+| 16 review cases | 16 | 16 | 0 |
+
+29 of the 7,681 files no longer exist on this Mac, because a program was
+updated, so 7,652 were compared. The one change is a damaged `.tar` of 516 bytes
+(`unsupported` before, `partial` now). Of the 123 changed Java packages 109
+lose the 10 points for skipped classes. Two got more points, one from 35 to 50
+and one from 10 to 12. All are explained in CR-103 to CR-105.
+
+All gates ran on `8d3cd21`: links, bidirectional characters, ruff, bandit and
+the Linux and Darwin type checks pass (Windows keeps its 18 older diagnostics in
+six files), the strict type count is 618 with no package above its line, and the
+suite passes 8,885 tests with 60 skipped. The comparison above was made at
+`788605c`. The one later change of code, the correction in CR-114, changed no
+result on 5,614 ordinary documents, texts and XML files.
+
+#### Results after CR-117 to CR-127 (2026-12-30)
+
+`9a8c78e` (before CR-98) and `8368bfa` were compared on the same files as above.
+
+| Files | At Medium or higher before | Now | Changed results |
+|---|---|---|---|
+| 7,681 ordinary files, 7,652 of them still there | 19 | 19 | 1, the same as above |
+| 284 more | 0 | 0 | 0 |
+| first development draw, 5,382 | 12 | 9 | as above |
+| second development draw, 4,450 | 10 | 5 | as above |
+| 480 generated reports | 0 | 0 | 0 |
+| 539 imitated attacks | 515 | 515 | none lost, none in a lower band |
+| 327 ordinary imitations | 3 | 3 | none new |
+| 16 review cases | 16 | 16 | 0 |
+
+None of the corrections CR-117 to CR-126 changed the result of an ordinary
+file in these sets. The gates ran on `8368bfa`: links, bidirectional
+characters, ruff, bandit and the Linux and Darwin type checks pass (Windows
+keeps its 18 older diagnostics in six files), and the strict type count is 618.
+The whole suite passed there on Python 3.14 (9,498 passed, 60 skipped) and
+stood still on Python 3.9, which led to CR-127.
+
+`c1009ca` adds CR-127 only. All gates pass on it, with the same strict count;
+9,506 tests passed and 60 were skipped on Python 3.14, 9,448 and 91 on Python
+3.9. The result of 9,256 ordinary pages, documents, lists and XML files is the
+same as before CR-124.
 
 #### Item 4. Second independent draw (2026-12-27)
 

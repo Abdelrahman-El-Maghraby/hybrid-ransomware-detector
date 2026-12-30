@@ -108,7 +108,8 @@ def _fake_rarfile(open_cmd="UNRAR_TOOL", setup_error=None):
             raise setup_error
         return types.SimpleNamespace(setup={"open_cmd": (open_cmd, "x")})
     return types.SimpleNamespace(UNRAR_TOOL="unrar", UNAR_TOOL="unar", BSDTAR_TOOL="bsdtar",
-                                 SEVENZIP_TOOL="7z", SEVENZIP2_TOOL="7zz",
+                                 SEVENZIP_TOOL="7z", SEVENZIP2_TOOL="7zz", BSDTAR_CONFIG={"open_cmd": ("BSDTAR_TOOL",)},
+                                 ToolSetup=lambda config: types.SimpleNamespace(setup=config),
                                  tool_setup=tool_setup, calls=calls)
 
 
@@ -233,7 +234,7 @@ class _CannotExec(Exception):
 
 
 def _rar_info(encrypted=False):
-    return types.SimpleNamespace(filename="docs/a.txt", file_size=5, compress_size=5,
+    return types.SimpleNamespace(filename="docs/a.txt", file_size=5, compress_size=5, compress_type=0x33,
                                  is_symlink=lambda: False,
                                  needs_password=lambda: encrypted)
 
@@ -286,6 +287,14 @@ def test_a_7zip_without_the_rar_codec_is_blamed_not_the_password(tmp_path, rar_s
     assert member.skipped_reason == ce.RAR_NO_CODEC
     assert len(rf.tries) == 1                             # no further passwords tried
     assert ce._MISSING_LIBRARY["rar-codec"] in res.missing_support
+
+
+def test_a_stored_rar_member_needs_no_codec(tmp_path, rar_stand_in):
+    """One with a wrong checksum was not read beside a 7-Zip without the RAR codec, which was named as the reason."""
+    rf, info = _Rar(RuntimeError("CRC error")), _rar_info()
+    info.compress_type = 0x30
+    res, member = rar_stand_in(rf, info, tmp_path, codec=ce.RAR_NO_CODEC)
+    assert len(rf.tries) == 2 and not res.missing_support           # the second time without the checksum
 
 
 def test_every_password_is_tried_before_a_rar_member_is_given_up(tmp_path, rar_stand_in):

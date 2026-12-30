@@ -42,8 +42,8 @@ default but are scanned when uploaded, inside archives and e-mails, and by both 
 | script | `.js .jse .vbs .vbe .wsf .wsh .hta .ps1 .psm1 .bat .cmd` | extension | download, execution, obfuscation and recovery-inhibition markers |
 | script | `.library-ms .settingcontent-ms .url .scf .iqy .csv .rdp .reg .sct .jnlp .appinstaller` | extension and action fields | remote folders, icon loads, commands, sign-in entries, executable spreadsheet formulas, redirected resources and remote packages |
 | shortcut | any extension | header of 76 bytes with the class number of shortcuts | what it starts and with which words, targets that contradict each other, hidden commands, data carried inside |
-| text | `.txt` | extension and bounded text | encryption claims and recovery demands in English, French, German, Portuguese and Spanish |
-| web | `.html .htm .shtml .xhtml .hta .svg` | extension | HTML / SVG smuggling, embedded payloads, phishing forms |
+| text | `.txt`; web pages, documents, mails and files of no other kind when the demand names an address, a page or an ID | bounded text | encryption claims and recovery demands in English, French, German, Portuguese and Spanish |
+| web | `.html .htm .shtml .shtm .xhtml .xht .mht .mhtml .hta .svg` | extension, and the page as a browser decodes it | HTML / SVG smuggling, embedded payloads, phishing forms |
 | archive | `.zip .jar .msix .appx .msixbundle .appxbundle`, `.tar .tgz .gz .txz .tbz .tbz2 .xz .bz2`, `.7z`, `.rar`, `.cab .arj .ace`, `.iso .img .vhd .vhdx`, `.pkg .mpkg`, `.dmg` | extension **and** magic must agree | members (scanned by every layer, nested to the limits), encrypted members (tries passwords from the delivery mail), zip slip, zip bombs, executables in archives |
 | mail | `.eml`, `.msg` (Outlook OLE or RFC 822) | MIME / OLE | SPF / DKIM / DMARC, spoofing, risky attachments (scanned as members), forwarded items |
 | emulation | `.js .jse` (off by default) | box-js | URLs fetched, files written, commands run |
@@ -52,12 +52,13 @@ Folder scans also select plain text for static recovery-demand checks.
 Compressed tar suffixes include `.tar.gz`, `.tar.xz` and `.tar.bz2`. A JAR
 manifest naming an included class supplies entry-point evidence. The scanner
 does not run the class or install a package. CAB, ARJ and UDF-only discs
-require a local 7-Zip decoder. Multi-volume cabinets and ARJ files are
-left partial. ACE support checks headers and stored data. Compressed,
-locked and unsupported entries remain explicit gaps. Small standalone VHD
-and VHDX files can be checked without mounting them. FAT and NTFS reads
-require local 7-Zip. Disk chains, log replay, extended partitions and
-unsupported sector layouts remain outside this inspection.
+require a local 7-Zip decoder. Of a multi-volume cabinet, ARJ or ACE archive
+only the given part is read, and the result is partial. ACE support checks
+headers and stored data. Compressed, locked and unsupported entries remain
+explicit gaps. Standalone VHD and VHDX files can be checked without mounting
+them, up to 64 TiB on paper and 1,000 MiB of data. FAT and NTFS reads require
+local 7-Zip, exFAT does not. Disk chains, log replay and unsupported sector
+layouts remain outside this inspection.
 
 ## Part 2: collection plan
 

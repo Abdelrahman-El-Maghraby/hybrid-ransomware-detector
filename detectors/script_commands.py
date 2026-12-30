@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_right
-from typing import Dict, Iterator, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Dict, Iterator, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 from .saved_files import SHARE, UNNAMED, WEB_FOLDER, SavedFiles, end_of, loose
 from .script_markers import need_of, put_together
@@ -122,6 +122,7 @@ _DETOUR = "starts a program by a detour"
 _SCAN = "scheduled scan of Defender switched off"
 _PASSWORDS = "copies the passwords that Windows keeps"
 # An address, or a switch for one or for the file: the address may be known only while it runs.
+_FETCH_TOOL = "curl / wget to a URL"
 _FETCHES = rf"{_WEB}| (?:-\w{{0,6}}o|--output(?:-document)?|-out\w{{1,4}}|-uri) "
 # for /f %i in ('curl ...') do %i
 _DONE = r"\bdo (?:@|call |start |cmd(?:\.exe)? /c )*%%?~?\w(?= |\Z)"
@@ -218,7 +219,7 @@ _WINDOWS: Dict[str, Sequence[_Rule]] = {
     "setx": (_Rule(_OFF, _NO_QUESTION, (r"\A windir\b",)),),
     # ------------------------------------------------ downloads
     "curl wget": (
-        _Rule("download", "curl / wget to a URL", (_FETCHES,), saves="download"),
+        _Rule("download", _FETCH_TOOL, (_FETCHES,), saves="download"),
         _Rule("download execute", _ANSWER, (rf"{_WEB}.{{0,300}}\| ?(?:{_CONSOLE}|{_PYTHON})",), line=True),
         _Rule("download execute", _ANSWER, (rf"{_WEB}.{{0,300}}{_DONE}",), after=r"\bfor /f\b", line=True),
         # programs for Node.js run commands of macOS and Linux too
@@ -510,3 +511,120 @@ def commands_in(low: str, shell: bool = False) -> Tuple[List[Use], bool]:
         if _in_row(low, row):
             uses.update(dict.fromkeys(row.uses))
     return list(uses), cut or files.cut
+
+
+# A command window in minified JavaScript can span several properties.
+# Only dispute URLs that are independent literal values in a named,
+# all-string record. Do not match on property names or particular URLs.
+_JS_RECORD = re.compile(r"(?:\A|[\s,;])([\w$]{1,64})[ \t]{0,20}=[ \t]{0,20}(\{[^{}\r\n]{1,2048}\})")
+_JS_FIELD = re.compile(
+    r"""[,{][ \t]{0,20}(?:[\w$]{1,64}|"[\w$-]{1,64}"|'[\w$-]{1,64}')[ \t]{0,20}:[ \t]{0,20}"""
+    r"""("[^"\\\r\n]{0,512}"|'[^'\\\r\n]{0,512}')[ \t]{0,20}(?=[,}])""")
+_JS_LAUNCH = re.compile(
+    r"\b(?:child_process|wscript|cscript|shellexecute|createprocess|cmd\.exe|shell\.application)\b"
+    r"|\b(?:spawn(?:sync)?|execfile(?:sync)?|shell\.run|eval|launch)\s*\(")
+# JavaScript's Function constructor can evaluate text. The lowercase
+# function keyword introduces a declaration or expression.
+_JS_CALL = re.compile(r"""(?:(?:\b(?i:exec|run|execute)|\bFunction)|\[\s*['"](?i:exec|run|execute)['"]\s*\])\s*\(""")
+_JS_READ = re.compile(
+    r"""(?<![\w$])([\w$]{1,64})\s*(?:\??\.\s*([\w$]{1,64})|\[\s*['"]([\w$-]{1,64})['"]\s*\])""")
+_JS_ALIAS = re.compile(r"(?<![\w$])([\w$]{1,64})\s*=\s*([\w$]{1,64})\s*(?=[,;)}]|\Z)")
+_JS_OPTIONS = re.compile(r"\b(?:curl|wget)(?:\.(?:exe|com))?\s+[-/$%]")
+_JS_WORD = re.compile(r"[\w$]+")
+_MAX_JS_ARGUMENTS = 4096  # complete call, including nested expressions and string literals
+_MAX_JS_LINKS = 128
+
+
+def _js_addresses(record: str) -> List[Tuple[int, int, str]]:
+    if _JS_OPTIONS.search(record):
+        return []
+    addresses: List[Tuple[int, int, str]] = []
+    pos = 0
+    while pos < len(record) - 1:
+        field = _JS_FIELD.match(record, pos)
+        if not field:
+            return []
+        value = field[1][1:-1]
+        if value.startswith(("https://", "http://")) and not any(c.isspace() for c in value):
+            start = field.start(1) + 1
+            addresses.append((start, start + value.index(":"), value))
+        pos = field.end()
+    return addresses
+
+
+def _js_supplied(source: str, records: Set[str], fields: Set[Tuple[str, str]]) -> bool:
+    """Keep the claim if a runner uses these fields or arguments are ambiguous."""
+    low = source.lower()
+    if any((read[1], read[2] or read[3]) in fields for read in _JS_READ.finditer(low)):
+        return True
+    if any(alias[2] in records for alias in _JS_ALIAS.finditer(low)):
+        return True
+    remaining = 2 * len(source)  # nested calls must not cost quadratic time
+    for call in _JS_CALL.finditer(source):
+        start = call.end()
+        depth = 1
+        quote = ""
+        for n in range(start, min(start + min(_MAX_JS_ARGUMENTS, remaining), len(source))):
+            char = source[n]
+            if quote:
+                if char == quote and source[n - 1] != "\\":
+                    quote = ""
+            elif char in "'\"`":
+                quote = char
+            elif char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+                if not depth:
+                    remaining -= n + 1 - start
+                    if not records.isdisjoint(word.lower() for word in _JS_WORD.findall(source, start, n)):
+                        return True
+                    break
+        else:
+            return True
+    return False
+
+
+def _js_links(low: str) -> Iterator[Tuple[str, str, int, int, str]]:
+    for obj in _JS_RECORD.finditer(low):
+        window = low[max(obj.start() - MAX_TOLD, 0):obj.end()]
+        if "curl" not in window and "wget" not in window:
+            continue
+        for a, b, value in _js_addresses(obj[2]):
+            yield obj[1], value, obj.start(2) + a, obj.start(2) + b, obj[2]
+
+
+def js_link_fields_only(sources: Sequence[str], low: str, uses: Sequence[Use]) -> bool:
+    """Recheck a lone download claim without joining independent label and link values."""
+    if not uses or any(u.label != _FETCH_TOOL for u in uses) or _JS_LAUNCH.search(low):
+        return False
+    original: Set[Tuple[str, str]] = set()
+    fields: Set[Tuple[str, str]] = set()
+    for index, (name, value, _, _, record) in enumerate(_js_links(sources[0].lower())):
+        if index >= _MAX_JS_LINKS:
+            return False
+        for field in _JS_FIELD.finditer(record):
+            fields.add((name, field[0][1:].split(":", 1)[0].strip(" \t'\"")))
+        original.add((name, value))
+    records: Set[str] = set()
+    disputed: List[Tuple[int, int]] = []
+    for name, value, a, b, _ in _js_links(low):
+        if (name, value) not in original or len(disputed) >= _MAX_JS_LINKS:
+            return False
+        records.add(name)
+        disputed.append((a, b))
+    if not disputed:
+        return False
+    # Check uses throughout the script, including calls before the definition.
+    if any(_js_supplied(source, records, fields) for source in sources):
+        return False
+    # Keep positions, separators and other commands intact. Re-apply the
+    # regular command rules, including output switches and cut-off checks.
+    parts: List[str] = []
+    pos = 0
+    for a, b in disputed:
+        parts.extend((low[pos:a], "_" * (b - a)))
+        pos = b
+    parts.append(low[pos:])
+    other, limited = commands_in("".join(parts))
+    return not other and not limited

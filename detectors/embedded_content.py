@@ -44,9 +44,11 @@ from pathlib import Path, PurePosixPath
 from typing import Callable, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
 from engine import own_temp
+from engine.document_type import document_ending
+from engine.office_types import COMPOUND
 
 from .container_extractor import not_a_device, visible_name
-from .document_objects import PackedFile, document_kind, document_objects
+from .document_objects import PackedFile, also_pdf, document_kind, document_objects
 from .file_integrity import detect_format
 from .relationship_scanner import defang
 from .shortcut_file import MAGIC as SHORTCUT_MAGIC
@@ -180,6 +182,7 @@ class EmbeddedResult:
     detail: str = ""
     skipped_more: int = 0             # L-D4: entries over MAX_SKIPPED
     download_link: bool = False
+    document: bool = False            # read as a document, perhaps besides another kind
 
     def skip(self, text: str) -> None:
         if len(self.skipped) < MAX_SKIPPED:
@@ -196,7 +199,7 @@ class EmbeddedResult:
                 **({"programs": self.programs, "scripts": self.scripts,
                     "exploit_objects": self.exploit_objects,
                     "remote_objects": self.remote_objects, "commands": self.commands,
-                    "opens_file": self.opens_file} if self.kind in DOCUMENTS else {}),
+                    "opens_file": self.opens_file} if self.document or self.kind in DOCUMENTS else {}),
                 "encrypted": self.encrypted, "decrypted": self.decrypted_with is not None,
                 "password_from_message": self.password_from_message,
                 "skipped": self.skipped + ([f"... {self.skipped_more:,} more not listed"]
@@ -233,11 +236,20 @@ def member_extension(data: bytes) -> str:
 
 def sniff(path: PathLike) -> str:
     """The embedded-content kind of a file ('' if it is none of them)."""
+    return next(iter(_kinds(path)), "")
+
+
+def _kinds(path: PathLike) -> List[str]:
+    """One named .pdf can have the first bytes of another kind in front of its document."""
     try:
         with open(path, "rb") as fh:
             head = fh.read(4096)
+        return list(dict.fromkeys(filter(None, (_by_start(path, head), also_pdf(Path(path))))))
     except OSError:
-        return ""
+        return []
+
+
+def _by_start(path: PathLike, head: bytes) -> str:
     if head.startswith(ONENOTE_MAGIC):
         return "onenote"
     if head.startswith(CHM_MAGIC):
@@ -253,7 +265,7 @@ def sniff(path: PathLike) -> str:
                     return "office-encrypted"
         except Exception:
             return ""
-        if MSOFFCRYPTO_AVAILABLE and Path(path).suffix.lower() in (".doc", ".xls", ".ppt"):
+        if MSOFFCRYPTO_AVAILABLE and document_ending(path) in COMPOUND:
             try:
                 with open(path, "rb") as fh:
                     if msoffcrypto.OfficeFile(fh).is_encrypted():
@@ -293,18 +305,20 @@ class EmbeddedContentAnalyzer:
     @contextlib.contextmanager
     def open(self, path: PathLike, extract: bool = True) -> Iterator[EmbeddedResult]:
         p = Path(path)
-        res = EmbeddedResult(kind=sniff(p))
+        kinds = _kinds(p)
+        res = EmbeddedResult(kind=kinds[0] if kinds else "")
         sandbox = own_temp.make("hrd_emb_")
         try:
-            try:
-                handler = {"onenote": self._onenote, "chm": self._chm, "msi": self._msi,
-                           "office-encrypted": self._office, "xll": self._xll, "shortcut": self._shortcut,
-                           **dict.fromkeys(DOCUMENTS, self._document)}.get(res.kind)
-                if handler:
-                    handler(p, res, sandbox, extract)
-            except Exception as e:                    # hostile file: a finding, not a crash
-                logger.debug("Embedded-content parsing failed for %s: %s", p, e)
-                res.skip(f"could not be parsed completely ({type(e).__name__})")
+            for kind in kinds:
+                try:
+                    if kind in DOCUMENTS:
+                        self._document(p, res, sandbox, extract, kind)
+                    else:
+                        {"onenote": self._onenote, "chm": self._chm, "msi": self._msi, "xll": self._xll,
+                         "office-encrypted": self._office, "shortcut": self._shortcut}[kind](p, res, sandbox, extract)
+                except Exception as e:                    # hostile file: a finding, not a crash
+                    logger.debug("Embedded-content parsing failed for %s: %s", p, e)
+                    res.skip(f"could not be parsed completely ({type(e).__name__})")
             res.detail = self._summary(res)
             yield res
         finally:
@@ -363,15 +377,20 @@ class EmbeddedContentAnalyzer:
     def _chm(self, path: Path, res: EmbeddedResult, sandbox: Path, extract: bool) -> None:
         """Pages and files of a compiled help file, read one at a time with
         `7z e -so` (7-Zip never writes a file; see container_extractor)."""
-        from .macos_packages import sevenzip_list, sevenzip_read
+        from .macos_packages import FaultyListing, sevenzip_list, sevenzip_read
         tool = self.sevenzip()
         if not tool:
             res.skip("7-Zip is needed to unpack CHM files")
             return
         work = sandbox / "chm"
         work.mkdir()
-        pages = []
-        for item in sorted(sevenzip_list(tool, path), key=lambda i: i.path):
+        pages, faulty = [], False
+        try:
+            listed = sevenzip_list(tool, path)
+        except FaultyListing as e:                       # what it lists all the same is read (CR-101)
+            listed, faulty = e.items, True
+            res.skip("7-Zip reports faults in it, so its list of pages may not be complete")
+        for item in sorted(listed, key=lambda i: i.path):
             name = PurePosixPath(item.path.replace("\\", "/")).name
             if item.is_dir or item.is_link or not name or name.startswith(("#", "$")):
                 continue                                 # internal index streams
@@ -383,7 +402,7 @@ class EmbeddedContentAnalyzer:
             if item.size > MAX_MEMBER_BYTES:
                 res.skip(f"{name}: too large")
                 continue
-            data = sevenzip_read(tool, path, item.path, work, MAX_MEMBER_BYTES)
+            data = sevenzip_read(tool, path, item.path, work, MAX_MEMBER_BYTES, listed=item.size if faulty else None)
             if data is None:
                 res.skip(f"{name}: could not be read")
                 continue
@@ -475,19 +494,23 @@ class EmbeddedContentAnalyzer:
         res.skip("password-protected document; password unknown")
 
     # ------------------------------------------------------------- documents
-    def _document(self, path: Path, res: EmbeddedResult, sandbox: Path, extract: bool) -> None:
-        found = document_objects(path, res.kind)
+    def _document(self, path: Path, res: EmbeddedResult, sandbox: Path, extract: bool, kind: str) -> None:
+        res.document = True
+        found = document_objects(path, kind)
         # What runs is scanned first: the member limit must not leave it out.
         for packed in sorted(found.files, key=lambda f: not f.kind):
             self._add_packed(res, sandbox, extract, packed)
-        res.exploit_objects, res.opens_file = found.exploits, found.opens_file
+        res.exploit_objects += found.exploits
+        res.opens_file = res.opens_file or found.opens_file
         if found.download_link:
             res.download_link = True
             res.findings.append("links to a program or archive at an IP address")
-        res.remote_objects = [defang(url) for url in found.remote]
-        res.commands = [_short(text) for text in found.commands]
-        res.findings += [*found.exploits, *(f"starts {text}" for text in res.commands[:3]),
-                         *(f"loads {url}" for url in res.remote_objects[:3]),
+        remote = [defang(url) for url in found.remote]
+        commands = [_short(text) for text in found.commands]
+        res.remote_objects += remote
+        res.commands += commands
+        res.findings += [*found.exploits, *(f"starts {text}" for text in commands[:3]),
+                         *(f"loads {url}" for url in remote[:3]),
                          *(["a script opens the attached file"] if found.opens_file else [])]
         for text in found.skipped:
             res.skip(text)

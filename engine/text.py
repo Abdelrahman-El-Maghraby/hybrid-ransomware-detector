@@ -7,10 +7,6 @@ from typing import List, Optional, Tuple
 
 import docx
 
-try:  # pypdf is the maintained successor; PyPDF2 3.0.x has a known parser hang (CVE-2023-36464)
-    from pypdf import PdfReader
-except ImportError:  # pragma: no cover
-    from PyPDF2 import PdfReader  # type: ignore[no-redef]
 try:  # OCR is optional (the "ocr" extra plus the tesseract and poppler programs)
     import pytesseract
     from pdf2image import convert_from_path
@@ -20,10 +16,13 @@ except ImportError:
     OCR_AVAILABLE = False
 
 from detectors import DEFUSEDXML_AVAILABLE
+from detectors.pdf_reader import pdf_documents, pdf_pages
 from detectors.web_content import MAX_READ as WEB_MAX_READ
 from detectors.web_content import WEB_EXTENSIONS, visible_text
 
+from .document_type import document_ending
 from .office_types import ZIPPED
+from .zip_reader import ZipReader, part_name
 
 logger = logging.getLogger("RansomwareScanner")
 
@@ -199,7 +198,7 @@ class TextExtractionMixin:
 
     def _dispatch_text(self, file_path: str, allow_ocr: bool, errors: List[str],
                        omitted: Optional[List[str]] = None) -> str:
-        file_ext = os.path.splitext(file_path)[1].lower()
+        file_ext = document_ending(file_path)
         cut: List[str] = omitted if omitted is not None else []
 
         try:
@@ -248,14 +247,20 @@ class TextExtractionMixin:
         are read until the text is longer than the limit, so text cut off and
         pages left over are told apart from text that ends exactly at it."""
         chunks: List[str] = []
+        damaged: List[str] = []
         length = -1                     # of the "\n"-joined text so far
         over = False
         try:
             with open(file_path, 'rb') as file:
-                pdf_reader = PdfReader(file, strict=False)
-                pages = pdf_reader.pages
-                for page in pages[:self.PDF_MAX_PAGES]:
-                    chunk = page.extract_text() or ""
+                pages, total = pdf_pages(file, self.PDF_MAX_PAGES, damaged.append)
+                for number, page in pages:
+                    try:
+                        chunk = page.extract_text() or ""
+                    except Exception as e:        # the other pages are read all the same
+                        damaged.append(f"page {number}: {type(e).__name__}")
+                        continue
+                    if page.pdf is not pages[0][1].pdf and chunk in chunks:
+                        continue                  # the same page in another version of the document
                     chunks.append(chunk)
                     length, over = _past_limit(length, chunk, self.PDF_MAX_CHARS)
                     if over:
@@ -264,9 +269,11 @@ class TextExtractionMixin:
                     if over:
                         omitted.append(f"PDF text after the first {self.PDF_MAX_CHARS:,} "
                                        f"characters not read ({len(chunks)} page(s) read)")
-                    elif len(pages) > self.PDF_MAX_PAGES:
+                    elif total > self.PDF_MAX_PAGES:
                         omitted.append(f"PDF pages after the first {self.PDF_MAX_PAGES} not "
-                                       f"read ({len(pages)} pages)")
+                                       f"read ({total} pages)")
+            if damaged and errors is not None:
+                errors.append(f"PDF text not read completely ({', '.join(damaged[:5])})")
             return "\n".join(chunks)[:self.PDF_MAX_CHARS]
         except Exception as e:
             logger.warning("Could not extract PDF text from %s: %s", file_path, e)
@@ -343,11 +350,12 @@ class TextExtractionMixin:
         other Office formats: python-docx reads the whole main part, so a part
         declared over OOXML_PART_MAX is left to the bounded reader (which skips
         it), and the text is cut at OOXML_MAX_CHARS. zipfile reads no more than
-        a part's declared size."""
+        a part's declared size. The bounded reader also gets a file that python-docx
+        cannot open, or could understand in another way than Word does."""
         try:
-            import zipfile
-            with zipfile.ZipFile(file_path) as zf:
-                if zf.getinfo("word/document.xml").file_size > self.OOXML_PART_MAX:
+            with ZipReader(file_path) as zf:
+                parts = zf.named("word/document.xml")
+                if zf.odd or len(parts) != 1 or parts[0].file_size > self.OOXML_PART_MAX:
                     return ""
             doc = docx.Document(file_path)
             text = "\n".join([paragraph.text for paragraph in doc.paragraphs])
@@ -368,19 +376,27 @@ class TextExtractionMixin:
         skipped here and named by the hidden-content check (prompt_guard)."""
         if not DEFUSEDXML_AVAILABLE:
             return ""
-        import zipfile
-
         import defusedxml.ElementTree as DET
         part_re = re.compile(r"(word/(document|header\d*|footer\d*)\.xml"
-                             r"|xl/sharedStrings\.xml|ppt/slides/slide\d+\.xml)$")
+                             r"|xl/sharedStrings\.xml|ppt/slides/slide\d+\.xml)$", re.I)
+        part_max = TextExtractionMixin.OOXML_PART_MAX
         chunks: List[str] = []
         length = -1                     # of the " "-joined text so far
+        broken = ""
         try:
-            with zipfile.ZipFile(file_path) as zf:
+            with ZipReader(file_path) as zf:
                 for info in zf.infolist():
-                    if not part_re.match(info.filename) or info.file_size > 20 * 1024 * 1024:
+                    if not part_re.match(part_name(info)):
                         continue
-                    root = DET.fromstring(zf.read(info))
+                    try:                          # one broken part loses only itself
+                        data = zf.read(info, part_max + 1)
+                        if len(data) > part_max:
+                            continue
+                        root = DET.fromstring(data)
+                    except Exception as e:
+                        logger.debug("%s of %s not parsed: %s", info.filename, file_path, e)
+                        broken = broken or type(e).__name__
+                        continue
                     for el in root.iter():
                         tag = str(el.tag)
                         if (tag.endswith("}t") or tag == "t") and el.text:
@@ -393,8 +409,9 @@ class TextExtractionMixin:
                                 return " ".join(chunks)[:max_chars]
         except Exception as e:
             logger.debug("OOXML text extraction failed for %s: %s", file_path, e)
-            if errors is not None:
-                errors.append(f"Office document could not be parsed ({type(e).__name__})")
+            broken = type(e).__name__
+        if broken and errors is not None:
+            errors.append(f"Office document could not be parsed ({broken})")
         return " ".join(chunks)[:max_chars]      # anything after the limit is white space
 
 
@@ -410,7 +427,7 @@ def _pdf_page_count(file_path: str) -> int:
     """Pages in a PDF (0 when it cannot be read)."""
     try:
         with open(file_path, "rb") as fh:
-            return len(PdfReader(fh, strict=False).pages)
+            return len(next(pdf_documents(fh)).pages)
     except Exception:
         return 0
 

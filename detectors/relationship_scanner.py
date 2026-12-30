@@ -32,14 +32,17 @@ from __future__ import annotations
 
 import logging
 import re
-import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Union
 
+from engine.document_type import document_ending
 from engine.office_types import ZIPPED
+from engine.zip_reader import ZipReader, is_zip
 
 from .launch_targets import download_link
+from .office_commands import rtf_templates
+from .web_address import address, far_away, own_network, plain
 
 logger = logging.getLogger("RansomwareScanner.relationships")
 
@@ -58,11 +61,9 @@ _MAX_RTF_BYTES = 8 * 1024 * 1024
 EXPLOIT_SCHEMES = ("ms-msdt:", "search-ms:", "search:", "ms-officecmd:", "mhtml:",
                    "ms-word:", "ms-excel:", "ms-powerpoint:", "ms-appinstaller:",
                    "ms-search:", "jar:")
-REMOTE_SCHEMES = ("http://", "https://", "ftp://", "file://", "\\\\", "//")
 RISKY_TYPES = {"attachedtemplate": "remote_template", "oleobject": "external_ole",
                "frame": "external_frame", "subdocument": "external_subdocument"}
 
-_RTF_TEMPLATE = re.compile(rb"\{\\\*\\template\s+([^}]{1,2048})\}", re.I)
 _RTF_OLE_AUTO = re.compile(rb"\\obj(?:update|autlink)\b", re.I)
 _RTF_OBJDATA = re.compile(rb"\\objdata\b", re.I)
 
@@ -111,9 +112,9 @@ def defang(url: str) -> str:
 class RelationshipScanner:
     def scan_file(self, file_path: PathLike) -> RelationshipResult:
         path = Path(file_path)
-        ext = path.suffix.lower()
+        ext = document_ending(path)
         try:
-            if ext == ".rtf" or (ext in (".doc", ".dot") and self._is_rtf(path)):
+            if ext == ".rtf":
                 return self._scan_rtf(path)
             if ext in ZIPPED:
                 if not DEFUSEDXML_AVAILABLE:
@@ -129,21 +130,22 @@ class RelationshipScanner:
 
     # ---------------------------------------------------------------- OOXML
     def _scan_ooxml(self, path: Path) -> RelationshipResult:
-        if not zipfile.is_zipfile(path):
+        if not is_zip(path):
             return RelationshipResult(checked=False, detail="Not a ZIP-based Office file.")
         findings: List[RelationshipFinding] = []
         skipped: List[str] = []
         broken: List[str] = []
-        with zipfile.ZipFile(path) as zf:
+        with ZipReader(path) as zf:
             for info in zf.infolist():
                 if not info.filename.lower().endswith(".rels"):
                     continue
-                if info.file_size > _MAX_RELS_BYTES:
-                    logger.debug("Skipping oversized rels part %s", info.filename)
-                    skipped.append(info.filename)
-                    continue
                 try:                          # M31: one broken part loses only itself
-                    findings.extend(self.in_part(info.filename, zf.read(info)))
+                    data = zf.read(info, _MAX_RELS_BYTES + 1)
+                    if len(data) > _MAX_RELS_BYTES:
+                        logger.debug("Skipping oversized rels part %s", info.filename)
+                        skipped.append(info.filename)
+                        continue
+                    findings.extend(self.in_part(info.filename, data))
                 except Exception as e:
                     logger.debug("Relationship part %s not parsed: %s", info.filename, e)
                     broken.append(f"{info.filename} ({type(e).__name__})")
@@ -163,6 +165,10 @@ class RelationshipScanner:
                                               if len(skipped) > 3 else "")
             result.not_checked = (f"{len(skipped)} relationship part(s) over "
                                   f"{_MAX_RELS_BYTES // (1024 * 1024)} MiB not checked: {shown}")
+        if zf.more or zf.cut:                 # said here because this layer opens every such document
+            result.not_checked = "; ".join(filter(None, (
+                result.not_checked, "too many records that contradict each other: not every part was listed"
+                if zf.more else "the directory of the file is missing or damaged, and parts can be missing")))
         return result
 
     @classmethod
@@ -182,52 +188,42 @@ class RelationshipScanner:
     def _classify(part: str, rel_type: str, target: str,
                   target_mode: str) -> Optional[RelationshipFinding]:
         short_type = rel_type.rsplit("/", 1)[-1]
-        t_low = target.lower()
+        t_low = plain(target).lower()
         # Protocol-handler abuse is dangerous in ANY relationship (even a
         # hyperlink), whatever its TargetMode.
         if t_low.startswith(EXPLOIT_SCHEMES):
             return RelationshipFinding("exploit_scheme", part, target, short_type)
         if target_mode.lower() != "external":
             return None
+        where = address(target)
+        if where is None:         # a template on the same disk (file:///C:\...), a file beside the document
+            return None
         # \\host\share, //host/share or file://host/share make Windows open an
-        # SMB connection - and send the user's NTLM hash - to that host.
-        is_unc = (t_low.startswith(("\\\\", "//"))
-                  or (t_low.startswith("file://") and not t_low.startswith("file:///")))
-        if is_unc:
+        # SMB connection - and send the user's NTLM hash - to that host. Office itself
+        # writes file:///\\host\share, so that form counts for a server far away only.
+        if where.kind == "share" and (not where.usual or far_away(where.host)):
             return RelationshipFinding("unc_ntlm_leak", part, target, short_type)
         if short_type.lower() == "hyperlink" and download_link(target):
             # Avoid including user information, signed queries or file names in this finding.
             return RelationshipFinding("download_link", part, "program or archive at an IP address", short_type)
         kind = RISKY_TYPES.get(short_type.lower())
-        if kind is None or not t_low.startswith(REMOTE_SCHEMES):
-            return None   # ordinary hyperlinks / web images are not flagged
+        if kind is None or own_network(where.host):
+            return None   # ordinary hyperlinks, web images, the templates of a company
         if kind == "external_ole" and target.rstrip().endswith("!"):
             kind = "follina_style_ole"
         return RelationshipFinding(kind, part, target, short_type)
 
     # ------------------------------------------------------------------ RTF
-    @staticmethod
-    def _is_rtf(path: Path) -> bool:
-        try:
-            with path.open("rb") as fh:
-                return fh.read(16).lstrip().startswith(b"{\\rt")
-        except OSError:
-            return False
-
     def _scan_rtf(self, path: Path) -> RelationshipResult:
         with path.open("rb") as fh:
             data = fh.read(_MAX_RTF_BYTES + 1)
         truncated = len(data) > _MAX_RTF_BYTES
         data = data[:_MAX_RTF_BYTES]
         findings: List[RelationshipFinding] = []
-        for m in _RTF_TEMPLATE.finditer(data):
-            target = m.group(1).decode("latin-1", errors="replace").strip()
-            t_low = target.lower()
-            remote = (t_low.startswith(("http://", "https://", "ftp://", "\\\\", "//"))
-                      or (t_low.startswith("file://") and not t_low.startswith("file:///"))
-                      or t_low.startswith(EXPLOIT_SCHEMES))
-            if remote:   # a local template path (C:\...\Normal.dotm) is normal
-                findings.append(RelationshipFinding("rtf_remote_template", "rtf", target,
+        for target in dict.fromkeys(rtf_templates(data)):
+            where = address(target)      # a local template path (C:\...\Normal.dotm) is normal
+            if (where and not own_network(where.host)) or plain(target).lower().startswith(EXPLOIT_SCHEMES):
+                findings.append(RelationshipFinding("rtf_remote_template", "rtf", target.strip()[:2048],
                                                     "template"))
         if _RTF_OLE_AUTO.search(data) and _RTF_OBJDATA.search(data):
             findings.append(RelationshipFinding(

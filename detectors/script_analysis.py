@@ -60,7 +60,7 @@ from pathlib import Path
 from typing import Deque, Dict, Iterable, Iterator, List, NamedTuple, Optional, Set, Tuple, Union
 
 from .known_installers import without_installers
-from .script_commands import Use, commands_in
+from .script_commands import Use, commands_in, js_link_fields_only
 from .script_data import carried, text_in, unpacked
 from .script_markers import (
     CARRIES,
@@ -621,7 +621,15 @@ class ScriptAnalyzer:
         full = "\n".join([written] + shown.texts)
 
         low_text = lowered(text)
-        needed, cut = self._behaviour(res, full, shell)
+        # A view made by joining strings and stripping escape marks is
+        # useful for finding commands but no longer has JavaScript syntax.
+        sources: List[str] = []
+        if (res.language.startswith("JScript") and res.decoded_layers < 2
+                and not (res.truncated or res.encoded or res.unread or unwound.cut or unwound.packed
+                         or shown.cut or shown.programs or shown.packed)
+                and not any("://" in part for part in unwound.fresh)):
+            sources = [text, *unwound.fresh, *shown.texts]
+        needed, cut = self._behaviour(res, full, shell, sources)
         res.cut = unwound.cut or shown.cut or cut
         for kind in shown.programs:
             res.categories[SHELLCODE if kind == SHELLCODE else CARRIES] = [f"{kind} in its data"]
@@ -644,7 +652,7 @@ class ScriptAnalyzer:
         return res
 
     @staticmethod
-    def _behaviour(res: ScriptResult, full: str, shell: bool) -> Tuple[Set[Tuple[str, ...]], bool]:
+    def _behaviour(res: ScriptResult, full: str, shell: bool, sources: List[str]) -> Tuple[Set[Tuple[str, ...]], bool]:
         """What the text does, into `res.categories`. Returns the words that this rests on, and
         whether a limit stopped the search."""
         full = without_installers(full)
@@ -654,6 +662,8 @@ class ScriptAnalyzer:
         uses, cut = commands_in(low, shell)
         uses += [Use(cat, label, (words_of(rx),)) for cat, pats in MARKERS if not shell or cat == "ransom_note"
                  for label, rx in pats if found(rx, full, low) and (label not in WRITES or WRITES[label].search(full))]
+        if sources and not cut and not res.categories and js_link_fields_only(sources, low, uses):
+            return set(), False
         for use in uses:
             labels = res.categories.setdefault(use.category, [])
             if use.label not in labels:
