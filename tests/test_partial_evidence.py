@@ -140,13 +140,16 @@ def test_a_non_integer_coordinate_no_longer_hides_the_findings(tmp_path):
 
 def test_only_the_position_check_of_that_shape_is_skipped(tmp_path):
     p = make_pptx(tmp_path / "d.pptx", [{"shapes": [
-        {"text": "off by inches", "x": "20in"},          # unknown: not judged
+        {"text": "off by a word", "x": "20 wide"},       # unknown: not judged
         {"text": INJECTION, "x": 9_500_000}]}])          # plain EMU: still judged
     res = GUARD.inspect_hidden_content(p)
     assert res.reasons == ["text_outside_slide"] and res.snippets == [INJECTION]
     deck = make_pptx(tmp_path / "s.pptx", [{"shapes": [{"text": INJECTION, "x": 9_500_000}]}],
-                     size=("10in", "7.5in"))
+                     size=("10 wide", "7.5 high"))
     assert not GUARD.inspect_hidden_content(deck).found   # unknown slide size: no off-slide test
+    # A length with a unit was unknown too, until it hid a text beside the slide (CR-133).
+    inches = make_pptx(tmp_path / "i.pptx", [{"shapes": [{"text": INJECTION, "x": "20in"}]}], size=("10in", "7.5in"))
+    assert GUARD.inspect_hidden_content(inches).reasons == ["text_outside_slide"]
 
 
 def test_a_scan_with_inch_coordinates_is_complete_and_scored(tmp_path):
