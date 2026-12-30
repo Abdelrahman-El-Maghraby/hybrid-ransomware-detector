@@ -355,6 +355,7 @@ files). Runs, tables and limits: [verification matrix](VERIFICATION_MATRIX.md), 
 | CR-124 | gap (evasion) | A program in a `.vhd` or `.vhdx` got no finding when the disk was larger than 100 MiB on paper, held exFAT, or one partition entry or one copy of a header was odd. | Disks are read block by block; a fault costs the part that it stands in and is reported; exFAT has a reader of its own. |
 | CR-125 | gap (evasion) and false alarm | Links to the number of a server in another spelling, remote templates written `http:\\host` and RTF templates in escapes passed. A Word document made from a template on the same disk got 70 points. | One module reads addresses as a browser does, and all checks use it. Paths on the same disk and servers of the own network are no remote template. |
 | CR-126 | gap (evasion) | One bit in the header ("there is another part") or an odd header field kept a CAB, ARJ or ACE archive closed. A second header could still lead 7-Zip to a neighbouring file. | Such archives are read and called incomplete; an odd cabinet goes to 7-Zip as a private copy that names no other file. |
+| CR-127 | bug, hostile input (Python 3.9) | py7zr 1.0.0, the last version for Python 3.9, never ends on some 7z archives: 20 of 800 ordinary ones with an unknown password, and archives of 45 bytes that claim too much. | `add_checks` ends such reading; the archive is called incomplete. Later versions of the library look themselves. |
 
 ### Detection and runtime work
 

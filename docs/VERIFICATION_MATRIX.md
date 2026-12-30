@@ -5314,6 +5314,29 @@ successors ask that the archive is read and the neighbour is not.
 
 **Not tried:** Windows Explorer and `expand.exe` with these cabinets.
 
+#### CR-127. 7z archives on Python 3.9 (2026-12-30)
+
+Python 3.9 gets py7zr 1.0.0, because later versions need 3.10 (S-04). That
+version asks a block that has ended for more without end, and it believes every
+number in the list of an archive. The suite on 3.9 stood still in
+`test_an_open_block_does_not_hide_that_the_next_is_locked`: a wrong password
+turns a block into chance bytes, and some of them ask for more. The desktop
+app stops a scan at its time limit; the command line has none.
+
+| On Python 3.9 | Before | Now |
+|---|---|---|
+| ordinary 7z archives with an unknown password, 800 | 20 never end | all end |
+| eight hostile archives of 45 bytes to 100 KB | none ends in 4 seconds | at most 0.03 seconds, `partial` |
+| the same eight on Python 3.14 (py7zr 1.1.4) | end | end |
+
+The hostile ones hold a block or a list that ends too early, a list of a
+terabyte, 2^40 files, 2^40 files in one block, 3,000 files without names and
+50,000 streams in one block. `add_checks` refuses them in the version that does
+not look itself. The hosted checks can meet the same standstill, because their
+jobs on 3.9 install the same version.
+
+**Not tried:** versions of py7zr between 1.0.0 and 1.1.4, and before 1.0.0.
+
 #### Results after CR-99 to CR-116 (2026-12-29)
 
 `9a8c78e` (before CR-98) and `788605c` were compared on everything that is

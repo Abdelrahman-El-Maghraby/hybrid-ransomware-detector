@@ -12,6 +12,7 @@ the sizes in the list say where each of them begins."""
 from __future__ import annotations
 
 import contextlib
+import io
 import os
 import zlib
 from pathlib import Path
@@ -21,6 +22,60 @@ from .macos_packages import SevenZipMember
 
 _CHUNK = 64 * 1024
 _ENCRYPTION = b"\x06\xf1\x07\x01"
+_MOST_AT_ONCE = 1 << 28                   # an unpacked list is asked for in one piece; members never are
+_BLOCK_ENTRY = 512                        # bytes that describe how one block is packed; usual are below 60
+
+
+def add_checks(py7zr: Any) -> None:
+    """py7zr 1.0 is the last one for Python 3.9. It asks a block that has ended for more without end, which a
+    wrong password can be enough for, and believes every number in a list (CR-127). Later versions look
+    themselves."""
+    lists, block = py7zr.archiveinfo, py7zr.compressor.SevenZipDecompressor
+
+    def refuse(wrong: bool) -> None:
+        if wrong:
+            raise py7zr.exceptions.Bad7zFile("a damaged block or list")
+
+    def left(fp: Any) -> int:
+        at = fp.tell()
+        end = fp.seek(0, os.SEEK_END)
+        fp.seek(at)
+        return int(end - at)
+
+    def advancing(self: Any, fp: Any, max_length: int = -1, _read: Any = block.decompress) -> Any:
+        refuse(max_length > _MOST_AT_ONCE)
+        at = fp.tell()
+        data = _read(self, fp, max_length)
+        refuse(not data and fp.tell() == at)
+        return data
+
+    def files(self: Any, fp: Any, _read: Any = lists.FilesInfo._read) -> None:
+        at = fp.tell()
+        refuse(lists.read_uint64(fp) > left(fp))
+        fp.seek(at)
+        _read(self, fp)
+
+    def streams(self: Any, fp: Any, blocks: int, *rest: Any, _read: Any = lists.SubstreamsInfo._read) -> None:
+        at = fp.tell()
+        if fp.read(1) == lists.PROPERTY.NUM_UNPACK_STREAM:
+            refuse(sum(lists.read_uint64(fp) for _ in range(blocks)) > left(fp))
+        fp.seek(at)
+        _read(self, fp, blocks, *rest)
+
+    def entry(self: Any, fp: Any, _read: Any = lists.Folder._read) -> None:
+        at = fp.tell()
+        part = io.BytesIO(fp.read(_BLOCK_ENTRY))
+        _read(self, part)
+        fp.seek(at + part.tell())
+
+    def name(fp: Any, _read: Any = lists.read_utf16) -> Any:
+        refuse(not left(fp))
+        return _read(fp)
+
+    block.decompress = advancing
+    if not hasattr(lists, "check_count"):
+        lists.FilesInfo._read, lists.SubstreamsInfo._read, lists.Folder._read = files, streams, entry
+        lists.read_utf16 = name
 
 
 class Said(NamedTuple):

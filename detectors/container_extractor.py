@@ -158,6 +158,7 @@ except ImportError:  # pragma: no cover - depends on the environment
 
 try:
     import py7zr as _py7zr  # type: ignore
+    archive_7z.add_checks(_py7zr)
     SEVENZIP_AVAILABLE = True
 except ImportError:  # pragma: no cover
     _py7zr = None  # type: ignore[assignment]

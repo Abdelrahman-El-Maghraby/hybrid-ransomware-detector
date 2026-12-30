@@ -5,8 +5,11 @@ use go on (tried with 7-Zip and bsdtar). RAR has its own tests (tests/test_rar_h
 (tests/test_zip_reader.py)."""
 import io
 import os
+import struct
 import subprocess
+import sys
 import tarfile
+import zlib
 from importlib.util import find_spec
 
 import pytest
@@ -92,6 +95,52 @@ def test_a_damaged_block_of_a_7z_does_not_hide_the_next(tmp_path):
     path.write_bytes(raw)
     files, everything = unpacked(path)
     assert files["invoice.js"] == SCRIPT and not everything
+
+
+def _nine(number):
+    return b"\xff" + struct.pack("<Q", number)                    # the longest form of a number in a list
+
+
+def _with_list(entries, packed=b""):
+    start = struct.pack("<QQI", len(packed), len(entries), zlib.crc32(entries))
+    return b"7z\xbc\xaf\x27\x1c\0\4" + struct.pack("<I", zlib.crc32(start)) + start + packed + entries
+
+
+def _packed_list(packed, size):
+    return _with_list(b"\x17\x06\0\x01\x09" + _nine(len(packed)) + b"\0\x07\x0b\x01\0\x01\x21\x21\x01\x18\x0c"
+                      + _nine(size) + b"\0\0", packed)
+
+
+_STREAMS = b"\x01\x04\x06\0\x01\x09\x01\0\x07\x0b\x01\0\x01\0\x0c\x01\0\x08\x0d"     # one block, then how many files
+ENDLESS = {
+    "a list that ends too early": _packed_list(b"\x01\0\x63" + bytes(100) + b"\x01\xff\xff" + bytes(5), 5000),
+    "a list that never begins": _packed_list(b"\x01\xff\xff" + bytes(100), 5000),
+    "a list of a terabyte": _packed_list(b"\x01\0\x63" + bytes(100), 1 << 40),
+    "too many files": _with_list(b"\x01\x05" + _nine(1 << 40) + b"\0\0"),
+    "too many files in a block": _with_list(_STREAMS + _nine(1 << 40) + b"\0\0\0"),
+    "files without names": _with_list(b"\x01\x05" + _nine(3000) + b"\x11\x01\0" + b"\x19\xbf\xff" + bytes(16383) + b"\0\0"),
+    "too many streams in a block": _with_list(
+        b"\x01\x04\x06\0\x01\x09\x01\0\x07\x0b\x01\0\x01\x10" + _nine(50_000) * 2 + b"\0\0" * 49_999 + bytes(9)),
+}
+
+
+@seven
+@pytest.mark.parametrize("form", [*ENDLESS, "a block that ends too early"])
+def test_a_7z_that_asks_for_too_much_is_no_endless_work(tmp_path, form):
+    """In a process of its own, because nothing else ends such a reader (CR-127)."""
+    path = tmp_path / "a.7z"
+    if form in ENDLESS:
+        path.write_bytes(ENDLESS[form])
+    else:
+        raw = bytearray(make_7z(path, ("a.bin", os.urandom(3000)), WANTED, blocks=True).read_bytes())
+        raw[32:35], raw[135:138] = b"\x01\0\x63", b"\x01\xff\xff"      # 100 bytes as they are, then 65,536 more
+        path.write_bytes(raw)
+    code = ("import sys, detectors.container_extractor as ce\n"
+            "with ce.ContainerExtractor().open(sys.argv[1]) as res:\n"
+            "    print(res.unreadable_members, [m.name.partition('!/')[2] for m in res.members if m.extracted])")
+    done = subprocess.run([sys.executable, "-c", code, str(path)], capture_output=True, text=True, timeout=30,
+                          cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    assert done.stdout.strip() == ("1 []" if form in ENDLESS else "1 ['invoice.js']"), done.stderr
 
 
 @seven
